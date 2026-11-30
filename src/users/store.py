@@ -171,8 +171,7 @@ class UserStore:
                     raise UserExistsError(f"id {user.id!r} already exists") from exc
                 raise
 
-        logger.info("user_created id=%s email=%s method=%s",
-                    user.id, user.email, user.auth_method.value)
+        logger.info("user_created id=%s method=%s", user.id, user.auth_method.value)
         return user
 
     def get_by_id(self, user_id: str) -> User | None:

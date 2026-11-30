@@ -44,6 +44,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.base import Base, TimestampMixin
+from src.db.sealed_types import SealedChannelConfig, SealedText
 
 if TYPE_CHECKING:
     pass
@@ -879,10 +880,17 @@ class Team(Base):
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     workspace_id: Mapped[str] = mapped_column(Text, nullable=False, server_default="default")
-    name: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    # Unique PER WORKSPACE (see `__table_args__`). It used to be unique across
+    # the whole table, so naming a team after one in somebody else's workspace
+    # failed — and the failure told the caller that name was taken there.
+    name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(),
+    )
+
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "name", name="uq_teams_workspace_name"),
     )
 
 
@@ -1048,8 +1056,12 @@ class NotificationChannel(Base):
     workspace_id: Mapped[str] = mapped_column(Text, nullable=False, server_default="default")
     name: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     kind: Mapped[str] = mapped_column(Text, nullable=False)
-    webhook_url: Mapped[str] = mapped_column(Text, nullable=False)
-    config: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default="{}")
+    # The address IS the credential (anybody holding it can post to the
+    # room), and `config.headers` is usually a third party's Authorization.
+    # Both are encrypted at rest with the credential master key; the types
+    # seal on write and open on read, so code using the row sees plain text.
+    webhook_url: Mapped[str] = mapped_column(SealedText, nullable=False)
+    config: Mapped[dict] = mapped_column(SealedChannelConfig, nullable=False, server_default="{}")
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=func.true())
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(),
@@ -1335,6 +1347,32 @@ class OAuthRefreshToken(Base):
     __table_args__ = (
         Index("ix_refresh_family", "family_id"),
         Index("ix_refresh_user_client", "user_id", "client_id"),
+    )
+
+
+class LoginLockout(Base):
+    """Failed password sign-ins per account, and the lock they earn.
+
+    Keyed by a hash of the lower-cased address the caller TYPED, whether or
+    not an account has it: a lock that only existed for real accounts would
+    tell a stranger which addresses are real. Rows older than a day are
+    purged as new failures arrive (``src/security/login_lockout.py``).
+    """
+
+    __tablename__ = "login_lockouts"
+
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    failures: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    window_started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(),
+    )
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(),
+    )
+
+    __table_args__ = (
+        Index("ix_login_lockouts_updated", "updated_at"),
     )
 
 

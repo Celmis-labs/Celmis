@@ -3,7 +3,10 @@
 Vectors live in ONE shared collection for the whole install, so this is gated
 on the global admin, not workspace admins.
 
-    GET  /api/vector-store         — effective config (type, url, source)
+    GET  /api/vector-store         — effective config (type, url, source);
+                                     any member reads it, but the url (the
+                                     internal address of the store) is shown
+                                     to global admins only
     PUT  /api/vector-store         — save {type, url?, api_key?} (tests first)
     DELETE /api/vector-store       — drop the UI override (back to env/local)
     POST /api/vector-store/test    — ping a candidate config without saving
@@ -46,18 +49,22 @@ class TestOut(BaseModel):
     collections: list[str] = []
 
 
-def _out() -> StoreConfigOut:
+def _out(*, reveal_url: bool = True) -> StoreConfigOut:
+    """The effective config. `reveal_url=False` blanks the address: for a
+    compose install it is the internal service name and port (`qdrant:6333`),
+    which an ordinary member has no use for and an attacker does."""
     from src.retrieval.vector_store import PLANNED_TYPES, SUPPORTED_TYPES, load_store_config
     cfg = load_store_config()
     return StoreConfigOut(
-        type=cfg["type"], url=cfg["url"], api_key_set=cfg["api_key_set"],
+        type=cfg["type"], url=cfg["url"] if reveal_url else "",
+        api_key_set=cfg["api_key_set"],
         source=cfg["source"], supported=list(SUPPORTED_TYPES), planned=list(PLANNED_TYPES),
     )
 
 
 @router.get("", response_model=StoreConfigOut)
-def get_config(_user: User = Depends(get_current_user)) -> StoreConfigOut:
-    return _out()
+def get_config(user: User = Depends(get_current_user)) -> StoreConfigOut:
+    return _out(reveal_url=user.is_admin)
 
 
 @router.post("/test", response_model=TestOut)
@@ -86,7 +93,7 @@ def save(payload: StoreConfigIn, user: User = Depends(require_admin)) -> StoreCo
         raise HTTPException(status_code=400, detail=f"Connection test failed: {res['detail']}")
     save_store_config(type_=payload.type, url=payload.url,
                       api_key=payload.api_key, saved_by=user.email)
-    logger.info("vector_store_saved type=%s by=%s", payload.type, user.email)
+    logger.info("vector_store_saved type=%s by=%s", payload.type, user.id)
     return _out()
 
 
@@ -94,7 +101,7 @@ def save(payload: StoreConfigIn, user: User = Depends(require_admin)) -> StoreCo
 def clear(user: User = Depends(require_admin)) -> None:
     from src.retrieval.vector_store import clear_store_config
     clear_store_config()
-    logger.info("vector_store_cleared by=%s", user.email)
+    logger.info("vector_store_cleared by=%s", user.id)
 
 
 __all__ = ["router"]

@@ -33,6 +33,7 @@ from src.api.schemas import (
     UserOut,
 )
 from src.http import build_client
+from src.security import login_lockout
 from src.security.audit import record_action
 from src.users import (
     User,
@@ -203,8 +204,7 @@ def _master_login(req, users: UserStore,
         # address the env now names.
         changed = False
         if user.email != master_email:
-            logger.warning("master_admin_email_changed from=%s to=%s",
-                           user.email, master_email)
+            logger.warning("master_admin_email_changed id=%s", user.id)
             user.email = master_email
             changed = True
         if not user.is_admin or not user.is_active:
@@ -321,7 +321,7 @@ def signup(req: SignupRequest, request: Request,
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     users.update_last_login(user.id)
     token, exp = issue_token(user_id=user.id, email=user.email, scopes=held_scopes(user))
-    logger.info("user_signup id=%s email=%s admin=%s", user.id, user.email, user.is_admin)
+    logger.info("user_signup id=%s admin=%s", user.id, user.is_admin)
     record_action(
         action="auth.signup", actor=user.email, actor_id=user.id,
         target="password", ip=client_ip(request),
@@ -340,6 +340,42 @@ def signup(req: SignupRequest, request: Request,
 @router.post("/login", response_model=TokenResponse)
 def login(req: LoginRequest, request: Request,
           users: UserStore = Depends(get_users)) -> TokenResponse:
+    """Password (and master-key) sign-in, with a lock per account.
+
+    The per-address rate limit alone let one guesser try ten passwords a
+    minute at any account, for ever, and behind the web server all callers
+    shared that one allowance. Ten failures now lock the ACCOUNT for an hour,
+    whoever sent them (``src/security/login_lockout.py``). The master
+    account is locked like any other: it is the one worth guessing at.
+    """
+    key = login_lockout.key_for(req.email)
+    wait = login_lockout.locked_for(key)
+    if wait:
+        # Refuses the right password too: see the module docstring.
+        _record_login_failure(req.email, request, "account-locked")
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed sign-in attempts. Try again later.",
+            headers={"Retry-After": str(wait)},
+        )
+    try:
+        signed_in = _password_sign_in(req, request, users)
+    except HTTPException as exc:
+        if exc.status_code in (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN) \
+                and login_lockout.record_failure(key):
+            record_action(
+                action="auth.account_locked", actor=(req.email or "").strip()[:200],
+                target="password", ip=client_ip(request),
+                detail={"failures": login_lockout.max_failures(),
+                        "seconds": login_lockout.lock_seconds()},
+            )
+        raise
+    login_lockout.clear(key)
+    return signed_in
+
+
+def _password_sign_in(req: LoginRequest, request: Request,
+                      users: UserStore) -> TokenResponse:
     master = _master_login(req, users, request)
     if master is not None:
         return master
@@ -376,7 +412,7 @@ def login(req: LoginRequest, request: Request,
         )
     users.update_last_login(user.id)
     token, exp = issue_token(user_id=user.id, email=user.email, scopes=held_scopes(user))
-    logger.info("user_login id=%s email=%s", user.id, user.email)
+    logger.info("user_login id=%s", user.id)
     # The one action every auditor asks about first, and the file had no row
     # for it. No password, no token, no session id — who, when, from where.
     # No workspace: login happens before one is chosen, and resolving it here
@@ -503,7 +539,7 @@ def google_callback(
 
     users.update_last_login(user.id)
     token, exp = issue_token(user_id=user.id, email=user.email, scopes=held_scopes(user))
-    logger.info("user_google_login id=%s email=%s", user.id, user.email)
+    logger.info("user_google_login id=%s", user.id)
     # Same action as the password path, different `target`. Two actions would
     # mean every query for "who signed in" has to know there are two, and the
     # one that gets forgotten is the one an attacker uses.
@@ -647,7 +683,7 @@ def delete_account(
         detail={"personal_workspace": personal_ws_id or ""},
     )
     users.delete(user.id)
-    logger.info("account_deleted id=%s email=%s", user.id, user.email)
+    logger.info("account_deleted id=%s", user.id)
 
 
 def session_response(user: User, token: str, exp: datetime) -> TokenResponse:
@@ -721,7 +757,7 @@ def refresh_session(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Session ended, sign in again",
         )
     token, exp = issue_token(user_id=user.id, email=user.email, scopes=held_scopes(user))
-    logger.info("session_token_refreshed id=%s email=%s", user.id, user.email)
+    logger.info("session_token_refreshed id=%s", user.id)
     # The credential is not echoed: the caller already holds it.
     return TokenResponse(access_token=token, expires_at=exp)
 
@@ -806,7 +842,7 @@ async def forgot_password(
         logger.warning("reset_token_create_failed err=%s", exc)
         return out
 
-    logger.info("password_reset_requested user=%s", user.email)
+    logger.info("password_reset_requested user=%s", user.id)
     # The token is NEVER returned here. This endpoint is unauthenticated, so
     # returning it would mean "email address == account takeover" (CWE-640).
     # Preferred channel: email, when SMTP is configured (best-effort, in the

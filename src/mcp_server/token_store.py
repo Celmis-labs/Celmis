@@ -74,10 +74,13 @@ class TokenView:
 
     @property
     def shares_apply(self) -> bool:
-        """The row may carry shares, and they count: a ``pat`` of the ``dev``
-        profile that cannot write. For any other row the column is ignored, even
-        when somebody put ids in it directly in the database."""
-        return (self.kind == "pat" and self.profile == "dev"
+        """The row may carry shares, and they count: a ``pat`` or an
+        ``oauth_grant`` (the superadmin's permission to connect through the
+        browser) of the ``dev`` profile that cannot write. For any other row the
+        column is ignored, even when somebody put ids in it directly in the
+        database. Before 3.1.43 an ``oauth_grant`` stored the shares ticked for it
+        and never used them."""
+        return (self.kind in ("pat", "oauth_grant") and self.profile == "dev"
                 and not self.allow_write and self.authoritative)
 
     @property

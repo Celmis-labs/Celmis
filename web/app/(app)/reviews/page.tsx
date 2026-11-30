@@ -251,7 +251,7 @@ function ApplyFixPanel() {
       };
       return api<{ ok: boolean; commit_url: string | null; branch: string | null;
                   detail: string; check_state?: string; check_reason?: string }>(
-        `/api/reviews/${encodeURIComponent(payload.run_id || "manual")}/apply-fix`,
+        `/api/reviews/${encodeURIComponent(payload.run_id.trim())}/apply-fix`,
         { method: "POST", token, json: body },
       );
     },
@@ -382,7 +382,7 @@ function ApplyFixPanel() {
             review trigger above it is. */}
         <Button
           onClick={() => submit.mutate()}
-          disabled={!payload.repo || !payload.file_path || !payload.head_sha}
+          disabled={!payload.run_id.trim() || !payload.repo || !payload.file_path || !payload.head_sha}
           loading={submit.isPending}
           variant="outline"
           size="sm"

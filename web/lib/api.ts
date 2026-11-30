@@ -4335,8 +4335,21 @@ export type ShareExtendIn = {
   unblock?: string[];
 };
 
+/** A repository another workspace shares with the active one, as a member sees it
+ *  (`GET /api/sharing/received`). Hidden paths are a count, never the patterns. */
+export type ReceivedShare = {
+  share_id: string;
+  slug: string;
+  full_name: string;
+  owner_name: string;
+  expires_at: string;
+  allow_ask: boolean;
+  deny_count: number;
+};
+
 export const sharingApi = {
   list: (token: string) => api<ShareSummary[]>("/api/sharing/shares", { token }),
+  received: (token: string) => api<ReceivedShare[]>("/api/sharing/received", { token }),
   get: (token: string, id: string) =>
     api<ShareDetail>(`/api/sharing/shares/${encodeURIComponent(id)}`, { token }),
   activity: (token: string, id: string, f?: { days?: number; limit?: number }) =>

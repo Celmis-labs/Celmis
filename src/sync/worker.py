@@ -11,7 +11,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import traceback
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -22,6 +21,29 @@ logger = logging.getLogger(__name__)
 
 _POLL_INTERVAL = float(os.environ.get("CELMIS_SYNC_POLL_SECONDS", "5"))
 _CONCURRENCY = int(os.environ.get("CELMIS_SYNC_WORKER_CONCURRENCY", "2"))
+
+#: Longest message kept in `sync_jobs.last_error`.
+_ERROR_MESSAGE_CHARS = 300
+
+
+def failure_summary(exc: BaseException) -> str:
+    """What `sync_jobs.last_error` keeps of a failed job: the exception type and
+    a short, single-line, redacted message. Never a traceback.
+
+    The column used to hold the traceback (2000 characters) and is read back by
+    the Jobs API. A traceback carries internal file paths and the whole chain
+    of the exception, and `RedactingFilter` only covers log handlers, not a
+    database write: a clone that failed on an `x-access-token:` URL put the
+    token into the row. The text is redacted here, once, before it is stored.
+    """
+    from src.security.log_filter import redact_text
+
+    message = redact_text(" ".join(str(exc).split()))
+    if len(message) > _ERROR_MESSAGE_CHARS:
+        message = message[:_ERROR_MESSAGE_CHARS - 1] + "…"
+    name = type(exc).__name__
+    return f"{name}: {message}" if message else name
+
 
 def _defer_check_seconds() -> float:
     from src.review.model_wait import check_seconds
@@ -147,8 +169,12 @@ async def _process(job: dict[str, Any]) -> None:
                                     exc.code, exc.reason)
         return
     except Exception as exc:  # noqa: BLE001
-        err = f"{type(exc).__name__}: {exc}\n{traceback.format_exc()[:2000]}"
-        logger.warning("sync_job_failed id=%s err=%s", job["id"], err[:300])
+        err = failure_summary(exc)
+        # The traceback goes to the process log (redacted there by the log
+        # filter), not into the row: `sync_jobs.last_error` is served by
+        # GET /api/jobs and is stored unredacted.
+        logger.warning("sync_job_failed id=%s kind=%s err=%s", job["id"], kind, err,
+                       exc_info=exc)
         await asyncio.to_thread(
             jq.mark_failure, job["id"], err,
             attempts=job["attempts"], max_attempts=job["max_attempts"],

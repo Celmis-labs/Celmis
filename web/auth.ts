@@ -25,8 +25,10 @@ import NextAuth, { CredentialsSignin } from "next-auth";
 import type { JWT } from "next-auth/jwt";
 import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
+import { headers } from "next/headers";
 
 import { api, ApiError, type TokenResponse, type UserOut } from "@/lib/api";
+import { forwardedFor } from "@/lib/forwarded-for";
 import {
   passwordLoginEnabled,
   renewBeforeMs,
@@ -66,10 +68,24 @@ function exchangePathFor(provider: string | undefined): string | null {
   return null;
 }
 
+/** The caller's address for the API, taken from the request THIS server is
+ *  answering (the proxy's X-Forwarded-For). These calls are made by the web
+ *  server, so without it the API sees every sign-in as coming from here and
+ *  rate-limits and audits them all as one address. Empty outside a request. */
+async function clientAddress(): Promise<Record<string, string>> {
+  try {
+    const xff = forwardedFor(await headers());
+    return xff ? { "X-Forwarded-For": xff } : {};
+  } catch {
+    return {};
+  }
+}
+
 /** Exchange a provider id_token at a backend endpoint and load the user. */
 async function exchangeIdToken(path: string, idToken: string) {
   const tok = await api<TokenResponse>(path, {
     method: "POST",
+    headers: await clientAddress(),
     json: { id_token: idToken },
   });
   const me = await api<UserOut>("/api/auth/me", { token: tok.access_token });
@@ -106,7 +122,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       const refreshToken = "token" in message ? message.token?.refreshToken : undefined;
       if (!refreshToken) return;
       try {
-        await api("/api/auth/logout", { method: "POST", json: { refresh_token: refreshToken } });
+        await api("/api/auth/logout", {
+          method: "POST",
+          headers: await clientAddress(),
+          json: { refresh_token: refreshToken },
+        });
       } catch {
         // see above
       }
@@ -137,7 +157,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             ? { email, password, name }
             : { email, password };
         try {
-          const tok = await api<TokenResponse>(path, { method: "POST", json: body });
+          const tok = await api<TokenResponse>(path, {
+            method: "POST",
+            headers: await clientAddress(),
+            json: body,
+          });
           const me = await api<UserOut>("/api/auth/me", { token: tok.access_token });
           return {
             id: me.id,
@@ -242,6 +266,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           try {
             const fresh = await api<TokenResponse>("/api/auth/session/refresh", {
               method: "POST",
+              headers: await clientAddress(),
               json: { refresh_token: token.refreshToken },
             });
             token.celmisToken = fresh.access_token;

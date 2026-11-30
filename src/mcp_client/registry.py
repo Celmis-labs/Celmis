@@ -9,6 +9,8 @@ from typing import Any
 
 import httpx
 
+from src.security import tenant_url
+
 logger = logging.getLogger(__name__)
 
 
@@ -177,11 +179,21 @@ def _call_source(
     headers = {"Accept": "application/json"}
     headers.update(_auth_headers_for(src, user_id=user_id))
 
+    # The URL is whatever a workspace member wrote into the review policy, so
+    # it is vetted on every call (https, public addresses only, connection
+    # pinned to the address that was checked, no redirects). A refusal is a
+    # skipped source, like any other failure to reach it.
+    try:
+        target = tenant_url.vet_url(src.url, what="the MCP source URL")
+    except tenant_url.UnsafeTenantURL as exc:
+        logger.warning("mcp_source_url_refused name=%s err=%s", src.name, exc)
+        return ""
+
     # Discover available tools.
-    with httpx.Client(timeout=5.0) as http:
+    with tenant_url.vetted_client(target, timeout=5.0) as http:
         try:
             list_resp = http.post(
-                src.url,
+                target.url,
                 headers={**headers, "Content-Type": "application/json"},
                 json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
             )
@@ -207,7 +219,7 @@ def _call_source(
         args = _default_args_for_tool(tool, haystack)
         try:
             call = http.post(
-                src.url,
+                target.url,
                 headers={**headers, "Content-Type": "application/json"},
                 json={
                     "jsonrpc": "2.0", "id": 2, "method": "tools/call",

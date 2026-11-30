@@ -159,7 +159,7 @@ def test_an_empty_token_still_disables_the_check_so_the_guard_above_matters():
     """Pins the reason. If the request check ever becomes unconditional this
     test fails, and the startup refusal can be reconsidered on purpose rather
     than removed by accident."""
-    assert "if TOKEN and self.headers.get" in SERVER
+    assert "if TOKEN and not hmac.compare_digest(" in SERVER
 
 
 def test_the_api_side_treats_no_token_as_no_sandbox():

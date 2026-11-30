@@ -9,6 +9,11 @@ claude mcp add --transport http celmis https://celmis.example.com/backend/mcp/de
   --header "Authorization: Bearer $CELMIS_TOKEN"
 ```
 
+To connect without a token, run the same command without `--header` and sign in in the
+browser. In claude.ai, click **Add to Claude** in the connection instructions of the web
+app. "Browser sign-in (OAuth)" in [mcp-access.md](mcp-access.md) lists the steps for each
+client.
+
 The token needs the scope `read:code`. A token without it is refused with 403,
 and every tool checks again. `/mcp` is unchanged.
 
@@ -80,23 +85,24 @@ workspace (the receiver). The owner keeps the repository: it stays in the
 owner's registry, its graph, clone and notes stay under the owner's workspace,
 and nothing is copied.
 
-A share reaches a person in two ways. The superadmin lists the share, by id,
-on a developer token issued for a person of the receiving workspace (`shares`
-beside the repository list, `GET /api/admin/mcp-shares?workspace=` lists the candidates).
-Only a read-only `pat` token with `profile=dev` can carry one. Or the share's ceiling
-on people covers every member of the receiving workspace the owner has not switched
-off. A read-only sign-in through the browser (a self-service token) reads both: the
-shares on its holder's own developer token there and the ones membership opens, read
-again on every call. No pattern on the
-repository list ever matches a shared repository, not even `*`, and the full
-`/mcp` profile, raw Cypher and the REST API do not see it at all.
+A share opens to every member of the receiving workspace. The member reads it through any
+read-only MCP connection of their own. This is a browser sign-in (a self-service token) or a
+read-only developer token (`pat` or `oauth_grant`, `dev` profile) that the superadmin issued.
+Nobody has to name the share on a token. A token that can write reads no share. Any member
+lists what the workspace receives with `GET /api/sharing/received`.
 
-Whether each share on a token still holds is decided on every call, not when the
-token is issued: it must be live (not revoked, not expired), still point at a
-repository the owner has registered under the same name, not be switched off for
-that person, and have a place for them (`max_people` caps how many people hold a
-token for it). Anything that does not hold answers like a repository that does
-not exist. The 30 second token cache keeps only the list of ids.
+The superadmin can still list a share, by id, on a developer token of a person of the
+receiving workspace (`shares` beside the repository list, `GET
+/api/admin/mcp-shares?workspace=` lists the candidates). This gives no more than membership
+gives. It counts against `max_people`, which limits only how many people the superadmin can
+name a share for. It does not limit who reads. No pattern on the repository list ever
+matches a shared repository, not even `*`. The full `/mcp` profile, raw Cypher and the REST
+API do not see it at all.
+
+Every call decides again whether a share holds. The share must be live (not revoked, not
+expired). It must still point at a repository the owner registered under the same name. The
+owner must not have switched the person off. Anything that does not hold answers like a
+repository that does not exist. The 30 second token cache keeps only the list of ids.
 
 What a holder reads is the owner's code, minus:
 
@@ -188,10 +194,11 @@ Bitbucket hook needs the event added once (reinstall or repair the webhook).
 The repository ships a plugin, `packaging/claude-plugin/celmis-code`, that connects
 `/mcp/dev/`, teaches the search order (`repos`, `find`, `outline`, `read_symbol`,
 `refs`; `howto` for "do it like service X"; `brief` then `skills` at the start of a task)
-and adds three small hooks. It holds no token: Claude Code keeps two values for it, the
-server address and your token (you give them with `/plugin configure`, below), and
-substitutes them into the plugin's server entry (`${user_config.celmis_url}/mcp/dev/`, `Authorization: Bearer
-${user_config.celmis_token}`).
+and adds three small hooks. The plugin holds no token. Claude Code keeps the server address
+for it. You give the address with `/plugin configure`, below. Claude Code puts it into the
+plugin's server entry (`${user_config.celmis_url}/mcp/dev/`). The first time it connects,
+Claude Code signs you in through the browser. Type `/mcp`, choose `celmis`, and press
+Authenticate.
 
 Add the marketplace first, then install the plugin, one command at a time. Inside Claude
 Code, at its prompt:
@@ -221,47 +228,52 @@ nothing: it lists only the official marketplaces. The `/plugin` menu is in the t
 version of Claude Code; in VS Code, open a terminal and run `claude`.
 
 **Installing from a terminal does not ask for the two values**, and the `/plugin` menu may
-not either. If nothing asked, run, inside Claude Code,
+not either. If nothing asks, run this command inside Claude Code:
 
 ```text
 /plugin configure celmis-code@celmis
 ```
 
-It asks for the address, then the token, in a masked field. Give the address the web
-app's Connect page shows (`https://`, no trailing slash, no `/mcp`; on the bundled
-deployment it ends in `/backend`, for example `https://celmis.example.com/backend`) and
-the token your superadmin issued (shown once; paste it as one line). In a shell,
-`claude plugin configure celmis-code@celmis` only prints which options are set (and takes
-`--values-stdin` for a provisioning script). The token is kept in the system keychain
-(`~/.claude/.credentials.json` where there is none), the address in your user settings;
-neither is a shell variable. Restart Claude Code (in VS Code: a new session, or
-`Developer: Reload Window`) for the values to apply. `CELMIS_URL` and `CELMIS_TOKEN` in
-the environment are not read by the plugin (they were in 3.0.1: run the configure step
-once when you upgrade).
+The prompt asks for the address, then for the token in a masked field. Give the address that
+the Connect page of the web app shows. Use `https://`, with no trailing slash and no `/mcp`.
+On the bundled deployment the address ends in `/backend`, for example
+`https://celmis.example.com/backend`. Leave the token field empty. The browser sign-in
+needs no token, and the plugin never sends a token to the server. Give a token only for the
+hints that the plugin adds to a session.
 
-Who issues the token depends on the install. With self-service on, the MCP settings page
-creates your own: leave "Allow changes" off, because a token that can change things does
-not work with the plugin (the server answers 403). With it off, only the superadmin can
-issue one, on the MCP tokens page: a developer token (dev profile, "Allow write tools"
-off, read-only), the repositories it covers, and any repository shared from another
-workspace ticked under "Shared with us" (a change reaches the token within 30 seconds).
+In a shell, `claude plugin configure celmis-code@celmis` only prints which options are set.
+It takes `--values-stdin` for a provisioning script. Claude Code keeps the token in the
+system keychain (`~/.claude/.credentials.json` where there is none). It keeps the address in
+your user settings. Neither is a shell variable. Restart Claude Code to apply the values (in
+VS Code, start a new session or run `Developer: Reload Window`). The plugin does not read
+`CELMIS_URL` and `CELMIS_TOKEN` from the environment. They were read in 3.0.1, so run the
+configure step once when you upgrade.
 
-Keep the token out of every shell command. Typed inside `${...}` in `claude mcp add` it
-produces `bad substitution` and is then on screen and in the shell history; a clipboard
-one-liner or a multi-line paste put the wrong text in the token field. Use the masked
-prompt only, and do not add the server with `claude mcp add` as well: the agent would get
-two Celmis servers. A token that was shown in a chat, a screenshot or on a screen is
-revoked and issued again: revoke it yourself at once on the MCP settings page, without
-waiting for anyone, then get a new one.
+You need a token only for a server whose administrator did not enable browser connections.
+Who issues it depends on the install. With self-service on, the MCP settings page creates
+your own token. Leave "Allow changes" off. A token that can change things does not work with
+the plugin, and the server answers 403. With self-service off, only the superadmin can issue
+a token, on the MCP tokens page. The superadmin issues a developer token (dev profile,
+"Allow write tools" off, read-only) and selects the repositories it covers. A repository
+that another workspace shares with yours needs no tick, because every member of the
+receiving workspace reads it. The superadmin can still tick it under "Shared with us". A
+change reaches the token within 30 seconds.
+
+Keep the token out of every shell command. If you type it inside `${...}` in
+`claude mcp add`, the shell answers `bad substitution`, and the token stays on screen and in
+the shell history. A clipboard one-liner or a multi-line paste puts the wrong text in the
+token field. Use the masked prompt only. Do not also add the server with `claude mcp add`,
+because the agent then gets two Celmis servers. If a token was shown in a chat, a
+screenshot or on a screen, revoke it yourself at once on the MCP settings page. Do not
+wait for anyone. Then get a new token.
 
 What a failure looks like, and what to do about each, is in the Troubleshooting table of
 the plugin's README
 ([`packaging/claude-plugin/celmis-code/README.md`](../packaging/claude-plugin/celmis-code/README.md#troubleshooting)):
 `bad substitution`, an empty Discover, no prompt after install, `Failed to save
 configuration`, a refused token (HTTP 401; the server now says so in a plain sentence,
-"The token was not accepted: it is unknown, revoked or expired", and, when the client
-presses Authenticate anyway, "Celmis does not sign MCP clients in through the browser, so
-Authenticate cannot help"; neither helps by pressing it, get a new token), 403 and
+"The token was not accepted: it is unknown, revoked or expired". Get a new token, or
+remove the token header and sign in through the browser with Authenticate), 403 and
 `read:code`, a shared repository that is missing, and `repo not found or not accessible`.
 The same list is on the web app's Connect page, with your server's address filled in.
 
@@ -406,14 +418,12 @@ excerpts from both sides, how stale the version is, what was checked and is fine
 limits, and a recommendation. It downloads as PDF, DOCX or Markdown. A report is kept
 24 hours, visible only to the person who made it.
 
-A configuration another workspace shares with yours is offered there to the members
-of your workspace while the share holds (live, still its owner's repository, you not
-switched off, hidden paths hidden), as long as the share's ceiling on people covers
-every member the owner has not switched off. In a bigger workspace the MCP rule
-applies instead: the share must be named on one of your own read-only developer
-tokens here. If its owner did not allow asking, no model sees its code and the
-report is worded from the template. Each such report is logged by share id, so the
-owner sees the use.
+A configuration that another workspace shares with yours is offered there to every
+member of your workspace while the share holds. The share holds when it is live, it is
+still its owner's repository, the owner has not switched you off, and the hidden paths stay
+hidden. Nobody has to name the share on a token. If its owner did not allow asking, no
+model sees its code, and the report is worded from the template. Each such report is
+logged by share id, so the owner sees the use.
 
 Every table, number, name and code excerpt comes from the check. A model is optional
 and only words the explanations: pick one in the tab, or configure the `onec_check`

@@ -240,12 +240,18 @@ _EGRESS_ALIASES: dict[str, EgressMode] = {
 #: operator-configured infrastructure (the LiteLLM proxy, the sandbox
 #: service, a self-hosted GitLab, the constant LLM key-check endpoints) name
 #: their one host via ``extra_allowed_hosts``, derived from the same config
-#: or constant the request is built from. What remains is not a TODO pile but
-#: the sites where conversion is WRONG: their destination host is itself
-#: tenant data, and src/http.py's rule is that ``extra_allowed_hosts`` must
-#: never come from user input — an allowlist fed from the row that also names
-#: the destination guards nothing, and would even wave private addresses
-#: through by name, past the transport's own SSRF refusal.
+#: or constant the request is built from.
+#:
+#: The last two entries were the sites where the destination host is itself
+#: tenant data (a notification channel's webhook URL, a review policy's MCP
+#: source). src/http.py's rule is that ``extra_allowed_hosts`` must never come
+#: from user input, because an allowlist fed from the row that also names the
+#: destination guards nothing. Both now go through
+#: :mod:`src.security.tenant_url`, which does not feed the row into the
+#: allowlist unchecked: it resolves the host, refuses every non-public
+#: address, and pins the connection to the address it checked — the check is
+#: the guard, the allowlist entry is only its result. The dict is empty; a new
+#: tenant-URL caller should use that module, not add a line here.
 #:
 #: The guard test still asserts this dict matches the AST scan exactly, in
 #: both directions, so a new raw client cannot appear unlisted and a
@@ -253,19 +259,7 @@ _EGRESS_ALIASES: dict[str, EgressMode] = {
 #:
 #: Only two files may build a client without appearing here — src/http.py and
 #: src/security/egress.py, which are where the guarded client comes from.
-UNGUARDED_HTTP_SITES: dict[str, str] = {
-    "src/mcp_client/registry.py":
-        "permanent until MCP hosts become operator config: tools/list and "
-        "tools/call go to whatever URL a tenant wrote into "
-        "RepoReviewPolicy.mcp_sources, so there is no config-owned host to "
-        "put in extra_allowed_hosts — deriving one from the row itself would "
-        "make the allowlist decorative",
-    "src/notifications/dispatch.py":
-        "permanent for the same reason: the webhook/Slack/Discord POST goes "
-        "to the URL each workspace typed into its channel config — the "
-        "tenant-supplied-destination shape again, where a host exception "
-        "derived from the destination guards nothing",
-}
+UNGUARDED_HTTP_SITES: dict[str, str] = {}
 
 #: What strict mode does NOT promise. Verified against the pinned versions in
 #: this venv (google-genai 1.75.0, aiohttp installed), not assumed:

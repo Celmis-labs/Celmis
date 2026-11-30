@@ -3,10 +3,11 @@
 `howto(topic, repo)` answers "how does this repo do X". Topics: `db`, `auth`,
 `config`, `http_client`, `logging`, `messaging`, `cache`.
 
-Connecting: run `claude mcp add --transport http celmis <address>/mcp/dev/` (or add the
-same URL as a claude.ai custom connector) and sign in in the browser; see "Browser sign-in"
-in `mcp-access.md`, which lists the steps per client (Claude Code, the plugin, claude.ai and
-Claude Desktop, others). No token is copied.
+To connect, run `claude mcp add --transport http celmis <address>/mcp/dev/` and sign in in
+the browser. To connect claude.ai, click **Add to Claude** in the connection instructions
+of the web app. Then check the name and the address, and click **Add**. "Browser sign-in"
+in `mcp-access.md` lists the steps for each client (Claude Code, the plugin, claude.ai and
+Claude Desktop, others). You do not copy a token.
 
 The answer has code slices, the names of the environment variables and settings
 the code reads, and where each value comes from (file and line of the

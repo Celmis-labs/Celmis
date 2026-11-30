@@ -111,22 +111,33 @@ def shared_world(request, mcp_world, monkeypatch):
     return mcp_world
 
 
-def test_a_project_that_names_a_shared_repository_shows_it_to_the_holder_and_to_nobody_else(
+def test_a_project_that_names_a_shared_repository_shows_it_to_the_members_and_to_nobody_else(
         shared_world):
     from tests.security.mcp_world import SHARED, WILD
-    from tests.security.share_world import holder_token, make_share
+    from tests.security.share_world import change_share, end_share, holder_token, make_share
 
     world = shared_world
     pid = _project_with(world, "mixed", WILD, SHARED)
+    share = make_share(world)
 
-    world.as_(holder_token(world, [make_share(world)], own=[WILD], who="owner")[0])
+    # a member of the receiving workspace, with the share named on the token or not
+    world.as_(holder_token(world, [share], own=[WILD], who="owner")[0])
     held = _get_project_impl(pid, "wsid-a")
     assert {r["repo_slug"] for r in held["repos"]} == {WILD, SHARED}
-
     world.as_(world.issue("owner", [WILD], kind="pat", profile="dev")[0])
+    member = _get_project_impl(pid, "wsid-a")
+    assert {r["repo_slug"] for r in member["repos"]} == {WILD, SHARED}
+
+    # not for a person the owner switched off, nor once the share is over
+    change_share(world, share, blocked_user_ids=[world.users["owner"]])
     other = _get_project_impl(pid, "wsid-a")
     assert [r["repo_slug"] for r in other["repos"]] == [WILD]
     assert SHARED not in repr(other)
+    change_share(world, share, blocked_user_ids=[])
+    end_share(world, share)
+    ended = _get_project_impl(pid, "wsid-a")
+    assert [r["repo_slug"] for r in ended["repos"]] == [WILD]
+    assert SHARED not in repr(ended)
 
 
 def test_a_project_of_nothing_but_a_shared_repository_is_not_there_for_anybody_without_the_share(
@@ -142,7 +153,13 @@ def test_a_project_of_nothing_but_a_shared_repository_is_not_there_for_anybody_w
     names = [p["name"] for p in _list_projects_impl("wsid-a")["projects"]]
     assert "only-shared" not in names
 
-    world.as_(holder_token(world, [make_share(world)], own=[WILD], who="owner")[0])
+    from tests.security.share_world import change_share
+
+    share = make_share(world, blocked=[world.users["owner"]])    # live, but not for this person
+    assert _get_project_impl(pid, "wsid-a") == {"error": f"project {pid!r} not found"}
+    change_share(world, share, blocked_user_ids=[])
+    assert _get_project_impl(pid, "wsid-a")["name"] == "only-shared", "a member reads it"
+    world.as_(holder_token(world, [share], own=[WILD], who="owner")[0])
     assert _get_project_impl(pid, "wsid-a")["name"] == "only-shared"
 
 

@@ -11,7 +11,7 @@ import logging
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 
 from src.api.deps import (
     can_see_review_cost,
@@ -272,13 +272,15 @@ def _run_row(db_path, sql: str, run_id: str):
 
 @router.get("/history", response_model=list[ReviewRunOut])
 async def history(
-    limit: int = 50,
+    # Bounded: an open `limit` let one request pull the whole visible history.
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     user: User = Depends(get_current_user),
     workspace_id: str = Depends(current_workspace_id),
 ) -> list[ReviewRunOut]:
     runs = await asyncio.to_thread(
         get_review_run_store().list_for_workspace,
-        workspace_id, user_id=user.id, limit=limit)
+        workspace_id, user_id=user.id, limit=limit, offset=offset)
     verdicts: dict[str, bool] = {}
     runs = [r for r in runs if await _can_see(r, user, workspace_id, verdicts)]
     # The count only — see `_run_to_out`.

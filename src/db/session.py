@@ -56,6 +56,10 @@ def init_engine(url: str | None = None, *, echo: bool = False) -> AsyncEngine:
         pool_size=10,
         max_overflow=20,
         pool_recycle=3600,           # recycle after an hour (PG idle timeouts)
+        # An exception's text then carries the statement but not the values
+        # bound to it (emails, names, hashes), wherever it is logged or, by
+        # mistake, returned.
+        hide_parameters=True,
     )
     _session_factory = async_sessionmaker(
         _engine,

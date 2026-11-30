@@ -94,6 +94,22 @@ def test_a_damaged_share_is_refused_for_everybody_and_not_only_the_person_it_nam
     assert not _decision(world, other).researchable
 
 
+@pytest.mark.parametrize("kind", ["self", "pat", "oauth_grant"])
+@pytest.mark.parametrize("damaged", DAMAGE)
+def test_a_damaged_list_refuses_the_share_to_a_member_whose_token_does_not_name_it(
+        world, kind, damaged):
+    """Membership opens a share with no id on any token, so the refusal cannot rest on
+    the token's column: the share's own damaged lists are read on the call."""
+    share = make_share(world)
+    bearer = (world.self_token("mn", profile="dev") if kind == "self"
+              else world.issue("mn", ["*"], kind=kind, profile="dev"))[0]
+    assert _decision(world, bearer).researchable
+    change_share(world, share, blocked_user_ids=damaged)
+    assert not _decision(world, bearer).researchable
+    change_share(world, share, blocked_user_ids=[], deny_globs=damaged)
+    assert not _decision(world, bearer).researchable
+
+
 def test_a_missing_list_reads_as_an_empty_one_and_the_share_is_held(world):
     share = make_share(world)
     bearer = holder_token(world, [share])[0]

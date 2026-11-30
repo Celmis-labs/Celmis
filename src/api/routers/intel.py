@@ -22,6 +22,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from datetime import UTC, datetime
@@ -47,6 +48,7 @@ from src.db.models import (
     RepoSummary,
 )
 from src.db.session import get_async_session
+from src.security.tenant_url import OFFICIAL_WEBHOOK_HOSTS, UnsafeTenantURL, vet_url
 from src.users import User
 
 logger = logging.getLogger(__name__)
@@ -308,7 +310,7 @@ async def delete_deprecation(
         return
     await session.delete(row)
     await session.commit()
-    logger.info("deprecation_deleted id=%s by=%s", dep_id, user.email)
+    logger.info("deprecation_deleted id=%s by=%s", dep_id, user.id)
 
 
 @intel_router.post("/deprecations/{dep_id}/scan", response_model=DeprecationOut)
@@ -373,11 +375,8 @@ def _scan_consumers(
 #: Which host a channel kind actually posts to. A webhook URL announces its
 #: provider in its hostname, so a kind that disagrees with the host is a
 #: mistake the form can catch before the first alert is lost.
-_KIND_HOSTS = {
-    "slack": ("hooks.slack.com",),
-    "discord": ("discord.com", "discordapp.com"),
-    "google_chat": ("chat.googleapis.com",),
-}
+#: Also the ONLY hosts those kinds may post to: see `create_channel`.
+_KIND_HOSTS = OFFICIAL_WEBHOOK_HOSTS
 
 
 def _kind_matches_url(kind: str, url: str) -> str | None:
@@ -413,7 +412,7 @@ class ChannelOut(BaseModel):
     id: str
     name: str
     kind: str
-    webhook_url: str    # masked in the UI, stored raw
+    webhook_url: str    # masked; stored encrypted (src/db/sealed_types.py)
     config: dict
     enabled: bool
     created_at: str
@@ -424,7 +423,7 @@ def _chan_out(row: NotificationChannel) -> ChannelOut:
     return ChannelOut(
         id=row.id, name=row.name, kind=row.kind,
         webhook_url=_mask(row.webhook_url),
-        config=dict(row.config or {}),
+        config=_mask_config(row.config),
         enabled=row.enabled,
         created_at=row.created_at.isoformat() if row.created_at else "",
         created_by=row.created_by,
@@ -435,6 +434,21 @@ def _mask(url: str) -> str:
     if len(url) < 20:
         return "•" * len(url)
     return url[:12] + "…" + url[-6:]
+
+
+def _mask_config(config: dict | None) -> dict:
+    """The channel's config as the API shows it: header NAMES, never values.
+
+    ``config.headers`` is typically a third party's ``Authorization``. It used
+    to come back in full to every member of the workspace that listed the
+    channels; it is stored encrypted now and is not shown again to anybody.
+    The UI never reads it (it creates channels with an empty config).
+    """
+    out = dict(config or {})
+    headers = out.get("headers")
+    if isinstance(headers, dict):
+        out["headers"] = {str(name): "••••" for name in headers}
+    return out
 
 
 @notif_router.get("/channels", response_model=list[ChannelOut])
@@ -473,6 +487,20 @@ async def create_channel(
                     f"{mismatch.replace('_', ' ')}, or use 'webhook' for a "
                     f"plain endpoint of your own."),
         )
+    # The server POSTs to this address, so it is held to what the sender will
+    # hold it to: https, public addresses only (no compose service, loopback,
+    # RFC1918, link-local or metadata address), and for the chat providers
+    # their own hosts. The sender checks again on every message — a name that
+    # was public today can point inward tomorrow. `webhook` is the kind for a
+    # Slack-compatible server of your own, and is held to the address rules.
+    try:
+        await asyncio.to_thread(
+            vet_url, payload.webhook_url,
+            allowed_hosts=_KIND_HOSTS.get(payload.kind),
+            what="the webhook URL",
+        )
+    except UnsafeTenantURL as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     row = NotificationChannel(
         id=str(uuid.uuid4()),
         name=payload.name, kind=payload.kind,
@@ -484,7 +512,7 @@ async def create_channel(
     session.add(row)
     await session.commit()
     await session.refresh(row)
-    logger.info("channel_created id=%s kind=%s by=%s", row.id, row.kind, user.email)
+    logger.info("channel_created id=%s kind=%s by=%s", row.id, row.kind, user.id)
     return _chan_out(row)
 
 
@@ -504,7 +532,7 @@ async def delete_channel(
         return
     await session.delete(row)
     await session.commit()
-    logger.info("channel_deleted id=%s by=%s", channel_id, user.email)
+    logger.info("channel_deleted id=%s by=%s", channel_id, user.id)
 
 
 @notif_router.post("/channels/{channel_id}/test")
@@ -525,7 +553,9 @@ async def test_channel(
         raise HTTPException(status_code=404, detail="not found")
     from src.notifications.dispatch import _send  # type: ignore
     try:
-        _send(
+        # Off the event loop: the send resolves the host and waits on a socket.
+        await asyncio.to_thread(
+            _send,
             {"kind": row.kind, "webhook_url": row.webhook_url,
              "config": dict(row.config or {}), "name": row.name},
             title="Celmis test message",
@@ -630,7 +660,7 @@ async def create_binding(
     session.add(row)
     await session.commit()
     await session.refresh(row)
-    logger.info("binding_created id=%s event=%s by=%s", row.id, row.event, user.email)
+    logger.info("binding_created id=%s event=%s by=%s", row.id, row.event, user.id)
     return BindingOut(
         id=row.id, channel_id=row.channel_id, repo_slug=row.repo_slug,
         event=row.event, min_severity=row.min_severity, enabled=row.enabled,
@@ -654,7 +684,7 @@ async def delete_binding(
         return
     await session.delete(row)
     await session.commit()
-    logger.info("binding_deleted id=%s by=%s", binding_id, user.email)
+    logger.info("binding_deleted id=%s by=%s", binding_id, user.id)
 
 
 __all__ = ["intel_router", "notif_router"]

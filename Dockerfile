@@ -80,11 +80,20 @@ RUN uv sync --frozen --no-dev --no-cache
 # Deliberately its OWN venv: it pins packaging/requests/cyclonedx versions of its
 # own, and letting those resolve against the application venv is how a security
 # tool ends up breaking the app it audits. Only its entrypoint goes on PATH.
-# The floors keep a resolver from picking a vulnerable release for it
-# (msgpack < 1.2.3, urllib3 < 2.8.0): same numbers as pyproject's [tool.uv].
+# Installed from deploy/pip-audit/requirements.txt: pip-audit at one exact
+# release and everything it pulls in, each with the SHA-256 of its files, so a
+# release published tomorrow cannot reach the next image without a change in
+# the repository (`--require-hashes` refuses a file whose hash is not listed).
+# The floors that list was resolved under (msgpack < 1.2.3, urllib3 < 2.8.0,
+# filelock < 4.2.1 are vulnerable) are in requirements.in next to it, with the
+# command that regenerates it. `--no-config`: this stage has pyproject.toml in
+# the working directory, and uv would read its [tool.uv] constraints into the
+# install, which `--require-hashes` rejects (they are ranges, not pins).
+COPY deploy/pip-audit/requirements.txt /tmp/pip-audit-requirements.txt
 RUN uv venv /opt/pip-audit \
-    && VIRTUAL_ENV=/opt/pip-audit uv pip install --no-cache pip-audit \
-        "msgpack>=1.2.4" "urllib3>=2.8.0"
+    && VIRTUAL_ENV=/opt/pip-audit uv pip install --no-config --no-cache \
+        --require-hashes -r /tmp/pip-audit-requirements.txt \
+    && rm /tmp/pip-audit-requirements.txt
 
 # ============================================================================
 # STAGE 1b — osv-scanner, compiled with a current Go (see the note in runtime)

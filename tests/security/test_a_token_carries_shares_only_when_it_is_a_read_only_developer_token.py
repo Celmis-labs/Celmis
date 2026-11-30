@@ -1,11 +1,12 @@
 """Where a share id may be written, and where it is read.
 
 `mcp_tokens.shared_repos` is a column beside the repository list. The issuing code
-refuses it on any token a share cannot work on (not a `pat`, not the `dev`
-profile, or able to write), so a caller that thinks it granted a share finds out it
-did not; the verifier ignores the column on such a token even when somebody wrote
-ids into it in the database; and a token may have an empty list of its own only
-because it has a share.
+refuses it on any token that is not a `pat` of the `dev` profile that cannot write,
+so a caller that thinks it granted a share finds out it did not; the verifier counts
+the column on a read-only `dev` `pat` or `oauth_grant` (a grant stored the ids and
+never applied them before 3.1.43) and ignores it on every other token even when
+somebody wrote ids into it in the database; and a token may have an empty list of
+its own only because it has a share.
 """
 
 from __future__ import annotations
@@ -58,7 +59,9 @@ def test_something_that_is_not_an_id_is_refused_not_dropped(bad):
     ("cli", "dev", False), ("self", "dev", False), ("oauth_grant", "dev", False),
     ("internal", "dev", False), ("pat", "full", False), ("pat", "dev", True),
 ])
-def test_a_token_a_share_cannot_work_on_is_refused_one(kind, profile, write):
+def test_a_token_a_share_cannot_be_issued_with_is_refused_one(kind, profile, write):
+    # The issuing side stops at `pat`: an `oauth_grant` is never issued with a share,
+    # although its column counts when it is there (see the verifier tests below).
     with pytest.raises(token_store.TokenError, match="read-only developer token"):
         token_store.normalise_shares([IDS[0]], kind=kind, profile=profile, allow_write=write)
 
@@ -122,7 +125,8 @@ def test_an_issue_of_the_wrong_kind_with_a_share_fails_and_leaves_no_row(mcp_wor
 
 
 @pytest.mark.parametrize("over", [
-    {"kind": "cli"}, {"kind": "oauth_grant"}, {"kind": "self"}, {"profile": "full"},
+    {"kind": "cli"}, {"kind": "self"}, {"profile": "full"},
+    {"kind": "oauth_grant", "profile": "full"},
 ])
 def test_a_column_written_behind_the_issuers_back_is_not_a_share_on_such_a_token(mcp_world, over):
     s1 = make_share(mcp_world)
@@ -133,6 +137,20 @@ def test_a_column_written_behind_the_issuers_back_is_not_a_share_on_such_a_token
     view = token_store.lookup(row.id)
     assert view.shares == (s1,), "it is stored as written"
     assert not view.shares_apply, "and it does not count"
+
+
+def test_a_column_written_on_a_read_only_developer_oauth_grant_is_a_share(mcp_world):
+    """What a grant stored and never used (before 3.1.43): the permission a superadmin
+    gives a person to connect through the browser counts its shares like a `pat` does."""
+    from tests.security.share_world import tamper_token
+
+    s1 = make_share(mcp_world)
+    row = _row(mcp_world, kind="oauth_grant")
+    tamper_token(mcp_world, row.id, shared_repos=[s1])
+    view = token_store.lookup(row.id)
+    assert view.shares == (s1,) and view.shares_apply
+    tamper_token(mcp_world, row.id, allow_write=True)
+    assert not token_store.lookup(row.id).shares_apply
 
 
 def test_a_token_that_can_write_does_not_count_its_shares(mcp_world):

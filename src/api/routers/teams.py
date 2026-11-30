@@ -28,6 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete as sql_delete
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import (
@@ -143,9 +144,22 @@ async def create_team(
     session.add(row)
     try:
         await session.commit()
+    except IntegrityError as exc:
+        # A fixed sentence. `str(exc)` carried the SQL, its parameters and the
+        # clashing value, and the name used to be unique across ALL
+        # workspaces, so the text confirmed that another tenant had a team of
+        # that name. Names are unique per workspace now, so this can only be
+        # this workspace's own team.
+        await session.rollback()
+        logger.info("team_create_conflict ws=%s err=%s", ws_id, type(exc.orig).__name__)
+        raise HTTPException(
+            status_code=409,
+            detail="A team with that name already exists in this workspace.",
+        ) from exc
     except Exception as exc:  # noqa: BLE001
         await session.rollback()
-        raise HTTPException(status_code=400, detail=f"create failed: {exc}") from exc
+        logger.warning("team_create_failed ws=%s err=%s", ws_id, type(exc).__name__)
+        raise HTTPException(status_code=400, detail="Could not create the team.") from exc
     logger.info("team_created id=%s name=%s by=%s", row.id, row.name, user.email)
     return TeamOut(id=row.id, name=row.name, description=row.description,
                    member_count=0)

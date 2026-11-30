@@ -356,11 +356,15 @@ Set up SSO (OIDC) — done by whoever runs the server:
    `OIDC_ADMIN_ROLE` (an IdP role/group that makes a person a global admin)
    and `OIDC_ADMIN_ROLE_SYNC=true` (also removes it). Restart.
 3. Activate a licence that includes single sign-on (below). Only trusted
-   emails are accepted; invites addressed to that email are redeemed at
-   sign-in. Trusted = the IdP marks it verified, or the domain is in
-   `OIDC_TRUSTED_EMAIL_DOMAINS`, or `OIDC_REQUIRE_VERIFIED_EMAIL=false`. A
+   emails are accepted. Trusted = the IdP marks it verified, or the domain is
+   in `OIDC_TRUSTED_EMAIL_DOMAINS`, or `OIDC_REQUIRE_VERIFIED_EMAIL=false`. A
    directory that never sets `email_verified` (common for company
-   directories) refuses every new person until one of the two is set.
+   directories) refuses every new person until one of the two is set. A
+   trusted address creates a NEW account; linking an account that already
+   exists, and redeeming the invites addressed to the email at sign-in, need
+   `email_verified` from the IdP itself (the invite link still works), unless
+   `OIDC_LINK_TRUSTED_DOMAINS=true` lets a trusted-domain address do both for
+   an account that has never signed in (never a global admin).
 
 Enterprise licence — [System status](/admin/health), "Edition" card (global
 admin): shows "Community" or "Enterprise", "Licensed to", "Expires",

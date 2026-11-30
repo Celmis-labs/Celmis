@@ -68,6 +68,7 @@ from src.api.schemas import (
 )
 from src.db.models import RepoReviewPolicy
 from src.db.session import get_async_session
+from src.security import tenant_url
 from src.users import User
 
 logger = logging.getLogger(__name__)
@@ -325,6 +326,37 @@ def _comment_min_severity_from_payload(incoming: str | None) -> str | None:
             f"{', '.join(COMMENT_SEVERITY_LEVELS)}, or null to inherit"
         ))
     return value
+
+
+def _mcp_sources_from_payload(incoming: list[dict] | None) -> list[dict]:
+    """The MCP sources to store: shaped, and each URL vetted.
+
+    Every source's URL is requested by the review pipeline with the stored
+    credential attached, so a member must not be able to aim it at the compose
+    network, loopback or the metadata address: https and public addresses only
+    (``src.security.tenant_url``). The review checks again on every call; this
+    is the early, readable refusal (422 naming the source and the host).
+
+    Blocking (DNS): call it off the event loop.
+    """
+    out: list[dict] = []
+    for m in incoming or []:
+        if not (isinstance(m, dict) and m.get("name") and m.get("url")):
+            continue  # missing name/url: dropped, as it always was
+        name = str(m["name"])
+        try:
+            tenant_url.vet_url(str(m["url"]), what=f"MCP source '{name[:60]}' URL")
+        except tenant_url.UnsafeTenantURL as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        out.append({
+            "name": name,
+            "url": str(m["url"]),
+            "auth_type": str(m.get("auth_type", "none")),
+            "api_key_ref": m.get("api_key_ref"),
+            "allowed_tools": list(m.get("allowed_tools") or []),
+            "trigger_patterns": list(m.get("trigger_patterns") or []),
+        })
+    return out
 
 
 def _ignore_globs_from_payload(incoming: list[str] | None) -> list[str] | None:
@@ -1616,6 +1648,7 @@ async def upsert_policy(
     review_language = _review_language_from_payload(payload.review_language)
     target_branches = target_branches_from_payload(payload.target_branches)
     v23_updates = v23_updates_from_payload(payload)
+    mcp_sources = await asyncio.to_thread(_mcp_sources_from_payload, payload.mcp_sources)
     if payload.agent_llm_overrides is not None and agent_llm_overrides:
         # Only what this request actually sent. Re-checking a map the payload
         # never mentioned would let a model change on this page lock an
@@ -1680,19 +1713,8 @@ async def upsert_policy(
             if a in _OVERRIDABLE_AGENTS
         ]
     row.agent_llm_overrides = agent_llm_overrides
-    # Sanitize MCP source entries — drop anything missing name/url.
-    row.mcp_sources = [
-        {
-            "name": str(m["name"]),
-            "url": str(m["url"]),
-            "auth_type": str(m.get("auth_type", "none")),
-            "api_key_ref": m.get("api_key_ref"),
-            "allowed_tools": list(m.get("allowed_tools") or []),
-            "trigger_patterns": list(m.get("trigger_patterns") or []),
-        }
-        for m in (payload.mcp_sources or [])
-        if isinstance(m, dict) and m.get("name") and m.get("url")
-    ]
+    # Shaped and URL-vetted above, before the row was touched.
+    row.mcp_sources = mcp_sources
     # Drop unknown names so a typo can never silently disable nothing (or,
     # worse, look like it disabled something in the UI). Absent keeps, null
     # inherits the workspace review defaults, a list ([] = every agent runs)
@@ -1794,7 +1816,7 @@ async def reset_policy(
         return
     await session.delete(row)
     await session.commit()
-    logger.info("review_policy_reset repo=%s by=%s", repo_slug, user.email)
+    logger.info("review_policy_reset repo=%s by=%s", repo_slug, user.id)
     from src.security import audit
 
     audit.record_action(

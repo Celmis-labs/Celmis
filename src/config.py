@@ -401,6 +401,16 @@ class Settings(BaseSettings):
     # private / loopback / CGNAT / ULA — never link-local, multicast or
     # unspecified. Not implied by egress_allow_private_network.
     gitlab_allowed_hosts: list[str] = Field(default_factory=list)
+    # Addresses a workspace member types in — a notification channel's webhook
+    # URL, a review policy's MCP source (src/security/tenant_url.py) — must be
+    # https and resolve to public addresses. Env CELMIS_TENANT_URL_ALLOWED_HOSTS
+    # (JSON list or comma list, EXACT host names) lets the operator name a host
+    # that may resolve to a private / loopback / CGNAT / ULA address, e.g. a
+    # self-hosted Mattermost or MCP server on the LAN. Never link-local,
+    # multicast or unspecified (cloud metadata); https and no-redirects still
+    # apply. Only the operator sets this (env), never a tenant.
+    celmis_tenant_url_allowed_hosts: Annotated[list[str], NoDecode] = Field(
+        default_factory=list)
     # Hosts whose GitLab may be reached over plain http:// (exact host match).
     # Empty = https only. The token then crosses the network in clear text.
     gitlab_http_allowed_hosts: list[str] = Field(default_factory=list)
@@ -549,7 +559,7 @@ class Settings(BaseSettings):
         """Path inside the vault for a particular repo."""
         return repo_slug_dir(self.vault_dir / "projects", repo_slug)
 
-    @field_validator("secret_path_globs_extra", mode="before")
+    @field_validator("secret_path_globs_extra", "celmis_tenant_url_allowed_hosts", mode="before")
     @classmethod
     def read_the_extra_secret_globs(cls, v: object) -> object:
         """`""` is none, `[...]` is JSON, anything else is comma-separated."""

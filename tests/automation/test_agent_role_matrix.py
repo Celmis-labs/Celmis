@@ -399,7 +399,7 @@ def _stub_outside_world(monkeypatch) -> None:
             status_reason=None, agents_run=[], agents_failed=[])
 
     runs = {"run-a": _out("run-a", A_REPO_FULL), "run-secret": _out("run-secret", SECRET_FULL)}
-    async def _history(limit, user, ws):
+    async def _history(limit, user, workspace_id, offset=0):
         return list(runs.values())
 
     async def _get_run(run_id, user, ws):

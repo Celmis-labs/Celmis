@@ -64,6 +64,8 @@ SURFACE_WORDS = ("memor", "productivity", "task-context", "task_context", "learn
 #: whether a provider is connected, and withholds the account from non-admins.
 EXCEPTIONS: dict[tuple[str, str], set[str]] = {
     ("GET", "/api/connections"): {"get_current_user"},
+    # The receiving side of a share: any member sees what they themselves read.
+    ("GET", "/api/sharing/received"): {"get_current_user"},
     # A person's own view of their own access, and their own request for it:
     # a login, answering for the caller only (tests/security/test_access_matrix.py).
     ("GET", "/api/access/my"): {"get_current_user"},
@@ -233,6 +235,8 @@ def test_a_route_that_names_one_share_is_gated_on_the_workspace_that_owns_it() -
     sharing = [(m, p, g) for m, p, g in ROUTES if p.startswith("/api/sharing/")]
     assert len(sharing) >= 5, "the owner's routes are mounted"
     for method, path, gates in sharing:
+        if (method, path) in EXCEPTIONS:
+            continue
         if "{share_id}" in path:
             assert "require_share_admin" in gates, (method, path, sorted(gates))
             assert "require_workspace_admin" not in gates, (method, path, sorted(gates))

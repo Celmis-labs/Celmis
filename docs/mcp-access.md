@@ -130,10 +130,17 @@ response warns about it, and listing exact slugs avoids it.
 
 ### Repositories other workspaces share
 
-A developer token can also carry **shares**: repositories another workspace has shared
-with this one, named by id beside the repository list (`shares` when issuing,
-`PATCH /api/admin/mcp-tokens/{id}` with `shares` to add or remove one without reissuing).
-A pattern never matches a shared repository, `*` included, and a share is checked on
+A repository that another workspace shares with this one opens to every member of this
+workspace. The member reads it through any read-only MCP connection. This means a browser
+sign-in (a self-service token) or a read-only developer token (`pat` or `oauth_grant`, `dev`
+profile). Nobody has to name the share on a token. A token that can write reads no share.
+
+The superadmin can still name a share on a developer token. Use `shares` when issuing, or
+`PATCH /api/admin/mcp-tokens/{id}` with `shares` to add or remove one without reissuing.
+This gives no more than membership gives. `max_people` limits how many people the superadmin
+can name a share for. It does not limit who reads.
+
+A pattern never matches a shared repository, `*` included. The server checks a share on
 every call, not when the token is issued. See [Sharing](SHARING.md).
 
 ### When the holder leaves the workspace
@@ -198,35 +205,61 @@ claude mcp add --transport http celmis https://celmis.example.com/backend/mcp/
 Per client (the web app shows the same list under Settings, MCP, and on the Codebase
 Connect page):
 
-- **Claude Code (terminal).** Run the command above, then in Claude Code type `/mcp`,
-  choose `celmis`, press Authenticate. The browser opens; sign in and press Allow. Add
-  `--scope user` to use it in every project.
-- **Claude Code plugin `celmis-code`.** Update the plugin, then `/mcp`, `celmis`,
-  Authenticate. A token is no longer needed (a token already saved is no longer sent).
-- **claude.ai and Claude Desktop.** Settings, Connectors, Add custom connector: paste the
-  URL, then Connect. Leave the client id and secret empty. Claude Desktop uses the
-  connectors of the same claude.ai account.
+- **Claude Code (terminal).** Run the command above. In Claude Code, type `/mcp`. Choose
+  `celmis`. Press Authenticate. The browser opens. Sign in and press Allow. To use the
+  connection in every project, add `--scope user`.
+- **Claude Code plugin `celmis-code`.** Update the plugin. Type `/mcp`, choose `celmis`, and
+  press Authenticate. You do not need a token. The plugin does not send a token that is
+  already saved.
+- **claude.ai and Claude Desktop.** Open the connection instructions in the web app (Settings,
+  MCP, or the Codebase Connect page). Click **Add to Claude**. claude.ai opens with the name
+  and the address filled in. If you are signed out, sign in to claude.ai first. Check the
+  name and the address, then click **Add**. Click **Connect** and sign in to Celmis. Leave
+  the client id and secret empty. Claude Desktop uses the connectors of the same claude.ai
+  account.
+- **claude.ai, for a whole organization.** An Owner of a Team or Enterprise plan clicks
+  **Add for the whole organization**. This opens the same dialog in the organization
+  settings. The Owner checks the name and the address, then clicks **Add**.
 - **Other MCP clients (Cursor, VS Code, others).** Add a remote (HTTP) MCP server with
-  this address; clients that support MCP authorization open the browser by themselves.
-  A generic entry is `{"mcpServers": {"celmis": {"url": "https://celmis.example.com/backend/mcp/"}}}`;
-  the exact file and field names depend on the client.
+  the address. A client that supports MCP authorization opens the browser by itself.
+  A generic entry is `{"mcpServers": {"celmis": {"url": "https://celmis.example.com/backend/mcp/"}}}`.
+  The file and field names depend on the client.
 - **Headless or CI** keeps using a token (above).
 
-If the browser says the connection is not allowed, a workspace administrator must allow
-it (see "Who may connect" below). The client finds the server by itself (`/.well-known/oauth-protected-resource`,
-then `/.well-known/oauth-authorization-server`), registers, and sends the browser to
-`/oauth/authorize`, which forwards to the web app's consent page (`/oauth/consent`). The
-person signs in as usual (SSO or password), sees the app's name, the host it returns
-to and what it may do, picks a workspace, and presses Allow. The client gets an access
-token (1 hour) and a refresh token that rotates on every use. No token is copied.
+The button only fills in the dialog. It adds nothing until the person clicks **Add**. The
+button opens this link (the address is percent-encoded):
 
-**Who may connect.** Browser sign-in follows the same gate as self-service tokens: it
-opens for a person when an `oauth_grant` exists for them (superadmin-issued, covering
-the repositories it names, and a ceiling for the session), or `CELMIS_MCP_SELF_SERVICE`
-is on, or the person may issue tokens (`CELMIS_MCP_TOKEN_ISSUERS`). Otherwise the
-consent page says to ask an administrator. With self-service on, the session is capped
-by the person's own access, like a self-service token, and runs under a grant row of its
-own that shows in **Settings, MCP, Connected apps**.
+```
+https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Celmis&connectorUrl=<percent-encoded address>
+```
+
+The organization button uses the same parameters on
+`https://claude.ai/admin-settings/connectors`. The web app shows both buttons only when the
+address starts with `https://`. For a local `http://` setup, add the connector by hand:
+open Settings, Connectors, Add custom connector in claude.ai. Paste the address and click
+**Connect**.
+
+If the browser says the connection is not allowed, ask a workspace administrator to allow
+it (see "Who may connect" below). The client finds the server by itself
+(`/.well-known/oauth-protected-resource`, then `/.well-known/oauth-authorization-server`).
+It registers, and sends the browser to `/oauth/authorize`, which forwards to the web app's
+consent page (`/oauth/consent`). The person signs in as usual (SSO or password). The page
+shows the app's name, the host it returns to and what it may do. The person picks a
+workspace and presses Allow. The client gets an access token (1 hour) and a refresh token
+that rotates on every use. No token is copied.
+
+**Who may connect.** Browser sign-in follows the same gate as self-service tokens. It
+opens for a person in any of these cases. An `oauth_grant` exists for the person (the
+superadmin issued it, it covers the repositories it names, and it is a ceiling for the
+session). `CELMIS_MCP_SELF_SERVICE` is on. The person may issue tokens
+(`CELMIS_MCP_TOKEN_ISSUERS`). In all other cases the consent page tells the person to ask
+an administrator. With self-service on, the person's own access caps the session, like a
+self-service token. The session runs under a grant row of its own. The row shows in
+**Settings, MCP, Connected apps**.
+
+**Shared repositories.** A read-only sign-in also reads the repositories that other
+workspaces share with the chosen workspace. A sign-in that can write reads none. The
+**Repositories** page lists them in the card "Shared with this workspace".
 
 **Scopes.** A client that asks for none gets read-only. Write scopes
 (`write:reviews`, `write:repos`, `write:config`) are granted only when the client asks

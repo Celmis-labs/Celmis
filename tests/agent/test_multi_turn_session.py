@@ -224,10 +224,14 @@ def test_the_tenant_check_comes_before_the_liveness_check():
         i = ROUTES.find(handler)
         assert i > 0, handler
         body = ROUTES[i:i + 2000]
-        tenant = body.find("row.workspace_id != workspace_id")
+        # The tenant AND owner check is one helper (`_load_session`); it must
+        # run before anything asks the process-wide registry.
+        tenant = body.find("_load_session(session, session_id, user, workspace_id")
         live = body.find("send_turn(" if "send_message" in handler
                          else "finish_session(")
         assert 0 < tenant < live, f"{handler} checks liveness first"
+    helper = ROUTES[ROUTES.find("async def _load_session("):][:2500]
+    assert helper.find("row.workspace_id != workspace_id") > 0
 
 
 def test_a_dead_session_is_409_not_500():

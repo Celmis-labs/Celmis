@@ -118,9 +118,13 @@ jobs:
       # that does not exist, which failed the job before a line of TypeScript
       # was read. pnpm has to be on PATH BEFORE setup-node, because that is
       # when the cache is resolved.
+      # No `version:` here: the pnpm release is the `packageManager` field of
+      # web/package.json, the one place that also feeds the web image. The
+      # action refuses a `version:` that disagrees with it, and a second copy
+      # of the number is how the image and CI end up on different pnpm.
       - uses: pnpm/action-setup@v4
         with:
-          version: 11
+          package_json_file: web/package.json
 
       - uses: actions/setup-node@v4
         with:

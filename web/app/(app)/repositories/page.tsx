@@ -52,6 +52,7 @@ import {
 } from "@/components/ui/dialog";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { SectionTabs } from "@/components/section-tabs";
+import { SharedWithWorkspace } from "@/components/shared-with-workspace";
 
 /** Same set the settings page offers, so the dialog cannot present a language
  *  the workspace default could never be. Kept as a literal rather than fetched
@@ -179,6 +180,7 @@ export default function RepositoriesPage() {
         />
         <AddRepoCard onAdded={refresh} onIndexStart={startIndexing} />
       </div>
+      <SharedWithWorkspace />
     </PageShell>
   );
 }

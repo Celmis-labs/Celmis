@@ -8,6 +8,8 @@ and extending a share is the Enterprise feature ``sharing`` and lives in
 ``src.ee``: the owner can always see, narrow and end what they gave.
 
   GET   /api/sharing/shares                       what this workspace shares out
+  GET   /api/sharing/received                     what other workspaces share with this one
+                                                  and the caller reads now (any member)
   GET   /api/sharing/shares/{id}                  one share and who holds a token for it
   GET   /api/sharing/shares/{id}/activity         who read it, when (names and emails)
   PATCH /api/sharing/shares/{id}                  narrow only (409 for anything wider)
@@ -43,6 +45,7 @@ from src.access import shares as repo_shares
 from src.api.deps import (
     client_ip,
     current_workspace_id,
+    get_current_user,
     get_users,
     require_share_admin,
     require_workspace_admin,
@@ -82,6 +85,21 @@ class ShareSummaryOut(BaseModel):
     last_used_at: str | None = None
     revoked_at: str | None = None
     revoke_reason: str | None = None
+
+
+class ReceivedShareOut(BaseModel):
+    """A repository another workspace shares with the caller's, as its members see
+    it. What the owner hides is a count, never the patterns; who else reads it,
+    and the owner's people, are not here at all."""
+
+    share_id: str
+    slug: str
+    full_name: str = ""
+    owner_name: str = ""
+    expires_at: str
+    #: Whether questions about it may go to this workspace's model.
+    allow_ask: bool
+    deny_count: int
 
 
 class SharePersonOut(BaseModel):
@@ -301,11 +319,45 @@ def list_my_shares(
     workspace_id: str = Depends(current_workspace_id),
     _admin: User = Depends(require_workspace_admin),
 ) -> list[ShareSummaryOut]:
-    """What the active workspace shares out. Shares it RECEIVES are not here: the
-    receiving workspace's administrators are not told about them, and the
-    superadmin reads them where tokens are issued."""
+    """What the active workspace shares out. Shares it RECEIVES are in
+    ``GET /api/sharing/received``."""
     with _session() as s:
         return list_shares(s, workspace_id)
+
+
+@router.get("/received", response_model=list[ReceivedShareOut])
+def list_received_shares(
+    workspace_id: str = Depends(current_workspace_id),
+    user: User = Depends(get_current_user),
+) -> list[ReceivedShareOut]:
+    """The repositories other workspaces share with the active one that the caller
+    reads right now: the shares membership opens for them, each judged by
+    :func:`src.access.shares.live_grants` exactly as an MCP call would be (a share
+    that blocks the caller, has ended, or whose repository moved is not listed).
+    Any member may ask; the answer is about the caller only."""
+    from sqlalchemy import select
+
+    from src.db.models import RepoShare, Workspace
+
+    with _session() as s:
+        ids = repo_shares.opened_to(s, user.id, workspace_id)
+        grants = repo_shares.live_grants(
+            s, share_ids=ids, workspace_id=workspace_id, user_id=user.id) if ids else {}
+        held = {g.share_id: g for g in grants.values()}
+        if not held:
+            return []
+        rows = s.execute(select(RepoShare).where(RepoShare.id.in_(sorted(held)))).scalars().all()
+        names = {w.id: w.name for w in s.execute(
+            select(Workspace).where(Workspace.id.in_({r.owner_workspace_id for r in rows}))
+        ).scalars().all()}
+        out = [ReceivedShareOut(
+            share_id=r.id, slug=held[r.id].repo_slug, full_name=r.repo_full_name or "",
+            owner_name=names.get(r.owner_workspace_id, ""),
+            expires_at=_iso(held[r.id].expires_at) or "",
+            allow_ask=held[r.id].allow_ask,
+            deny_count=len(held[r.id].deny_globs),
+        ) for r in rows]
+    return sorted(out, key=lambda x: (x.owner_name, x.slug, x.share_id))
 
 
 @router.get("/shares/{share_id}", response_model=ShareDetailOut)

@@ -241,14 +241,27 @@ def test_a_search_cut_to_one_repository_logs_the_shared_one_it_kept(world, monke
     assert rec.shares == {share_id}
 
 
-def test_a_search_with_no_share_logs_no_share(world, monkeypatch):
+def test_a_search_by_a_person_the_share_is_switched_off_for_logs_no_share(world, monkeypatch):
     from src.mcp_server.dev_profile import tools_grep
 
     _many_candidates(monkeypatch)
-    make_share(world)                                   # live, on nobody's token
+    make_share(world, blocked=[world.users["owner"]])   # live, but not for this person
     rec = _call(world, _own_only(world), "grep")
     tools_grep.run("handler")
     assert rec.shares == set()
+
+
+def test_a_search_by_a_member_with_nothing_named_on_the_token_logs_the_share_by_id(
+        world, monkeypatch):
+    """Membership opens the share, so the owner's view of who read it must show a member
+    who never had it named on a token."""
+    from src.mcp_server.dev_profile import tools_grep
+
+    _many_candidates(monkeypatch)
+    share_id = make_share(world)                         # live, on nobody's token
+    rec = _call(world, _own_only(world), "grep")
+    tools_grep.run(SHARED_MARKER)
+    assert rec.shares == {share_id} and SHARED not in repr(rec.repos)
 
 
 # ─── a share is logged when a call reads it, not when a call could ────

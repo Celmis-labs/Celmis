@@ -1,18 +1,25 @@
-"""A repository another workspace shares is readable by exactly the people holding it.
+"""A repository another workspace shares is readable by exactly the members of the receiver.
 
 Workspace B (the owner) shares ``SHARED`` with workspace A (the receiver). The
 rows below (T1 to T18 of the sharing design) put a credential, or a state of the
 share, through the real identity resolver and the real dev tools, in both
 deployment modes, and assert two things each time:
 
-  * the readable set is exact: ``SHARED`` is in it for a holder and only for one;
+  * the readable set is exact: ``SHARED`` is in it for a member of A with a
+    read-only token and for nobody else;
   * for everybody else, ``SHARED`` answers like a repository that does not exist,
     and no listing names it.
 
-A share is the owner's consent, not a grant: it works only when the superadmin
-has put its id on a read-only developer token, and then only while every condition
-still holds on the call (the 30 s token cache holds the list of ids and nothing
-else). Anything missing, odd or unreadable is "no access".
+A share is the owner's consent to the receiving workspace, not a grant of more
+than reading: membership opens it, through any read-only token of the person (a
+``self`` sign-in of any profile, a ``pat`` or an ``oauth_grant`` of the ``dev``
+profile), and only while every condition still holds on the call (the 30 s token
+cache holds the list of ids and nothing else). A token that can write, a ``pat`` or
+``oauth_grant`` of another profile, a person the owner switched off, somebody who is
+not a member of A, a share that ended, and B's repositories that nobody shared get
+no access. The ids the superadmin names on a token (and the ceiling on people,
+which only limits how many may be named) do not decide what is read. Anything
+missing, odd or unreadable is "no access".
 """
 
 from __future__ import annotations
@@ -104,29 +111,90 @@ def test_a_share_on_a_token_leaves_what_its_repository_list_matches_as_it_was(wo
     assert _readable(world, _holder(world, s1, own=["github_aco-app"])) == {GRANTED, SHARED}
 
 
+#: Every read-only credential a share works on: (kind, profile). A ``self`` token (a
+#: sign-in through the browser) has no list of its own and works in any profile; a
+#: ``pat`` or an ``oauth_grant`` only in the developer one.
+READ_ONLY = [("self", "full"), ("self", "dev"), ("pat", "dev"), ("oauth_grant", "dev")]
+READ_ONLY_IDS = [f"{kind}-{profile}" for kind, profile in READ_ONLY]
+#: The ones that reach the dev tools (they need the ``read:code`` scope of that profile).
+DEV_TOOLS = [(k, p) for k, p in READ_ONLY if p == "dev"]
+DEV_TOOLS_IDS = [f"{kind}-{profile}" for kind, profile in DEV_TOOLS]
+
+
+def _bearer(world, who: str, kind: str, *, profile: str = "dev", write: bool = False,
+            own=("*",), workspace: str = WS_A) -> str:
+    """A signed token of ``who`` of the given kind. ``self`` reaches what its holder
+    reaches and carries no list, so ``own`` is for the other kinds only."""
+    if kind == "self":
+        return world.self_token(who, profile=profile, write=write, workspace=workspace)[0]
+    return world.issue(who, list(own), kind=kind, profile=profile, write=write,
+                       workspace=workspace)[0]
+
+
 # ─── T2, T3: no pattern reaches it ───────────────────────────────────
 
-
-@pytest.mark.parametrize("own", [
+GLOBS = [
     ["*"], ["github_*"], ["github_bco-*"], ["github_bco-shared"], ["bco/shared"], ["bco/*"],
     ["*shared*"], ["??????_bco-shared"], [SHARED, FOREIGN],
-], ids=lambda p: ",".join(p))
-def test_no_repository_list_reaches_a_shared_repository_without_the_share(world, own):
-    make_share(world)
+]
+
+
+def _dead_share(world, state: str) -> str:
+    """A share of ``SHARED`` that holds for nobody: ended, lapsed, or switched off for
+    ``mn`` (the person the glob tests ask as)."""
+    if state == "revoked":
+        share = make_share(world)
+        end_share(world, share)
+        return share
+    if state == "expired":
+        return make_share(world, expires_at=past(0.01))
+    return make_share(world, blocked=[world.users["mn"]])
+
+
+@pytest.mark.parametrize("state", ["revoked", "expired", "blocked"])
+@pytest.mark.parametrize("own", GLOBS, ids=lambda p: ",".join(p))
+def test_no_repository_list_reaches_a_shared_repository_whose_share_does_not_hold(
+        world, own, state):
+    _dead_share(world, state)
     bearer = world.issue("mn", own, kind="pat", profile="dev")[0]
     reached = _readable(world, bearer)
     assert SHARED not in reached and FOREIGN not in reached
 
 
-def test_a_star_token_reads_all_of_its_own_workspace_and_nothing_of_the_owners(world):
-    make_share(world)
-    assert _readable(world, world.issue("mn", ["*"], kind="pat", profile="dev")[0]) == ALL_A
-
-
-def test_the_same_share_on_another_persons_token_does_not_help_this_one(world):
+@pytest.mark.parametrize("own", GLOBS, ids=lambda p: ",".join(p))
+def test_a_repository_list_reaches_a_shared_repository_only_as_the_share_gives_it(world, own):
+    """With a live share a member reads ``SHARED``, but what reads it is the share (the
+    owner's code, by explicit rule), whatever the list matches or names; and B's
+    other repository, which nobody shared, is out of every list's reach."""
     s1 = make_share(world)
+    bearer = world.issue("mn", own, kind="pat", profile="dev")[0]
+    _caller, access = _decisions(world, bearer)
+    assert FOREIGN not in {s for s, d in access.items() if d.researchable}
+    dec = access[SHARED]
+    assert dec.researchable and dec.via_share == s1 and dec.data_workspace == WS_B
+    assert dec.open_default is False and dec.rules, "never the 'no rule, so everything' reading"
+
+
+def test_a_star_token_reads_all_of_its_own_workspace_and_of_the_owners_only_what_is_shared(world):
+    bearer = world.issue("mn", ["*"], kind="pat", profile="dev")[0]
+    assert _readable(world, bearer) == ALL_A, "nothing is shared yet"
+    s1 = make_share(world)
+    assert _readable(world, bearer) == ALL_A | {SHARED}, "a share applies on the next call"
+    end_share(world, s1)
+    assert _readable(world, bearer) == ALL_A
+
+
+def test_a_share_named_on_another_persons_token_does_not_help_a_person_it_is_switched_off_for(
+        world):
+    s1 = make_share(world, blocked=[world.users["mn"]])
     _holder(world, s1, who="mg")
     assert SHARED not in _readable(world, world.issue("mn", ["*"], kind="pat", profile="dev")[0])
+    assert SHARED in _readable(world, world.issue("mg", ["*"], kind="pat", profile="dev")[0])
+
+
+def test_a_share_named_on_nobodys_token_is_read_by_a_member_all_the_same(world):
+    make_share(world)
+    assert SHARED in _readable(world, world.issue("mn", ["*"], kind="pat", profile="dev")[0])
 
 
 # ─── T4: a token may list nothing of its own ─────────────────────────
@@ -305,18 +373,60 @@ def test_a_pattern_over_such_a_slug_reads_it_as_the_receivers_own_only_where_tha
         assert access[SHARED].via_share is None, "the pre-existing reading of the receiver's own repo"
 
 
-# ─── T11: only a developer token reads a share ───────────────────────
+# ─── T11: which tokens a share works on ──────────────────────────────
 
 
-@pytest.mark.parametrize("kind", ["cli", "oauth_grant", "self", "internal"])
-def test_a_share_written_into_any_other_kind_of_token_is_ignored(world, kind):
-    # one place for five members: membership opens nothing, only the column could
-    s1 = make_share(world, max_people=1)
-    bearer, view = world.issue("mn", [WILD], kind=kind)
+@pytest.mark.parametrize(("kind", "profile"), [
+    ("cli", "full"), ("cli", "dev"), ("internal", "full"), ("internal", "dev"),
+    ("oauth_grant", "full"),
+])
+def test_a_share_written_into_a_token_a_share_does_not_work_on_is_ignored(world, kind, profile):
+    s1 = make_share(world)
+    bearer, view = world.issue("mn", [WILD], kind=kind, profile=profile)
     baseline = _readable(world, bearer)
     tamper_token(world, view.id, shared_repos=[s1])
     assert _readable(world, bearer) == baseline
-    assert SHARED not in baseline
+    assert SHARED not in baseline, "membership opens it for the read-only kinds only"
+
+
+def test_a_self_service_token_reads_the_share_by_membership_whatever_its_column_holds(world):
+    s1 = make_share(world)
+    bearer, view = world.self_token("mn")
+    assert _readable(world, bearer) == {SHARED}
+    tamper_token(world, view.id, shared_repos=[s1])
+    assert _readable(world, bearer) == {SHARED}
+    tamper_token(world, view.id, shared_repos=["not a list"])
+    assert _readable(world, bearer) == {SHARED}
+
+
+def test_a_read_only_oauth_grant_of_the_dev_profile_reads_a_share_in_its_column(world, monkeypatch):
+    """The column of a grant used to be stored and never applied: the person signed in
+    through the browser with the permission the superadmin gave and read nothing of
+    what was named for them. Membership is switched off here to show the column alone."""
+    from src.access import shares
+
+    s1 = make_share(world)
+    bearer, view = world.issue("mn", [WILD], kind="oauth_grant", profile="dev")
+    tamper_token(world, view.id, shared_repos=[s1])
+    monkeypatch.setattr(shares, "opened_to", lambda *a, **k: [])
+    caller, access = _decisions(world, bearer)
+    assert caller.share_ids == (s1,)
+    assert {s for s, d in access.items() if d.researchable} == {WILD, SHARED}
+    assert access[SHARED].via_share == s1
+
+
+def test_an_oauth_grant_column_counts_only_where_a_pat_column_counts(world, monkeypatch):
+    from src.access import shares
+
+    monkeypatch.setattr(shares, "opened_to", lambda *a, **k: [])
+    s1 = make_share(world)
+    for profile, write in (("full", False), ("full", True)):
+        bearer, view = world.issue("mn", [WILD], kind="oauth_grant", profile=profile, write=write)
+        tamper_token(world, view.id, shared_repos=[s1])
+        assert _readable(world, bearer) == {WILD}, (profile, write)
+    bearer, view = world.issue("mn", [WILD], kind="oauth_grant", profile="dev")
+    tamper_token(world, view.id, shared_repos=[s1], allow_write=True)
+    assert _readable(world, bearer) == {WILD}
 
 
 def test_a_share_on_a_token_with_no_row_behind_it_cannot_exist(world):
@@ -333,14 +443,27 @@ def test_a_token_of_another_kind_cannot_be_issued_with_a_share(world, kind):
         holder_token(world, [s1], own=[WILD], kind=kind)
 
 
-# ─── T12: nor a full or a writing token ──────────────────────────────
+# ─── T12: nor a full-profile or a writing token ──────────────────────
 
 
-def test_a_share_written_into_a_full_profile_token_is_ignored(world):
+@pytest.mark.parametrize("kind", ["pat", "oauth_grant"])
+def test_a_token_of_the_full_profile_reads_no_share_in_its_column_or_by_membership(world, kind):
     s1 = make_share(world)
-    bearer, view = world.issue("mn", [WILD], kind="pat", profile="full")
+    bearer, view = world.issue("mn", [WILD], kind=kind, profile="full")
+    assert _readable(world, bearer) == {WILD}
     tamper_token(world, view.id, shared_repos=[s1])
     assert _readable(world, bearer) == {WILD}
+
+
+@pytest.mark.parametrize("kind", ["self", "pat", "oauth_grant"])
+def test_a_token_that_can_write_reads_no_share_in_its_column_or_by_membership(world, kind):
+    s1 = make_share(world)
+    bearer, view = world.issue("mn", ["*"] if kind == "self" else [WILD], kind=kind,
+                               profile="full", write=True)
+    baseline = _readable(world, bearer)
+    assert SHARED not in baseline
+    tamper_token(world, view.id, shared_repos=[s1])
+    assert _readable(world, bearer) == baseline
 
 
 def test_a_share_written_into_a_token_that_can_write_is_ignored(world):
@@ -348,7 +471,7 @@ def test_a_share_written_into_a_token_that_can_write_is_ignored(world):
     bearer, view = holder_token(world, [s1], own=[WILD])
     assert _readable(world, bearer) == {WILD, SHARED}
     tamper_token(world, view.id, allow_write=True)
-    assert _readable(world, bearer) == {WILD}
+    assert _readable(world, bearer) == {WILD}, "it read the share; once it can write it does not"
 
 
 def test_a_developer_token_cannot_be_issued_with_writing_and_a_share(world):
@@ -378,22 +501,96 @@ def test_a_developer_token_with_a_share_is_refused_by_the_full_servers_tools(wor
             call()
 
 
-# ─── T14: the receiver's own people do not get it by being important ──
+# ─── T14: membership opens it, role and rank do not ──────────────────
 
 
-@pytest.mark.parametrize("who", ["su", "owner", "admin", "mg", "mr", "mn"])
-def test_nobody_in_the_receiver_reads_it_by_role_or_by_a_self_service_token(world, who):
-    # Four places for the five members of A: membership does not open it (see
-    # test_a_browser_sign_in_reads_the_shares_its_holder_already_reads.py for
-    # when it does), and being an owner, an admin or a superadmin never does.
-    make_share(world, max_people=4)
-    assert SHARED not in _readable(world, world.self_token(who)[0])
+@pytest.mark.parametrize(("kind", "profile"), READ_ONLY, ids=READ_ONLY_IDS)
+@pytest.mark.parametrize("who", ["owner", "admin", "mg", "mr", "mn"])
+@pytest.mark.parametrize("max_people", [1, 5])
+def test_every_member_of_the_receiver_reads_it_by_role_with_each_read_only_token(
+        world, who, kind, profile, max_people):
+    """Nothing is named on any token, and the share has ONE place for five members:
+    membership alone opens it, owner and plain member alike."""
+    make_share(world, max_people=max_people)
+    assert SHARED in _readable(world, _bearer(world, who, kind, profile=profile))
 
 
-@pytest.mark.parametrize("who", ["su", "owner", "admin"])
-def test_an_administrators_developer_token_without_the_share_does_not_reach_it(world, who):
+@pytest.mark.parametrize(("kind", "profile"), READ_ONLY, ids=READ_ONLY_IDS)
+def test_a_global_administrator_who_is_not_a_member_of_the_receiver_does_not_read_it(
+        world, kind, profile):
+    make_share(world, max_people=25)
+    reached = _readable(world, _bearer(world, "su", kind, profile=profile))
+    assert SHARED not in reached and FOREIGN not in reached
+
+
+@pytest.mark.parametrize(("kind", "profile"), READ_ONLY, ids=READ_ONLY_IDS)
+def test_a_person_of_the_owner_who_is_not_a_member_of_the_receiver_reads_nothing_through_it(
+        world, kind, profile):
     make_share(world)
-    assert _readable(world, world.issue(who, ["*"], kind="pat", profile="dev")[0]) == ALL_A
+    caller, access = _decisions(world, _bearer(world, "outsider", kind, profile=profile))
+    assert caller.refused
+    assert not any(d.researchable for d in access.values())
+
+
+@pytest.mark.parametrize(("kind", "profile"), READ_ONLY, ids=READ_ONLY_IDS)
+def test_a_member_the_owner_switched_off_reads_nothing_of_it_and_the_others_still_do(
+        world, kind, profile):
+    make_share(world, blocked=[world.users["mr"]])
+    assert SHARED not in _readable(world, _bearer(world, "mr", kind, profile=profile))
+    assert SHARED in _readable(world, _bearer(world, "mn", kind, profile=profile))
+
+
+@pytest.mark.parametrize("kind", ["pat", "oauth_grant"])
+def test_a_member_the_owner_switched_off_reads_nothing_though_the_share_is_named_on_their_token(
+        world, kind, monkeypatch):
+    from src.access import shares
+
+    s1 = make_share(world, blocked=[world.users["mn"]])
+    bearer, view = world.issue("mn", [WILD], kind=kind, profile="dev")
+    tamper_token(world, view.id, shared_repos=[s1])
+    assert _readable(world, bearer) == {WILD}
+    monkeypatch.setattr(shares, "opened_to", lambda *a, **k: [])
+    assert _readable(world, bearer) == {WILD}
+
+
+@pytest.mark.parametrize("kind", ["self", "pat", "oauth_grant"])
+def test_a_token_that_can_write_or_of_another_profile_gets_no_share_by_membership(world, kind):
+    make_share(world)
+    for who in ("owner", "mn"):
+        assert SHARED not in _readable(world, _bearer(world, who, kind, profile="full",
+                                                      write=True)), who
+    if kind != "self":
+        assert SHARED not in _readable(world, _bearer(world, "mn", kind, profile="full")), (
+            "read-only but not the developer profile: no share at all")
+    else:
+        assert SHARED in _readable(world, _bearer(world, "mn", kind, profile="full")), (
+            "a sign-in through the browser reads it in any profile, while it cannot write")
+
+
+@pytest.mark.parametrize(("kind", "profile"), READ_ONLY, ids=READ_ONLY_IDS)
+def test_the_owners_repository_nobody_shared_is_out_of_reach_of_every_member_token(
+        world, kind, profile):
+    make_share(world)
+    for who in ("owner", "admin", "mn"):
+        assert FOREIGN not in _readable(world, _bearer(world, who, kind, profile=profile)), who
+
+
+@pytest.mark.parametrize(("kind", "profile"), READ_ONLY, ids=READ_ONLY_IDS)
+def test_a_share_that_ended_is_read_by_no_member_with_any_token(world, kind, profile):
+    s1 = make_share(world)
+    expired = make_share(world, slug=FOREIGN, expires_at=past(0.01))
+    bearers = {who: _bearer(world, who, kind, profile=profile) for who in ("owner", "mn")}
+    assert all(SHARED in _readable(world, b) for b in bearers.values())
+    end_share(world, s1)
+    for who, bearer in bearers.items():
+        assert not ({SHARED, FOREIGN} & _readable(world, bearer)), (who, expired)
+
+
+def test_membership_opens_it_on_the_next_call_for_a_token_made_before_the_share_existed(world):
+    bearers = {who: _bearer(world, who, "pat") for who in ("owner", "mn")}
+    assert all(SHARED not in _readable(world, b) for b in bearers.values())
+    make_share(world, max_people=1)
+    assert all(SHARED in _readable(world, b) for b in bearers.values())
 
 
 @pytest.mark.parametrize("who", ["su", "owner", "admin", "mg", "mn"])
@@ -409,15 +606,31 @@ def test_a_session_principal_has_no_decision_for_it_by_role(world, who):
 # ─── T15: leaving the workspace ends it, and coming back does not revive it ──
 
 
-def test_a_person_who_left_the_receiving_workspace_reads_nothing_through_it(world):
+def _leave(world, who: str = "mn") -> None:
     from src.db.models import WorkspaceMember
 
+    with world.session() as s:
+        s.delete(s.get(WorkspaceMember, (WS_A, world.users[who])))
+        s.commit()
+
+
+def test_a_person_who_left_the_receiving_workspace_reads_nothing_through_it(world):
     s1 = make_share(world)
     bearer = _holder(world, s1, own=[WILD])
     assert _readable(world, bearer) == {WILD, SHARED}
-    with world.session() as s:
-        s.delete(s.get(WorkspaceMember, (WS_A, world.users["mn"])))
-        s.commit()
+    _leave(world)
+    caller, access = _decisions(world, bearer)
+    assert caller.refused
+    assert not any(d.researchable for d in access.values())
+
+
+@pytest.mark.parametrize(("kind", "profile"), READ_ONLY, ids=READ_ONLY_IDS)
+def test_a_person_who_left_the_receiving_workspace_is_not_let_in_by_the_share_with_any_token(
+        world, kind, profile):
+    make_share(world)
+    bearer = _bearer(world, "mn", kind, profile=profile, own=[WILD])
+    assert SHARED in _readable(world, bearer)
+    _leave(world)
     caller, access = _decisions(world, bearer)
     assert caller.refused
     assert not any(d.researchable for d in access.values())
@@ -439,6 +652,8 @@ def test_a_person_who_left_and_came_back_has_the_old_token_dead_and_the_share_wi
         s.add(WorkspaceMember(workspace_id=WS_A, user_id=world.users["mn"], role="member"))
         s.commit()
     assert _readable(world, bearer) == set()
+    # membership is what opens it: a token made after the return reads it again
+    assert SHARED in _readable(world, _bearer(world, "mn", "pat"))
 
 
 # ─── T16: places ─────────────────────────────────────────────────────
@@ -483,6 +698,44 @@ def test_only_a_token_the_share_can_work_on_takes_a_place(world):
         token_store.revoke(s, revoked.id, world.users["su"])
     tamper_token(world, writing.id, allow_write=True)
     tamper_token(world, other_kind.id, kind="cli")
+    with world.session() as s:
+        assert shares.holders(s, s1) == {}
+        assert shares.has_room(s, s1, world.users["mn"])
+
+
+def test_an_oauth_grant_of_the_dev_profile_that_names_the_share_takes_a_place_like_a_pat(world):
+    from src.access import shares
+
+    s1 = make_share(world, max_people=2)
+    holder_token(world, [s1], who="mn")
+    _b, grant = world.issue("mg", [WILD], kind="oauth_grant", profile="dev")
+    tamper_token(world, grant.id, shared_repos=[s1])
+    with world.session() as s:
+        assert set(shares.holders(s, s1)) == {world.users["mn"], world.users["mg"]}
+        assert not shares.has_room(s, s1, world.users["mr"])
+    tamper_token(world, grant.id, profile="full")           # a grant a share cannot work on
+    with world.session() as s:
+        assert set(shares.holders(s, s1)) == {world.users["mn"]}
+
+
+def test_the_ceiling_on_people_limits_how_many_are_named_and_not_how_many_read(world):
+    from src.access import shares
+
+    s1 = make_share(world, max_people=1)
+    _holder(world, s1, who="mn")
+    with world.session() as s:
+        assert shares.has_room(s, s1, world.users["mn"])
+        assert not shares.has_room(s, s1, world.users["mg"]), "no second person can be named"
+    for who in ("owner", "admin", "mg", "mr", "mn"):
+        assert SHARED in _readable(world, _bearer(world, who, "pat")), who
+
+
+def test_reading_by_membership_takes_no_place(world):
+    from src.access import shares
+
+    s1 = make_share(world, max_people=1)
+    for who in ("owner", "admin", "mg", "mr", "mn"):
+        assert SHARED in _readable(world, _bearer(world, who, "self", profile="dev")), who
     with world.session() as s:
         assert shares.holders(s, s1) == {}
         assert shares.has_room(s, s1, world.users["mn"])
@@ -552,22 +805,47 @@ def test_no_share_is_attachable_and_nothing_is_the_empty_list(world):
             s, [], workspace_id=WS_A, user_id=world.users["mn"]) == []
 
 
-def test_changing_the_shares_of_a_token_replaces_the_list_and_takes_effect_at_once(world):
+def test_changing_the_shares_of_a_token_replaces_the_list_and_the_places_follow_at_once(world):
+    from src.access import shares
+    from src.mcp_server import token_store
+
+    s1 = make_share(world)
+    s2 = make_share(world, slug=FOREIGN)
+    _bearer, view = holder_token(world, [s1], own=[WILD])
+
+    def named() -> dict[str, set[str]]:
+        with world.session() as s:
+            return {sid: set(shares.holders(s, sid)) for sid in (s1, s2)}
+
+    mn = world.users["mn"]
+    assert named() == {s1: {mn}, s2: set()}
+    with world.session() as s:
+        token_store.update_row(s, view.id, shares=[s2])
+    assert named() == {s1: set(), s2: {mn}}                # the list is replaced, not added to
+    with world.session() as s:
+        token_store.update_row(s, view.id, shares=[s1])
+    assert named() == {s1: {mn}, s2: set()}
+    with world.session() as s:
+        token_store.update_row(s, view.id, shares=[])
+    assert named() == {s1: set(), s2: set()}
+
+
+def test_what_a_token_names_changes_its_places_and_not_what_its_holder_reads(world):
+    """Membership opens every live share to the workspace, so naming one on a token (or
+    taking it off) is only the superadmin's bookkeeping of who holds a place."""
     from src.mcp_server import token_store
 
     s1 = make_share(world)
     s2 = make_share(world, slug=FOREIGN)
     bearer, view = holder_token(world, [s1], own=[WILD])
+    both = {WILD, SHARED, FOREIGN}
+    assert _readable(world, bearer) == both
+    for names in ([s2], [], [s1]):
+        with world.session() as s:
+            token_store.update_row(s, view.id, shares=names, patterns=[WILD])
+        assert _readable(world, bearer) == both, names
+    end_share(world, s2)                                    # ...and an ended share is over for all
     assert _readable(world, bearer) == {WILD, SHARED}
-    with world.session() as s:
-        token_store.update_row(s, view.id, shares=[s2])
-    assert _readable(world, bearer) == {WILD, FOREIGN}     # the list is replaced, not added to
-    with world.session() as s:
-        token_store.update_row(s, view.id, shares=[s1])
-    assert _readable(world, bearer) == {WILD, SHARED}
-    with world.session() as s:
-        token_store.update_row(s, view.id, shares=[])
-    assert _readable(world, bearer) == {WILD}
 
 
 def test_a_token_cannot_be_left_with_nothing_to_read(world):
@@ -603,6 +881,15 @@ def test_a_token_whose_list_is_empty_in_the_database_reads_nothing_at_all(world)
     assert _readable(world, bearer) == set()
 
 
+def test_a_token_whose_list_is_empty_in_the_database_has_nothing_of_its_own_beside_a_share(world):
+    """Only what the share gives is read (and that is the member's own right): the empty
+    list does not turn into "everything" when a share is live."""
+    make_share(world)
+    bearer, view = world.issue("mn", [WILD], kind="pat", profile="dev")
+    tamper_token(world, view.id, repo_patterns=[])
+    assert _readable(world, bearer) <= {SHARED}
+
+
 def test_a_holder_whose_share_ended_is_left_with_nothing_rather_than_with_everything(world):
     s1 = make_share(world)
     bearer = _holder(world, s1)
@@ -610,15 +897,23 @@ def test_a_holder_whose_share_ended_is_left_with_nothing_rather_than_with_everyt
     assert _readable(world, bearer) == set()
 
 
-def test_a_share_listed_on_a_token_with_a_corrupt_column_is_not_a_share(world):
+def test_a_corrupt_column_names_no_share_and_takes_nothing_away_from_a_member(world):
     s1 = make_share(world)
     bearer, view = holder_token(world, [s1], own=[WILD])
     for junk in ("not a list", [42, None, "x"], {"id": s1}, [[s1]]):
         tamper_token(world, view.id, shared_repos=junk)
+        assert _readable(world, bearer) == {WILD, SHARED}, junk
+
+
+def test_a_corrupt_column_opens_nothing_for_a_person_the_owner_switched_off(world):
+    s1 = make_share(world, blocked=[world.users["mn"]])
+    bearer, view = holder_token(world, [s1], own=[WILD], who="mn")
+    for junk in ([s1], "not a list", [42, None, "x"], {"id": s1}, [[s1]]):
+        tamper_token(world, view.id, shared_repos=junk)
         assert _readable(world, bearer) == {WILD}, junk
 
 
-# ─── the dev tools: only the holder gets an answer ───────────────────
+# ─── the dev tools: only a member with a read-only token gets an answer ───
 
 
 def _answers(slug: str) -> dict[str, str]:
@@ -657,6 +952,19 @@ def test_the_holder_gets_an_answer_from_every_dev_tool(world):
     assert SHARED_MARKER in _answers(SHARED)["read"]
 
 
+@pytest.mark.parametrize(("kind", "profile"), DEV_TOOLS, ids=DEV_TOOLS_IDS)
+def test_a_member_with_nothing_named_on_the_token_gets_an_answer_from_every_dev_tool(
+        world, kind, profile):
+    from src.mcp_server.dev_profile.access import NOT_ACCESSIBLE
+
+    make_share(world, max_people=1)
+    world.as_(_bearer(world, "mn", kind, profile=profile, own=[WILD]))
+    for tool, text in _answers(SHARED).items():
+        assert NOT_ACCESSIBLE not in text, tool
+        assert SHARED in text, tool
+    assert SHARED_MARKER in _answers(SHARED)["read"]
+
+
 def test_the_holders_repository_list_names_it_beside_their_own(world):
     from src.mcp_server.dev_profile import tools_repos
 
@@ -667,45 +975,68 @@ def test_the_holders_repository_list_names_it_beside_their_own(world):
     assert GRANTED not in listed and FOREIGN not in listed
 
 
-def _non_holders(world) -> dict[str, str]:
-    """Credentials that must not read SHARED even though a live share exists. Its
-    ceiling (three) is below the four members it does not switch off, so no
-    self-service token reads it by membership."""
-    live = make_share(world, blocked=[world.users["mr"]], max_people=3)
+@pytest.mark.parametrize(("kind", "profile"), DEV_TOOLS, ids=DEV_TOOLS_IDS)
+def test_a_members_repository_list_names_the_share_and_not_the_owners_other_repository(
+        world, kind, profile):
+    from src.mcp_server.dev_profile import tools_repos
+
+    make_share(world)
+    world.as_(_bearer(world, "mn", kind, profile=profile, own=[WILD]))
+    listed = tools_repos.run()
+    assert SHARED in listed and FOREIGN not in listed
+
+
+def _non_readers(world) -> dict[str, str]:
+    """Developer credentials that must not read SHARED even though a live share to their
+    workspace exists: somebody who is not a member of the receiver, and people the owner
+    switched it off for. (A token that can write or has another profile has no developer
+    tools at all; the readable-set tests above cover those.)"""
+    live = make_share(world, blocked=[world.users["mr"]])
     out = {
-        "pat-star": world.issue("mn", ["*"], kind="pat", profile="dev")[0],
-        "pat-glob-reaching-into-b": world.issue("mg", ["github_*"], kind="pat",
+        "pat-star-of-a-global-administrator": world.issue("su", ["*"], kind="pat",
+                                                          profile="dev")[0],
+        "self-of-a-global-administrator": world.self_token("su", profile="dev")[0],
+        "oauth-grant-of-a-global-administrator": world.issue("su", ["*"], kind="oauth_grant",
+                                                             profile="dev")[0],
+        "pat-names-the-slug": world.issue("su", [SHARED], kind="pat", profile="dev")[0],
+        "pat-switched-off": world.issue("mr", ["*"], kind="pat", profile="dev")[0],
+        "self-switched-off": world.self_token("mr", profile="dev")[0],
+        "oauth-grant-switched-off": world.issue("mr", ["*"], kind="oauth_grant",
                                                 profile="dev")[0],
-        "pat-names-the-slug": world.issue("owner", [SHARED], kind="pat", profile="dev")[0],
-        "self-su": world.self_token("su", profile="dev")[0],
-        "self-owner": world.self_token("owner", profile="dev")[0],
-        "pat-admin": world.issue("admin", ["*"], kind="pat", profile="dev")[0],
-        "holder-of-another-share": holder_token(world, [make_share(world, slug=FOREIGN, max_people=1)],
-                                                own=[WILD], who="mr")[0],
         "holder-switched-off": holder_token(world, [live], who="mr")[0],
     }
     elsewhere = make_share(world, slug=SHARED, grantee="wsid-c")
     out["holder-of-a-share-for-another-workspace"] = holder_token(
-        world, [elsewhere], own=[WILD], who="admin")[0]
+        world, [elsewhere], own=[WILD], who="mr")[0]
     return out
 
 
-def test_everybody_else_gets_the_answer_for_a_repository_that_does_not_exist(world):
-    for label, bearer in _non_holders(world).items():
+def test_whoever_does_not_read_it_gets_the_answer_for_a_repository_that_does_not_exist(world):
+    for label, bearer in _non_readers(world).items():
         world.as_(bearer)
         ghost = {k: _blank(v, GHOST) for k, v in _answers(GHOST).items()}
         shared = {k: _blank(v, SHARED) for k, v in _answers(SHARED).items()}
         assert shared == ghost, label
 
 
-def test_no_listing_of_anybody_else_names_the_shared_repository(world):
+def test_no_listing_of_whoever_does_not_read_it_names_the_shared_repository(world):
     from src.mcp_server.dev_profile import tools_find, tools_repos
 
-    for label, bearer in _non_holders(world).items():
+    for label, bearer in _non_readers(world).items():
         world.as_(bearer)
         assert SHARED not in tools_repos.run(), label
         # `similar:` suggests only what the caller can read.
         assert SHARED not in tools_find.run("x", repo="github_bco-shard"), label
+
+
+def test_the_owners_other_repository_gets_the_answer_for_a_repository_that_does_not_exist(world):
+    """Only SHARED is shared: B's other repository stays a ghost for every member."""
+    make_share(world)
+    for kind, profile in DEV_TOOLS:
+        world.as_(_bearer(world, "mn", kind, profile=profile, own=[WILD]))
+        ghost = {k: _blank(v, GHOST) for k, v in _answers(GHOST).items()}
+        foreign = {k: _blank(v, FOREIGN) for k, v in _answers(FOREIGN).items()}
+        assert foreign == ghost, (kind, profile)
 
 
 def test_an_ended_share_leaves_the_holder_with_the_ghost_answer(world):

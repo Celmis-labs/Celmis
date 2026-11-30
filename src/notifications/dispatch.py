@@ -7,7 +7,7 @@ import logging
 import re
 from typing import Any
 
-import httpx
+from src.security import tenant_url
 
 logger = logging.getLogger(__name__)
 
@@ -154,6 +154,13 @@ def _send(
     extra: dict[str, Any] | None,
 ) -> None:
     kind = chan["kind"]
+    # A chat provider's webhook URL must be on that provider's own hosts — the
+    # channel is saved with the same check, this one covers rows saved before
+    # it existed. (Addresses are checked in `_post_json`, per request.)
+    tenant_url.require_host(
+        chan.get("webhook_url"), tenant_url.OFFICIAL_WEBHOOK_HOSTS.get(kind),
+        what="the channel URL",
+    )
     if kind == "slack":
         _post_slack(chan, title=title, body_md=body_md, severity=severity, link_url=link_url)
     elif kind == "discord":
@@ -168,9 +175,14 @@ def _send(
 
 
 def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str] | None = None) -> None:
-    with httpx.Client(timeout=10.0) as http:
-        r = http.post(url, json=payload, headers=headers or {})
-        r.raise_for_status()
+    """POST to a URL a workspace member typed in.
+
+    The URL is vetted on EVERY send (https, public addresses only, connection
+    pinned to the address that was checked, no redirects): it used to go out
+    through a bare ``httpx.Client``, so a channel could be pointed at the
+    compose network, loopback or the cloud metadata address.
+    """
+    tenant_url.post_json(url, payload, headers=headers, what="the channel URL")
 
 
 # ─── Adapters ────────────────────────────────────────────────────────

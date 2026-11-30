@@ -43,6 +43,12 @@ ACCESS_TTL_DEFAULT_SECONDS = 3600
 
 SESSION_HOURS_DEFAULT = 24
 
+#: A session ends this long after SIGN-IN, whatever else happens. Sliding
+#: renewal (below) postpones the idle timeout, never this: a password account
+#: used every day would otherwise stay signed in for ever, and a stolen
+#: credential with it. Equals the ceiling `session_lifetime()` is held to.
+SESSION_ABSOLUTE_MAX = timedelta(hours=SESSION_HOURS_DEFAULT)
+
 
 def access_ttl_seconds() -> int:
     raw = os.environ.get("CELMIS_ACCESS_TOKEN_TTL_SECONDS", "").strip()
@@ -78,12 +84,17 @@ def issue(user_id: str, *, sliding: bool = True) -> str:
 
     ``sliding=False`` marks a single-sign-on-only user: the credential ends
     ``session_lifetime()`` after sign-in whatever happens, so the identity
-    provider is asked again at least that often.
+    provider is asked again at least that often. A sliding credential (a
+    password account, the master account among them) postpones its IDLE end
+    on every use but never past ``SESSION_ABSOLUTE_MAX`` after sign-in; the
+    sign-in time is the row's ``issued_at``, written here and not left to the
+    database clock.
     """
     from src.db.models import OAuthRefreshToken
 
     raw = secrets.token_urlsafe(32)
     row_id = uuid.uuid4().hex
+    now = datetime.now(UTC)
     with Session(_engine()) as s:
         s.add(OAuthRefreshToken(
             id=row_id,
@@ -92,7 +103,8 @@ def issue(user_id: str, *, sliding: bool = True) -> str:
             user_id=user_id,
             scope="web" if sliding else "web:fixed",
             family_id=row_id,
-            expires_at=datetime.now(UTC) + session_lifetime(),
+            issued_at=now,
+            expires_at=now + min(session_lifetime(), SESSION_ABSOLUTE_MAX),
         ))
         s.commit()
     return raw
@@ -107,8 +119,11 @@ def redeem(raw: str) -> str | None:
 def redeem_with_mode(raw: str) -> tuple[str, bool] | None:
     """``(user id, sliding)`` for a live credential, or ``None``.
 
-    A sliding credential has just had its expiry pushed out; a fixed one
+    A sliding credential has just had its expiry pushed out, but never past
+    ``SESSION_ABSOLUTE_MAX`` after its ``issued_at`` (the sign-in); a fixed one
     (single-sign-on-only, see :func:`issue`) keeps the expiry it was born with.
+    A row with no ``issued_at`` (not possible through :func:`issue`) is held to
+    its own expiry and not extended.
     """
     from src.db.models import OAuthRefreshToken
 
@@ -131,7 +146,15 @@ def redeem_with_mode(raw: str) -> tuple[str, bool] | None:
             return None
         sliding = row.scope == "web"
         if sliding:
-            row.expires_at = now + session_lifetime()
+            signed_in = row.issued_at
+            if signed_in is not None and signed_in.tzinfo is None:
+                signed_in = signed_in.replace(tzinfo=UTC)
+            if signed_in is None or signed_in + SESSION_ABSOLUTE_MAX <= now:
+                # Past the absolute end: the credential is dead whatever its
+                # idle expiry says (one issued with the old 24-hour slide).
+                return None
+            renewed = min(now + session_lifetime(), signed_in + SESSION_ABSOLUTE_MAX)
+            row.expires_at = renewed
             s.commit()
         return row.user_id, sliding
 

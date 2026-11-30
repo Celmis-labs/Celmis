@@ -457,6 +457,10 @@ services:
       JIRA_MAX_DESCRIPTION_CHARS: '${JIRA_MAX_DESCRIPTION_CHARS:-12000}'
       GITLAB_HTTP_ALLOWED_HOSTS: '${GITLAB_HTTP_ALLOWED_HOSTS:-[]}'
       GITLAB_CA_BUNDLE: "${GITLAB_CA_BUNDLE:-}"
+      # Hosts a notification channel / MCP source may name although they
+      # resolve to a private address (exact names, JSON or comma list; empty
+      # = public addresses only). See .env.example.
+      CELMIS_TENANT_URL_ALLOWED_HOSTS: '${CELMIS_TENANT_URL_ALLOWED_HOSTS:-}'
       # Path overrides — у container працюємо з mount points
       WORKSPACE_DIR: /workspace/data
       # One-time DB reset switch. Set RESET_ONCE=<any token> in .env to wipe all
@@ -511,7 +515,10 @@ services:
       OIDC_ADMIN_ROLE_SYNC: "${OIDC_ADMIN_ROLE_SYNC:-}"
       # A directory that never sets email_verified: count the addresses on
       # these domains as verified, or (false) trust every address it sends.
+      # Such an address creates an account; it links an existing one only with
+      # OIDC_LINK_TRUSTED_DOMAINS=true (and only one that never signed in).
       OIDC_TRUSTED_EMAIL_DOMAINS: "${OIDC_TRUSTED_EMAIL_DOMAINS:-}"
+      OIDC_LINK_TRUSTED_DOMAINS: "${OIDC_LINK_TRUSTED_DOMAINS:-}"
       OIDC_REQUIRE_VERIFIED_EMAIL: "${OIDC_REQUIRE_VERIFIED_EMAIL:-}"
       AUTH_PASSWORD_LOGIN: "${AUTH_PASSWORD_LOGIN:-}"
       # PR-review webhook secrets. All three handlers refuse when their secret

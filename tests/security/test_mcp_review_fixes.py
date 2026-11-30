@@ -268,7 +268,7 @@ def test_runs_of_an_unlisted_repository_are_not_listed(mcp_world, adb, monkeypat
 
     runs = [_out("r-g", "aco/app"), _out("r-w", "aco/wild")]
 
-    async def _history(limit, user, ws):
+    async def _history(limit, user, workspace_id, offset=0):
         return runs
 
     monkeypatch.setattr(reviews, "history", _history)

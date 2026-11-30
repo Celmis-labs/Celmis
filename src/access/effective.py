@@ -69,10 +69,10 @@ class Principal:
     #: with their own rights, or a self-service token whose ceiling is the
     #: person's own access).
     repo_patterns: tuple[str, ...] | None = None
-    #: Ids of the shares the token carries: the column of a superadmin-issued
-    #: developer token (``mcp_tokens.shared_repos``), or, for a read-only
-    #: self-service token, the shares its holder already reads
-    #: (:func:`src.access.shares.opened_to`). A person asking in the web app
+    #: Ids of the shares the token carries: for a read-only token, the shares its
+    #: holder reads as a member of the receiving workspace
+    #: (:func:`src.access.shares.opened_to`), plus the column of a
+    #: superadmin-issued developer token (``mcp_tokens.shared_repos``). A person asking in the web app
     #: with their own rights has no such list. They are never matched against
     #: anything: :func:`effective_access_sync` asks :mod:`src.access.shares`
     #: whether each one still holds.

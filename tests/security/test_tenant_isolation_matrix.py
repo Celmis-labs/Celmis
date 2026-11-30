@@ -332,7 +332,8 @@ async def test_a_roles_cannot_reach_workspace_b(tmp_path, monkeypatch, actor, vi
 
 
 # What B has SHARED with A is for tokens only: a share is the owner's consent that
-# the superadmin can put on an MCP token, and no other surface reads it. So every
+# the members of A read through their own read-only MCP tokens (membership opens it),
+# and no other surface of these routes reads it. So every
 # probe above must still be answered as before when B shares the very repository
 # the probes go for, and the routes of sharing itself must tell A's people nothing.
 SHARE_PROBES: list[tuple[str, str, dict | None, str]] = [
@@ -464,8 +465,9 @@ REPO_PROBES = [p for p in PROBES if B_REPO in p[1] and p[3] == "deny"]
 @pytest.mark.parametrize("actor", ["su_in_a", "gadmin_in_a"])
 async def test_the_superadmin_working_in_a_finds_the_shared_repository_nowhere_on_the_rest_surface(
         tmp_path, monkeypatch, actor):
-    """The superadmin is the one who puts a share on a token, so it is the account
-    most likely to be taken for somebody who may read the repository over HTTP.
+    """The superadmin is the one who may name a share on a token, so it is the account
+    most likely to be taken for somebody who may read the repository over HTTP (and,
+    working in A without being a member of it, it is not even a reader by membership).
     A share is read by tokens and nothing else: the pages, the review features and
     the repository routes answer the superadmin working in A exactly as they answer
     about a repository A has never heard of."""

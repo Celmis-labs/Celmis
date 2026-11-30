@@ -4,7 +4,13 @@ Scenario: a Grafana (or any) alert fires → lands here → the user opens it on
 their phone and presses "Fix from here", which pre-fills an agent session
 with the alert context.
 
-Ingest URL: POST /webhook/alerts/{workspace_id}.{secret}
+Ingest URL: POST /webhook/alerts   with the header
+                 X-Celmis-Ingest-Token: {workspace_id}.{secret}
+            (or `Authorization: Bearer {workspace_id}.{secret}`)
+Back-compat: POST /webhook/alerts/{workspace_id}.{secret} still works, but a
+secret in a URL path is written to every access log and proxy log on the way,
+so the header form is the one to configure; the API process masks the path
+form in its own access log (`src.security.access_log_filter`).
 The secret half is stored Fernet-encrypted per workspace (provider
 "alert_ingest" in the credential store) and compared with constant-time
 equality. Unauthenticated by design (monitoring can't do OAuth), tenant-bound
@@ -66,8 +72,18 @@ def _load_secret(workspace_id: str) -> str | None:
     return row.secret if row else None
 
 
+#: Where the token goes when it is not in the URL.
+INGEST_HEADER = "X-Celmis-Ingest-Token"
+INGEST_HEADER_PATH = "/webhook/alerts"
+
+
 class IngestTokenOut(BaseModel):
     ingest_path: str    # POST here from Grafana — relative; UI absolutizes
+    # The same token without the secret in the URL: POST `ingest_header_path`
+    # with the header `ingest_header_name: <the part of ingest_path after
+    # /webhook/alerts/>`.
+    ingest_header_path: str = INGEST_HEADER_PATH
+    ingest_header_name: str = INGEST_HEADER
 
 
 @router.post("/api/alerts/ingest-token", response_model=IngestTokenOut)
@@ -102,12 +118,45 @@ def get_ingest_token(
 # ─── Inbound webhook ─────────────────────────────────────────────────
 
 
+def _token_from_headers(request: Request) -> str | None:
+    """The ingest token from `X-Celmis-Ingest-Token`, or a Bearer credential."""
+    value = request.headers.get(INGEST_HEADER)
+    if not value:
+        scheme, _, credential = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() == "bearer":
+            value = credential
+    return (value or "").strip() or None
+
+
+@router.post("/webhook/alerts", status_code=202)
+async def ingest_with_header(
+    request: Request,
+    background: BackgroundTasks,
+    session: AsyncSession = Depends(get_async_session),
+) -> dict:
+    """The ingest endpoint with the token in a header, not in the URL path."""
+    token = _token_from_headers(request)
+    if token is None:
+        raise HTTPException(status_code=404, detail="not found")
+    return await _ingest(token, request, background, session)
+
+
 @router.post("/webhook/alerts/{token}", status_code=202)
 async def ingest(
     token: str,
     request: Request,
     background: BackgroundTasks,
     session: AsyncSession = Depends(get_async_session),
+) -> dict:
+    """Back-compat path form. Prefer `POST /webhook/alerts` with the header."""
+    return await _ingest(token, request, background, session)
+
+
+async def _ingest(
+    token: str,
+    request: Request,
+    background: BackgroundTasks,
+    session: AsyncSession,
 ) -> dict:
     workspace_id, _, provided = token.partition(".")
     if not workspace_id or not provided:

@@ -27,7 +27,7 @@ import secrets
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from src.api.deps import current_workspace_id, get_current_user
+from src.api.deps import current_workspace_id, get_current_user, require_workspace_admin
 from src.review.webhook_install import EVENTS
 from src.review.webhook_secrets import (
     resolve_webhook_secret,
@@ -137,9 +137,13 @@ async def rotate_secret(
     provider: str,
     request: Request,
     workspace_id: str = Depends(current_workspace_id),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_workspace_admin),
 ) -> SecretOut:
     """Generate and store this workspace's secret for one provider.
+
+    Owner/admin only, like the per-repository webhook routes: a new secret
+    stops every real delivery from verifying until the provider is updated, and
+    whoever holds it can sign events the workspace will act on.
 
     Returned in full exactly once, because the caller has to paste it into the
     provider. It is not readable afterwards: the store keeps it encrypted and

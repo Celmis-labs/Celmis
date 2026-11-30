@@ -139,9 +139,11 @@ def test_without_self_service_the_page_gives_a_request_with_the_workspace_filled
     assert re.search(r't\("codebase\.connect\.step1\.request",\s*\{\s*workspace:', code)
     assert "{workspace}" in EN[P + "step1.request"]
     ask = EN[P + "step1.request"]
-    for wanted in ("developer", "read-only", "Repositories", "Shared with us"):
+    for wanted in ("developer", "read-only", "Repositories"):
         assert wanted in ask, f"the request does not ask for: {wanted}"
     assert "privately" in ask
+    # a read-only connection reads every share its workspace receives: nobody asks for one
+    assert "Shared with us" not in ask
 
 
 def test_when_the_server_cannot_say_who_issues_tokens_the_page_does_not_guess() -> None:
@@ -165,15 +167,16 @@ def test_a_superadmin_is_told_how_to_issue_one() -> None:
     assert "session?.isSuperadmin" in code
     assert 'href="/admin/mcp-tokens"' in code
     hint = EN[P + "step1.superadmin"]
-    for wanted in ("Allow write tools", "read-only", "Shared with us", "30 seconds"):
+    for wanted in ("Allow write tools", "read-only", "30 seconds"):
         assert wanted in hint, wanted
+    # shares need no ticking: a read-only token reads what other workspaces share with this one
+    assert "Shared with us" not in hint and "do not need to tick" in hint
     # the labels are the admin page's own, in every language
     for locale in LOCALES:
         mine = _messages(locale)
         assert mine["mcpTokens.allowWrite"] in mine[P + "step1.superadmin"], locale
-        assert mine["mcpTokens.shared.title"] in mine[P + "step1.superadmin"], locale
-        assert mine["mcpTokens.shared.title"] in mine[P + "step1.request"], locale
-        assert mine["mcpTokens.shared.title"] in mine[P + "trouble.shared.fix"], locale
+        # the card on the Repositories page that lists the shares, named as the person sees it
+        assert mine["repositories.sharedWithUs.title"] in mine[P + "trouble.shared.fix"], locale
 
 
 # ─── nothing puts a token in a shell ─────────────────────────────────
@@ -316,14 +319,14 @@ def test_the_remedies_say_what_to_do() -> None:
     assert "Do not press Authenticate" in fix["failed"] and cmds["configure"] in fix["failed"]
     assert "Reconnect" in fix["failed"]
     assert "developer token" in fix["forbidden"]
-    assert "Shared with us" in fix["shared"] and "30 seconds" in fix["shared"]
+    assert "Shared with this workspace" in fix["shared"] and "30 seconds" in fix["shared"]
     assert "celmis repos" in fix["notfound"]
     assert cmds["configure"] in fix["unreachable"]
     # the owner revokes an exposed token at once; the settings page is one click away
     assert "revoke it yourself" in fix["substitution"]
     assert 'id === "substitution"' in _code() and _code().count('href="/settings/mcp"') >= 3
-    # the page that says a token lists its shares comes before the administrator
-    assert "MCP settings" in fix["shared"] and fix["shared"].index("settings") < fix["shared"].index("administrator")
+    # the card that lists the shares of this workspace comes before the administrator
+    assert "Repositories" in fix["shared"] and fix["shared"].index("card") < fix["shared"].index("administrator")
     assert "make a new one" in fix["forbidden"] and "ask your administrator" in fix["forbidden"]
     assert "membership" in EN[P + "trouble.forbidden.meaning"] and "membership" in fix["forbidden"]
     # what the refused token means: the server said 401, not a broken page

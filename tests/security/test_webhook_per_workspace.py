@@ -356,4 +356,6 @@ def test_the_setup_endpoint_is_authenticated_and_workspace_scoped():
     for fn in (webhooks.list_webhook_setup, webhooks.rotate_secret):
         body = _code(fn)
         assert "current_workspace_id" in body
-        assert "get_current_user" in body
+        assert "get_current_user" in body or "require_workspace_admin" in body
+    # Rotating the secret breaks every hook that uses it: a workspace admin only.
+    assert "require_workspace_admin" in _code(webhooks.rotate_secret)

@@ -822,6 +822,32 @@ class ReviewRunStore:
         return (row["workspace_id"] or "default", row["pr_provider"],
                 row["pr_repo"], int(row["pr_number"]))
 
+    def fix_target_of(self, run_id: str) -> dict | None:
+        """The row of a run as apply-fix needs it: who owns it, which
+        workspace it belongs to, and the PR coordinates the run itself
+        recorded (provider, repo, number, head sha and ref). None when the
+        row is missing.
+
+        Apply-fix writes code, so where it writes is read from here and never
+        from the request: a caller may name the run, not the repository."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT user_id, workspace_id, pr_provider, pr_repo, pr_number, "
+                "       pr_head_sha, pr_head_ref FROM review_runs WHERE id = ?",
+                (run_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "user_id": row["user_id"],
+            "workspace_id": row["workspace_id"] or "default",
+            "provider": row["pr_provider"] or "",
+            "repo": row["pr_repo"] or "",
+            "number": int(row["pr_number"]) if row["pr_number"] else 0,
+            "head_sha": row["pr_head_sha"] or "",
+            "head_ref": row["pr_head_ref"] or "",
+        }
+
     def findings_of(self, run_id: str) -> list[dict] | None:
         """The findings a run stored (the dicts `record_completed_review`
         writes), or None when the row is missing or holds none."""
@@ -912,17 +938,19 @@ class ReviewRunStore:
 
     def list_for_workspace(
         self, workspace_id: str, *, user_id: str = "", limit: int = 50,
+        offset: int = 0,
     ) -> list[ReviewRun]:
         """All runs of a workspace, plus the caller's own legacy rows that
-        predate the workspace_id column (stored as 'default')."""
+        predate the workspace_id column (stored as 'default'). Newest first;
+        `offset` skips that many of them, for paging."""
         with self._connect() as conn:
             rows = conn.execute(
                 """SELECT * FROM review_runs
                    WHERE workspace_id = ?
                       OR (workspace_id = 'default' AND user_id = ?)
                    ORDER BY started_at DESC
-                   LIMIT ?""",
-                (workspace_id, user_id, limit),
+                   LIMIT ? OFFSET ?""",
+                (workspace_id, user_id, limit, offset),
             ).fetchall()
         return [self._row_to_run(r) for r in rows]
 

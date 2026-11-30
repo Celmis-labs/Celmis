@@ -418,7 +418,10 @@ async def list_reviews(
         if not await _can_read(actor, user, wanted, {}):
             raise ActionError(f"Requires 'read' on {wanted}")
     n = _limit(limit, 10, MAX_LIST)
-    runs = await reviews_router.history(200, user, actor.workspace_id)
+    # By keyword: `limit` and `offset` are `Query(...)` defaults on the route, so
+    # a positional call here would hand `user` to `offset`.
+    runs = await reviews_router.history(
+        limit=200, offset=0, user=user, workspace_id=actor.workspace_id)
     by_name = _by_full_name(actor)
     allowed: dict[str, bool] = {}
     rows: list[dict[str, Any]] = []

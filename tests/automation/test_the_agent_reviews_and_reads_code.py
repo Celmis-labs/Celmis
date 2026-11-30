@@ -252,7 +252,7 @@ def test_list_reviews_narrows_and_hides_unreadable_repositories(world, monkeypat
 
     runs = [_out(id="r-1"), _out(id="r-2", pr_repo="acme/payments", pr_number=9),
             _out(id="r-3", status="failed")]
-    async def _history(limit, user, ws):
+    async def _history(limit, offset, user, workspace_id):
         return runs
 
     monkeypatch.setattr(reviews, "history", _history)
@@ -277,7 +277,7 @@ def test_list_reviews_narrows_and_hides_unreadable_repositories(world, monkeypat
 def test_list_reviews_is_bounded(world, monkeypatch):
     from src.api.routers import reviews
 
-    async def _history(limit, user, ws):
+    async def _history(limit, offset, user, workspace_id):
         return [_out(id=f"r-{i}") for i in range(60)]
 
     monkeypatch.setattr(reviews, "history", _history)

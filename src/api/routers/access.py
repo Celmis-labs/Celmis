@@ -26,6 +26,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.access import resolve_access
@@ -198,9 +199,19 @@ async def upsert_rule(
     existing.note = payload.note
     try:
         await session.commit()
+    except IntegrityError as exc:
+        # Two saves of the same (team, repository) at once. A fixed sentence:
+        # the driver's text carries the SQL, its parameters and the clashing key.
+        await session.rollback()
+        logger.info("access_rule_conflict ws=%s err=%s", ws_id, type(exc.orig).__name__)
+        raise HTTPException(
+            status_code=409,
+            detail="That rule was changed at the same time. Reload and try again.",
+        ) from exc
     except Exception as exc:  # noqa: BLE001
         await session.rollback()
-        raise HTTPException(status_code=400, detail=f"upsert failed: {exc}") from exc
+        logger.warning("access_rule_failed ws=%s err=%s", ws_id, type(exc).__name__)
+        raise HTTPException(status_code=400, detail="Could not save the rule.") from exc
     await session.refresh(existing)
     logger.info(
         "access_rule_upsert repo=%s team=%s vis=%s deny=%d by=%s",

@@ -25,6 +25,9 @@ default rather than a rule somebody has to remember. The Jobs page prints a
 line saying those rows exist and are hidden; a queue that quietly drops rows
 is worse than one that admits it.
 
+Members see the rows but not what is inside them: `last_error` and `payload`
+are returned only to owners/admins of the workspace (and global admins).
+
 Writes are narrower than reads, per the app's permission model: reading your
 workspace's own figures is any member, changing its things is owner/admin of
 that workspace. Retry/cancel/delete therefore need `require_workspace_admin`
@@ -47,6 +50,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.api.deps import (
     current_workspace_id,
     get_current_user,
+    is_workspace_admin,
     require_admin,
     require_workspace_admin,
 )
@@ -99,10 +103,13 @@ def list_jobs(
     user: User = Depends(get_current_user),
     workspace_id: str = Depends(current_workspace_id),
 ) -> list[dict[str, Any]]:
-    return _serialize_all(jq.list_jobs(
+    rows = _serialize_all(jq.list_jobs(
         status=status, kind=kind, limit=limit,
         workspace_id=_read_scope(user, workspace_id),
     ))
+    if is_workspace_admin(user, workspace_id):
+        return rows
+    return [_member_view(r) for r in rows]
 
 
 @router.get("/stats")
@@ -138,7 +145,7 @@ def retry(
     ok = jq.retry_dead(job_id)
     if not ok:
         raise HTTPException(status_code=409, detail="job is not in a retryable state")
-    logger.info("job_retry id=%s by=%s", job_id, user.email)
+    logger.info("job_retry id=%s by=%s", job_id, user.id)
     return {"ok": True}
 
 
@@ -157,12 +164,12 @@ def cancel(
     if job.get("status") == jq.STATUS_DEFERRED:
         if not _cancel_deferred(job_id):
             raise HTTPException(status_code=409, detail="job is not running")
-        logger.info("job_cancelled id=%s by=%s", job_id, user.email)
+        logger.info("job_cancelled id=%s by=%s", job_id, user.id)
         return {"ok": True}
     ok = jq.request_cancel(job_id)
     if not ok:
         raise HTTPException(status_code=409, detail="job is not running")
-    logger.info("job_cancel_requested id=%s by=%s", job_id, user.email)
+    logger.info("job_cancel_requested id=%s by=%s", job_id, user.id)
     return {"ok": True}
 
 
@@ -178,7 +185,7 @@ def delete_job(
         # placeholder promising a re-run: close both first.
         _cancel_deferred(job_id)
     jq.delete_job(job_id)
-    logger.info("job_deleted id=%s by=%s", job_id, user.email)
+    logger.info("job_deleted id=%s by=%s", job_id, user.id)
 
 
 def _cancel_deferred(job_id: str) -> bool:
@@ -192,6 +199,22 @@ def _cancel_deferred(job_id: str) -> bool:
 
         close_cancelled(row)
     return True
+
+
+def _member_view(row: dict[str, Any]) -> dict[str, Any]:
+    """A job row without its error text and payload.
+
+    Members may see that a job exists, what kind it is and how it is going
+    (so "is my repository still indexing?" stays answerable). The error line
+    can name internal paths, a repository slug or a URL, and the payload holds
+    repository names, branches and PR identifiers; both are for the
+    workspace's owners and admins. The keys stay in the answer (empty) so the
+    Jobs page, which reads both, keeps rendering.
+    """
+    out = dict(row)
+    out["last_error"] = None
+    out["payload"] = {}
+    return out
 
 
 def _serialize_all(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:

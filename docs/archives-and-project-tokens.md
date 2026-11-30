@@ -81,13 +81,13 @@ on the project page.
 - Scope `read:project_search`; tools `search_project` and `ask_project`. Other
   tools are hidden and refused. The token never reaches another project.
 
-Connect Claude Code (note the trailing slash):
+To connect Claude Code, run this command. Keep the trailing slash.
 
 ```bash
 claude mcp add --transport http project-search <API base>/mcp/ \
   --header "Authorization: Bearer <token>"
 ```
 
-`<API base>` is where the API is served. Behind a path-prefix reverse proxy the
-prefix is part of it (for example `https://<your-host>/backend/mcp/`); the MCP
-access card shows the exact URL for your deployment.
+`<API base>` is the address where the API is served. Behind a path-prefix reverse proxy,
+the prefix is part of the address (for example `https://<your-host>/backend/mcp/`). The
+MCP access card shows the exact address for your deployment.

@@ -108,3 +108,58 @@ describe("/.well-known with nothing after it", () => {
     expect(bare.OPTIONS().status).toBe(204);
   });
 });
+
+describe("CORS on /.well-known is open on purpose, and carries no credentials", () => {
+  // `Access-Control-Allow-Origin: *` is only safe because of the properties
+  // below. If one of them has to change, the origin must stop being `*`.
+  const allowed = new Set(["GET", "HEAD", "OPTIONS"]);
+
+  async function every(): Promise<Response[]> {
+    // A fresh Response per call: a body can be read only once.
+    vi.stubGlobal("fetch", vi.fn(async () =>
+      new Response("{}", { status: 200, headers: { "content-type": "application/json" } })));
+    const ok = await GET(req("/.well-known/oauth-authorization-server"), ctx("oauth-authorization-server"));
+    const okHead = await HEAD(req("/.well-known/oauth-authorization-server"), ctx("oauth-authorization-server"));
+    const notFound = await GET(req("/.well-known/security.txt"), ctx("security.txt"));
+    const notFoundHead = await HEAD(req("/.well-known/security.txt"), ctx("security.txt"));
+    stubUpstream(new Error("connect ECONNREFUSED"));
+    const bad = await GET(req("/.well-known/oauth-authorization-server"), ctx("oauth-authorization-server"));
+    return [
+      ok, okHead, notFound, notFoundHead, bad,
+      OPTIONS(), await bare.GET(req("/.well-known")), await bare.HEAD(req("/.well-known")), bare.OPTIONS(),
+    ];
+  }
+
+  it("answers every response with * and never with a credentials header or a cookie", async () => {
+    for (const res of await every()) {
+      expect(res.headers.get("access-control-allow-origin")).toBe("*");
+      expect(res.headers.has("access-control-allow-credentials")).toBe(false);
+      expect(res.headers.has("set-cookie")).toBe(false);
+      expect(res.headers.has("vary")).toBe(false); // one answer for everyone, not per-caller
+    }
+  });
+
+  it("allows only the read-only methods", async () => {
+    for (const res of await every()) {
+      const methods = (res.headers.get("access-control-allow-methods") ?? "")
+        .split(",").map((m) => m.trim()).filter(Boolean);
+      expect(methods.length).toBeGreaterThan(0);
+      for (const m of methods) expect(allowed.has(m)).toBe(true);
+    }
+  });
+
+  it("never lets the caller's cookie or Authorization header reach the API, or the answer", async () => {
+    const fetchMock = stubUpstream(new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
+    const res = await GET(
+      req("/.well-known/oauth-authorization-server", {
+        cookie: "__Secure-authjs.session-token=abc", authorization: "Bearer abc",
+      }),
+      ctx("oauth-authorization-server"),
+    );
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const sent = Object.keys(init.headers as Record<string, string>).map((k) => k.toLowerCase());
+    expect(sent).not.toContain("cookie");
+    expect(sent).not.toContain("authorization");
+    expect(res.headers.get("access-control-allow-headers") ?? "").not.toMatch(/authorization|cookie/i);
+  });
+});

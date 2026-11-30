@@ -86,10 +86,9 @@ class McpCaller:
     #: Write tools are refused unless the grant explicitly allows them.
     allow_write: bool = False
     #: Ids of the shares (``repo_shares``) the token may read, next to its repo
-    #: list. Set for a read-only ``pat`` of the ``dev`` profile (its column, see
-    #: :attr:`src.mcp_server.token_store.TokenView.shares_apply`) and for a
-    #: read-only ``self`` token (what its holder already reads, see
-    #: :func:`_self_shares`); empty for every other caller. An id here is a claim, not a grant: each one is judged again
+    #: list. Set for every read-only token of a person: its own column when it
+    #: may carry one, plus what its holder reads as a member (:func:`_own_shares`);
+    #: empty for a token that can write. An id here is a claim, not a grant: each one is judged again
     #: on every call by :mod:`src.access.shares`.
     share_ids: tuple[str, ...] = ()
 
@@ -118,31 +117,50 @@ def _decode_subject(raw_token: str) -> tuple[str | None, list[str]]:
 
 
 def _decode_token(raw_token: str) -> tuple[str | None, list[str], dict]:
-    """Return (sub, scopes, payload) from an already-verified JWT. Signature
-    is not re-checked here — the token verifier already accepted it — but we
-    still pass the secret so a malformed token simply yields (None, [], {})."""
+    """Return (sub, scopes, payload) from a JWT the token verifier already
+    accepted, checking its signature AGAIN: with the current secret, then with the
+    previous one of a key rotation (``MCP_JWT_SECRET_PREVIOUS``, falling back to
+    ``CELMIS_JWT_SECRET_PREVIOUS``, as the verifier does). A token neither secret
+    signed yields (None, [], {}).
+
+    Until 3.1.43 a failed check fell back to reading the payload unverified. It was
+    harmless only while every token reaching this point had passed the verifier;
+    the identity of the caller must not rest on that invariant of another module.
+    The small leeway covers a token that expires between the two checks."""
+    import os
+
     try:
         import jwt
 
         from src.mcp_server.auth import JwtConfig
 
         cfg = JwtConfig.from_env()
-        payload = jwt.decode(
-            raw_token,
-            cfg.secret,
-            algorithms=[cfg.algorithm],
-            audience=cfg.audience,
-            issuer=cfg.issuer,
-            options={"verify_signature": True},
-        )
-    except Exception:  # noqa: BLE001 — includes previous-secret window tokens
-        # Best-effort fallback: decode without verification to read `sub`.
+    except Exception:  # noqa: BLE001 — no configuration, no identity
+        return None, [], {}
+    secrets = [cfg.secret]
+    previous = (os.environ.get("MCP_JWT_SECRET_PREVIOUS", "").strip()
+                or os.environ.get("CELMIS_JWT_SECRET_PREVIOUS", "").strip())
+    if previous and previous != cfg.secret:
+        secrets.append(previous)
+    payload = None
+    for secret in secrets:
         try:
-            import jwt
-
-            payload = jwt.decode(raw_token, options={"verify_signature": False})
-        except Exception:  # noqa: BLE001
+            payload = jwt.decode(
+                raw_token,
+                secret,
+                algorithms=[cfg.algorithm],
+                audience=cfg.audience,
+                issuer=cfg.issuer,
+                leeway=30,
+                options={"verify_signature": True},
+            )
+            break
+        except jwt.InvalidSignatureError:
+            continue
+        except Exception:  # noqa: BLE001 — malformed, wrong audience, expired
             return None, [], {}
+    if payload is None:
+        return None, [], {}
     if not isinstance(payload, dict):
         return None, [], {}
     sub = payload.get("sub")
@@ -368,21 +386,28 @@ def resolve_grant(payload: dict, user_id: str) -> _Grant:
         patterns=view.patterns if view.authoritative else None,
         allow_write=view.allow_write,
         workspace_id=view.workspace_id,
-        # The column counts for a read-only developer `pat` and for nothing else,
-        # whatever is written in it. A read-only self-service token (a sign-in
-        # through the browser) carries the shares its holder already reads with
-        # their own rights, never its column (:func:`_self_shares`).
-        shares=view.shares if view.shares_apply else _self_shares(view),
+        # Every read-only token of the person carries the shares they read with
+        # their own rights (membership of the receiving workspace, or a share
+        # the superadmin named on their developer token): :func:`_own_shares`.
+        # The column of a superadmin-issued token adds to that, never replaces it.
+        shares=_own_shares(view),
     )
 
 
-def _self_shares(view) -> tuple[str, ...]:  # noqa: ANN001
-    """The shares a read-only ``self`` token reads: the ones on its holder's own
-    developer token in the workspace, and the ones membership opens there
-    (:func:`src.access.shares.opened_to`). Read from the database on every call,
-    like the rest of the share; anything unreadable is no share."""
-    if view.kind != "self" or view.allow_write:
-        return ()
+def _own_shares(view) -> tuple[str, ...]:  # noqa: ANN001
+    """The shares a read-only token reads: the ids on its own row when the row may
+    carry them (:attr:`TokenView.shares_apply`), plus the ones its holder reads with
+    their own rights in the workspace (:func:`src.access.shares.opened_to`). A token
+    that can write reads no share: a share is consent to READ. Read from the
+    database on every call, like the rest of the share; anything unreadable is no
+    share (the column alone, if it applies). A superadmin-issued token of another
+    profile than ``dev`` gets no share it was not given: that profile is the one
+    whose tools read another workspace's data where it lives."""
+    column = tuple(view.shares) if view.shares_apply else ()
+    if view.allow_write:
+        return column
+    if view.kind != "self" and not (view.kind in ("pat", "oauth_grant") and view.profile == "dev"):
+        return column
     try:
         from sqlalchemy.orm import Session
 
@@ -390,11 +415,12 @@ def _self_shares(view) -> tuple[str, ...]:  # noqa: ANN001
         from src.access.resolver import _sync_engine
 
         with Session(_sync_engine()) as s:
-            return tuple(shares.opened_to(s, view.user_id, view.workspace_id))
+            opened = shares.opened_to(s, view.user_id, view.workspace_id)
     except Exception as exc:  # noqa: BLE001 — refuse rather than grant
         logger.warning("mcp_self_shares_unreadable ws=%s err=%s",
                        view.workspace_id, type(exc).__name__)
-        return ()
+        return column
+    return column + tuple(i for i in opened if i not in column)
 
 
 def _project_caller(client_id: str) -> McpCaller:

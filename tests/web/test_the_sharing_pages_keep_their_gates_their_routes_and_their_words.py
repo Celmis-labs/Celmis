@@ -218,6 +218,7 @@ def test_the_sharing_client_calls_exactly_the_routes_the_routers_serve() -> None
         ("GET", "/api/sharing/shares"),
         ("GET", "/api/sharing/shares/{}"),
         ("GET", "/api/sharing/shares/{}/activity"),
+        ("GET", "/api/sharing/received"),
         ("PATCH", "/api/sharing/shares/{}"),
         ("POST", "/api/sharing/shares/{}/revoke"),
         ("POST", "/api/sharing-grants"),

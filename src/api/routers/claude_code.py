@@ -4,7 +4,7 @@
     PUT    /api/claude/connection            — save a setup-token (personal|workspace)
     POST   /api/claude/test-connection       — re-check a saved token, no re-paste
     DELETE /api/claude/connection/{scope}    — disconnect
-    GET    /api/agent-sessions               — list sessions in the active workspace
+    GET    /api/agent-sessions               — the caller's sessions (a workspace admin sees them all)
     POST   /api/agent-sessions               — create + start a session
     GET    /api/agent-sessions/{id}          — one session row
     GET    /api/agent-sessions/{id}/stream   — SSE: replay + live tail (Last-Event-ID aware)
@@ -39,7 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse
 
 from src.agent.modes import STANDARD, is_valid_mode, is_valid_model
-from src.api.deps import current_workspace_id, get_current_user
+from src.api.deps import current_workspace_id, get_current_user, is_workspace_admin
 from src.db.models import AgentSession, AgentSessionEvent
 from src.db.session import get_async_session
 from src.users import User
@@ -229,6 +229,34 @@ def _to_out(row: AgentSession) -> SessionOut:
     )
 
 
+async def _load_session(
+    session: AsyncSession, session_id: str, user: User, workspace_id: str,
+    *, admin_may: bool = False,
+) -> AgentSession:
+    """The session `session_id`, if THIS person may touch it — else a 404.
+
+    A session is one person's: it runs with their Claude connection and their
+    checkout, and its transcript carries the code of the repositories they
+    cloned. Being a member of the workspace is not a right to any of that, so
+    the owner is the rule. A session of somebody else reads exactly like one
+    that does not exist (404, never 403), so an id cannot be probed.
+
+    `admin_may` lets an owner/admin of the workspace in as well — for the
+    actions an operator needs and that act on nobody's behalf: reading the
+    sessions the list shows them, and stopping one that holds the workspace's
+    single live slot. Anything that DRIVES the agent (a message, finishing,
+    an attachment) stays with the person who owns the session.
+    """
+    row = await session.get(AgentSession, session_id)
+    if row is None or row.workspace_id != workspace_id:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if row.user_id == user.id:
+        return row
+    if admin_may and await asyncio.to_thread(is_workspace_admin, user, workspace_id):
+        return row
+    raise HTTPException(status_code=404, detail="Session not found")
+
+
 # ─── Connection ──────────────────────────────────────────────────────
 
 
@@ -384,11 +412,14 @@ async def list_sessions(
     user: User = Depends(get_current_user),
     workspace_id: str = Depends(current_workspace_id),
 ) -> list[SessionOut]:
+    # Your own sessions; an owner/admin of the workspace sees all of them (they
+    # may read and stop any — see `_load_session`). A plain member does not see
+    # a colleague's prompt, which names the code they are working on.
+    stmt = select(AgentSession).where(AgentSession.workspace_id == workspace_id)
+    if not await asyncio.to_thread(is_workspace_admin, user, workspace_id):
+        stmt = stmt.where(AgentSession.user_id == user.id)
     rows = (await session.scalars(
-        select(AgentSession)
-        .where(AgentSession.workspace_id == workspace_id)
-        .order_by(AgentSession.created_at.desc())
-        .limit(limit)
+        stmt.order_by(AgentSession.created_at.desc()).limit(limit)
     )).all()
     return [_to_out(r) for r in rows]
 
@@ -546,9 +577,7 @@ async def get_session(
     user: User = Depends(get_current_user),
     workspace_id: str = Depends(current_workspace_id),
 ) -> SessionOut:
-    row = await session.get(AgentSession, session_id)
-    if row is None or row.workspace_id != workspace_id:
-        raise HTTPException(status_code=404, detail="Session not found")
+    row = await _load_session(session, session_id, user, workspace_id, admin_may=True)
     return _to_out(row)
 
 
@@ -561,9 +590,7 @@ async def stop(
 ) -> dict:
     from src.agent.runner import stop_session
 
-    row = await session.get(AgentSession, session_id)
-    if row is None or row.workspace_id != workspace_id:
-        raise HTTPException(status_code=404, detail="Session not found")
+    await _load_session(session, session_id, user, workspace_id, admin_may=True)
     stopped = await stop_session(session_id)
     return {"ok": True, "stopping": stopped}
 
@@ -588,18 +615,16 @@ async def send_message(
     the conversation open is what makes "now also run the tests" and "no, fix
     it this way instead" possible without starting again from a cold clone.
 
-    The tenant check comes FIRST and the liveness check second, and the order
-    is the point: `is_running` is workspace-blind, so answering 409 before
-    404 would turn this route into a way of asking whether somebody else's
-    session id is alive.
+    The ownership check comes FIRST and the liveness check second, and the
+    order is the point: `is_running` is workspace-blind, so answering 409
+    before 404 would turn this route into a way of asking whether somebody
+    else's session id is alive.
     """
     from datetime import datetime
 
     from src.agent.runner import send_turn, start_session
 
-    row = await session.get(AgentSession, session_id)
-    if row is None or row.workspace_id != workspace_id:
-        raise HTTPException(status_code=404, detail="Session not found")
+    row = await _load_session(session, session_id, user, workspace_id)
 
     if send_turn(session_id, payload.text):
         logger.info("agent_turn_queued session=%s by=%s", session_id, user.email)
@@ -658,9 +683,7 @@ async def finish(
     """
     from src.agent.runner import finish_session
 
-    row = await session.get(AgentSession, session_id)
-    if row is None or row.workspace_id != workspace_id:
-        raise HTTPException(status_code=404, detail="Session not found")
+    await _load_session(session, session_id, user, workspace_id)
     if not finish_session(session_id):
         raise HTTPException(status_code=409, detail="That session is not live.")
     logger.info("agent_finish_requested session=%s by=%s", session_id, user.email)
@@ -703,6 +726,50 @@ MAX_ONEC_BYTES = 20 * 1024 * 1024
 #: endpoint is an unbounded upload target that costs disk before any session
 #: exists to own it.
 MAX_STAGED_TOTAL_BYTES = 30 * 1024 * 1024
+
+
+def _looks_like_image(blob: bytes) -> bool:
+    """The bytes open with the signature of PNG, JPEG, GIF or WebP.
+
+    Any of the four, whatever the file is called: a screenshot saved as
+    `.png` that is really WebP is still a picture, and what is refused here is
+    something that is not a picture at all.
+    """
+    return (
+        blob.startswith(b"\x89PNG\r\n\x1a\n")
+        or blob.startswith(b"\xff\xd8\xff")
+        or blob.startswith((b"GIF87a", b"GIF89a"))
+        or (blob[:4] == b"RIFF" and blob[8:12] == b"WEBP")
+    )
+
+
+def _looks_like_text(blob: bytes) -> bool:
+    """Valid UTF-8 with no NUL byte — what a log, CSV or diff is. A NUL means
+    a binary dressed in a text name; invalid UTF-8 is not something the agent
+    can Read as text either."""
+    if b"\x00" in blob:
+        return False
+    try:
+        blob.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
+def _content_refusal(suffix: str, blob: bytes) -> str | None:
+    """Why the content does not fit the name it came with, or None.
+
+    The suffix list is what decides what is accepted at all; this makes the
+    CONTENT agree with it, so a file is not "a log" only because it is called
+    one. 1C files are not checked here: the unpacker reads them and reports
+    what they hold.
+    """
+    if suffix in _IMAGE_SUFFIXES and not _looks_like_image(blob):
+        return (f"That {suffix} file is not an image the agent can open "
+                f"(PNG, JPEG, GIF or WebP).")
+    if suffix in _TEXT_SUFFIXES and not _looks_like_text(blob):
+        return f"That {suffix} file is not UTF-8 text."
+    return None
 
 
 def _ceiling(suffix: str) -> int:
@@ -748,9 +815,7 @@ async def attach(
     """
     from src.agent.runner import is_running, send_turn, session_root
 
-    row = await session.get(AgentSession, session_id)
-    if row is None or row.workspace_id != workspace_id:
-        raise HTTPException(status_code=404, detail="Session not found")
+    await _load_session(session, session_id, user, workspace_id)
     if not is_running(session_id):
         raise HTTPException(status_code=409,
                             detail="That session is no longer live.")
@@ -774,18 +839,25 @@ async def attach(
                    f"are capped at "
                    f"{ceiling // 1024 // 1024} MB.",
         )
+    refusal = _content_refusal(suffix, blob)
+    if refusal:
+        raise HTTPException(status_code=415, detail=refusal)
     root = session_root(session_id)
     if root is None:
         raise HTTPException(status_code=409, detail="Session has no workspace.")
 
     target_dir = root / "_attachments"
-    target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / name
     try:
+        target_dir.mkdir(parents=True, exist_ok=True)
         target.write_bytes(blob)
     except OSError as exc:
+        # The reason names a path on the server's disk; it goes to the log, and
+        # the person gets a sentence that is the same whatever went wrong.
+        logger.warning("agent_attachment_store_failed session=%s err=%s",
+                       session_id, exc)
         raise HTTPException(status_code=500,
-                            detail=f"could not store the attachment: {exc}") from exc
+                            detail="Could not store the attachment.") from None
 
     rel = f"_attachments/{name}"
     logger.info("agent_attachment session=%s file=%s bytes=%d by=%s",
@@ -821,9 +893,7 @@ async def stream(
     user: User = Depends(get_current_user),
     workspace_id: str = Depends(current_workspace_id),
 ):
-    row = await session.get(AgentSession, session_id)
-    if row is None or row.workspace_id != workspace_id:
-        raise HTTPException(status_code=404, detail="Session not found")
+    await _load_session(session, session_id, user, workspace_id, admin_may=True)
 
     # Cursor: explicit ?after= wins, else the browser's Last-Event-ID.
     cursor = after
@@ -963,6 +1033,10 @@ async def stage_attachment(
             detail=f"{_kind_label(suffix)} "
                    f"are capped at {ceiling // 1024 // 1024} MB.",
         )
+
+    refusal = _content_refusal(suffix, blob)
+    if refusal:
+        raise HTTPException(status_code=415, detail=refusal)
 
     target_dir = staging_root(staging_id)
     target_dir.mkdir(parents=True, exist_ok=True)

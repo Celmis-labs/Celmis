@@ -44,7 +44,10 @@ def test_the_vulnerable_releases_cannot_be_locked():
     assert "msgpack>=1.2.4" in constraints
     assert "urllib3>=2.8.0" in constraints
     assert any(d.replace(" ", "").startswith("urllib3>=2.8") for d in PYPROJECT["project"]["dependencies"])
-    assert "msgpack>=1.2.4" in DOCKERFILE   # the pip-audit venv is outside the lock
+    # The pip-audit venv is outside the lock: its floors are in its own input.
+    pip_audit_in = (ROOT / "deploy/pip-audit/requirements.in").read_text()
+    assert "msgpack>=1.2.4" in pip_audit_in
+    assert "urllib3>=2.8.0" in pip_audit_in
 
 
 def test_osv_scanner_is_built_with_a_go_that_has_the_stdlib_fixes():
@@ -56,3 +59,18 @@ def test_osv_scanner_is_built_with_a_go_that_has_the_stdlib_fixes():
 def test_npm_is_upgraded_in_the_image():
     assert re.search(r"^ARG NPM_VERSION=\d+\.\d+\.\d+", DOCKERFILE, re.M)
     assert 'npm install -g --no-fund --no-audit "npm@${NPM_VERSION}"' in DOCKERFILE
+
+
+def test_the_transitive_packages_with_open_advisories_are_locked_past_them():
+    """dnspython (via email-validator) and filelock (via huggingface-hub and
+    litellm) are never imported by the application, so nothing but a floor
+    keeps a re-lock from taking an old release. filelock 4.2.1 is the first
+    release without the lock advisories, and litellm caps filelock below 4
+    until 1.108.3, so litellm's floor moves with it."""
+    assert _locked("dnspython") >= (2, 9, 2)
+    assert _locked("filelock") >= (4, 2, 1)
+    assert _locked("litellm") >= (1, 108, 3)
+    constraints = PYPROJECT["tool"]["uv"]["constraint-dependencies"]
+    assert "dnspython>=2.9.2" in constraints
+    assert "filelock>=4.2.1" in constraints
+    assert "litellm>=1.108.3,<2" in PYPROJECT["project"]["dependencies"]

@@ -196,6 +196,16 @@ def test_the_llm_gateway_is_converted():
     assert "src/llm/gateway.py" not in scan(SRC, base=ROOT)
 
 
+def test_the_tenant_url_sites_are_converted():
+    """A notification channel's webhook and a review policy's MCP source are
+    addresses a workspace member typed in. They were listed here as permanent
+    raw clients; they now vet the address and pin the connection
+    (src.security.tenant_url) and must not drift back."""
+    for site in ("src/mcp_client/registry.py", "src/notifications/dispatch.py"):
+        assert site not in UNGUARDED_HTTP_SITES
+        assert site not in scan(SRC, base=ROOT)
+
+
 # ─── the scanner is not a grep ───────────────────────────────────────
 
 
@@ -336,10 +346,9 @@ def no_db(monkeypatch):
 
 
 def test_the_default_is_permissive(egress_mode):
-    """An upgrade must not turn this on for anyone: the registry still names
-    the tenant-destination sites (MCP sources, notification webhooks), so a
-    strict default would refuse to boot on an install that worked
-    yesterday."""
+    """An upgrade must not turn this on for anyone: strict mode refuses to
+    boot while the registry has an entry, and a default that can refuse to
+    boot an install that worked yesterday is not an upgrade."""
     assert egress_mode(None) is deployment.EgressMode.PERMISSIVE
     assert deployment.is_strict_egress() is False
 
@@ -352,16 +361,18 @@ def test_permissive_startup_is_unchanged(egress_mode, no_db):
     assert "egress_caveat" not in report
 
 
-def test_strict_refuses_at_startup_while_a_raw_client_remains(egress_mode, no_db):
+def test_strict_refuses_at_startup_while_a_raw_client_remains(egress_mode, no_db, monkeypatch):
+    # The real registry is empty now that the tenant-URL sites go through
+    # src.security.tenant_url, so the refusal is exercised on a stand-in entry.
+    monkeypatch.setattr(deployment, "UNGUARDED_HTTP_SITES", {
+        "src/mcp_client/registry.py": "stand-in for a site that still builds a raw client",
+    })
     egress_mode("strict")
-    assert UNGUARDED_HTTP_SITES, "this test is meaningless once the list empties"
     with pytest.raises(deployment.EgressModeError) as exc:
         deployment.run_startup_checks(strict_secret=False)
     message = str(exc.value)
     # The refusal has to be actionable: which files, and what the operator
-    # can do about it right now. The named file used to be a sync client;
-    # since the conversion wave it is the MCP evidence collector, whose
-    # destination is tenant data and so cannot move behind the allowlist.
+    # can do about it right now.
     assert "src/mcp_client/registry.py" in message
     assert "src.http.build_client" in message
 

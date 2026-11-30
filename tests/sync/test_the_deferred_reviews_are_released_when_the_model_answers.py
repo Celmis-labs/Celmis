@@ -416,7 +416,7 @@ def test_the_cancel_endpoint_closes_the_run_and_rewrites_the_placeholder(
     fake, cid = _github(monkeypatch, f"{MARKER}\n{STATUS_IN_PROGRESS_MARK}\n## postponed")
     runs.make("run-1")
     jid = insert(engine, payload={**_payload(), "run_id": "run-1", "post_comments": True})
-    admin = SimpleNamespace(is_admin=True, email="admin@example.com")
+    admin = SimpleNamespace(is_admin=True, email="admin@example.com", id="u1")
 
     assert jobs_router.cancel(jid, user=admin, workspace_id="ws") == {"ok": True}
 
@@ -436,7 +436,7 @@ def test_deleting_a_waiting_job_closes_its_run_first(engine, runs, monkeypatch):
 
     runs.make("run-1")
     jid = insert(engine, payload={**_payload(), "run_id": "run-1"})
-    admin = SimpleNamespace(is_admin=True, email="admin@example.com")
+    admin = SimpleNamespace(is_admin=True, email="admin@example.com", id="u1")
 
     jobs_router.delete_job(jid, user=admin, workspace_id="ws")
 

@@ -26,7 +26,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import current_workspace_id, get_current_user
+from src.api.deps import current_workspace_id, get_current_user, is_workspace_admin
 from src.db.models import AutomationRun
 from src.db.session import get_async_session
 from src.users import User
@@ -202,6 +202,26 @@ async def plan(
     return _as_run(row)
 
 
+async def _sees_the_workspace(user: User, workspace_id: str) -> bool:
+    """May this person see everybody's rows here, not only their own?
+
+    An owner/admin of the workspace (or a global admin) may: the owner is the
+    one who may press a colleague's plan (`/execute`), and an operator has to
+    be able to see what is running. A member sees what they asked themselves —
+    a sentence to this agent names the repositories and the work somebody is
+    doing, and is no business of a colleague.
+    """
+    return await asyncio.to_thread(is_workspace_admin, user, workspace_id)
+
+
+async def _may_open(row: AutomationRun, user: User, workspace_id: str) -> bool:
+    """The row is the caller's own, or the caller sees the whole workspace.
+    A row nobody owns (written before rows had an owner) is the latter's."""
+    if row.user_id and row.user_id == user.id:
+        return True
+    return await _sees_the_workspace(user, workspace_id)
+
+
 @router.get("/runs/{run_id}", response_model=RunOut)
 async def get_run(
     run_id: str,
@@ -211,7 +231,8 @@ async def get_run(
 ) -> RunOut:
     """One row, polled while it is being read."""
     row = await session.get(AutomationRun, run_id)
-    if row is None or row.workspace_id != workspace_id:
+    if (row is None or row.workspace_id != workspace_id
+            or not await _may_open(row, user, workspace_id)):
         raise HTTPException(status_code=404, detail="No such run")
     return _as_run(row)
 
@@ -233,7 +254,8 @@ async def stop_run(
     from src.sync.queue import mark_cancelled, request_cancel
 
     row = await session.get(AutomationRun, run_id)
-    if row is None or row.workspace_id != workspace_id:
+    if (row is None or row.workspace_id != workspace_id
+            or not await _may_open(row, user, workspace_id)):
         raise HTTPException(status_code=404, detail="No such run")
     if row.status != "reading":
         raise HTTPException(
@@ -385,7 +407,7 @@ class SessionOut(BaseModel):
 @router.get("/sessions", response_model=list[SessionOut])
 async def sessions(
     limit: int = 30,
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     workspace_id: str = Depends(current_workspace_id),
     session: AsyncSession = Depends(get_async_session),
 ) -> list[SessionOut]:
@@ -394,8 +416,14 @@ async def sessions(
     Rows with no session — everything asked before sessions existed, and
     anything a client posts without one — are grouped by day rather than
     hidden, so the history does not appear to begin the day this shipped.
+
+    Your own conversations; an owner/admin of the workspace sees all of them.
     """
     from sqlalchemy import func, select
+
+    scope = [AutomationRun.workspace_id == workspace_id]
+    if not await _sees_the_workspace(user, workspace_id):
+        scope.append(AutomationRun.user_id == user.id)
 
     key = func.coalesce(
         AutomationRun.session_id,
@@ -406,7 +434,7 @@ async def sessions(
                func.count().label("runs"),
                func.min(AutomationRun.created_at).label("started"),
                func.max(AutomationRun.created_at).label("last"))
-        .where(AutomationRun.workspace_id == workspace_id)
+        .where(*scope)
         .group_by(key)
         .order_by(func.max(AutomationRun.created_at).desc())
         .limit(max(1, min(limit, 100)))
@@ -416,7 +444,7 @@ async def sessions(
     for sid, runs, started, last in rows:
         title = (await session.execute(
             select(AutomationRun.message)
-            .where(AutomationRun.workspace_id == workspace_id,
+            .where(*scope,
                    func.coalesce(
                        AutomationRun.session_id,
                        func.concat("day-", func.to_char(
@@ -462,7 +490,11 @@ async def delete_session(
         AutomationRun.session_id,
         func.concat("day-", func.to_char(AutomationRun.created_at, "YYYY-MM-DD")),
     )
-    scope = (AutomationRun.workspace_id == workspace_id, key == session_id)
+    scope = [AutomationRun.workspace_id == workspace_id, key == session_id]
+    if not await _sees_the_workspace(user, workspace_id):
+        # A day-bucket holds everybody's rows of that day: a member removes
+        # their own, never a colleague's.
+        scope.append(AutomationRun.user_id == user.id)
 
     # Read first, delete second. Two reasons: after the DELETE there is
     # nothing left to say which readings were in flight, and "did this match
@@ -508,16 +540,20 @@ async def history(
     workspace_id: str = Depends(current_workspace_id),
     session: AsyncSession = Depends(get_async_session),
 ) -> list[RunOut]:
-    """What this workspace has asked for, newest first.
+    """What has been asked, newest first: your own turns, or — for an
+    owner/admin of the workspace — everybody's.
 
-    Workspace-scoped rather than per-person on purpose: a sweep queued over
-    twenty repositories is the workspace's business, and the second person to
-    open the page should see that it is already running rather than start it
-    again.
+    It used to show every member everybody's: a sweep queued over twenty
+    repositories is the workspace's business, and the second person to open
+    the page would see that it is already running. But a turn is also a
+    colleague's sentence and plan, and that is read here by anyone in the
+    workspace; the running work itself is on the Monitoring page.
     """
     from sqlalchemy import func, select
 
     query = select(AutomationRun).where(AutomationRun.workspace_id == workspace_id)
+    if not await _sees_the_workspace(user, workspace_id):
+        query = query.where(AutomationRun.user_id == user.id)
     if session_id:
         # The day-buckets the sessions list invents for pre-session rows have
         # to be selectable too, or clicking one of them opens an empty thread.

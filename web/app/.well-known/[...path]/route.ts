@@ -18,6 +18,24 @@ import { API_PREFIX, resolveWellKnown } from "@/lib/well-known";
  */
 export const dynamic = "force-dynamic";
 
+/**
+ * `Access-Control-Allow-Origin: *` is deliberate. What this handler serves is
+ * the public OAuth discovery metadata (oauth-protected-resource,
+ * oauth-authorization-server) that an MCP client of any origin has to read
+ * before it can sign in; narrowing the origin would lock out those clients and
+ * protect nothing, because every byte of it is public.
+ *
+ * What makes `*` safe here, and what must stay true if this file changes:
+ *   - no `Access-Control-Allow-Credentials`: with `*` a browser will not hand
+ *     a cross-origin page the response to a credentialed request, so a
+ *     visitor's session can never be read through this host from another site;
+ *   - the upstream request is built from fixed headers only (never the
+ *     caller's cookie or Authorization), so the body is the same for everyone;
+ *   - the methods are read-only (GET, HEAD, OPTIONS);
+ *   - nothing but `/.well-known/<known document>` is proxied (lib/well-known.ts).
+ * Do not add a private or per-user response behind this CORS block.
+ * lib/well-known-route.test.ts holds these properties.
+ */
 const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, HEAD, OPTIONS",

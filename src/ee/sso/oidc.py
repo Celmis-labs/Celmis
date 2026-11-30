@@ -28,6 +28,10 @@ the client id are set:
                        addresses count as verified (the IdP admin hands them out)
     OIDC_REQUIRE_VERIFIED_EMAIL  optional "false" — trust every address the
                        IdP sends, verified or not
+    OIDC_LINK_TRUSTED_DOMAINS  optional "true" — an address on a trusted
+                       domain may also link an account that has never been
+                       signed in to, and redeem its invites, without
+                       email_verified (see `may_attach_by_domain`)
 
 The web side reads the same values as ``AUTH_OIDC_ISSUER`` /
 ``AUTH_OIDC_CLIENT_ID``; those names are accepted here as a fallback so one
@@ -81,6 +85,7 @@ class OidcConfig:
     admin_role_sync: bool = False
     require_verified_email: bool = True
     trusted_email_domains: frozenset[str] = frozenset()
+    link_trusted_domains: bool = False
 
 
 def _env(*names: str) -> str:
@@ -113,6 +118,7 @@ def oidc_config() -> OidcConfig | None:
                           "AUTH_OIDC_TRUSTED_EMAIL_DOMAINS").split(",")
             if d.strip().lstrip("@")
         ),
+        link_trusted_domains=_env("OIDC_LINK_TRUSTED_DOMAINS").lower() in ("1", "true", "yes"),
     )
 
 
@@ -288,8 +294,26 @@ def stand_in_address(sub: str, config: OidcConfig) -> str:
     return f"sso-{local}@{host}"
 
 
+def email_is_idp_verified(email: str, claims: dict[str, Any]) -> bool:
+    """Did the IdP itself mark THIS address verified?
+
+    Only the ``email`` claim can be verified: an address taken from
+    ``preferred_username`` is a name the directory chose, whatever
+    ``email_verified`` says about the (different) ``email`` claim. This is the
+    one signal that is about the mailbox rather than about operator policy, so
+    it alone decides whether a sign-in may attach to an account that already
+    exists (see `email_is_trusted` for the weaker rule that may create one).
+    """
+    return email_is_claimed(email, claims) and email_is_verified(claims)
+
+
+def email_is_claimed(email: str, claims: dict[str, Any]) -> bool:
+    """Is ``email`` the token's ``email`` claim (not a login name or a stand-in)?"""
+    return bool(email) and email == str(claims.get("email") or "").strip()
+
+
 def email_is_trusted(email: str, claims: dict[str, Any], config: OidcConfig) -> bool:
-    """May this address create or link an account and redeem its invites?
+    """May this address CREATE an account (and replace a stand-in address)?
 
     When the IdP marked the ``email`` claim verified, yes. Otherwise only when
     the operator vouches for the IdP: ``OIDC_REQUIRE_VERIFIED_EMAIL=false``
@@ -297,13 +321,51 @@ def email_is_trusted(email: str, claims: dict[str, Any], config: OidcConfig) -> 
     addresses on domains that only the IdP's administrator hands out. A
     company directory often never sets ``email_verified`` at all; there the
     flag says nothing about who owns the mailbox.
+
+    Operator trust is enough to make a NEW account; it is not enough to take
+    over one that already exists, nor to collect the invites addressed to the
+    address. Both need `email_is_idp_verified`: an account made another way
+    (password, Google) holds workspaces, roles and stored tokens that a
+    look-alike identity in the realm must not inherit.
     """
-    if email == str(claims.get("email") or "").strip() and email_is_verified(claims):
+    if email_is_idp_verified(email, claims):
         return True
     if not config.require_verified_email:
         return True
     domain = email.rpartition("@")[2].lower()
     return bool(domain) and domain in config.trusted_email_domains
+
+
+def domain_vouches(email: str, claims: dict[str, Any], config: OidcConfig) -> bool:
+    """Does the operator's opt-in let this UNVERIFIED address attach to anything?
+
+    ``OIDC_LINK_TRUSTED_DOMAINS=true`` is for a directory that never sets
+    ``email_verified``: without it nobody could be linked to an account that
+    already exists, or have an invite redeemed at the first sign-in. It is as
+    narrow as it can be made. The address must be the token's ``email`` claim
+    (not a login name) and on ``OIDC_TRUSTED_EMAIL_DOMAINS`` itself
+    (``OIDC_REQUIRE_VERIFIED_EMAIL=false`` does not count).
+    """
+    if not config.link_trusted_domains or not email_is_claimed(email, claims):
+        return False
+    domain = email.rpartition("@")[2].lower()
+    return bool(domain) and domain in config.trusted_email_domains
+
+
+def may_attach_by_domain(email: str, claims: dict[str, Any], config: OidcConfig,
+                         account: Any) -> bool:
+    """May an address the IdP did NOT verify link ``account`` (a `User`)?
+
+    Only when `domain_vouches` and the account is one nobody has used yet:
+    never signed in, no password, no Google or SSO identity, not a global admin.
+    An account somebody has signed in to (or could, by password) is never handed
+    to a different sign-in on the strength of an address the IdP did not verify.
+    The master and platform accounts are refused earlier, by the router.
+    """
+    if not domain_vouches(email, claims, config):
+        return False
+    return (account.last_login_at is None and not account.has_password
+            and not account.has_google and not account.has_oidc and not account.is_admin)
 
 
 def token_roles(claims: dict[str, Any], client_id: str) -> set[str]:

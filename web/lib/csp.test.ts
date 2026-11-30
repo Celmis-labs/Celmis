@@ -5,11 +5,13 @@ import {
   cspHeader,
   cspMode,
   HSTS,
+  HTTPS_FORWARDED_PROTO,
   isHttps,
   makeNonce,
   originOf,
   STATIC_SECURITY_HEADERS,
 } from "./csp";
+import nextConfig from "../next.config";
 
 const directive = (csp: string, name: string) =>
   csp.split("; ").find((d) => d.startsWith(`${name} `)) ?? "";
@@ -107,5 +109,42 @@ describe("nonce and headers", () => {
     expect(isHttps("https://x/", "http")).toBe(false);
     expect(isHttps("https://x/", null)).toBe(true);
     expect(isHttps("http://x/", undefined)).toBe(false);
+  });
+});
+
+describe("next.config headers: what the proxy does not run on", () => {
+  // proxy.ts skips /api/*, /.well-known/*, /_next/static and the PWA files, so
+  // whatever those answer with comes from next.config.ts alone.
+  const rules = async () => (await nextConfig.headers?.()) ?? [];
+  // Next matches `has.value` as ^(value)$ against the header.
+  const forwardedHttps = (value: string) => new RegExp(`^${HTTPS_FORWARDED_PROTO}$`).test(value);
+
+  it("sends the fixed security headers on every path", async () => {
+    const all = (await rules()).filter((r) => r.source === "/:path*" && !r.has);
+    expect(all).toHaveLength(1);
+    const sent = Object.fromEntries(all[0].headers.map((h) => [h.key, h.value]));
+    expect(sent).toEqual(Object.fromEntries(STATIC_SECURITY_HEADERS));
+  });
+
+  it("sends the same Strict-Transport-Security as the proxy on every path, only over https", async () => {
+    const hsts = (await rules()).filter((r) => r.headers.some((h) => h.key === HSTS[0]));
+    expect(hsts).toHaveLength(1);
+    expect(hsts[0].source).toBe("/:path*"); // /api/*, /.well-known/*, /_next/static/* included
+    expect(hsts[0].headers).toEqual([{ key: HSTS[0], value: HSTS[1] }]);
+    expect(hsts[0].has).toEqual([
+      { type: "header", key: "x-forwarded-proto", value: HTTPS_FORWARDED_PROTO },
+    ]);
+  });
+
+  it("reads X-Forwarded-Proto the way isHttps does", () => {
+    for (const proto of ["https", "https, http", "https,http", "http", "http, https", "", "httpsx", "xhttps"]) {
+      expect(forwardedHttps(proto)).toBe(isHttps("http://x/", proto));
+    }
+  });
+
+  it("adds no Content-Security-Policy: those paths answer JSON, CSS and images", async () => {
+    for (const rule of await rules()) {
+      for (const h of rule.headers) expect(h.key.toLowerCase()).not.toMatch(/^content-security-policy/);
+    }
   });
 });

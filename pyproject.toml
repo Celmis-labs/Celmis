@@ -47,7 +47,9 @@ dependencies = [
     # ─── LLM router / multi-provider (Stage 11) ─────────────────────
     # LiteLLM as SDK — not proxy — for provider-agnostic completions.
     # Pinned model_prices_and_context_window.json ships with the pkg.
-    "litellm>=1.106.5,<2",
+    # 1.108.3 is the first release that lets filelock 4 in (before it litellm
+    # caps filelock below 4, and filelock <4.2.1 carries open advisories).
+    "litellm>=1.108.3,<2",
 
     # ─── Code parsing (pure tree-sitter) ─────────────────────────────
     # Held below 0.26: with 0.26.0 the Vue/TypeScript extractor segfaults the
@@ -144,8 +146,12 @@ dependencies = [
 # Floors for packages we never import ourselves but that ride in with a
 # dependency (msgpack: pip-audit's cache layer). A constraint adds nothing to
 # the install; it only forbids the vulnerable releases (msgpack <1.2.3: DoS when
-# deserialising untrusted data).
+# deserialising untrusted data; dnspython <2.9.2: DoS parsing a WKS record,
+# pulled in by email-validator; filelock <4.2.1: the ReadWriteLock and
+# SoftFileLock advisories, pulled in by huggingface-hub and litellm).
 constraint-dependencies = [
+    "dnspython>=2.9.2",
+    "filelock>=4.2.1",
     "msgpack>=1.2.4",
     "urllib3>=2.8.0",
 ]

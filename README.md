@@ -76,7 +76,7 @@ An installation without a licence admits up to five people; see [Licensing](LICE
 - **A reviewer you can talk to.** `@celmis` commands and questions in the thread, `remember` rules, learning from what the team dismisses, incremental review of each push, Jira acceptance criteria checked in the summary (2.3).
 - **Knowledge packs.** Versioned skills, API examples and checklists per workspace, readable in the app and by coding assistants through `brief` and `skills`; `celmis-pack` publishes them (3.0).
 - **Access closed by default.** A repository nobody has a rule for is invisible; MCP tokens belong to a person; every call is audited (2.3.7). Stricter secret hiding in 3.0.2.
-- **Sharing between workspaces.** For research, for a fixed time, with hidden paths and a ceiling on readers (3.1).
+- **Sharing between workspaces.** For research, for a fixed time, with hidden paths and a block list for people (3.1); every member of the receiving workspace reads it (3.1.43).
 - **A developer MCP profile and a Claude Code plugin** sized for an editor (2.3.7).
 
 Every release is in the [changelog](CHANGELOG.md).
@@ -315,11 +315,16 @@ email-bound link opened by another account is refused.
 
 **Automatic redemption — verified addresses only.** When somebody signs in
 with Google or company SSO and the identity provider marks the email as
-verified (`email_verified`) — or, for SSO, the operator vouches for it with
-`OIDC_TRUSTED_EMAIL_DOMAINS` / `OIDC_REQUIRE_VERIFIED_EMAIL=false` — the
-pending invites addressed to that email are
-redeemed at sign-in, through the same accept path (grant rule re-checked,
-audited, single use). A **password account is never redeemed by its
+verified (`email_verified`), the pending invites addressed to that email are
+redeemed at sign-in (an address only `OIDC_TRUSTED_EMAIL_DOMAINS` vouches for
+creates the account but redeems nothing; its invite link still works), through the same accept path (grant rule re-checked,
+audited, single use). A directory that never sets `email_verified` can opt in
+with `OIDC_LINK_TRUSTED_DOMAINS=true`: an address on `OIDC_TRUSTED_EMAIL_DOMAINS`
+then also links an account that has never signed in (no password, no earlier
+SSO, never a global admin) and redeems invites at that first sign-in, each time
+audited as `sso.linked_by_trusted_domain`; the risk is that anyone who can get
+the IdP to issue a trusted-domain address they do not own can take over such an
+unused account or invite. A **password account is never redeemed by its
 address**: Celmis does not verify the address typed at sign-up, so anyone can
 register somebody else's email. A password account opens the link it was
 sent, and accepts there — and so does an account that has a password **and**
@@ -433,8 +438,8 @@ Beyond the first review, the reviewer works inside the pull request:
   one of these features reads a repository only for people who may read it, by
   the same rule as MCP ([MCP access](docs/mcp-access.md)); chat replies and the
   Jira check never quote code the asker cannot open.
-- **Share a repository with another workspace.** For research, for a fixed time, to the
-  few people whose developer tokens name it, with paths hidden and questions off unless the
+- **Share a repository with another workspace.** For research, for a fixed time, to every
+  member of the receiving workspace, with paths hidden and questions off unless the
   owner allows them ([Sharing](docs/SHARING.md)).
 - **A compact MCP profile for coding assistants.** `/mcp/dev` serves eleven
   read-only tools sized for an editor, with `howto` for "how does this service
@@ -761,6 +766,12 @@ the people whose job it is assess them.
 Celmis exposes its index over MCP, so an agent can search symbols, read API
 surfaces and find consumers instead of grepping a checkout it does not have.
 
+**With a browser sign-in** (no token). In Claude Code, run
+`claude mcp add --transport http celmis <address>/mcp/`. Type `/mcp`, choose `celmis`,
+and press Authenticate. In claude.ai, open the connection instructions in the web app
+(Settings, MCP) and click **Add to Claude**. Check the name and the address, then click
+**Add**. [MCP access](docs/mcp-access.md) lists the steps for each client.
+
 **Over HTTP** (the running stack serves it at `/mcp/`):
 
 ```bash
@@ -770,9 +781,11 @@ docker compose exec api analyzer mcp issue-token \
   --user dev@example.com --workspace acme --repos 'acme/shop-*' --days 30
 ```
 
-The token never reaches a repository its person cannot read, and every call is
-audited. A repository nobody has a rule for is closed to members. How access,
-tokens and the audit work is in [MCP access](docs/mcp-access.md).
+The token never reaches a repository that its person cannot read. Every call is
+audited. A repository that nobody has a rule for is closed to members. A repository
+that another workspace shares with yours opens to every member of your workspace through
+a read-only connection ([Sharing](docs/SHARING.md)). [MCP access](docs/mcp-access.md)
+explains access, tokens and the audit.
 
 ```jsonc
 // ~/.claude.json  (or .mcp.json in a project)
@@ -1133,6 +1146,14 @@ Grouped subcommands: `analyzer repo`, `analyzer group`, `analyzer auth`,
 ---
 
 ## Troubleshooting
+
+**A channel webhook or an MCP source URL is refused.** Addresses typed in by
+workspace members must be `https` and resolve to public addresses (no compose
+service names, loopback, private ranges or the cloud metadata address), and
+Slack / Discord / Google Chat channels must use those providers' own hosts. For
+a server of your own on the LAN, the operator lists its exact host in
+`CELMIS_TENANT_URL_ALLOWED_HOSTS` (next to `GITLAB_ALLOWED_HOSTS` in
+[`.env.example`](.env.example)); link-local and metadata addresses stay refused.
 
 **A container will not start.** `docker compose logs <service>`. The API says
 at startup which optional features are unavailable and why, rather than failing

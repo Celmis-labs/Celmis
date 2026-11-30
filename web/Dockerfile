@@ -2,12 +2,31 @@
 # Next.js 16 + pnpm — production build (standalone output).
 # Stage 9 (containerization).
 
+# pnpm is pinned to one exact release, and corepack checks the download against
+# the SHA-512 below (the `dist.integrity` of the npm tarball, in hex). `latest`
+# meant a pnpm release published tomorrow, good or bad, went into the next image
+# with no change in this repository. Bump the three together:
+#   - PNPM_VERSION and PNPM_SHA512 here,
+#   - "packageManager" in package.json (CI reads its pnpm from there;
+#     tests/ci/test_the_build_tools_are_pinned.py fails when they disagree).
+# The hex: `npm view pnpm@<version> dist.integrity`, base64-decoded.
+#
+# The base image `node:24-alpine` is left on its floating tag on purpose: this
+# repository has no tool that proposes digest bumps, so a digest pin would stop
+# Node and Alpine security fixes from reaching the image until someone noticed.
+# If such a tool is added, pin by the multi-arch index digest, as the Go builder
+# in the API Dockerfile is.
+ARG PNPM_VERSION=12.23.0
+ARG PNPM_SHA512=02da94ffaf133f46074322afe552f90d40b5f71ae259aefbccdacc5085b1d617e98d65e0131f5748b9b67445978ee5055d7d59a473f1eef0d504854fefcd5975
+
 # ============================================================================
 # STAGE 1 — deps (pnpm install)
 # ============================================================================
 FROM node:24-alpine AS deps
 
-RUN corepack enable && corepack prepare pnpm@latest --activate
+ARG PNPM_VERSION
+ARG PNPM_SHA512
+RUN corepack enable && corepack prepare "pnpm@${PNPM_VERSION}+sha512.${PNPM_SHA512}" --activate
 
 WORKDIR /app
 
@@ -18,7 +37,8 @@ COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml* ./
 # and moved the same switch into pnpm-workspace.yaml. A flag that no longer
 # does anything is worse than a missing one: this broke a `--frozen-lockfile`
 # CI build 14 days after the toolchain last touched it, because `corepack
-# prepare pnpm@latest` re-resolves on every build. The whitelist now lives in
+# prepare pnpm@latest` re-resolved on every build (pnpm is pinned now, see the
+# top of this file). The whitelist now lives in
 # ./pnpm-workspace.yaml, copied in above — safe here because we control the
 # dependency tree.
 RUN pnpm install --frozen-lockfile
@@ -28,7 +48,9 @@ RUN pnpm install --frozen-lockfile
 # ============================================================================
 FROM node:24-alpine AS builder
 
-RUN corepack enable && corepack prepare pnpm@latest --activate
+ARG PNPM_VERSION
+ARG PNPM_SHA512
+RUN corepack enable && corepack prepare "pnpm@${PNPM_VERSION}+sha512.${PNPM_SHA512}" --activate
 
 WORKDIR /app
 

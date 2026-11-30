@@ -28,6 +28,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import time
+from urllib.parse import urlsplit
 
 import jwt
 import pytest
@@ -495,12 +496,46 @@ def test_a_trusted_domain_lets_an_unverified_address_create_an_account(client, u
     assert users.get_by_oidc(ISSUER, "kc-subject-1").email == "new.person@corp.example"
 
 
-def test_a_trusted_domain_links_an_unverified_address_to_its_account(client, users, monkeypatch):
+def test_a_trusted_domain_does_not_link_an_unverified_address_to_an_existing_account(
+        client, users, monkeypatch):
+    """The operator's domain list is enough to CREATE an account, not to take
+    over one made another way: a second realm user carrying the same address
+    would inherit its workspaces, admin flag and stored tokens."""
     monkeypatch.setenv("OIDC_TRUSTED_EMAIL_DOMAINS", "example.com")
     _password_user(users)
     r = client.post("/api/auth/oidc", json={"id_token": _token(email_verified=False)})
-    assert r.status_code == 200, r.text
-    assert users.get_by_email("dev@example.com").oidc_sub == "kc-subject-1"
+    assert r.status_code == 403
+    assert "administrator" in r.json()["detail"]
+    assert users.get_by_email("dev@example.com").oidc_sub is None
+    assert users.get_by_oidc(ISSUER, "kc-subject-1") is None
+
+
+def test_trusting_every_address_does_not_link_an_unverified_one_either(
+        client, users, monkeypatch):
+    monkeypatch.setenv("OIDC_REQUIRE_VERIFIED_EMAIL", "false")
+    _password_user(users)
+    for verified in (False, None):
+        r = client.post("/api/auth/oidc", json={"id_token": _token(email_verified=verified)})
+        assert r.status_code == 403
+    assert users.get_by_email("dev@example.com").oidc_sub is None
+
+
+def test_a_username_address_never_links_an_existing_account(client, users, monkeypatch):
+    """`email_verified` speaks for the `email` claim, not for an address the
+    directory used as the login name."""
+    monkeypatch.setenv("OIDC_TRUSTED_EMAIL_DOMAINS", "example.com")
+    _password_user(users)
+    r = client.post("/api/auth/oidc", json={"id_token": _token(
+        email=None, preferred_username="dev@example.com", email_verified=True)})
+    assert r.status_code == 403
+    assert users.get_by_email("dev@example.com").oidc_sub is None
+
+
+def test_a_trusted_domain_still_signs_in_the_person_it_created(client, users, monkeypatch):
+    monkeypatch.setenv("OIDC_TRUSTED_EMAIL_DOMAINS", "corp.example")
+    tok = _token(email="new.person@corp.example", email_verified=False)
+    assert client.post("/api/auth/oidc", json={"id_token": tok}).status_code == 200
+    assert client.post("/api/auth/oidc", json={"id_token": tok}).status_code == 200
 
 
 @pytest.mark.parametrize("address", ["x@sub.corp.example", "x@corp.example.evil", "x@other.example"])
@@ -654,3 +689,151 @@ def test_a_real_address_is_never_replaced(client, users):
     r = client.post("/api/auth/oidc", json={"id_token": _token(email="other@example.com")})
     assert r.status_code == 200, r.text
     assert users.get_by_oidc(ISSUER, "kc-subject-1").email == "dev@example.com"
+
+
+# ─── OIDC_LINK_TRUSTED_DOMAINS: the operator's opt-in to link an unused account ──
+# A directory that never sets email_verified would otherwise lock out a person
+# whose account exists before their first single sign-in. Off by default.
+
+def _unused_account(users, email="dev@example.com", **fields):
+    """An account nobody has signed in to: no password, no Google or SSO
+    identity, no last login (a row provisioned out of band)."""
+    from src.users import User, UserAuthMethod
+    user = User(id="pre-1", email=email, auth_method=UserAuthMethod.GOOGLE_OAUTH, **fields)
+    users.create(user)
+    return users.get_by_id(user.id)
+
+
+@pytest.fixture
+def audit(monkeypatch):
+    from src.ee.sso import router as sso_router
+    rows: list[dict] = []
+    monkeypatch.setattr(sso_router, "record_action", lambda **k: rows.append(k))
+    return rows
+
+
+def _linked_by_domain(rows):
+    return [r for r in rows if r["action"] == "sso.linked_by_trusted_domain"]
+
+
+def test_the_opt_in_is_off_unless_asked_for(monkeypatch):
+    monkeypatch.setenv("OIDC_TRUSTED_EMAIL_DOMAINS", "example.com")
+    assert oidc.oidc_config().link_trusted_domains is False
+    for value, expected in (("true", True), ("1", True), ("yes", True),
+                            ("false", False), ("", False), ("maybe", False)):
+        monkeypatch.setenv("OIDC_LINK_TRUSTED_DOMAINS", value)
+        assert oidc.oidc_config().link_trusted_domains is expected, value
+
+
+def test_without_the_opt_in_a_never_used_account_is_not_linked_by_domain(
+        client, users, monkeypatch, audit):
+    monkeypatch.setenv("OIDC_TRUSTED_EMAIL_DOMAINS", "example.com")
+    _unused_account(users)
+    r = client.post("/api/auth/oidc", json={"id_token": _token(email_verified=False)})
+    assert r.status_code == 403
+    assert users.get_by_email("dev@example.com").oidc_sub is None
+    assert not _linked_by_domain(audit)
+
+
+def test_with_the_opt_in_a_trusted_domain_links_a_never_used_account(
+        client, users, monkeypatch, audit):
+    monkeypatch.setenv("OIDC_TRUSTED_EMAIL_DOMAINS", "example.com")
+    monkeypatch.setenv("OIDC_LINK_TRUSTED_DOMAINS", "true")
+    pre = _unused_account(users)
+    r = client.post("/api/auth/oidc", json={"id_token": _token(email_verified=False)})
+    assert r.status_code == 200, r.text
+    linked = users.get_by_oidc(ISSUER, "kc-subject-1")
+    assert linked is not None and linked.id == pre.id
+    rows = _linked_by_domain(audit)
+    assert len(rows) == 1
+    assert rows[0]["actor_id"] == pre.id and rows[0]["detail"]["flow"] == "link"
+    assert rows[0]["detail"]["domain"] == "example.com"
+    # Signed in now, so the same identity signs in again by subject, unaudited.
+    assert client.post("/api/auth/oidc",
+                       json={"id_token": _token(email_verified=False)}).status_code == 200
+    assert len(_linked_by_domain(audit)) == 1
+
+
+@pytest.mark.parametrize("make", [
+    pytest.param(lambda u: _password_user(u), id="has-a-password"),
+    pytest.param(lambda u: _unused_account(u, google_sub="g-1"), id="has-google"),
+    pytest.param(lambda u: _unused_account(u, last_login_at="2026-01-01T00:00:00+00:00"),
+                 id="has-signed-in"),
+    pytest.param(lambda u: _unused_account(u, is_admin=True), id="is-a-global-admin"),
+])
+def test_with_the_opt_in_a_used_or_privileged_account_is_still_not_linked(
+        client, users, monkeypatch, audit, make):
+    monkeypatch.setenv("OIDC_TRUSTED_EMAIL_DOMAINS", "example.com")
+    monkeypatch.setenv("OIDC_LINK_TRUSTED_DOMAINS", "true")
+    account = make(users)
+    r = client.post("/api/auth/oidc", json={"id_token": _token(email_verified=False)})
+    assert r.status_code == 403
+    assert users.get_by_id(account.id).oidc_sub is None
+    assert users.get_by_oidc(ISSUER, "kc-subject-1") is None
+    assert not _linked_by_domain(audit)
+
+
+@pytest.mark.parametrize("env", [
+    pytest.param({"OIDC_TRUSTED_EMAIL_DOMAINS": "other.example"}, id="domain-not-listed"),
+    pytest.param({"OIDC_REQUIRE_VERIFIED_EMAIL": "false"}, id="trust-everything-is-not-a-list"),
+    pytest.param({}, id="no-list-at-all"),
+])
+def test_with_the_opt_in_only_a_listed_domain_links(client, users, monkeypatch, audit, env):
+    monkeypatch.setenv("OIDC_LINK_TRUSTED_DOMAINS", "true")
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    _unused_account(users)
+    r = client.post("/api/auth/oidc", json={"id_token": _token(email_verified=False)})
+    assert r.status_code == 403
+    assert users.get_by_email("dev@example.com").oidc_sub is None
+    assert not _linked_by_domain(audit)
+
+
+def test_with_the_opt_in_a_login_name_still_links_nothing(client, users, monkeypatch, audit):
+    """Only the email claim is vouched for by its domain; a name the directory
+    chose as the login is not."""
+    monkeypatch.setenv("OIDC_TRUSTED_EMAIL_DOMAINS", "example.com")
+    monkeypatch.setenv("OIDC_LINK_TRUSTED_DOMAINS", "true")
+    _unused_account(users)
+    r = client.post("/api/auth/oidc", json={"id_token": _token(
+        email=None, preferred_username="dev@example.com", email_verified=False)})
+    assert r.status_code == 403
+    assert users.get_by_email("dev@example.com").oidc_sub is None
+    assert not _linked_by_domain(audit)
+
+
+def test_with_the_opt_in_a_stand_in_never_links(client, users, monkeypatch, audit):
+    monkeypatch.setenv("OIDC_TRUSTED_EMAIL_DOMAINS", "sso.example.com")
+    monkeypatch.setenv("OIDC_LINK_TRUSTED_DOMAINS", "true")
+    stand_in = f"sso-kc-subject-1@{urlsplit(ISSUER).hostname}"
+    _unused_account(users, email=stand_in)
+    r = client.post("/api/auth/oidc", json={"id_token": _token(
+        email=None, email_verified=False)})
+    assert r.status_code == 409
+    assert not _linked_by_domain(audit)
+
+
+def test_with_the_opt_in_the_master_account_is_still_out_of_reach(
+        client, users, monkeypatch, audit):
+    monkeypatch.setenv("OIDC_TRUSTED_EMAIL_DOMAINS", "example.com")
+    monkeypatch.setenv("OIDC_LINK_TRUSTED_DOMAINS", "true")
+    monkeypatch.setenv("CELMIS_MASTER_EMAIL", "dev@example.com")
+    _unused_account(users)
+    r = client.post("/api/auth/oidc", json={"id_token": _token(email_verified=False)})
+    assert r.status_code == 403
+    assert users.get_by_email("dev@example.com").oidc_sub is None
+    assert not _linked_by_domain(audit)
+
+
+def test_a_verified_address_links_the_same_with_the_opt_in_on_or_off(
+        client, users, monkeypatch, audit):
+    """The opt-in adds a way in; it changes nothing for an address the IdP
+    verified, which needs neither the list nor the unused-account limits and
+    is not reported as linked by domain."""
+    monkeypatch.setenv("OIDC_TRUSTED_EMAIL_DOMAINS", "example.com")
+    monkeypatch.setenv("OIDC_LINK_TRUSTED_DOMAINS", "true")
+    pre = _password_user(users)
+    r = client.post("/api/auth/oidc", json={"id_token": _token(email_verified=True)})
+    assert r.status_code == 200, r.text
+    assert users.get_by_oidc(ISSUER, "kc-subject-1").id == pre.id
+    assert not _linked_by_domain(audit)

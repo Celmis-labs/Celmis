@@ -2,7 +2,7 @@
 
 This page is for the people who run a Celmis install and for the owners of a
 repository. It says what a *share* is, what the owner agrees to when making one,
-how it reaches the few people who are meant to read it, what those people can and
+how it reaches the people of the receiving workspace, what those people can and
 cannot do, what is written down about it, and how to stop it.
 
 A share is for **research**: a team of one workspace reads a repository of another
@@ -19,14 +19,14 @@ repository of its own, until a date.
   allowed to read it is the **receiver**.
 - The repository stays where it is. It stays registered in the owner's workspace, its
   graph, clone and vectors stay under the owner's workspace, and nothing is copied.
-- A share is **not a grant**. Creating one lets nobody read anything. A person reads
-  the repository only when the superadmin names the share on that person's MCP
-  developer token (see "Reaching people"), and only while the conditions below
-  still hold on each call.
+- A share is **consent to read, and nothing more**. Every member of the receiving
+  workspace reads the repository through a read-only MCP connection of their own (see
+  "Reaching people"). Nobody has to name the share on a token. The reading holds only
+  while the conditions below hold on each call.
 - It is **read-only and narrow**. No review, no write, no webhook, no web page, no
-  team rule of the receiving workspace and no REST call reaches the repository. It is
-  visible to the MCP developer tools (`/mcp/dev`) of the people the token is issued
-  for, and to nothing else.
+  team rule of the receiving workspace and no REST call reaches the repository. The
+  MCP developer tools (`/mcp/dev`) of the receiving members show it, and nothing else
+  does.
 - It is **not passed on**. Only a repository registered in the owner's own workspace
   can be shared; a repository somebody shared with you is not in your registry, so you
   cannot share it further.
@@ -47,7 +47,7 @@ settles these, and can only ever narrow them afterwards without the licence:
 | Expiry | 30 days from now | 1 day to `CELMIS_MCP_TOKEN_MAX_DAYS` (90 unless you set it) | A hard end. A token that lives longer simply stops reading the repository at the end of the share. |
 | Hidden paths (`deny_globs`) | none | up to 100 patterns of up to 200 characters | Paths the receiving workspace never sees, on top of the owner's own rules for the repository. |
 | Questions (`allow_ask`) | **off** | true or false | Whether the `ask` tool may answer from this repository. See "Questions". |
-| People (`max_people`) | 5 | 1 to 25 | How many people may hold a token that carries the share. |
+| People (`max_people`) | 5 | 1 to 25 | How many people the superadmin may name the share for on tokens. It does not limit who reads. |
 | Blocked people | none | up to 50 | People the owner has switched off without ending the share. Their tokens keep working for everything else. |
 
 There is **one running share** per owner, receiver and repository. A workspace may
@@ -118,7 +118,7 @@ Any of these, at least one per call, all or nothing:
 - `deny_globs`: the **whole** list of the share's own hidden paths, replacing the old
   one.
 - `allow_ask`: `true` to allow questions.
-- `max_people`: more (or fewer, but never fewer than the people who hold a token now).
+- `max_people`: more (or fewer, but never fewer than the people who hold a token with the share now). It limits only the people named on tokens, never who reads.
 - `unblock`: a list of people to switch back on.
 
 The change is made in place. Nobody reissues a token: the share is read on every call.
@@ -137,8 +137,8 @@ These make a share safer, so they never need a licence. The owner's admins use
 
 | Route | Does |
 |---|---|
-| `GET /api/sharing/shares` | What this workspace shares out, with the status (`active`, `expired`, `revoked`), the people holding a token, and the last use. |
-| `GET /api/sharing/shares/{id}` | One share: its hidden paths, who is blocked, who holds a token for it. |
+| `GET /api/sharing/shares` | What this workspace shares out, with the status (`active`, `expired`, `revoked`), the people who hold a token with the share, and the last use. |
+| `GET /api/sharing/shares/{id}` | One share: its hidden paths, who is blocked, who holds a token with it. |
 | `GET /api/sharing/shares/{id}/activity` | Who read it and when (below). |
 | `PATCH /api/sharing/shares/{id}` | Narrow: `add_deny` (more hidden paths), `expires_at` (an **earlier** end), `allow_ask: false`, `max_people` (fewer than now), `block` (user ids). Anything wider is `409`. |
 | `POST /api/sharing/shares/{id}/revoke` | End it, from the next call on. Ending a share that has ended is not an error and writes nothing. |
@@ -147,11 +147,48 @@ The owner also reaches all of this from **Admin, Sharing** in the web app.
 
 ## Reaching people
 
-Making a share lets nobody in the receiving workspace read it. The superadmin (or any
-global admin, if `CELMIS_MCP_TOKEN_ISSUERS=platform_admin` is set) names the share on
-the **developer token of each person** who should have it. Everybody else, the receiving
-workspace's admins and owners included, gets the answer they get for a repository that
-does not exist.
+A share opens to every member of the receiving workspace. The member reads it through any
+read-only MCP connection of their own. Nobody names the share on a token. A person who is
+not a member of the receiving workspace gets the answer for a repository that does not
+exist.
+
+These connections read a share:
+
+- A browser sign-in from claude.ai, Claude Desktop or Claude Code. This is a read-only
+  self-service token. Nothing is written on it.
+- A read-only developer token (`pat` or `oauth_grant`, `dev` profile) that the superadmin
+  issued to the person.
+
+A token that can write reads no share. A token of another profile than `dev` reads none
+either. Each token reads the shares again on every call. Blocking the person, ending the
+share or removing the person from the workspace applies on the next call.
+
+To connect, the member follows "Browser sign-in (OAuth)" in [MCP access](mcp-access.md).
+That section has the "Add to Claude" button for claude.ai. If the consent page says to ask an
+administrator, see "Who may connect" in the same section. After the sign-in, the member runs
+`repos` and finds the repository with the word `shared` after its level.
+
+### Seeing what is shared with you
+
+Any member of the receiving workspace asks what the workspace receives:
+
+```
+GET /api/sharing/received
+[{"share_id": "…", "slug": "github_partner-pricing", "full_name": "…", "owner_name": "Partner",
+  "expires_at": "…", "allow_ask": false, "deny_count": 2}, …]
+```
+
+The list holds the repositories other workspaces share with the active workspace that the
+caller reads now. A share that blocks the caller, has ended, or whose repository moved is
+not in the list. The answer gives the number of hidden paths, never the patterns. It does
+not say who else reads the share. The **Repositories** page shows the same list in the card
+"Shared with this workspace".
+
+### Naming a share on a token (optional)
+
+The superadmin (or any global admin, if `CELMIS_MCP_TOKEN_ISSUERS=platform_admin` is set)
+can still name a share on the developer token of a person. This gives the person no more
+than membership gives. It counts against `max_people`.
 
 ```
 GET   /api/admin/mcp-shares?workspace=research        which shares are live for the workspace
@@ -160,41 +197,35 @@ POST  /api/admin/mcp-tokens   {"user_ref": "alice@example.com", "workspace_id": 
                                "shares": ["<share_id>"], "repos": [], "expires_in_days": 30}
 ```
 
-On the **Admin, MCP tokens** page the same list is "Shared with us", and the same page
-edits the list on a token already issued. Nothing is ticked by default. Only a superadmin
-sees the page, so an admin of the receiving workspace who is not one sees none of it.
+On the **Admin, MCP tokens** page the same list is "Shared with us". The same page edits the
+list on a token that is already issued. Nothing is ticked by default. Only a superadmin sees
+the page.
 
 - A token carries `shares` **beside** its repository list, never inside it. A pattern,
-  `*` included, never matches a shared repository; there is no wildcard for shares.
-- Only a **read-only** `pat` token of the `dev` profile can carry one. A browser (OAuth)
-  grant, a self-service token and a token that may write cannot.
-- A person who signs in to MCP **through the browser** (a read-only self-service token)
-  reads the shares they already read with their own rights: the ones on their own live
-  `dev` token in that workspace, and the ones whose `max_people` covers every member of
-  the workspace the owner has not blocked (the rule **Check a file** uses). Nothing is
-  written on the self-service token: both are read again on every call, so revoking the
-  `dev` token, blocking the person or ending the share applies on the next call. A
-  self-service token that may write reads no share.
+  `*` included, never matches a shared repository. There is no wildcard for shares.
+- Only a **read-only** `pat` or `oauth_grant` token of the `dev` profile can carry a
+  list. Before 3.1.43 an `oauth_grant` stored the ticked shares and never used them.
+  Now it uses them.
 - A token carries at most 10 shares. `PATCH` with `shares` **replaces** that list, so
-  adding and removing are the same call; the token's own repositories are not touched.
-- The person must be a member of the receiving workspace, the share must be live and for
-  that workspace, they must not be blocked, and `max_people` must have room for them. Any
-  refusal answers the same sentence, "No such share.", so the answer says nothing about
-  what exists in another workspace.
+  adding and removing are the same call. The token's own repositories stay as they are.
+- The person must be a member of the receiving workspace. The share must be live and for
+  that workspace. The owner must not have blocked the person. `max_people` must have room
+  for the person. Any refusal gives the same sentence, "No such share.", so the answer says
+  nothing about what exists in another workspace.
 - The issue answer warns when a share ends before the token does.
 
-The token's own list is cached for 30 seconds, so adding or removing a share on a token
-takes up to 30 seconds to be seen by every worker. Changes to the *share* (revoking it,
-narrowing it, blocking a person) are read from the database on each call and act at once.
+The token's own list is cached for 30 seconds. A change to it reaches every worker within 30
+seconds. Changes to the *share* (revoking it, narrowing it, blocking a person) are read from
+the database on each call and act at once.
 
 ## What is checked on every call
 
 A share is not looked at once, when the token is issued. Every call to a shared
 repository re-checks all of this, and any doubt is "no access":
 
-1. The token is a read-only developer token, alive, and its holder is still a member of
-   the receiving workspace.
-2. The share's id is on the token.
+1. The token cannot write, is alive, and its holder is still a member of the receiving
+   workspace.
+2. The share is one that membership opens, or the share's id is on the token.
 3. The share is for the token's workspace, and neither side is `default`.
 4. The share is not revoked and has not expired.
 5. The repository is still registered to the owner under the **same provider and name**
@@ -231,7 +262,7 @@ that is only the root hides the whole repository. The wildcards are `*`, `**` an
 
 ## What the receiving side sees, and what it does not
 
-A person with the share on their token, using the MCP developer tools:
+A member of the receiving workspace, using the MCP developer tools:
 
 - `repos` lists it with the word `shared` after the level (`github_partner-pricing code
   shared`), beside their own repositories. They learn the repository's name; that is
@@ -284,7 +315,7 @@ token.
 | Where | What | Who sees it |
 |---|---|---|
 | The owner's audit trail | `sharing.created`, `sharing.extended` (with the before and after), `sharing.narrowed`, `sharing.revoked`, `sharing.token_attached`, `sharing.token_detached`, `sharing.auto_revoked`. Ids, counts and field names; no code and no secret. | Admins of the owner workspace and the superadmin. The receiving workspace's trail has no row for them. |
-| The receiver's audit trail | `mcp.token_issued` with only a **number** of shared repositories. `mcp.call` has no shares at all. The language-model line of a question (`GET /api/audit`, mode `qa`) lists the files that were sent; for a shared repository it holds one entry, `(shared repository: N files)`, and no slug or path. | The receiving workspace's admins see that a token has some shared repositories, never which or whose. |
+| The receiver's audit trail | `mcp.token_issued` with only a **number** of shared repositories (a token with none names none). `mcp.call` has no shares at all. The language-model line of a question (`GET /api/audit`, mode `qa`) lists the files that were sent; for a shared repository it holds one entry, `(shared repository: N files)`, and no slug or path. | The receiving workspace's admins see that a token has some shared repositories, never which or whose. A member sees the list of their own shares in `GET /api/sharing/received`. |
 | The call log (`/api/admin/mcp-calls`) | The ids of the shares a call read through. The reader who issues tokens sees them as `<repository>@<owner>`. `repos` holds only the person's own repositories. | Whoever issues tokens. |
 | The owner's activity view | When, which tool, how the call ended, and **who**: the name and email of the person of the receiving workspace. Never the question, the paths, the arguments, the sizes or the token. | Admins of the owner workspace and the superadmin. |
 
@@ -297,8 +328,8 @@ share ends.
 ## Stopping a share
 
 - **The owner** revokes it (`POST /api/sharing/shares/{id}/revoke`, or Admin, Sharing).
-  The holders' next call finds it ended. Their tokens are not touched: the share id on them
-  stops counting, and they still read their own repositories.
+  The next call of every reader finds it ended. Their tokens are not touched. A share id on a
+  token stops counting, and they still read their own repositories.
 - **A person** can be switched off alone (`block`), which leaves the share running for the
   rest. The owner switches them back on with `unblock` (licensed, since it gives back).
   `block` takes user ids and matches them literally. The owner sees the name and address of
@@ -355,46 +386,47 @@ See [`ee/README.md`](../ee/README.md) and [`LICENSING.md`](../LICENSING.md).
 
 ## A worked example
 
-The workspace **partner** keeps a repository `github_partner-pricing` and wants two people
-of the workspace **research**, Alice and Bob, to read it for two weeks. Nobody else in
-research should even know it exists. (The names, hosts and addresses here are made up.)
+The workspace **partner** keeps a repository `github_partner-pricing` and wants the people
+of the workspace **research** to read it for two weeks. One person of research, Bob, must
+not read it. (The names, hosts and addresses here are made up.)
 
 1. **The owner makes the share.** An admin of *partner*, working in *partner*, makes it
-   hide the configuration directory and every environment file, and lets two people in:
+   hide the configuration directory and every environment file:
 
    ```
    POST https://celmis.example.com/api/sharing-grants        X-Workspace: partner
    {"repo_slug": "github_partner-pricing", "workspace": "research", "days": 14,
-    "max_people": 2, "allow_ask": false, "deny_globs": ["config/**", "**/.env*"]}
+    "allow_ask": false, "deny_globs": ["config/**", "**/.env*"]}
    ```
 
-   The answer carries the `share_id`. Nobody in *research* can read anything yet.
+   The answer carries the `share_id`.
 
-2. **The superadmin names it on two tokens.** Alice and Bob already have developer tokens for
-   their own repositories. The superadmin looks at
-   `GET /api/admin/mcp-shares?workspace=research`, finds the share, and sets it on each of
-   their tokens with `PATCH /api/admin/mcp-tokens/{token_id}` and
-   `{"shares": ["<share_id>"]}`. No token is reissued, and their own repositories are
-   untouched. A third person asking for the same share gets "No such share.": `max_people`
-   is 2.
+2. **The owner blocks one person.** The admin switches Bob off before anybody reads:
 
-3. **Alice and Bob read it.** Their assistants' `repos` now lists `github_partner-pricing
-   code shared`. `find`, `read_symbol` and `grep` work on it, and a `refs` on a function of
+   ```
+   PATCH https://celmis.example.com/api/sharing/shares/{share_id}     X-Workspace: partner
+   {"block": ["<bob's user id>"]}
+   ```
+
+3. **The members of research read it.** Alice signs in to MCP through the browser, or uses
+   a read-only developer token. Her assistant's `repos` now lists `github_partner-pricing
+   code shared`. `find`, `read_symbol` and `grep` work on it. A `refs` on a function of
    the shared repository finds its callers in the repositories of *research* that call it.
-   Nothing under `config/` and no `.env` file is ever returned, and the names defined only
-   there are not either. Every answer says that its text comes from another workspace.
+   Nobody names the share on her token. The superadmin does nothing. Nothing under
+   `config/` and no `.env` file is ever returned, and the names defined only there are not
+   either. Every answer says that its text comes from another workspace.
 
-4. **Everyone else in research sees nothing.** A third developer, or an admin of *research*,
-   asks for `github_partner-pricing` and gets "repo not found or not accessible", the same
-   as for a name that was never registered. Their `repos` does not list it.
+4. **Everyone sees what they read.** Alice opens **Repositories** in *research* and sees the
+   repository in the card "Shared with this workspace". Bob asks for
+   `github_partner-pricing` and gets "repo not found or not accessible", the same as for a
+   name that was never registered. His `repos` does not list it. A person who is not in
+   *research* gets the same answer.
 
 5. **The owner watches.** An admin of *partner* opens the share (`GET
-   /api/sharing/shares/{share_id}`) and its activity, and sees that Alice and Bob read it:
-   the day, the tool, the person. If Bob no longer needs it, `PATCH
-   /api/sharing/shares/{share_id}` with `{"block": ["<bob's user id>"]}` switches Bob off at
-   once. After ten days the review is not done: with the licence, `POST
-   /api/sharing-grants/{share_id}/extend` with `{"days": 14}` gives it two more weeks from
-   today; without it, the share ends on the original date.
+   /api/sharing/shares/{share_id}`) and its activity, and sees that Alice read it: the
+   day, the tool, the person. After ten days the review is not done. With the licence,
+   `POST /api/sharing-grants/{share_id}/extend` with `{"days": 14}` gives it two more
+   weeks from today. Without the licence, the share ends on the original date.
 
 6. **It ends.** On the last day, or as soon as an admin of *partner* revokes it, the next
    call of Alice's assistant finds the repository gone. Her token still reads her own
@@ -402,12 +434,13 @@ research should even know it exists. (The names, hosts and addresses here are ma
 
 ## What a share does not do
 
-- **It cannot stop a holder reading the repository.** A holder can read all of what is not
-  hidden, and nothing watches for a bulk copy. What holds it back is the small number of
-  people, the end date, the hidden paths, the block, the audit and revocation. Content that
-  has already reached an assistant's context cannot be called back.
-- **The superadmin is the one gate** to a person's token. A share is only ever the owner's
-  ceiling on what a token may read.
+- **It cannot stop a reader copying the repository.** A reader can read all of what is not
+  hidden, and nothing watches for a bulk copy. What holds it back is the end date, the
+  hidden paths, the block, the audit and revocation. Content that has already reached an
+  assistant's context cannot be called back.
+- **The owner is the gate.** A share opens to the whole receiving workspace. The owner who
+  wants fewer readers blocks people or ends the share. `max_people` does not limit
+  reading.
 - **A sentence in the shared text** may try to steer an agent. The note under `idx:` reduces
   that and does not remove it.
 - **`refs` can be wrong** in both directions (a name match is not a call), and there are no
@@ -418,6 +451,13 @@ research should even know it exists. (The names, hosts and addresses here are ma
   is revoked; the next call is refused.
 
 ## Upgrading
+
+3.1.43 changes who reads a share. Before it, a person read a share only when the superadmin
+named the share on their developer token, or when `max_people` covered every member of the
+workspace. Now every member reads it, and nobody names the share on a token. `max_people`
+limits only the people the superadmin names the share for on tokens. An `oauth_grant` now
+uses the shares ticked for it. Before, it stored them and never used them. No migration is
+needed. `GET /api/sharing/received` is new.
 
 3.1.0 adds one table (`repo_shares`) and two nullable columns (`mcp_tokens.shared_repos`,
 `mcp_call_log.shares`) in one Alembic revision (`alembic upgrade head`). It adds no setting.

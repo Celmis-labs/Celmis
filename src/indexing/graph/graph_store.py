@@ -120,6 +120,16 @@ class GraphStore(ABC):
         """Raw Cypher → list[dict]. Only OpenCypher-compatible syntax is supported."""
 
     @abstractmethod
+    def ro_query(self, cypher: str, params: dict[str, Any] | None = None) -> list[dict]:
+        """Like :meth:`query`, but the ENGINE refuses anything that writes.
+
+        Cypher that a caller outside the indexer wrote (the MCP ``query_graph``
+        tool) must go through this: a keyword filter in front of ``query`` is a
+        guess about what the engine will parse, ``GRAPH.RO_QUERY`` is the
+        engine's own answer.
+        """
+
+    @abstractmethod
     def commit(self) -> None:
         """Sync flush to disk (RDB save). Expensive — call rarely."""
 
@@ -749,6 +759,10 @@ class FalkorDBLiteStore(GraphStore):
 
     def query(self, cypher: str, params: dict[str, Any] | None = None) -> list[dict]:
         res = self._g.query(cypher, params=params or {})
+        return _result_to_dicts(res)
+
+    def ro_query(self, cypher: str, params: dict[str, Any] | None = None) -> list[dict]:
+        res = self._g.ro_query(cypher, params=params or {})
         return _result_to_dicts(res)
 
     # ─── lifecycle ─────────────────────────────────────────────────

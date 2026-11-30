@@ -74,12 +74,22 @@ def oidc_callback(
       * an unknown (iss, sub) is accepted ONLY when its address is trusted
         — the IdP says it is verified, or the operator vouches for the IdP
         (OIDC_TRUSTED_EMAIL_DOMAINS, OIDC_REQUIRE_VERIFIED_EMAIL=false) —
-        both for linking an existing account and for creating a new one.
-        Otherwise anyone who can register an unverified address at the IdP
-        could sign in as that account, or claim the address before its
+        to CREATE a new account. Otherwise anyone who can register an
+        unverified address at the IdP could claim the address before its
         owner does (invites resolve accounts by email). A token without an
         address gets a stand-in (oidc.address_of) that only creates, and
         that the first trusted address the IdP sends later replaces.
+      * LINKING an account that already exists (made by password or Google,
+        never signed in through SSO) needs more than operator trust: the id
+        token itself must say ``email_verified`` for that address. A domain
+        list names who the IdP's administrator hands addresses to; it does
+        not stop a second realm user from carrying the victim's address. The
+        same holds for redeeming the invites addressed to the address.
+        Without it the person is told to ask an administrator and signs in
+        with the method the account already has. The one exception is the
+        operator's opt-in OIDC_LINK_TRUSTED_DOMAINS (oidc.may_attach_by_domain):
+        an address on a trusted domain may link, and redeem invites at its
+        first sign-in, when the account has never been signed in to.
 
     The user is found by (iss, sub) first; the email is only used to link
     an account that has no OIDC subject yet.
@@ -106,6 +116,9 @@ def oidc_callback(
     email, stand_in = oidc.address_of(claims, config)
     name = str(claims.get("name") or claims.get("preferred_username") or "")
     verified = not stand_in and oidc.email_is_trusted(email, claims, config)
+    # Stricter than `verified`: the IdP vouches for the mailbox itself. Only
+    # this attaches a sign-in to an existing account or redeems invites.
+    idp_verified = not stand_in and oidc.email_is_idp_verified(email, claims)
 
     user = users.get_by_oidc(config.issuer, sub)
     if _is_master_email(email) or (user is not None and _is_master_account(user)):
@@ -165,6 +178,30 @@ def oidc_callback(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="Account is linked to a different single sign-on identity",
                 )
+            by_domain = (not idp_verified and not stand_in
+                         and oidc.may_attach_by_domain(email, claims, config, existing))
+            if not idp_verified and not by_domain:
+                # Trusted by the operator's domain list, not by the IdP: that
+                # is enough for a new account but not to take over this one
+                # (it may hold workspaces, an admin flag, stored tokens) —
+                # unless the operator opted in and the account is unused.
+                record_action(
+                    action="auth.login_failed", actor=email[:200],
+                    actor_id=existing.id, target="oidc", ip=client_ip(request),
+                    error="unverified-email-link",
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=("This email already has an account and the identity provider "
+                            "has not verified it, so single sign-on cannot be linked to it. "
+                            "Sign in the way that account was made, or ask an administrator."),
+                )
+            if by_domain:
+                record_action(
+                    action="sso.linked_by_trusted_domain", actor=email[:200],
+                    actor_id=existing.id, target="oidc", ip=client_ip(request),
+                    detail={"flow": "link", "domain": email.rpartition("@")[2].lower()},
+                )
             # The account keeps its seat and takes a place in the allowance.
             # The row is read again inside the check: an account erased or
             # switched off since the lookup above is not put back.
@@ -214,34 +251,49 @@ def oidc_callback(
         if has_role and not user.is_admin:
             user.is_admin = True
             users.update(user)
-            logger.info("oidc_admin_granted id=%s email=%s", user.id, user.email)
+            logger.info("oidc_admin_granted id=%s", user.id)
         elif (not has_role and user.is_admin and config.admin_role_sync
               and user.id != _MASTER_ADMIN_ID):
             # Never the master account: it is the break-glass identity, and
             # an IdP that dropped a role must not be able to lock it out.
             user.is_admin = False
             users.update(user)
-            logger.info("oidc_admin_revoked id=%s email=%s", user.id, user.email)
+            logger.info("oidc_admin_revoked id=%s", user.id)
 
+    # Read BEFORE this sign-in is recorded: "first sign-in" is what lets an
+    # operator-trusted address (OIDC_LINK_TRUSTED_DOMAINS) redeem invites.
+    first_sign_in = user.last_login_at is None
     users.update_last_login(user.id)
     token, exp = issue_token(user_id=user.id, email=user.email, scopes=held_scopes(user))
-    logger.info("user_oidc_login id=%s email=%s", user.id, user.email)
+    logger.info("user_oidc_login id=%s", user.id)
     record_action(
         action="auth.login", actor=user.email, actor_id=user.id,
         target="oidc", ip=client_ip(request),
     )
     from src.api.workspace_provision import provision_personal_workspace
     provision_personal_workspace(user.id, user.email, user.name)
-    # The address is trusted (`email_verified`, or vouched for by the
-    # operator), so the invites addressed to it are this person's: redeem them
-    # now, through the same path as clicking the link
-    # (src/api/routers/invites.py). An untrusted address — possible for an
-    # identity already bound by subject — or a stand-in redeems nothing; that
-    # person opens the link like a password account does.
+    # The IdP marked the address verified, so the invites addressed to it are
+    # this person's: redeem them now, through the same path as clicking the
+    # link (src/api/routers/invites.py). An address that only the operator's
+    # domain list vouches for, an unverified one (possible for an identity
+    # already bound by subject) or a stand-in redeems nothing; that person
+    # opens the link like a password account does.
     from src.api.routers.invites import redeem_after_verified_sign_in
-    redeem_after_verified_sign_in(
-        user, users, email=email, email_verified=verified, ip=client_ip(request),
+    redeem_by_domain = (
+        not idp_verified and not stand_in and first_sign_in
+        and not user.is_admin and not user.has_password
+        and oidc.domain_vouches(email, claims, config))
+    redeemed = redeem_after_verified_sign_in(
+        user, users, email=email, email_verified=idp_verified or redeem_by_domain,
+        ip=client_ip(request),
     )
+    if redeem_by_domain and redeemed:
+        record_action(
+            action="sso.linked_by_trusted_domain", actor=user.email, actor_id=user.id,
+            target="oidc", ip=client_ip(request),
+            detail={"flow": "invite", "invites": len(redeemed),
+                    "domain": email.rpartition("@")[2].lower()},
+        )
     from src.api.routers.auth import session_response
 
     return session_response(user, token, exp)
@@ -270,7 +322,7 @@ def _replace_stand_in(users: UserStore, user: User, email: str, name: str,
     except UserExistsError:
         logger.warning("oidc_stand_in_kept id=%s reason=address-held", user.id)
         return user
-    logger.info("oidc_stand_in_replaced id=%s email=%s", user.id, email)
+    logger.info("oidc_stand_in_replaced id=%s", user.id)
     record_action(
         action="auth.oidc_address_set", actor=email[:200], actor_id=user.id,
         target="oidc", ip=client_ip(request), detail={"replaced": "stand-in"},

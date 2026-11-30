@@ -54,6 +54,7 @@ thing to keep patched inside the box that runs untrusted code.
 
 from __future__ import annotations
 
+import hmac
 import io
 import json
 import logging
@@ -732,7 +733,13 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self):  # noqa: N802
         if self.path != "/run":
             return self._reply(404, {"error": "not found"})
-        if TOKEN and self.headers.get("X-Sandbox-Token") != TOKEN:
+        # Constant-time: code under test runs inside this sandbox and can reach
+        # this port, so a compare that stops at the first differing byte would
+        # let it recover the token one byte at a time from the response time.
+        # Bytes, not str: compare_digest refuses a non-ASCII str, and a header
+        # may carry one.
+        sent = (self.headers.get("X-Sandbox-Token") or "").encode("utf-8", "replace")
+        if TOKEN and not hmac.compare_digest(sent, TOKEN.encode("utf-8")):
             return self._reply(403, {"error": "forbidden"})
         try:
             length = int(self.headers.get("Content-Length") or 0)

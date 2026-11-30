@@ -170,6 +170,9 @@ def _engine():
             _ENGINE = create_engine(
                 url, pool_pre_ping=True, pool_size=2, max_overflow=5,
                 pool_recycle=1800,
+                # Sign-in counters and refresh credentials go through this
+                # engine: keep the values out of exception text.
+                hide_parameters=True,
             )
     return _ENGINE
 

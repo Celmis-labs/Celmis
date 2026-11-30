@@ -2,9 +2,13 @@
 on the underlying git provider.
 
 Approach (MVP):
-  * User POSTs the finding payload (file, line range, replacement text) +
-    PR ref. We DO NOT re-derive it server-side — the UI has it already,
-    and passing it back keeps this endpoint stateless.
+  * User POSTs the finding payload (file, line range, replacement text) and
+    the id of the review run it came from. WHERE the fix lands (provider,
+    repository, PR number, head sha and ref) is read from that stored run,
+    never from the request: the body may repeat those values, and a value
+    that disagrees with the run is refused. The caller must also hold
+    `review` on the run's repository — the token that writes belongs to the
+    workspace, so its reach is not the caller's.
   * We branch from the PR head, apply the replacement, and open ONE new
     commit on `celmis-fix/<pr>-<n>`. We then post a comment on the
     PR linking to the commit and quoting the diff.
@@ -22,6 +26,7 @@ Auth:
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
 import re
@@ -32,7 +37,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.api.deps import current_workspace_id, get_current_user
+from src.api.deps import current_workspace_id, enforce_repo_permission, get_current_user
 from src.http import build_client
 from src.users import User
 
@@ -42,11 +47,15 @@ router = APIRouter(prefix="/api/reviews", tags=["apply-fix"])
 
 
 class ApplyFixIn(BaseModel):
-    provider: str = Field(pattern="^(github|gitlab|bitbucket)$")
-    repo: str = Field(min_length=1, max_length=200)   # owner/name
-    pr_number: int = Field(ge=1)
-    head_ref: str = Field(min_length=1)               # PR source branch name
-    head_sha: str = Field(min_length=1)               # PR head commit sha
+    # The five fields below are CLAIMS about the run, kept so existing clients
+    # keep working: the route fills them from the stored run and refuses a
+    # request whose value differs. They are never what decides where the
+    # commit goes.
+    provider: str | None = Field(default=None, pattern="^(github|gitlab|bitbucket)$")
+    repo: str | None = Field(default=None, min_length=1, max_length=200)   # owner/name
+    pr_number: int | None = Field(default=None, ge=1)
+    head_ref: str | None = Field(default=None, min_length=1)   # PR source branch name
+    head_sha: str | None = Field(default=None, min_length=1)   # PR head commit sha
     file_path: str = Field(min_length=1, max_length=1000)
     line_start: int = Field(ge=1)
     line_end: int = Field(ge=1)
@@ -83,26 +92,79 @@ def _load_provider_token(provider: str, user_id: str, workspace_id: str = "defau
     return row.secret if row else None
 
 
+def _run_is_in_workspace(target: dict, user: User, workspace_id: str) -> bool:
+    """The run belongs to this workspace. The one exception is a legacy row
+    stored under 'default' before runs carried a workspace, which its own
+    author may still use (the rule the run history applies)."""
+    if target["workspace_id"] == workspace_id:
+        return True
+    return target["workspace_id"] == "default" and target["user_id"] == user.id
+
+
+def _claim_matches(claimed: object, stored: object, *, fold: bool = False) -> bool:
+    """A claim the body repeats from the run: absent, or equal to the run's."""
+    if claimed is None:
+        return True
+    if fold:
+        return str(claimed).strip().casefold() == str(stored).strip().casefold()
+    return claimed == stored
+
+
 @router.post("/{run_id}/apply-fix", response_model=ApplyFixOut)
-def apply_fix(
+async def apply_fix(
     run_id: str,
     payload: ApplyFixIn,
     user: User = Depends(get_current_user),
     workspace_id: str = Depends(current_workspace_id),
 ) -> ApplyFixOut:
-    if payload.provider != "github":
+    from src.api.review_runs import get_review_run_store
+
+    target = await asyncio.to_thread(get_review_run_store().fix_target_of, run_id)
+    # A run of another workspace reads as one that does not exist.
+    if target is None or not _run_is_in_workspace(target, user, workspace_id):
+        raise HTTPException(status_code=404, detail="Run not found")
+    if not (target["provider"] and target["repo"] and target["number"]
+            and target["head_sha"] and target["head_ref"]):
         raise HTTPException(
-            status_code=501,
-            detail=f"{payload.provider} apply-fix not implemented yet",
+            status_code=409,
+            detail="This run has no recorded pull request to fix",
         )
 
-    token = _load_provider_token("github", user.id, workspace_id)
+    # The workspace's token may reach repositories this person must not write
+    # to: ask about THEIR right on the run's repository, as a review trigger
+    # does, before any token is read.
+    await enforce_repo_permission(
+        target["repo"], user, min_perm="review", workspace_id=workspace_id)
+
+    if target["provider"] != "github":
+        raise HTTPException(
+            status_code=501,
+            detail=f"{target['provider']} apply-fix not implemented yet",
+        )
+    if not (_claim_matches(payload.provider, target["provider"], fold=True)
+            and _claim_matches(payload.repo, target["repo"], fold=True)
+            and _claim_matches(payload.pr_number, target["number"])
+            and _claim_matches(payload.head_sha, target["head_sha"], fold=True)
+            and _claim_matches(payload.head_ref, target["head_ref"])):
+        raise HTTPException(
+            status_code=400,
+            detail="The request does not match the pull request of this run",
+        )
+
+    token = await asyncio.to_thread(
+        _load_provider_token, "github", user.id, workspace_id)
     if not token:
         raise HTTPException(
             status_code=400,
             detail="No GitHub connection — add a token on /connections",
         )
-    return _apply_fix_github(run_id, payload, token=token, user=user)
+    fix = payload.model_copy(update={
+        "provider": target["provider"], "repo": target["repo"],
+        "pr_number": target["number"], "head_sha": target["head_sha"],
+        "head_ref": target["head_ref"],
+    })
+    return await asyncio.to_thread(
+        _apply_fix_github, run_id, fix, token=token, user=user)
 
 
 def _github_token_kind(token: str) -> str:

@@ -1,0 +1,24 @@
+# What the image's own pip-audit venv (/opt/pip-audit) is built from. The
+# Dockerfile installs requirements.txt, never this file: requirements.txt is
+# this list resolved once, with the SHA-256 of every file, and pip refuses to
+# install anything that does not match.
+#
+# pip-audit is a build-time tool the API calls when it audits a repository's
+# dependencies. Unpinned, a release published tomorrow (good or bad) went into
+# the next image with no change in this repository.
+#
+# To bump: change the version below, then, with the uv the Dockerfile pins
+# (ARG UV_VERSION):
+#   uvx --from uv==<UV_VERSION> uv pip compile deploy/pip-audit/requirements.in \
+#       --no-config --universal --python-version 3.14 --generate-hashes \
+#       -o deploy/pip-audit/requirements.txt
+# tests/ci/test_the_image_installs_from_the_lock.py checks the result.
+pip-audit==2.10.1
+
+# Floors for what pip-audit pulls in, the same numbers as pyproject's [tool.uv]
+# constraint-dependencies (msgpack < 1.2.3: DoS when deserialising untrusted
+# data; urllib3 < 2.8.0 and filelock < 4.2.1: advisories). They hold even if
+# pip-audit's own ranges would allow an older release.
+filelock>=4.2.1
+msgpack>=1.2.4
+urllib3>=2.8.0

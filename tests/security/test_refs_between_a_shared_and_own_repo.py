@@ -150,8 +150,16 @@ def test_nothing_of_another_workspace_is_scanned_without_a_share(world):
     assert "text-ref" not in out
 
 
-def test_a_share_held_by_somebody_else_scans_nothing_for_this_token(world):
-    make_share(world)                                   # live, but on nobody's token
+def test_a_share_held_by_somebody_else_is_scanned_for_a_member_all_the_same(world):
+    share = make_share(world)
+    _holder(world, share, who="mg")                     # named on somebody else's token only
+    out = _refs(world, world.issue("owner", list(OWNS), kind="pat", profile="dev")[0], WILD)
+    assert f"{SHARED} src/app.py:" in out and "text-ref" in out
+
+
+def test_a_share_switched_off_for_this_person_scans_nothing_though_somebody_else_holds_it(world):
+    share = make_share(world, blocked=[world.users["owner"]])
+    _holder(world, share, who="mg")
     out = _refs(world, world.issue("owner", list(OWNS), kind="pat", profile="dev")[0], WILD)
     assert SHARED not in out and "text-ref" not in out
 

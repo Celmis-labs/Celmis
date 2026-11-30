@@ -105,15 +105,20 @@ def test_a_history_row_does_not_stop_a_new_share_of_the_same_repository(mcp_worl
 
 def test_a_token_that_carried_the_ended_share_reads_nothing_through_it_and_a_new_share_is_not_its(
         mcp_world):
+    """The id on the token stays the ended share's: it reads nothing through it, and the
+    share the owner makes later is not written onto the token. Its holder reads the new
+    share as a member of the receiving workspace, by the new share's own id."""
     from src.mcp_server.identity import caller_access
 
     first = make_share(mcp_world)
     bearer, view = holder_token(mcp_world, [first])
     _commit(mcp_world, shares.revoke_for_repo, WS_B, SHARED)
-    second = make_share(mcp_world)                                   # the owner shares it again
     mcp_world.as_(bearer)
-    assert not caller_access([SHARED])[1][SHARED].researchable
-    assert second not in mcp_world.row(view.id).shared_repos
+    assert not caller_access([SHARED])[1][SHARED].researchable, "nothing is shared any more"
+    second = make_share(mcp_world)                                   # the owner shares it again
+    assert mcp_world.row(view.id).shared_repos == [first], "the token's own list is as it was"
+    decision = caller_access([SHARED])[1][SHARED]
+    assert decision.researchable and decision.via_share == second
 
 
 def test_the_status_of_a_share_is_what_its_rows_say(mcp_world):

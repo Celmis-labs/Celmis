@@ -121,6 +121,14 @@ export const STATIC_SECURITY_HEADERS: [string, string][] = [
  *  header on http, but a plain-http dev server should not claim it either. */
 export const HSTS: [string, string] = ["Strict-Transport-Security", "max-age=31536000"];
 
+/** The `X-Forwarded-Proto` values that `isHttps` calls https, written as the
+ *  `value` of a next.config `has` condition. Next reads it as the regular
+ *  expression `^(value)$` against the header, so this has to accept `https` and
+ *  a proxy chain's `https, http` (the first entry is the client's hop), and
+ *  nothing else. next.config.ts uses it to send HSTS on the routes the proxy
+ *  does not run on; lib/csp.test.ts checks it against `isHttps`. */
+export const HTTPS_FORWARDED_PROTO = "https(?:\\s*,.*)?";
+
 export function isHttps(requestUrl: string, forwardedProto: string | null | undefined): boolean {
   const proto = (forwardedProto ?? "").split(",")[0].trim().toLowerCase();
   if (proto) return proto === "https";

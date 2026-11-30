@@ -20,6 +20,7 @@ admin (the instance operator) passes every workspace check.
 | Git connections, LLM keys, webhooks (create, repair) | no | no | no | yes | yes |
 | Share one of the workspace's repositories with another workspace, or give more of a share (needs the `sharing` licence claim; [Sharing](SHARING.md)) | no | no | no | yes | yes |
 | See what the workspace shares out, who reads it, narrow a share, switch a person off, end it | no | no | no | yes | yes |
+| See the repositories that other workspaces share with this workspace and that you read now (`GET /api/sharing/received`) | yes | yes | yes | yes | yes |
 | Members and invitations (who may grant which role: see Workspace roles in the README) | no | no | no | yes | yes |
 | Deleting the workspace | no | no | no | no | yes |
 
@@ -71,14 +72,16 @@ audit work: [MCP access](mcp-access.md).
   404, as for a pull request that does not exist.
 - Webhooks are verified (HMAC or token) before anything is read, and a delivery
   is bound to the workspace of the registered repository.
-- A repository shared by another workspace reaches a person in two ways: the
-  superadmin names the share on that person's read-only developer token, or the
-  share's ceiling on people covers every member of the receiving workspace. A
-  sign-in to MCP through the browser reads what either gives that person. Being an
-  admin or owner of the receiving workspace gives no access to it and does not show
-  that it exists; the share belongs to the workspace that gave it, and only that
-  workspace's admins and owners (and the superadmin) see it, narrow it or end it.
-  Details: [Sharing a repository with another workspace](SHARING.md).
+- A repository that another workspace shares opens to every member of the receiving
+  workspace, whatever the member's role. The member reads it through a read-only MCP
+  connection of their own: a browser sign-in, or a read-only developer token. Nobody
+  has to name the share on a token. A token that can write reads no share. A person
+  who is not a member of the receiving workspace does not see that the share exists.
+  The share belongs to the workspace that gave it. Only that workspace's admins and
+  owners (and the superadmin) narrow it, block a person or end it. Any member sees
+  what the workspace receives in the card "Shared with this workspace" on the
+  Repositories page. Details: [Sharing a repository with another
+  workspace](SHARING.md).
 
 ## Seats
 

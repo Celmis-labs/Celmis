@@ -169,14 +169,17 @@ def test_retry_refuses_a_job_that_is_running_or_done(engine):
         assert jq.retry_dead(insert(engine, status=status, deferred_ago=None)) is False
 
 
-def test_the_jobs_api_lists_counts_and_retries_the_waiting_state(engine):
+def test_the_jobs_api_lists_counts_and_retries_the_waiting_state(engine, monkeypatch):
     from types import SimpleNamespace
 
     from src.api.routers import jobs as jobs_api
 
+    # Workspace admins see the details of a row (`last_error`, `payload`);
+    # whether this caller is one is a membership lookup, answered here.
+    monkeypatch.setattr(jobs_api, "is_workspace_admin", lambda user, ws: True)
     jid = insert(engine, ws="ws")
     insert(engine, ws="other")
-    admin = SimpleNamespace(is_admin=False, email="a@example.com")
+    admin = SimpleNamespace(is_admin=False, email="a@example.com", id="u1")
 
     listed = jobs_api.list_jobs(status="deferred", kind=None, limit=50,
                                 user=admin, workspace_id="ws")

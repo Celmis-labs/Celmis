@@ -20,6 +20,117 @@ derives it from there.
 
 ## [Unreleased]
 
+## [3.1.43] — 2026-11-30
+
+### Added
+
+- **Add to Claude in one click.** The claude.ai part of **Connect** now has two
+  buttons. **Add to Claude** opens claude.ai with the custom connector form
+  filled in: the name is Celmis and the address is this server's MCP address.
+  **Add for the whole organization** opens the same form in the organization
+  settings, for an Owner of a Team or Enterprise plan. You still read the form and click
+  **Add**. claude.ai does not add a connector without you. A server with an
+  address that is not `https` shows no button, only the address to copy.
+- **Repositories shared with your workspace.** The **Repositories** page has a
+  new card, **Shared with this workspace**, for the repositories that other
+  workspaces share with yours. Each
+  row shows the repository, the workspace that owns it, when the share ends,
+  whether `ask` is on, and how many paths the owner hides. The card is empty
+  and hidden when nothing is shared. The new route is
+  `GET /api/sharing/received`. It lists only the shares that are open to the
+  caller: a share that ended or that switches the caller off is not in it.
+
+### Changed
+
+- **A shared repository is open to every member of the workspace it is shared
+  with.** Before, a member read a share only through a token where somebody
+  had named the share, or when the share's ceiling on people covered every
+  member. The token from the claude.ai sign-in (an OAuth grant) kept the shares
+  you picked but did not apply them. Now every read-only MCP connection reads
+  the live shares of its workspace: the browser sign-in, the claude.ai
+  connector and a developer token. The owner can still switch one person off,
+  hide paths, turn `ask` off and end the share, and each change applies on the
+  next call. A token that can write still reads no share. The ceiling on people
+  now limits only the developer tokens that name a share.
+- **Apply fix needs the run.** `POST /api/reviews/{run_id}/apply-fix` takes the
+  repository and the pull request from the review run. It does not take them
+  from the request body. The **Reviews** page always sends the run.
+- **A channel URL must go to the provider.** A Slack, Discord or Google Chat
+  notification channel must use the provider's own webhook host
+  (`hooks.slack.com`, `discord.com`, `chat.googleapis.com`). A
+  Slack-compatible server on another host (for example Mattermost) is refused
+  unless the operator lists that host in `CELMIS_TENANT_URL_ALLOWED_HOSTS`.
+- **The alerts webhook takes its token in a header.** Send
+  `X-Celmis-Ingest-Token: {workspace_id}.{secret}` (or
+  `Authorization: Bearer …`) to `POST /webhook/alerts`. The old form with the
+  token in the URL path still works. The API now masks that path in its access
+  log.
+
+### Security
+
+Fixes from an external review of a running instance:
+
+- Apply fix writes only to the repository and the pull request of a review
+  run that the caller can read.
+- An agent session is read, streamed and stopped only by the person who
+  started it. A workspace admin can also read, stream and stop it.
+- Rotating a webhook secret needs a workspace admin.
+- The sandbox compares its token in constant time. The 1C file upload checks
+  its ticket before it reads the body.
+- Agent sessions and automation sessions and history list only the caller's
+  own rows. A workspace admin sees all of them. Review history takes a `limit`
+  of at most 200 and an `offset`.
+- An agent session attachment must match its file type by content, not only
+  by extension (HTTP 415). Errors no longer echo file system messages.
+- Sign-in with a password locks the account for one hour after 10 failed
+  attempts in one hour (HTTP 429). The web app sends the client address to
+  the API, so the lock applies per client.
+- A master account web session ends 24 hours after sign-in, even when it is
+  active.
+- Single sign-on links an existing account to a new identity only when the
+  identity provider marks the e-mail as verified. To keep the old behaviour
+  for your own e-mail domains, set `OIDC_LINK_TRUSTED_DOMAINS=true`. Then an
+  address on `OIDC_TRUSTED_EMAIL_DOMAINS` can link only an account that never
+  signed in, and the audit log records `sso.linked_by_trusted_domain`.
+- Database errors no longer return SQL text or parameter values. Team names
+  are unique per workspace, not across all workspaces.
+- Notification channel webhook URLs and headers are stored encrypted. The API
+  shows header names and masks their values.
+- `query_graph` runs the query read-only in the graph engine
+  (`GRAPH.RO_QUERY`). The keyword filter stays as a second check. It now reads
+  escaped quotes and comments correctly, and refuses an unterminated string.
+- Outgoing requests to an address a tenant gives (notification channels,
+  review policy and intel webhooks, MCP sources) must use `https` and a public
+  IP address. The request goes to the IP address that was checked and does
+  not follow redirects. `CELMIS_TENANT_URL_ALLOWED_HOSTS` lets the operator
+  allow named private hosts.
+- A background job error shows no traceback. `/api/jobs` shows the error and
+  the payload only to workspace admins.
+- API responses with private data send `Cache-Control: no-store`.
+- The vector store address is shown only to admins.
+- Logs name a user by ID, not by e-mail.
+- An MCP token is read only after its signature is verified, with the current
+  secret or with `MCP_JWT_SECRET_PREVIOUS` / `CELMIS_JWT_SECRET_PREVIOUS`
+  during a rotation. The unsigned fallback is removed.
+- The web app sends `Strict-Transport-Security` on every route when the
+  request came through HTTPS.
+- Updated dependencies: dnspython 2.9.2, filelock 4.3.2, litellm 1.108.21.
+- The images install `pip-audit` from a hashed lock file, and CI and the web
+  image use the pnpm version in `web/package.json` (12.23.0).
+
+### Upgrade notes
+
+- Three database migrations run on start: login lockouts, team names unique
+  per workspace, and encrypted channel settings.
+- If staff sign in with single sign-on and your identity provider does not
+  mark their e-mail as verified, invites are no longer accepted at the first
+  sign-in. The person can open the invite link, or you can set
+  `OIDC_LINK_TRUSTED_DOMAINS=true`.
+- If a notification channel or an MCP source uses a private host, add the
+  host to `CELMIS_TENANT_URL_ALLOWED_HOSTS`.
+- Change an alerts integration to send the token in the
+  `X-Celmis-Ingest-Token` header.
+
 ## [3.1.42] — 2026-11-25
 
 ### Changed

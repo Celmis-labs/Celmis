@@ -60,26 +60,91 @@ _WRITE_KEYWORDS = (
 )
 
 
+_READ_ONLY_REFUSAL = (
+    "Cypher contains write keywords (CREATE/DELETE/SET/MERGE/REMOVE). "
+    "Only read-only queries are permitted."
+)
+
+
+def _blank_cypher_literals(cypher: str) -> str | None:
+    """The Cypher with string literals, backtick identifiers and comments
+    blanked out, or None when it does not scan cleanly.
+
+    A scanner, not a regex: ``'[^']*'`` does not know that ``\\'`` is an
+    escaped apostrophe. In ``WHERE n.x <> '\\'' CREATE (m) WITH n WHERE n.y <> ''``
+    the engine reads ``'\\''`` as a one-character string and runs the CREATE,
+    while the old filter paired the quotes differently, took the CREATE for
+    the inside of a string, and let it through. Comments are scanned for the
+    same reason: an apostrophe in a comment is not the start of a string.
+
+    An unterminated string or comment returns None (the caller refuses): the
+    engine would reject it anyway, and "I could not tell where the literal
+    ends" is not a state to wave through.
+    """
+    out: list[str] = []
+    i, n = 0, len(cypher)
+    while i < n:
+        ch = cypher[i]
+        if ch in ("'", '"'):
+            i += 1
+            while True:
+                if i >= n:
+                    return None
+                if cypher[i] == "\\":
+                    i += 2  # a backslash escapes the next character
+                    continue
+                if cypher[i] == ch:
+                    i += 1
+                    break
+                i += 1
+            out.append(ch + ch)
+        elif ch == "`":
+            i += 1
+            while True:
+                if i >= n:
+                    return None
+                if cypher[i] == "`":
+                    i += 1
+                    break
+                i += 1
+            out.append("``")
+        elif cypher.startswith("//", i):
+            nl = min((p for p in (cypher.find("\n", i), cypher.find("\r", i)) if p != -1),
+                     default=n)
+            i = nl
+            out.append(" ")
+        elif cypher.startswith("/*", i):
+            end = cypher.find("*/", i + 2)
+            if end == -1:
+                return None
+            i = end + 2
+            out.append(" ")
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
 def _is_read_only_cypher(cypher: str) -> bool:
     """Check that the Cypher contains only read-only keywords.
 
     Cypher MATCH/RETURN/WHERE/WITH/UNWIND/ORDER/LIMIT/SKIP/AS — OK.
-    CREATE/DELETE/SET/MERGE/REMOVE — blocked.
+    CREATE/DELETE/SET/MERGE/REMOVE — blocked, and so is ``LOAD`` (``LOAD CSV``
+    is a *read* clause to the engine, so the engine's read-only mode does not
+    stop it) and ``CALL``.
 
-    Not perfect (it does not parse — so as to avoid a dependency on a Cypher
-    parser), but enough for MVP protection.
+    This is the SECOND layer. ``query_graph`` runs the query through the
+    engine's read-only entry point (``GRAPH.RO_QUERY``), which refuses writes
+    whatever the text looks like; this filter only has to keep what that mode
+    lets through (LOAD CSV, procedures) out, and to give a clear refusal early.
+    It does not parse Cypher, so it must not be the only layer.
     """
-    upper = cypher.upper()
-    # Strip string literals so that keywords inside names do not turn into
-    # false positives (for simplicity: replace 'X' with spaces)
-    stripped = re.sub(r"'[^']*'", "''", upper)
-    stripped = re.sub(r'"[^"]*"', '""', stripped)
-    # Strip backtick-quoted identifiers
-    stripped = re.sub(r"`[^`]*`", "``", stripped)
-
+    stripped = _blank_cypher_literals(cypher)
+    if stripped is None:
+        return False
     # Tokenize on word boundaries — so that MATCH inside MATCHING is not a
     # false positive
-    tokens = re.findall(r"\b[A-Z]+\b", stripped)
+    tokens = re.findall(r"\b[A-Z]+\b", stripped.upper())
     return not any(tok in _WRITE_KEYWORDS for tok in tokens)
 
 
@@ -411,17 +476,17 @@ def query_graph(
     Target DB: repo_slug → per-repo graph; group_name → cross-repo graph.
     If both are None → ValueError.
 
-    Security: Cypher whitelist (write keywords blocked).
+    Security: the query runs through the engine's read-only entry point
+    (``GRAPH.RO_QUERY``, which refuses writes outright); the keyword filter in
+    front of it is the second layer (LOAD CSV and procedures are not writes to
+    the engine, so only the filter keeps them out).
     """
     settings = settings or get_settings()
 
     if not _is_read_only_cypher(cypher):
         return {
             "ok": False,
-            "error": (
-                "Cypher contains write keywords (CREATE/DELETE/SET/MERGE/REMOVE). "
-                "Only read-only queries are permitted."
-            ),
+            "error": _READ_ONLY_REFUSAL,
             "rows": [],
         }
 
@@ -444,8 +509,11 @@ def query_graph(
 
     store = make_graph_store(db_path)
     try:
-        rows = store.query(cypher, params=params or {})
+        rows = store.ro_query(cypher, params=params or {})
     except Exception as exc:  # noqa: BLE001
+        if "read-only" in str(exc).lower():
+            # The engine's own refusal of a write that got past the filter.
+            return {"ok": False, "error": _READ_ONLY_REFUSAL, "rows": []}
         return {"ok": False, "error": str(exc), "rows": []}
     finally:
         store.close()

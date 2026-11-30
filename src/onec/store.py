@@ -106,6 +106,19 @@ def issue_ticket(user_id: str, workspace_id: str) -> str:
     return ticket
 
 
+def ticket_is_live(ticket: str) -> bool:
+    """Would :func:`redeem` accept this ticket right now? Asked WITHOUT
+    spending it, so the upload route can turn a dead link away before it reads
+    or parses a single byte of the body."""
+    if not _TICKET_RE.match(ticket or ""):
+        return False
+    # One file read, no sweep of the store: this is what an anonymous request
+    # with a made-up ticket reaches, so it must stay cheap. An expired ticket is
+    # refused by its age here and removed by the next sweep.
+    meta = _read_json(_root() / "tickets" / f"{_digest(ticket)}.json")
+    return meta is not None and time.time() - meta.get("created", 0) <= TICKET_TTL
+
+
 def redeem(ticket: str, data: bytes, file_name: str) -> Stored:
     """Store ``data`` under a new handle, spending ``ticket``. Raises StoreError."""
     if not _TICKET_RE.match(ticket or ""):

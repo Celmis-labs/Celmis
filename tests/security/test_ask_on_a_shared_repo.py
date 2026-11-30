@@ -5,7 +5,7 @@ A question sends pieces of the owner's code to the asker's language-model provid
 billed to the asker's workspace. So the owner decides, per share (`allow_ask`, off unless
 the owner turned it on), and every part of the answer's path is checked again on the call:
 
-  * closed share: a holder who names it is told that asking is not enabled for it (they
+  * closed share: a member who names it is told that asking is not enabled for it (they
     see it in `repos`), and anybody who cannot read it gets the answer for a repository
     that is not there, word for word; nothing is asked, searched or billed either way, and
     refusing is not a read in the owner's view; with no names the share is left out without
@@ -276,17 +276,49 @@ def test_switching_asking_off_applies_to_the_next_question(world, pipeline):
 # ─── somebody who does not hold the share ────────────────────────────
 
 
-def test_somebody_without_the_share_gets_the_answer_for_a_missing_repository(world, pipeline):
-    make_share(world, allow_ask=True)                    # live, open, on nobody's token
-    world.as_(world.issue("mn", ["*"], kind="pat", profile="dev")[0])
+def _cannot_read(world, how: str) -> str:
+    """A bearer of a developer token the live, open share does not work for. (A token
+    that can write or has the full profile has no `ask` at all: the readable-set tests
+    in test_repo_share_matrix.py cover those.)"""
+    if how == "switched_off":
+        return world.issue("mn", ["*"], kind="pat", profile="dev")[0]
+    if how == "switched_off_in_the_browser":
+        return world.self_token("mn", profile="dev")[0]
+    if how == "switched_off_oauth_grant":
+        return world.issue("mn", ["*"], kind="oauth_grant", profile="dev")[0]
+    return world.issue("su", ["*"], kind="pat", profile="dev")[0]
+
+
+@pytest.mark.parametrize("how", ["switched_off", "switched_off_in_the_browser",
+                                 "switched_off_oauth_grant", "not_a_member"])
+def test_somebody_the_share_does_not_work_for_gets_the_answer_for_a_missing_repository(
+        world, pipeline, how):
+    blocked = [world.users["mn"]] if how.startswith("switched_off") else []
+    make_share(world, allow_ask=True, blocked=blocked)  # live, open, on nobody's token
+    world.as_(_cannot_read(world, how))
     assert (_blank(_ask(repos=[SHARED]), SHARED) == _blank(_ask(repos=[GHOST]), GHOST))
     _nothing_was_asked(pipeline)
 
 
-def test_a_holder_of_another_share_gets_the_answer_for_a_missing_repository(world, pipeline):
-    other = make_share(world, slug=FOREIGN, allow_ask=True)
-    make_share(world, allow_ask=True)
+def test_a_member_whose_token_names_nothing_is_answered_about_an_open_share(world, pipeline):
+    make_share(world, allow_ask=True, max_people=1)      # live, open, on nobody's token
+    world.as_(world.issue("mn", ["*"], kind="pat", profile="dev")[0])
+    assert "an answer" in _ask(repos=[SHARED])
+    assert SHARED_MARKER in pipeline.prompt
+
+
+def test_a_holder_of_a_share_of_another_repository_gets_the_answer_for_one_not_shared(
+        world, pipeline):
+    other = make_share(world, slug=FOREIGN, allow_ask=True)  # SHARED itself is shared with nobody
     world.as_(holder_token(world, [other], own=[WILD])[0])
+    assert (_blank(_ask(repos=[SHARED]), SHARED) == _blank(_ask(repos=[GHOST]), GHOST))
+    _nothing_was_asked(pipeline)
+
+
+def test_a_holder_of_a_share_for_another_workspace_gets_the_answer_for_a_missing_repository(
+        world, pipeline):
+    elsewhere = make_share(world, allow_ask=True, grantee="wsid-c")
+    world.as_(holder_token(world, [elsewhere], own=[WILD])[0])
     assert (_blank(_ask(repos=[SHARED]), SHARED) == _blank(_ask(repos=[GHOST]), GHOST))
     _nothing_was_asked(pipeline)
 
@@ -480,11 +512,26 @@ def test_a_second_asker_is_answered_afresh_not_from_the_first(world, pipeline):
     assert pipeline.charged == [WS_A, WS_A], "each question is billed"
 
 
-def test_somebody_without_the_share_never_gets_an_answer_the_holder_got(world, pipeline):
+def test_somebody_the_share_is_switched_off_for_never_gets_an_answer_the_holder_got(
+        world, pipeline):
     holder, _ = _holder(world, allow_ask=True)
     world.as_(holder)
     assert "an answer" in _ask(repos=[SHARED])
     calls = len(pipeline.prompts)
+    world.as_(world.issue("su", ["*"], kind="pat", profile="dev")[0])    # not a member
+    out = _ask(repos=[SHARED])
+    assert _blank(out, SHARED) == _blank(_ask(repos=[GHOST]), GHOST)
+    assert len(pipeline.prompts) == calls, "the same question, and no model call"
+
+
+def test_a_member_the_owner_switched_off_is_answered_with_what_the_others_got(world, pipeline):
+    holder, share_id = _holder(world, allow_ask=True)
+    world.as_(holder)
+    assert "an answer" in _ask(repos=[SHARED])
+    calls = len(pipeline.prompts)
+    from tests.security.share_world import change_share
+
+    change_share(world, share_id, blocked_user_ids=[world.users["mg"]])
     world.as_(world.issue("mg", ["*"], kind="pat", profile="dev")[0])
     out = _ask(repos=[SHARED])
     assert _blank(out, SHARED) == _blank(_ask(repos=[GHOST]), GHOST)
@@ -720,9 +767,10 @@ def test_a_person_asking_with_their_own_rights_has_no_shares_to_ask_about(world)
 
 
 def test_a_sign_in_through_the_browser_asks_about_a_share_its_holder_reads(world, pipeline):
-    """A self-service token carries the shares on its holder's developer token, so
-    `ask` answers about an open one as it does for that token."""
-    _bearer, _share = _holder(world, allow_ask=True, max_people=2)
+    """A self-service token carries the shares its holder reads as a member of the
+    receiving workspace, so `ask` answers about an open one as it does for a developer
+    token; nobody named the share on a token and its ceiling (one place) does not matter."""
+    make_share(world, allow_ask=True, max_people=1)
     world.as_(world.self_token("mn", profile="dev")[0])
     out = _ask(repos=[SHARED])
     assert "an answer" in out
@@ -730,7 +778,7 @@ def test_a_sign_in_through_the_browser_asks_about_a_share_its_holder_reads(world
 
 
 def test_a_sign_in_through_the_browser_is_told_a_closed_share_is_closed(world, pipeline):
-    _holder(world, allow_ask=False, max_people=2)
+    make_share(world, allow_ask=False, max_people=1)
     world.as_(world.self_token("mn", profile="dev")[0])
     assert CLOSED in _ask(repos=[SHARED])
     _nothing_was_asked(pipeline)

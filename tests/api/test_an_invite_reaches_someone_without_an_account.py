@@ -224,6 +224,101 @@ async def test_an_unverified_sso_email_redeems_nothing(tmp_path, monkeypatch):
         assert ok.status_code == 200, ok.text
 
 
+async def test_an_address_only_the_operator_vouches_for_redeems_nothing(tmp_path, monkeypatch):
+    """OIDC_TRUSTED_EMAIL_DOMAINS lets the person create an account, but the IdP
+    did not verify the mailbox: the invite stays for its link."""
+    from src.ee.sso import oidc
+
+    async with world(tmp_path, monkeypatch, extra_routers=_auth_routers()) as w:
+        token = await _invite(w, role="viewer")
+        _oidc(monkeypatch, email=NEWBIE, verified=False)
+        cfg = oidc.OidcConfig(
+            issuer="https://sso.example.com/realms/celmis", client_id="celmis-web",
+            trusted_email_domains=frozenset({NEWBIE.rpartition("@")[2]}))
+        monkeypatch.setattr(oidc, "oidc_config", lambda: cfg)
+        r = await w.client.post("/api/auth/oidc", json={"id_token": "x"})
+        assert r.status_code == 200, r.text
+        _adopt(w, "newbie", NEWBIE)
+        assert await w.role("newbie", "ws-a") is None
+        assert (await _invite_row(w, token)).used_count == 0
+
+
+def _trust_domain(monkeypatch, *, link: bool, domains=("outside.io",)):
+    """The operator's side of an IdP that never sets email_verified."""
+    from src.ee.sso import oidc
+    from src.ee.sso import router as sso_router
+
+    cfg = oidc.OidcConfig(
+        issuer="https://sso.example.com/realms/celmis", client_id="celmis-web",
+        trusted_email_domains=frozenset(domains), link_trusted_domains=link)
+    monkeypatch.setattr(oidc, "oidc_config", lambda: cfg)
+    rows: list[dict] = []
+    monkeypatch.setattr(sso_router, "record_action", lambda **k: rows.append(k))
+    return rows
+
+
+async def test_the_opt_in_redeems_an_invite_at_a_trusted_addresss_first_sign_in(
+        tmp_path, monkeypatch):
+    """OIDC_LINK_TRUSTED_DOMAINS=true: a directory that never sets email_verified
+    still lets a newcomer on a listed domain collect the invite sent to them."""
+    async with world(tmp_path, monkeypatch, extra_routers=_auth_routers()) as w:
+        token = await _invite(w, role="viewer")
+        _oidc(monkeypatch, email=NEWBIE, verified=False)
+        audit = _trust_domain(monkeypatch, link=True)
+        r = await w.client.post("/api/auth/oidc", json={"id_token": "x"})
+        assert r.status_code == 200, r.text
+        _adopt(w, "newbie", NEWBIE)
+        assert await w.role("newbie", "ws-a") == "viewer"
+        assert (await _invite_row(w, token)).used_count == 1
+        rows = [a for a in audit if a["action"] == "sso.linked_by_trusted_domain"]
+        assert len(rows) == 1
+        assert rows[0]["detail"]["flow"] == "invite" and rows[0]["detail"]["invites"] == 1
+        assert rows[0]["actor_id"] == w.uid("newbie")
+
+
+async def test_the_opt_in_does_not_redeem_for_an_unlisted_domain_or_a_login_name(
+        tmp_path, monkeypatch):
+    from src.ee.sso import oidc
+
+    async with world(tmp_path, monkeypatch, extra_routers=_auth_routers()) as w:
+        token = await _invite(w, role="viewer")
+        # The domain is not on the list (and trusting every address is not a list).
+        _oidc(monkeypatch, email=NEWBIE, verified=False)
+        audit = _trust_domain(monkeypatch, link=True, domains=("elsewhere.example",))
+        r = await w.client.post("/api/auth/oidc", json={"id_token": "x"})
+        assert r.status_code == 403, r.text
+        # Listed, but the address is only the login name, not the email claim.
+        monkeypatch.setattr(oidc, "verify_id_token", lambda _t, _c: {
+            "sub": "kc-newbie", "preferred_username": NEWBIE, "email_verified": False,
+            "name": "New"})
+        _trust_domain(monkeypatch, link=True)
+        r = await w.client.post("/api/auth/oidc", json={"id_token": "x"})
+        assert r.status_code == 200, r.text
+        _adopt(w, "newbie", NEWBIE)
+        assert await w.role("newbie", "ws-a") is None
+        assert (await _invite_row(w, token)).used_count == 0
+        assert not [a for a in audit if a["action"] == "sso.linked_by_trusted_domain"]
+
+
+async def test_the_opt_in_redeems_at_the_first_sign_in_only(tmp_path, monkeypatch):
+    """A person who has signed in before is not handed an invite on the
+    strength of an unverified address: they open the link, as without the opt-in."""
+    async with world(tmp_path, monkeypatch, extra_routers=_auth_routers()) as w:
+        _oidc(monkeypatch, email=NEWBIE, verified=False)
+        _trust_domain(monkeypatch, link=False)
+        r = await w.client.post("/api/auth/oidc", json={"id_token": "x"})
+        assert r.status_code == 200, r.text
+        _adopt(w, "newbie", NEWBIE)
+
+        token = await _invite(w, role="viewer")
+        audit = _trust_domain(monkeypatch, link=True)
+        r = await w.client.post("/api/auth/oidc", json={"id_token": "x"})
+        assert r.status_code == 200, r.text
+        assert await w.role("newbie", "ws-a") is None
+        assert (await _invite_row(w, token)).used_count == 0
+        assert not [a for a in audit if a["action"] == "sso.linked_by_trusted_domain"]
+
+
 async def test_an_unverified_google_email_redeems_nothing(tmp_path, monkeypatch):
     """A Google identity already linked by subject, unverified claim now."""
     from src.users import User, UserAuthMethod

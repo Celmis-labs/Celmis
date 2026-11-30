@@ -32,6 +32,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import client_ip, get_current_user, require_superadmin
@@ -204,9 +205,18 @@ async def create_workspace(
     session.add(ws)
     try:
         await session.flush()
+    except IntegrityError as exc:
+        # The slug (or name) is taken. A fixed sentence: the driver's text
+        # carries the SQL and its parameters.
+        await session.rollback()
+        logger.info("workspace_create_conflict err=%s", type(exc.orig).__name__)
+        raise HTTPException(
+            status_code=400, detail="A workspace with that name or slug already exists.",
+        ) from exc
     except Exception as exc:  # noqa: BLE001
         await session.rollback()
-        raise HTTPException(status_code=400, detail=f"create failed: {exc}") from exc
+        logger.warning("workspace_create_failed err=%s", type(exc).__name__)
+        raise HTTPException(status_code=400, detail="Could not create the workspace.") from exc
     # Creator becomes owner — through the one membership writer, so the grant
     # is checked by the same rule as every other and leaves the same audit
     # row (actor, user, workspace, None → owner). It commits the workspace too.

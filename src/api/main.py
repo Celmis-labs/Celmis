@@ -103,6 +103,14 @@ from src.security.log_filter import install_log_redaction as _install_log_redact
 
 _install_log_redaction()
 
+# Secrets that travel in a URL path (alert ingest, invite preview) must not be
+# written by uvicorn's access log. See `src.security.access_log_filter`.
+from src.security.access_log_filter import (  # noqa: E402
+    install_access_log_masking as _install_access_log_masking,
+)
+
+_install_access_log_masking()
+
 
 
 def _version() -> str:
@@ -471,6 +479,10 @@ def build_app() -> FastAPI:
     from src.api.edge import PublicRedirectMiddleware, SecurityHeadersMiddleware
     app.add_middleware(PublicRedirectMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
+    # Private by default: `Cache-Control: no-store` on /api/ answers that set
+    # no policy of their own (see src/api/cache_headers.py).
+    from src.api.cache_headers import NoStoreMiddleware
+    app.add_middleware(NoStoreMiddleware)
 
     # Registered LAST so it runs FIRST — reverse order, as above. The point of
     # the guard is to answer before routing, because the route it closes is
@@ -712,6 +724,7 @@ def build_app() -> FastAPI:
         # Again: uvicorn reconfigures logging around app startup, and a handler
         # added after import would otherwise print unredacted.
         _install_log_redaction()
+        _install_access_log_masking()
 
         # Touch user store so default user exists on cold start
         from src.users import get_user_store
