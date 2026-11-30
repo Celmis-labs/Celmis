@@ -66,6 +66,13 @@ derives it from there.
   token in the URL path still works. The API now masks that path in its access
   log.
 
+### Fixed
+
+- **Java routes and calls between repositories.** With tree-sitter-language-pack
+  1.27 and later, the Java grammar gives a string literal no parts. The
+  cross-repository index then read every Java path and URL as empty. It now
+  reads the literal itself, with both the old and the new grammar.
+
 ### Security
 
 Fixes from an external review of a running instance:
@@ -114,7 +121,8 @@ Fixes from an external review of a running instance:
   during a rotation. The unsigned fallback is removed.
 - The web app sends `Strict-Transport-Security` on every route when the
   request came through HTTPS.
-- Updated dependencies: dnspython 2.9.2, filelock 4.3.2, litellm 1.108.21.
+- Updated dependencies: dnspython 2.9.2, filelock 4.3.2, litellm 1.108.21,
+  tree-sitter-language-pack 1.28.0.
 - The images install `pip-audit` from a hashed lock file, and CI and the web
   image use the pnpm version in `web/package.json` (12.23.0).
 

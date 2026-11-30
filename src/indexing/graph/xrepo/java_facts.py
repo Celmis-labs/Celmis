@@ -66,7 +66,16 @@ def extract(root, source: bytes, rel: str) -> FactSet:  # noqa: ANN001, ARG001
 
 
 def _str(node) -> str:  # noqa: ANN001
-    return "".join(text_of(c) for c in node.children if c.type == "string_fragment")
+    if node.children:
+        return "".join(text_of(c) for c in node.children if c.type == "string_fragment")
+    # The Java grammar of tree-sitter-language-pack 1.27+ gives a string literal
+    # no children: the text is the literal with its quotes (`"…"` or a `"""…"""`
+    # text block).
+    text = text_of(node)
+    for quote in ('"""', '"'):
+        if len(text) >= 2 * len(quote) and text.startswith(quote) and text.endswith(quote):
+            return text[len(quote):-len(quote)]
+    return text
 
 
 def _annotations(node) -> list:  # noqa: ANN001

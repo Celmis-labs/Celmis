@@ -111,7 +111,7 @@ is read-only ("configured by the operator (env)") and changes are made in the
 server environment.
 
 Changing the embeddings model or dimension makes existing vectors
-incomparable ("The embeddings profile changed — re-indexing is required for search to work correctly."). Then press "Reindex everything" on the same card:
+incomparable ("The embeddings profile changed. Re-index so that search works correctly."). Then press "Reindex everything" on the same card:
 it queues a re-embed job per indexed repository of every workspace. It needs
 a GLOBAL admin. On a multi-workspace
 installation a change of width is refused (409) because it would delete
