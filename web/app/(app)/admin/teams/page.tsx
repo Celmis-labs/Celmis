@@ -9,18 +9,22 @@
  * wins (see /api/teams/me).
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
-  PlusIcon, Trash2Icon, UsersIcon,
+  PlusIcon, Trash2Icon, UsersIcon, XIcon,
 } from "lucide-react";
 
-import { api, teamsApi, type RepoOut, type Team } from "@/lib/api";
+import {
+  api, sharingApi, teamsApi, type ReceivedShare, type RepoOut, type Team, type TeamCandidate,
+} from "@/lib/api";
 import { useToken } from "@/lib/use-token";
 import { useT } from "@/lib/i18n";
+import { selectAllState, toggleAllVisible } from "@/lib/pickers";
 import { TEAM_ROLES } from "@/lib/roles";
 import { PageHeader, PageShell } from "@/components/page-shell";
+import { CheckList } from "@/components/check-list";
 import { SectionTabs } from "@/components/section-tabs";
 import { UnruledBanner } from "@/components/unruled-banner";
 import {
@@ -28,6 +32,7 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -114,15 +119,19 @@ export default function TeamsPage() {
 }
 
 
+/** A row of the repository picker: one of the workspace's own repositories, or
+ *  one that another workspace shares (shown, never granted: see `shared`). */
+type RepoRow = { value: string; label: string; shared?: ReceivedShare };
+
 function TeamCard({ team }: { team: Team }) {
   const t = useT();
   const token = useToken();
   const qc = useQueryClient();
   const { confirm, dialog } = useConfirm();
   const [expanded, setExpanded] = useState(false);
-  const [newUserId, setNewUserId] = useState("");
+  const [pickedPeople, setPickedPeople] = useState<TeamCandidate[]>([]);
   const [newUserRole, setNewUserRole] = useState("reviewer");
-  const [newRepoSlug, setNewRepoSlug] = useState("");
+  const [pickedRepos, setPickedRepos] = useState<string[]>([]);
   const [newRepoPerm, setNewRepoPerm] = useState("review");
 
   const members = useQuery({
@@ -146,6 +155,15 @@ function TeamCard({ team }: { team: Team }) {
     queryFn: () => api<RepoOut[]>("/api/repos", { token }),
     enabled: !!token && expanded,
   });
+  // What other workspaces share with this one. Shown in the picker so the admin
+  // sees the whole list, but never granted: membership already opens a share to
+  // every member, and the server refuses a grant on a repository it does not own.
+  const received = useQuery({
+    queryKey: ["sharing", "received"],
+    queryFn: () => sharingApi.received(token!),
+    enabled: !!token && expanded,
+    retry: false,
+  });
 
   const remove = useMutation({
     mutationFn: () => teamsApi.remove(token!, team.id),
@@ -156,13 +174,15 @@ function TeamCard({ team }: { team: Team }) {
     onError: (e) => toast.error((e as Error).message),
   });
 
-  const addMember = useMutation({
-    mutationFn: () => teamsApi.upsertMember(token!, team.id, newUserId.trim(), newUserRole),
-    onSuccess: () => {
-      setNewUserId("");
+  const addMembers = useMutation({
+    mutationFn: () => teamsApi.addMembers(
+      token!, team.id, pickedPeople.map((c) => c.user_id), newUserRole),
+    onSuccess: (rows) => {
+      setPickedPeople([]);
       qc.invalidateQueries({ queryKey: ["teams", team.id, "members"] });
       qc.invalidateQueries({ queryKey: ["teams", team.id, "candidates"] });
       qc.invalidateQueries({ queryKey: ["teams"] });
+      toast.success(t("admin.teams.membersAdded", { count: String(rows.length) }));
     },
     onError: (e) => toast.error(t("admin.teams.addFailed", { message: (e as Error).message })),
   });
@@ -177,14 +197,48 @@ function TeamCard({ team }: { team: Team }) {
     onError: (e) => toast.error((e as Error).message),
   });
 
-  const grantRepo = useMutation({
-    mutationFn: () => teamsApi.grantRepo(token!, team.id, newRepoSlug.trim(), newRepoPerm),
-    onSuccess: () => {
-      setNewRepoSlug("");
+  const granted = new Set((repos.data ?? []).map((g) => g.repo_slug));
+  const ownRows: RepoRow[] = (workspaceRepos.data ?? [])
+    .filter((r) => !granted.has(r.slug) && !(r.full_name && granted.has(r.full_name)))
+    .map((r) => ({ value: r.slug, label: r.full_name || r.slug }));
+  const ownIds = new Set(ownRows.map((r) => r.value));
+  const sharedRows: RepoRow[] = (received.data ?? []).map((s) => ({
+    value: `share:${s.share_id}`, label: s.full_name || s.slug, shared: s,
+  }));
+  const repoRows = [...ownRows, ...sharedRows];
+  const toGrant = pickedRepos.filter((id) => ownIds.has(id));
+  const toggleRepo = (slug: string) => setPickedRepos((cur) =>
+    cur.includes(slug) ? cur.filter((x) => x !== slug) : [...cur, slug]);
+
+  const grantRepos = useMutation({
+    mutationFn: () => teamsApi.grantRepos(token!, team.id, toGrant, newRepoPerm),
+    onSuccess: (rows) => {
+      setPickedRepos([]);
       qc.invalidateQueries({ queryKey: ["teams", team.id, "repos"] });
+      toast.success(t("admin.teams.reposGranted", { count: String(rows.length) }));
     },
     onError: (e) => toast.error(t("admin.teams.grantFailed", { message: (e as Error).message })),
   });
+
+  const renderRepoRow = (o: RepoRow) => (o.shared ? (
+      <div className="flex items-start gap-2 text-sm">
+        <Checkbox className="mt-0.5" checked disabled
+                  aria-label={t("admin.teams.sharedOpen")} />
+        <span className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1">
+          <code className="text-xs">{o.label}</code>
+          <span className="text-xs text-[var(--color-muted-foreground)]">
+            {t("repositories.sharedWithUs.from", { name: o.shared.owner_name })}
+          </span>
+          <Badge variant="info">{t("admin.teams.sharedOpen")}</Badge>
+        </span>
+      </div>
+    ) : (
+      <label className="flex cursor-pointer items-center gap-2 text-sm">
+        <Checkbox checked={pickedRepos.includes(o.value)}
+                  onChange={() => toggleRepo(o.value)} />
+        <code className="text-xs">{o.label}</code>
+      </label>
+    ));
 
   const revokeRepo = useMutation({
     mutationFn: (slug: string) => teamsApi.revokeRepo(token!, team.id, slug),
@@ -264,16 +318,20 @@ function TeamCard({ team }: { team: Team }) {
                 </p>
               )}
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto_auto] gap-2 mt-2 items-start">
-              <MemberPicker teamId={team.id} value={newUserId} onChange={setNewUserId} />
-              <Select
-                className="h-11 sm:h-8"
-                value={newUserRole} onChange={(v) => setNewUserRole(v)}
-                options={MEMBER_ROLE_OPTIONS}
-              />
-              <Button onClick={() => addMember.mutate()} disabled={!newUserId.trim() || addMember.isPending}>
-                {t("admin.teams.add")}
-              </Button>
+            <div className="mt-3 space-y-2">
+              <MemberPicker teamId={team.id} picked={pickedPeople} onChange={setPickedPeople} />
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <Select
+                  className="h-11 sm:h-8 w-40"
+                  value={newUserRole} onChange={(v) => setNewUserRole(v)}
+                  options={MEMBER_ROLE_OPTIONS}
+                />
+                <Button onClick={() => addMembers.mutate()}
+                        disabled={pickedPeople.length === 0 || addMembers.isPending}>
+                  <PlusIcon className="h-4 w-4 mr-1" />
+                  {t("admin.teams.addPicked", { count: String(pickedPeople.length) })}
+                </Button>
+              </div>
             </div>
           </div>
 
@@ -305,26 +363,55 @@ function TeamCard({ team }: { team: Team }) {
                 </p>
               )}
             </div>
-            <div className="grid grid-cols-[1fr_auto_auto] gap-2 mt-2 items-end">
-              <Select
-                className="h-11 sm:h-8"
-                value={newRepoSlug}
-                onChange={(v) => setNewRepoSlug(v)}
-                disabled={workspaceRepos.isLoading}
-                options={(workspaceRepos.data ?? []).map((r) => ({
-                  value: r.slug,
-                  label: r.full_name || r.slug,
-                }))}
-                placeholder={t("admin.teams.repoSlugPlaceholder")}
-              />
-              <Select
-                className="h-11 sm:h-8"
-                value={newRepoPerm} onChange={(v) => setNewRepoPerm(v)}
-                options={REPO_PERM_OPTIONS}
-              />
-              <Button onClick={() => grantRepo.mutate()} disabled={!newRepoSlug.trim() || grantRepo.isPending}>
-                {t("admin.teams.grantButton")}
-              </Button>
+            <div className="mt-3 space-y-2">
+              {workspaceRepos.isLoading && (
+                <p className="text-xs text-[var(--color-muted-foreground)]">{t("admin.teams.loading")}</p>
+              )}
+              {workspaceRepos.isSuccess && ownRows.length === 0 && granted.size > 0 && (
+                <p className="text-xs text-[var(--color-muted-foreground)]">
+                  {t("admin.teams.allReposGranted")}
+                </p>
+              )}
+              {ownRows.length > 0 ? (
+                <CheckList
+                  items={repoRows}
+                  getId={(o) => o.value}
+                  searchText={(o) => (o.shared ? `${o.label} ${o.shared.owner_name}` : `${o.label} ${o.value}`)}
+                  picked={pickedRepos}
+                  onChange={setPickedRepos}
+                  canAdd={(o) => !o.shared}
+                  maxHeightClass="max-h-72"
+                  selectAllLabel={t("mcpTokens.selectAll")}
+                  counterLabel={(n) => t("mcpTokens.selectedOf", {
+                    count: String(n), total: String(ownRows.length),
+                  })}
+                  filterPlaceholder={t("mcpTokens.filterRepos")}
+                  noMatchText={t("mcpTokens.noRepoMatch")}
+                  renderItem={renderRepoRow}
+                />
+              ) : sharedRows.length > 0 && (
+                <div className="space-y-1 rounded-md border border-[var(--color-border)] p-2">
+                  {sharedRows.map((o) => <div key={o.value}>{renderRepoRow(o)}</div>)}
+                </div>
+              )}
+              {sharedRows.length > 0 && (
+                <p className="text-xs text-[var(--color-muted-foreground)]">
+                  {t("admin.teams.sharedHint")}
+                </p>
+              )}
+              {ownRows.length > 0 && (
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <Select
+                    className="h-11 sm:h-8 w-40"
+                    value={newRepoPerm} onChange={(v) => setNewRepoPerm(v)}
+                    options={REPO_PERM_OPTIONS}
+                  />
+                  <Button onClick={() => grantRepos.mutate()}
+                          disabled={toGrant.length === 0 || grantRepos.isPending}>
+                    {t("admin.teams.grantPicked", { count: String(toGrant.length) })}
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
         </CardContent>
@@ -336,29 +423,32 @@ function TeamCard({ team }: { team: Team }) {
 
 
 /**
- * Who to add: a member of THIS workspace, found by name or email.
+ * Who to add: members of THIS workspace, found by name or email, several at once.
  *
- * This was a free-text box asking for "email or internal id". Internal ids
- * are shown nowhere in the UI, and an email was refused with "Not a member of
- * this workspace" — so the field could only be filled by somebody who had
- * read the database. The list comes from the same people the server accepts
- * (GET /api/teams/{id}/candidates: the workspace's members not yet in the
- * team), searched on the server, so a large workspace is never shown as a
- * silent first slice.
+ * One field: what is typed is searched on the server (GET /api/teams/{id}/candidates:
+ * the workspace's members not yet in the team), and the matches are ticked in the
+ * list right under it. A large workspace is never shown as a silent first slice:
+ * the list says how many more match. A tick survives a new search: the people
+ * ticked so far stay above the field, each with a button that takes them off.
+ *
+ * This was first a free-text box for "email or internal id" (internal ids are shown
+ * nowhere), then a search box beside a second dropdown, which took one person per
+ * click.
  */
 function MemberPicker({
   teamId,
-  value,
+  picked,
   onChange,
 }: {
   teamId: string;
-  value: string;
-  onChange: (userId: string) => void;
+  picked: TeamCandidate[];
+  onChange: (people: TeamCandidate[]) => void;
 }) {
   const t = useT();
   const token = useToken();
   const [term, setTerm] = useState("");
   const [debounced, setDebounced] = useState("");
+  const allRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const handle = window.setTimeout(() => setDebounced(term.trim()), MEMBER_SEARCH_DEBOUNCE_MS);
@@ -374,42 +464,91 @@ function MemberPicker({
 
   const rows = candidates.data?.members ?? [];
   const more = Math.max(0, (candidates.data?.total ?? 0) - rows.length);
-  const options = rows.map((c) => ({
-    value: c.user_id,
-    label: c.name || c.email || c.user_id,
-    hint: c.name && c.email ? c.email : undefined,
-  }));
+  const pickedIds = picked.map((c) => c.user_id);
+  const visible = rows.map((c) => c.user_id);
+  const all = selectAllState(visible, pickedIds);
+
+  useEffect(() => {
+    if (allRef.current) allRef.current.indeterminate = all.state === "some";
+  }, [all.state]);
+
+  const known = new Map([...picked, ...rows].map((c) => [c.user_id, c]));
+  const setIds = (ids: string[]) =>
+    onChange(ids.flatMap((id) => { const c = known.get(id); return c ? [c] : []; }));
+  const toggle = (id: string) =>
+    setIds(pickedIds.includes(id) ? pickedIds.filter((x) => x !== id) : [...pickedIds, id]);
+  const nameOf = (c: TeamCandidate) => c.name || c.email || c.user_id;
 
   return (
-    <>
-      <div className="space-y-1">
-        <Input
-          value={term}
-          onChange={(e) => {
-            setTerm(e.target.value);
-            // A new search is a new choice: keep no pick the list may not show.
-            onChange("");
-          }}
-          placeholder={t("admin.teams.memberSearchPlaceholder")}
-          aria-label={t("admin.teams.memberSearchLabel")}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <div className="text-xs text-[var(--color-muted-foreground)]" aria-live="polite">
-          {candidates.data && rows.length === 0 && (debounced
-            ? <p>{t("admin.teams.noCandidateMatches", { q: debounced })}</p>
-            : <p>{t("admin.teams.noCandidates")}</p>)}
-          {more > 0 && <p>{t("admin.teams.moreCandidates", { count: more })}</p>}
+    <div className="space-y-2">
+      <Label htmlFor={`team-${teamId}-people`}>{t("admin.teams.addMembersHeading")}</Label>
+      {picked.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {picked.map((c) => (
+            <Badge key={c.user_id} variant="outline" className="gap-1 pr-1">
+              <span className="max-w-48 truncate">{nameOf(c)}</span>
+              <button
+                type="button"
+                className="rounded p-0.5 hover:bg-[var(--color-muted)]"
+                onClick={() => toggle(c.user_id)}
+                aria-label={t("admin.teams.unpick", { name: nameOf(c) })}
+              >
+                <XIcon className="h-3 w-3" />
+              </button>
+            </Badge>
+          ))}
         </div>
-      </div>
-      <Select
-        className="h-11 sm:h-8"
-        value={value}
-        onChange={onChange}
-        options={options}
-        disabled={candidates.isLoading || options.length === 0}
-        placeholder={t("admin.teams.memberPickPlaceholder")}
+      )}
+      <Input
+        id={`team-${teamId}-people`}
+        type="search"
+        value={term}
+        onChange={(e) => setTerm(e.target.value)}
+        placeholder={t("admin.teams.memberSearchPlaceholder")}
+        aria-label={t("admin.teams.memberSearchLabel")}
+        autoComplete="off"
+        spellCheck={false}
       />
-    </>
+      {rows.length > 0 && (
+        <div className="space-y-1 rounded-md border border-[var(--color-border)] p-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-[var(--color-border)] pb-1.5">
+            <label className="flex cursor-pointer items-center gap-2 text-sm">
+              <Checkbox
+                ref={allRef}
+                checked={all.state === "all"}
+                aria-checked={all.state === "some" ? "mixed" : all.state === "all"}
+                onChange={() => setIds(toggleAllVisible(visible, pickedIds))}
+              />
+              <span>{t("mcpTokens.selectAll")}</span>
+            </label>
+            <span className="text-xs text-[var(--color-muted-foreground)]" aria-live="polite">
+              {t("mcpTokens.selectedOf", { count: String(all.ticked), total: String(all.total) })}
+            </span>
+          </div>
+          <div className="max-h-56 space-y-1 overflow-y-auto">
+            {rows.map((c) => (
+              <label key={c.user_id} className="flex cursor-pointer items-center gap-2 text-sm">
+                <Checkbox checked={pickedIds.includes(c.user_id)} onChange={() => toggle(c.user_id)} />
+                <span className="min-w-0 truncate">{nameOf(c)}</span>
+                {c.name && c.email && (
+                  <span className="min-w-0 truncate text-xs text-[var(--color-muted-foreground)]">
+                    {c.email}
+                  </span>
+                )}
+                {c.workspace_role && (
+                  <Badge variant="outline" className="ml-auto shrink-0">{c.workspace_role}</Badge>
+                )}
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="text-xs text-[var(--color-muted-foreground)]" aria-live="polite">
+        {candidates.data && rows.length === 0 && (debounced
+          ? <p>{t("admin.teams.noCandidateMatches", { q: debounced })}</p>
+          : <p>{t("admin.teams.noCandidates")}</p>)}
+        {more > 0 && <p>{t("admin.teams.moreCandidates", { count: more })}</p>}
+      </div>
+    </div>
   );
 }

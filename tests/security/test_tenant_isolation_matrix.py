@@ -80,8 +80,10 @@ PROBES: list[tuple[str, str, dict | None, str]] = [
     ("GET", "/api/teams/team-b/members", None, "deny"),
     ("GET", "/api/teams/team-b/repos", None, "deny"),
     ("PUT", "/api/teams/team-b/members/{me}", {"role": "owner"}, "deny"),
+    ("POST", "/api/teams/team-b/members", {"users": ["member-b@acme-corp.io"], "role": "owner"}, "deny"),
     ("DELETE", "/api/teams/team-b/members/u-member_b", None, "deny"),
     ("PUT", f"/api/teams/team-b/repos/{B_REPO}", {"permission": "admin"}, "deny"),
+    ("POST", "/api/teams/team-b/repos", {"repos": [B_REPO], "permission": "admin"}, "deny"),
     ("DELETE", f"/api/teams/team-b/repos/{B_REPO}", None, "deny"),
     ("DELETE", "/api/teams/team-b", None, "deny"),
     # repositories by B's slug

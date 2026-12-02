@@ -93,4 +93,10 @@ def test_the_teams_page_no_longer_takes_free_text_for_a_grant():
     assert "setNewRepoSlug(e." not in src, (
         "a typed repository name is a spelling nobody else has to agree with"
     )
-    assert "setNewRepoSlug(v)" in src, "the picker no longer sets the slug"
+    assert "setNewRepoSlug" not in src, "a single typed slug came back"
+    # Several repositories at once: the ticks of the checklist ARE the request,
+    # and only the workspace's own slugs (`ownIds`) are sent.
+    assert "onChange={setPickedRepos}" in src, "the checklist no longer sets the picked slugs"
+    assert "pickedRepos.filter((id) => ownIds.has(id))" in src, (
+        "the grant sends something other than the workspace's own picked slugs"
+    )

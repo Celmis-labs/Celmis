@@ -6,10 +6,12 @@ Endpoints:
     DELETE /api/teams/{id}                     — delete (admin)
     GET    /api/teams/{id}/members             — list members
     GET    /api/teams/{id}/candidates?q=       — workspace members to pick from (admin)
+    POST   /api/teams/{id}/members             — add several people at once (admin)
     PUT    /api/teams/{id}/members/{user}      — add/update role (admin); `user`
                                                  is an id or an email address
     DELETE /api/teams/{id}/members/{user}      — remove (admin); id or email
     GET    /api/teams/{id}/repos               — repos this team can access
+    POST   /api/teams/{id}/repos               — grant several repos at once (admin)
     PUT    /api/teams/{id}/repos/{slug}        — grant access (admin)
     DELETE /api/teams/{id}/repos/{slug}        — revoke (admin)
     GET    /api/teams/me                       — my teams + effective permissions
@@ -21,6 +23,7 @@ on the user itself always wins.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 
@@ -103,6 +106,26 @@ class RepoAccessIn(BaseModel):
 class RepoAccessOut(BaseModel):
     repo_slug: str
     permission: str
+
+
+#: The most people or repositories one bulk request adds. "Select all" on a
+#: large workspace stays one request; a bound keeps that request small.
+_BULK_LIMIT = 500
+
+
+class MembersBulkIn(BaseModel):
+    #: Each entry is an id or an email address of a member of this workspace.
+    users: list[str] = Field(min_length=1, max_length=_BULK_LIMIT)
+    role: str = Field(default="member")
+    model_config = ConfigDict(extra="forbid")
+
+
+class ReposBulkIn(BaseModel):
+    #: Each entry is a repository of this workspace: its indexed slug or its
+    #: ``owner/name``. The grant is stored under the indexed slug.
+    repos: list[str] = Field(min_length=1, max_length=_BULK_LIMIT)
+    permission: str = Field(default="review")
+    model_config = ConfigDict(extra="forbid")
 
 
 class MyTeamsOut(BaseModel):
@@ -341,6 +364,50 @@ async def upsert_member(
     return MemberOut(user_id=row.user_id, role=row.role, email=email, name=name)
 
 
+@router.post("/{team_id}/members", response_model=list[MemberOut])
+async def add_members(
+    team_id: str,
+    payload: MembersBulkIn,
+    session: AsyncSession = Depends(get_async_session),
+    admin: User = Depends(require_workspace_admin),
+    ws_id: str = Depends(current_workspace_id),
+) -> list[MemberOut]:
+    """Add several members of this workspace to the team, all with one role.
+
+    The same rule as the PUT for one person: each entry must name a member of
+    THIS workspace. All or nothing: every entry is resolved before anything is
+    written, so one unknown entry adds nobody. A person already in the team
+    gets the new role.
+    """
+    if payload.role not in _VALID_ROLES:
+        raise HTTPException(status_code=400,
+                            detail=f"role must be one of {sorted(_VALID_ROLES)}")
+    await _team_in_workspace(session, team_id, ws_id)
+    refs = list(dict.fromkeys((r or "").strip() for r in payload.users))
+    if any(len(r) > 320 for r in refs):
+        raise HTTPException(status_code=422, detail="An entry is too long to be an id or an email.")
+    user_ids = list(dict.fromkeys(
+        [await _resolve_workspace_member(session, ws_id, r) for r in refs]))
+    rows: list[TeamMember] = []
+    for user_id in user_ids:
+        row = await session.get(TeamMember, (team_id, user_id))
+        if row is None:
+            row = TeamMember(team_id=team_id, user_id=user_id, role=payload.role)
+            session.add(row)
+        else:
+            row.role = payload.role
+        rows.append(row)
+    await session.commit()
+    for row in rows:
+        logger.info("team_member_upserted team=%s user=%s role=%s by=%s",
+                    team_id, row.user_id, row.role, admin.email)
+    out: list[MemberOut] = []
+    for row in rows:
+        email, name = _person(row.user_id)
+        out.append(MemberOut(user_id=row.user_id, role=row.role, email=email, name=name))
+    return out
+
+
 @router.delete("/{team_id}/members/{user_ref}", status_code=204)
 async def remove_member(
     team_id: str,
@@ -418,6 +485,72 @@ async def grant_repo(
     logger.info("repo_access_granted repo=%s team=%s perm=%s by=%s",
                 repo_slug, team_id, payload.permission, admin.email)
     return RepoAccessOut(repo_slug=row.repo_slug, permission=row.permission)
+
+
+def _own_repo_spellings(ws_id: str) -> dict[str, str]:
+    """``{spelling: indexed slug}`` for every repository registered in the
+    workspace, under both spellings (indexed slug and ``owner/name``). Blocking."""
+    from src.api.auto_review import get_auto_review_store
+
+    out: dict[str, str] = {}
+    for cfg in get_auto_review_store().list_for_workspace(ws_id):
+        out[cfg.repo_slug] = cfg.repo_slug
+        if cfg.full_name:
+            out.setdefault(cfg.full_name, cfg.repo_slug)
+    return out
+
+
+@router.post("/{team_id}/repos", response_model=list[RepoAccessOut])
+async def grant_repos(
+    team_id: str,
+    payload: ReposBulkIn,
+    session: AsyncSession = Depends(get_async_session),
+    admin: User = Depends(require_workspace_admin),
+    ws_id: str = Depends(current_workspace_id),
+) -> list[RepoAccessOut]:
+    """Grant the team one permission on several repositories at once.
+
+    Only this workspace's own repositories: a grant is what lets a team member
+    read a repository of the workspace. A repository that another workspace
+    shares is open to every member through the share, and a grant on it would
+    change nothing, so it is refused like a repository that does not exist.
+    All or nothing: one unknown entry grants nothing. A repository the team
+    already holds gets the new permission.
+    """
+    if payload.permission not in _VALID_PERMS:
+        raise HTTPException(status_code=400,
+                            detail=f"permission must be one of {_VALID_PERMS}")
+    await _team_in_workspace(session, team_id, ws_id)
+    try:
+        own = await asyncio.to_thread(_own_repo_spellings, ws_id)
+    except Exception as exc:  # noqa: BLE001 — refuse rather than grant blind
+        logger.warning("repo_registry_unreadable ws=%s err=%s", ws_id, type(exc).__name__)
+        raise HTTPException(status_code=503,
+                            detail="The repository list cannot be read now. Try again.") from exc
+    asked = list(dict.fromkeys((r or "").strip() for r in payload.repos))
+    unknown = [r for r in asked if r not in own]
+    if unknown:
+        shown = ", ".join(unknown[:5]) + (f" (+{len(unknown) - 5})" if len(unknown) > 5 else "")
+        raise HTTPException(
+            status_code=400,
+            detail=(f"Not a repository of this workspace: {shown}. A repository that "
+                    "another workspace shares is open to every member and takes no grant."),
+        )
+    slugs = list(dict.fromkeys(own[r] for r in asked))
+    rows: list[RepoTeamAccess] = []
+    for slug in slugs:
+        row = await session.get(RepoTeamAccess, (slug, team_id))
+        if row is None:
+            row = RepoTeamAccess(repo_slug=slug, team_id=team_id, permission=payload.permission)
+            session.add(row)
+        else:
+            row.permission = payload.permission
+        rows.append(row)
+    await session.commit()
+    for row in rows:
+        logger.info("repo_access_granted repo=%s team=%s perm=%s by=%s",
+                    row.repo_slug, team_id, row.permission, admin.email)
+    return [RepoAccessOut(repo_slug=r.repo_slug, permission=r.permission) for r in rows]
 
 
 @router.delete("/{team_id}/repos/{repo_slug:path}", status_code=204)

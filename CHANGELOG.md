@@ -20,6 +20,30 @@ derives it from there.
 
 ## [Unreleased]
 
+### Added
+
+- **Add several people and several repositories to a team at once.** On
+  **Teams & access**, one search field finds the members of the workspace by
+  name or email. Tick the people in the list under the field. The people you
+  tick stay above the field when you search again. **Select all** ticks every
+  person in the list. Then select one role and click **Add**. In
+  **Repository access**, a list with a filter and **Select all** replaces the
+  dropdown. Select one permission and click **Grant access**. The new routes
+  are `POST /api/teams/{id}/members` and `POST /api/teams/{id}/repos`. Each
+  route writes all entries or no entries. The repository route accepts only
+  the repositories of the active workspace.
+- **Shared repositories on the Teams page.** The repository list of a team
+  also shows the repositories that other workspaces share with this
+  workspace. These rows are ticked and you cannot change them: a share is
+  open to every member of the workspace, so a team does not need a grant for
+  it.
+
+### Changed
+
+- **One field to find a person.** The team card had a search field and a
+  second dropdown to pick one person. Now there is one field and a list with
+  check boxes.
+
 ## [3.1.43] — 2026-11-30
 
 ### Added

@@ -2402,6 +2402,11 @@ export const teamsApi = {
     api<TeamMember>(`/api/teams/${teamId}/members/${encodeURIComponent(user)}`, {
       token, method: "PUT", json: { role },
     }),
+  /** Several workspace members at once, all with one role. All or nothing. */
+  addMembers: (token: string, teamId: string, users: string[], role: string) =>
+    api<TeamMember[]>(`/api/teams/${teamId}/members`, {
+      token, method: "POST", json: { users, role },
+    }),
   removeMember: (token: string, teamId: string, userId: string) =>
     api<void>(`/api/teams/${teamId}/members/${encodeURIComponent(userId)}`, {
       token, method: "DELETE",
@@ -2411,6 +2416,11 @@ export const teamsApi = {
   grantRepo: (token: string, teamId: string, repoSlug: string, permission: string) =>
     api<RepoAccess>(`/api/teams/${teamId}/repos/${encodeURIComponent(repoSlug)}`, {
       token, method: "PUT", json: { permission },
+    }),
+  /** Several repositories of this workspace at once, one permission. All or nothing. */
+  grantRepos: (token: string, teamId: string, repos: string[], permission: string) =>
+    api<RepoAccess[]>(`/api/teams/${teamId}/repos`, {
+      token, method: "POST", json: { repos, permission },
     }),
   revokeRepo: (token: string, teamId: string, repoSlug: string) =>
     api<void>(`/api/teams/${teamId}/repos/${encodeURIComponent(repoSlug)}`, {

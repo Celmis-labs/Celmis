@@ -217,10 +217,15 @@ policy) or `admin` (also delete the repository). A person's effective
 permission is the highest one earned through any of their teams; global
 admins bypass the checks.
 1. "Create team": "Name", "Description", "Add".
-2. In the team pick a member of the workspace ("Search by name or email",
-   then "Pick a member…"), choose a team label such as reviewer and press
-   "Add". Only workspace members can join a team — invite people first.
-3. "Repository access": pick a repository and permission, press "Grant".
+2. In the team, under "Add members", type in "Search by name or email" and
+   tick one or more people in the list ("Select all" ticks every person in
+   the list; ticked people stay when you search again). Choose a team label
+   such as reviewer and press "Add" (the button shows how many are ticked).
+   Only workspace members can join a team — invite people first.
+3. "Repository access": tick one or more repositories (filter, "Select all"),
+   choose a permission, press "Grant access". Repositories that other
+   workspaces share are shown ticked and take no grant: a share is open to
+   every member of the workspace.
 Until a repository has any grant, single-tenant installations leave it open
 to everyone in the workspace; multi-tenant ones refuse (`No team is granted
 access to …`).
@@ -277,9 +282,9 @@ the workspace.
    but no team workspace can instead send an
    [Access request](/access-request), which the superadmin decides.
 2. Make their team: [Teams](/admin/teams) → "Create team" ("Name",
-   "Description", "Add"); then in the team pick each person
-   ("Search by name or email", then "Pick a member…") and press "Add". Only workspace members
-   can join — invite them first (step 1).
+   "Description", "Add"); then in the team, under "Add members", type in
+   "Search by name or email", tick the people (several at once) and press
+   "Add". Only workspace members can join — invite them first (step 1).
 3. Decide what they see, per repository: [Code access](/admin/access) →
    "Add / update rule" → "Repository", "Team", "Visibility" — "Metadata only"
    (documentation and structure, no source) or "Full code";
