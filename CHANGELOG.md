@@ -20,6 +20,8 @@ derives it from there.
 
 ## [Unreleased]
 
+## [3.1.44] — 2026-12-02
+
 ### Added
 
 - **Add several people and several repositories to a team at once.** On
