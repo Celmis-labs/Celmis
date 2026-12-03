@@ -20,6 +20,8 @@ derives it from there.
 
 ## [Unreleased]
 
+## [3.1.45] — 2026-12-03
+
 ### Added
 
 - **An agent can connect a repository's documentation folder with a token.**
