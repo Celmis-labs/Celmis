@@ -46,6 +46,14 @@ export function useCanEditPrompts(): boolean | undefined {
   return useActiveRoleIn(PROMPT_EDITOR_ROLES);
 }
 
+/** Roles that may verify an imported knowledge-base card — `PACK_AUTHOR_ROLES`
+ *  in src/users/roles.py (`_require_reviewer` in src/api/routers/kb.py). */
+const CARD_REVIEWER_ROLES = new Set(["owner", "admin", "editor"]);
+
+export function useCanVerifyCards(): boolean | undefined {
+  return useActiveRoleIn(CARD_REVIEWER_ROLES);
+}
+
 function useActiveRoleIn(roles: Set<string>): boolean | undefined {
   const { data: session } = useSession();
   const token = useToken();

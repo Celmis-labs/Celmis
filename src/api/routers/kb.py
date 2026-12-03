@@ -4,6 +4,7 @@
     POST   /api/kb/{slug}/import-repo   — import the repository's own markdown,
                                           again after every index when `follow`
     POST   /api/kb/{slug}/check         — check every card again (1C objects, staleness)
+    POST   /api/kb/{slug}/review        — a person verifies one card's current text, or takes it back
     DELETE /api/kb/{slug}               — remove the imported cards
     GET    /api/kb/{slug}               — notes with their front matter, filtered
     GET    /api/kb/{slug}/note?path=    — one note: front matter, objects, links, back-links
@@ -13,7 +14,9 @@
 Reading follows the documentation's own rules (src/api/routers/docs.py):
 research access to the repository, and a generated note whose source path the
 caller's rules conceal is left out. Writing — importing, checking, removing —
-needs a member of the workspace (viewers read only). The configuration a
+needs a member of the workspace (viewers read only). Verifying a card needs
+the editor role or higher, and a signed-in person: no token reaches it, so an
+agent can write a card but never make it read as verified. The configuration a
 knowledge base checks its cards against must be a repository of the same
 workspace: a card never learns what another workspace's code looks like.
 """
@@ -44,6 +47,16 @@ def _require_writer(user: User, workspace_id: str) -> None:
     if workspace_role(user.id, workspace_id) not in ISSUE_WRITE_ROLES:
         raise HTTPException(status_code=403,
                             detail="Importing knowledge needs a member of this workspace; viewers read only.")
+
+
+def _require_reviewer(user: User, workspace_id: str) -> None:
+    if getattr(user, "is_admin", False):
+        return
+    from src.users.roles import PACK_AUTHOR_ROLES
+
+    if workspace_role(user.id, workspace_id) not in PACK_AUTHOR_ROLES:
+        raise HTTPException(status_code=403,
+                            detail="Verifying a card needs the editor role or higher in this workspace.")
 
 
 def _code_repo(value: str, slug: str, workspace_id: str) -> str:
@@ -164,16 +177,58 @@ def import_repo(
     workspace_id: str = Depends(current_workspace_id),
 ) -> dict:
     """The repository's own markdown (under ``prefix``) as its knowledge base."""
+    return import_repo_as(slug, prefix=payload.prefix, code_repo=payload.code_repo,
+                          follow=payload.follow, user=user, workspace_id=workspace_id)
+
+
+def import_repo_as(slug: str, *, prefix: str, code_repo: str, follow: bool,
+                   user: User, workspace_id: str) -> dict:
+    """The one implementation of "import the repository's own markdown": this
+    route and the `import_repo_docs` action (MCP, with a token) both come here,
+    so both doors have the same gates — research access to the repository and a
+    member's role. Blocking; raises HTTPException."""
     _readable_vault(slug, user, workspace_id)
     _require_writer(user, workspace_id)
-    code = _code_repo(payload.code_repo, slug, workspace_id)
+    code = _code_repo(code_repo, slug, workspace_id)
     try:
-        report = store.import_from_checkout(slug, workspace_id=workspace_id, prefix=payload.prefix,
-                                            code_repo=code, follow=payload.follow,
+        report = store.import_from_checkout(slug, workspace_id=workspace_id, prefix=prefix,
+                                            code_repo=code, follow=follow,
                                             by=user.email or "import")
     except store.ImportRefused as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     return report.as_dict()
+
+
+class ReviewIn(BaseModel):
+    #: The card's vault path, as GET /api/kb/{slug} lists it (``kb/…``).
+    path: str = Field(min_length=1, max_length=300)
+    #: The text the reviewer read (``kb.sha``); needed to verify.
+    sha: str = Field(default="", max_length=64)
+    verified: bool = True
+
+
+@router.post("/{slug}/review")
+def review_card(
+    slug: str,
+    payload: ReviewIn,
+    user: User = Depends(get_current_user),
+    workspace_id: str = Depends(current_workspace_id),
+) -> dict:
+    """Verify one card's current text, or take the verification back. A card
+    reads as verified only through this: its own ``status: verified`` is a
+    request, and its next change asks for a review again."""
+    _readable_vault(slug, user, workspace_id)
+    _require_reviewer(user, workspace_id)
+    path = payload.path.strip()
+    if not path.startswith(store.KB_DIR + "/") or store.safe_rel(path) != path:
+        raise HTTPException(status_code=400, detail="Not a path of an imported card.")
+    try:
+        report = store.set_review(slug, path, sha=payload.sha.strip(), verified=payload.verified,
+                                  by=user.email or "review", workspace_id=workspace_id)
+    except store.ReviewConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    logger.info("kb_review repo=%s path=%s verified=%s by=%s", slug, path, payload.verified, user.id)
+    return {"path": path, "verified": payload.verified, "updated": len(report.updated)}
 
 
 @router.post("/{slug}/check")

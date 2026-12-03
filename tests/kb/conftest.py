@@ -105,3 +105,14 @@ def card(*, id: str, status: str = "draft", type: str = "process", objects: str 
         lines.append(extra)
     lines.append("---")
     return "\n".join(lines) + "\n" + (body or f"# Картка {id}\n\nОпис процесу {id}.\n")
+
+
+def verify(slug: str, *paths: str, workspace_id: str = WS, by: str = "reviewer@example.com") -> None:
+    """What an editor does on the Documentation page: verify each card's current
+    text. A card's own ``status: verified`` is only a request (src/kb/store.py)."""
+    from src.kb import store
+
+    existing = store._existing(store.vault_dir(slug))
+    for path in paths:
+        store.set_review(slug, path, sha=existing[path][0]["kb"]["sha"], verified=True,
+                         by=by, workspace_id=workspace_id)

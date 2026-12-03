@@ -23,7 +23,7 @@ FILE = ".celmis_changes.jsonl"
 KEEP = 5000
 #: Most entries one read returns.
 MAX_READ = 1000
-KINDS = ("created", "updated", "deleted", "stale", "fresh")
+KINDS = ("created", "updated", "deleted", "stale", "fresh", "verified", "unverified")
 
 _LOCK = threading.Lock()
 

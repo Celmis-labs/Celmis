@@ -13,7 +13,7 @@ import pytest
 
 from src.kb import catalog, links, store
 from src.mcp_server.dev_profile import tools_docs
-from tests.kb.conftest import WS, card, kb_world  # noqa: F401
+from tests.kb.conftest import WS, card, kb_world, verify  # noqa: F401
 from tests.kb.process_world import FakeEngine, make_acme_repo
 
 CODE = "acme"
@@ -43,6 +43,7 @@ def world(kb_world, monkeypatch):  # noqa: F811
                              extra=f"replaces: [\"{CODE}:processes/{LEDGER}.md\"]",
                              body="# Облік (перевірено)\n\nПроцес обліку.\n")),
     ], workspace_id=WS, code_repo=CODE)
+    verify(KB, "kb/reserve.md", "kb/explicit.md")
     monkeypatch.setattr(common, "fresh_entries", lambda slugs: [])
     state = {"readable": (CODE, KB)}
 

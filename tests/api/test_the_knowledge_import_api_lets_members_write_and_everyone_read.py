@@ -12,7 +12,7 @@ import zipfile
 
 import pytest
 
-from tests.api.rbac_world import A_REPO, B_REPO, world
+from tests.api.rbac_world import A_REPO, A_REPO_FULL, B_REPO, world
 from tests.kb.conftest import VEC, card
 
 pytestmark = pytest.mark.asyncio
@@ -91,7 +91,8 @@ async def test_a_viewer_reads_but_cannot_import_and_a_member_can(tmp_path, monke
     assert sorted(done.json()["created"]) == ["kb/sales/reserve.md", "kb/sales/ship.md"]
     assert listed.status_code == 200
     notes = {n["path"]: n for n in listed.json()["notes"]}
-    assert notes["kb/sales/reserve.md"]["status"] == "verified"
+    # its file asks for verified; only a person in Celmis can give it
+    assert notes["kb/sales/reserve.md"]["status"] == "draft"
     assert notes["kb/sales/ship.md"]["status"] == "draft"
     assert removed_by_viewer.status_code == 403
 
@@ -146,3 +147,96 @@ async def test_an_upload_adds_cards_and_removes_others_only_when_asked(tmp_path,
     assert added.status_code == 200 and added.json()["created"] == ["kb/sales/extra.md"]
     assert added.json()["deleted"] == []
     assert sorted(snapshot.json()["deleted"]) == ["kb/sales/reserve.md", "kb/sales/ship.md"]
+
+
+async def _note(w, who: str, path: str) -> dict:
+    r = await w.client.get(f"/api/kb/{A_REPO}/note", params={"path": path}, headers=w.h(who, "ws-a"))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_only_an_editor_or_higher_verifies_a_card_and_only_the_text_they_read(tmp_path, monkeypatch):
+    """A member imports (and an agent with a token can) but cannot verify; an
+    editor verifies the text they opened; a stale sha is a 409, not a silent
+    verification of text nobody read."""
+    path = "kb/sales/reserve.md"
+    async with world(tmp_path, monkeypatch, extra_routers=_extra()) as w:
+        await _readers(w)
+        from src.db.models import TeamMember
+
+        async with w.factory() as s:
+            s.add(TeamMember(team_id="team-kb", user_id=w.uid("editor_a")))
+            await s.commit()
+        assert (await _upload(w, "member_a")).status_code == 200
+        sha = (await _note(w, "editor_a", path))["kb"]["sha"]
+        url = f"/api/kb/{A_REPO}/review"
+        by_member = await w.client.post(url, headers=w.h("member_a", "ws-a"),
+                                        json={"path": path, "sha": sha})
+        stale = await w.client.post(url, headers=w.h("editor_a", "ws-a"),
+                                    json={"path": path, "sha": "0" * 20})
+        outside = await w.client.post(url, headers=w.h("editor_a", "ws-a"),
+                                      json={"path": "../secrets.md", "sha": sha})
+        foreign = await w.client.post(f"/api/kb/{B_REPO}/review", headers=w.h("editor_a", "ws-a"),
+                                      json={"path": path, "sha": sha})
+        done = await w.client.post(url, headers=w.h("editor_a", "ws-a"), json={"path": path, "sha": sha})
+        after = await _note(w, "viewer_a", path)
+        listed = await w.client.get(f"/api/kb/{A_REPO}", headers=w.h("viewer_a", "ws-a"))
+        back = await w.client.post(url, headers=w.h("admin_a", "ws-a"),
+                                   json={"path": path, "verified": False})
+        again = await _note(w, "viewer_a", path)
+    assert by_member.status_code == 403, by_member.text
+    assert stale.status_code == 409, stale.text
+    assert outside.status_code == 400, outside.text
+    assert foreign.status_code == 404, foreign.text
+    assert done.status_code == 200, done.text
+    assert after["status"] == "verified" and after["kb"]["verified_by"] == "editor-a@acme-corp.io"
+    notes = {n["path"]: n for n in listed.json()["notes"]}
+    assert notes[path]["status"] == "verified"
+    assert back.status_code == 200, back.text
+    assert again["status"] == "draft" and again["kb"]["claimed_status"] == "verified"
+
+
+async def test_an_agent_with_a_token_imports_the_folder_through_the_same_gates(tmp_path, monkeypatch):
+    """`import_repo_docs` (MCP, `write:repos`) runs the route's own function:
+    a member may, a viewer may not, and a repository outside the token's list
+    or the workspace is unknown. It never verifies anything."""
+    from src.automation.actions import ActionError, Actor
+    from src.automation.actions_kb import import_repo_docs
+    from src.kb import store
+
+    calls: list[tuple[str, dict]] = []
+
+    def fake(slug, **kw):
+        calls.append((slug, kw))
+        return store.ImportReport(repo=slug)
+
+    monkeypatch.setattr(store, "import_from_checkout", fake)
+    async with world(tmp_path, monkeypatch, extra_routers=_extra()) as w:
+        await _readers(w)
+
+        def actor(who, token_filter=None):
+            return Actor(user_id=w.uid(who), email=f"{who}@acme-corp.io", workspace_id=w.ws["ws-a"],
+                         label="mcp", token_filter=token_filter)
+
+        done = await import_repo_docs(actor("member_a"), None, repo=A_REPO_FULL)
+        with pytest.raises(ActionError, match="viewers read only"):
+            await import_repo_docs(actor("viewer_a"), None, repo=A_REPO)
+        with pytest.raises(ActionError, match="Not registered"):
+            await import_repo_docs(actor("member_a", ("other/*",)), None, repo=A_REPO)
+        with pytest.raises(ActionError, match="Not registered"):
+            await import_repo_docs(actor("member_a"), None, repo=B_REPO)
+    assert done["repo"] == A_REPO and done["prefix"] == "docs/kb" and done["follow"] is True
+    assert len(calls) == 1 and calls[0][0] == A_REPO
+    assert calls[0][1]["prefix"] == "docs/kb" and calls[0][1]["follow"] is True
+
+
+def test_the_import_tool_needs_a_write_token_and_no_tool_verifies_a_card():
+    from pathlib import Path
+
+    from src.mcp_server import http_app
+
+    assert http_app._TOOL_SCOPES["import_repo_docs"] == "write:repos"
+    root = Path(__file__).resolve().parents[2] / "src" / "mcp_server"
+    for module in root.rglob("*.py"):
+        text = module.read_text(encoding="utf-8")
+        assert "set_review" not in text and "/review\"" not in text, module

@@ -50,7 +50,7 @@ so.
 | | |
 |---|---|
 | **Ask the code** | Questions across several repositories, answered with `file:line` citations on both sides of a call. [Ask the code](#ask-the-code) |
-| **Codebase and MCP** | 51 tools over MCP, a compact `/mcp/dev` profile for editors, a Claude Code plugin, and versioned knowledge packs of the skills your team already explains out loud. [MCP](#connect-claude-code-and-other-mcp-clients) · [Packs](docs/CODEBASE.md) |
+| **Codebase and MCP** | 52 tools over MCP, a compact `/mcp/dev` profile for editors, a Claude Code plugin, and versioned knowledge packs of the skills your team already explains out loud. [MCP](#connect-claude-code-and-other-mcp-clients) · [Packs](docs/CODEBASE.md) |
 | **Pull-request review** | Agents read the diff and name the other repositories that call a changed route or function, with file and line. Talk to it with `@celmis`, teach it with `remember`, and it stays quiet when there is nothing to say. [Review](#pull-request-review) |
 | **Evidence** | Dependency audit, CycloneDX SBOM and an evidence pack whose manifest a third party recomputes. [SBOM and evidence](#dependencies-sbom-and-the-evidence-pack) |
 | **Fix from here** | An alert or a dependency finding becomes an embedded session, then a branch, then a pull request. A human reviews and merges; Celmis never merges. [Fix from here](#fix-from-here) · [Alerts](#alerts-and-fixing-from-a-phone) |
@@ -821,9 +821,9 @@ scope, through two tools, `search_project` and `ask_project`. Details and the
 
 ### What an agent can ask
 
-The HTTP mount serves **51 tools**, and a client does not necessarily see all of
-them. Thirty-five are read-only; the sixteen that write — `add_repo`,
-`start_dep_audit`, `cancel_dep_audit`, `generate_docs`, `set_auto_review`,
+The HTTP mount serves **52 tools**, and a client does not necessarily see all of
+them. Thirty-five are read-only; the seventeen that write — `add_repo`,
+`start_dep_audit`, `cancel_dep_audit`, `generate_docs`, `import_repo_docs`, `set_auto_review`,
 `migrate_consumers`, `ack_alert`, `retry_job`, `cancel_job`, `set_budget`,
 `update_review_setting`, `propose_review_rules`, `generate_review_rules`,
 `review_pr`, `index_repo`, `update_issue` —
@@ -876,7 +876,7 @@ boundary a diff never crosses is the one this makes ordinary.
 
 
 The table below is the stdio server's graph-shaped set (`analyzer mcp serve`, 13 tools).
-The HTTP mount at `/mcp/` serves 51 tools in all (35 read, 16 write) over Streamable HTTP,
+The HTTP mount at `/mcp/` serves 52 tools in all (35 read, 17 write) over Streamable HTTP,
 authenticated like `/api/`, and a token sees only the ones its scopes allow. The graph
 lookups:
 

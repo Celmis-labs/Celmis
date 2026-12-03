@@ -10,6 +10,7 @@ The plugin ships:
 | `.claude-plugin/plugin.json` | Declares the plugin's two settings (`userConfig`): the server address and your token. You give them with `/plugin configure` after installing (installing from a terminal does not ask for them). |
 | `.mcp.json` | Connects to the compact read-only endpoint `/mcp/dev/` (eleven tools) at the address you saved and sends your saved token as `Authorization: Bearer`. The plugin never contains a token. |
 | `skills/celmis-search` | Teaches the order `repos` -> `find` -> `outline` -> `read_symbol` -> `refs`, `grep` for literals, `howto` for "do it like service X", `brief` then `skills` at the start of a task, and when not to use Celmis. |
+| `skills/celmis-docs` | Reads a service's documentation (`brief`, `docs repo=`) before a change, checks the diff for changes that need documenting, and updates the cards in `docs/kb/` in the same commit. Celmis imports the folder after every index of the merged branch. The skill never marks a card verified: a person does that in Celmis. |
 | `agents/celmis-explore` | An optional subagent for open-ended exploration, so search output stays out of the main conversation. |
 | `hooks/` | A start-up note, a one-time Grep nudge, and the dirty-guard (below). Fail-open, standard library only. |
 | `bin/celmis-auth-header` | Not used by the plugin's own entry. A `headersHelper` for a server entry you write yourself (below): reads the token from the OS keychain (service `celmis-token`), else from `CELMIS_TOKEN`, and refuses an `http://` address that is not on this machine. |

@@ -15,10 +15,11 @@
 import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { FileUpIcon, Loader2Icon, RefreshCwIcon, Trash2Icon } from "lucide-react";
+import { BadgeCheckIcon, FileUpIcon, Loader2Icon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 
 import { kbApi, type KbCard, type KbFilters, type KbGraph, type KbReport, type RepoOut } from "@/lib/api";
 import { useT } from "@/lib/i18n";
+import { useCanVerifyCards } from "@/lib/use-analytics-access";
 import { filtersActive, GRAPH_H as H, GRAPH_W as W, layout } from "@/lib/kb-graph";
 import { cn } from "@/lib/utils";
 import { Badge, type BadgeVariant } from "@/components/ui/badge";
@@ -287,13 +288,28 @@ export function KbCardPanel({ token, slug, path, onOpen }: {
   token: string | null | undefined; slug: string; path: string; onOpen: (path: string) => void;
 }) {
   const t = useT();
+  const qc = useQueryClient();
+  const canVerify = useCanVerifyCards();
   const q = useQuery({
     queryKey: ["kb-note", slug, path],
     queryFn: () => kbApi.note(token!, slug, path),
     enabled: !!token && !!slug && !!path,
   });
+  const review = useMutation({
+    mutationFn: (verified: boolean) =>
+      kbApi.review(token!, slug, { path, sha: String(q.data?.kb.sha ?? ""), verified }),
+    onSuccess: (r) => {
+      toast.success(t(r.verified ? "kb.verifyDone" : "kb.unverifyDone"));
+      for (const key of [["kb-note", slug, path], ["kb", slug], ["kb-graph", slug], ["kb-changes", slug], ["docs", slug]]) {
+        void qc.invalidateQueries({ queryKey: key });
+      }
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
   const c: KbCard | undefined = q.data;
   if (!c) return null;
+  const written = c.kb.claimed_status ?? c.kb.status;
+  const imported = c.card && c.origin !== "generate";
   const st = c.kb.staleness;
   const fm = Object.entries(c.fm ?? {}).filter(([k]) => !SHOWN_KEYS.has(k));
   const links = [...c.links.out.map((l) => ({ ...l, dir: "out" as const })),
@@ -307,12 +323,38 @@ export function KbCardPanel({ token, slug, path, onOpen }: {
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={c.status} />
           {c.origin === "generate" && <Badge variant="info" data-testid="kb-generated-note">{t("kb.generatedNote")}</Badge>}
-          {c.kb.status && c.kb.status !== c.status && (
-            <span className="text-[var(--color-muted-foreground)]">{t("kb.writtenAs", { status: c.kb.status })}</span>
+          {written && written !== c.status && (
+            <span className="text-[var(--color-muted-foreground)]">{t("kb.writtenAs", { status: written })}</span>
           )}
           <Badge variant="outline">{c.type}</Badge>
           {c.kb.id && <span className="font-mono">{c.kb.id}</span>}
           {c.kb.source && <span className="font-mono text-[var(--color-muted-foreground)]">{c.kb.source}</span>}
+        </div>
+      )}
+      {imported && (
+        <div className="flex flex-wrap items-center gap-2" data-testid="kb-review">
+          {c.kb.review === "verified" && (
+            <span>{t("kb.verifiedBy", { by: c.kb.verified_by ?? "", at: (c.kb.verified_at ?? "").slice(0, 10) })}</span>
+          )}
+          {c.kb.review === "changed" && <span className="text-[var(--color-warning)]">{t("kb.reviewChanged")}</span>}
+          {c.kb.review !== "verified" && c.kb.review !== "changed" && (
+            <span className="text-[var(--color-muted-foreground)]">{t("kb.notVerified")}</span>
+          )}
+          {canVerify && (
+            c.kb.review === "verified" ? (
+              <Button size="sm" variant="outline" disabled={review.isPending}
+                      onClick={() => review.mutate(false)} data-testid="kb-unverify">
+                {t("kb.unverify")}
+              </Button>
+            ) : (
+              <Button size="sm" variant="outline" disabled={review.isPending || !c.kb.sha}
+                      title={t("kb.verifyHint")} onClick={() => review.mutate(true)} data-testid="kb-verify">
+                {review.isPending ? <Loader2Icon className="mr-1 h-3.5 w-3.5 animate-spin" />
+                  : <BadgeCheckIcon className="mr-1 h-3.5 w-3.5" />}
+                {t("kb.verify")}
+              </Button>
+            )
+          )}
         </div>
       )}
       {st && c.card && (

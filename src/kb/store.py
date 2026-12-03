@@ -13,6 +13,13 @@ embedded again). Where the cards came from is remembered in the vault's
 imported again after every index of that repository, and the cards of every
 knowledge base bound to a 1C configuration are checked again after every
 index of the configuration.
+
+A card's ``status: verified`` is what its author asks for, not what Celmis
+reports: a card reads as verified only while a person with the editor role or
+higher has verified THIS text in Celmis (``set_review``). The verifications sit
+in the vault's ``.celmis_kb_reviews.json`` by vault path and text hash; a card
+whose text changed after it was verified reads as ``needs-review`` until
+someone looks again.
 """
 
 from __future__ import annotations
@@ -23,6 +30,7 @@ import json
 import logging
 import os
 import stat
+import threading
 import zipfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -39,6 +47,10 @@ logger = logging.getLogger(__name__)
 
 KB_DIR = "kb"
 BINDING = ".celmis_kb.json"
+#: Which cards a person verified, and which text of each (vault path → sha, by, at).
+REVIEWS = ".celmis_kb_reviews.json"
+#: Who "verified" a card that read as verified before reviews existed.
+LEGACY_REVIEWER = "before-review"
 MD_SUFFIXES = (".md", ".markdown")
 MAX_DEPTH = 12
 MAX_PATH_CHARS = 240
@@ -263,6 +275,110 @@ def bindings_to(code_repo: str) -> list[str]:
     return sorted(out)
 
 
+# ─── review ───────────────────────────────────────────────────────────
+
+
+class ReviewConflict(ValueError):
+    """The card is not the one the reviewer read: its text changed, or it is gone."""
+
+
+_REVIEW_LOCK = threading.Lock()
+
+
+def load_reviews(slug: str) -> dict[str, dict] | None:
+    """Vault path → {sha, by, at} of the cards a person verified; ``None`` when
+    this knowledge base has no review file yet."""
+    try:
+        data = json.loads((vault_dir(slug) / REVIEWS).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): v for k, v in data.items()
+            if isinstance(v, dict) and isinstance(v.get("sha"), str) and v["sha"]}
+
+
+def _save_reviews(slug: str, reviews: dict[str, dict]) -> None:
+    d = vault_dir(slug)
+    d.mkdir(parents=True, exist_ok=True)
+    tmp = d / (REVIEWS + ".tmp")
+    tmp.write_text(json.dumps(reviews, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+    tmp.replace(d / REVIEWS)
+
+
+def _reviews(slug: str, existing: dict[str, tuple[dict, str]]) -> dict[str, dict]:
+    """The verifications of ``slug``. The first time, a card that already read
+    as verified (imported before reviews existed) keeps it for its current
+    text, so an upgrade changes no status; its next change asks for a review."""
+    got = load_reviews(slug)
+    if got is not None:
+        return got
+    seeded: dict[str, dict] = {}
+    for vault_path, (meta, _body) in existing.items():
+        kb = meta.get("kb") if isinstance(meta.get("kb"), dict) else {}
+        if kb.get("status") == "verified" and kb.get("sha") and "review" not in kb:
+            seeded[vault_path] = {"sha": str(kb["sha"]), "by": LEGACY_REVIEWER, "at": _now()}
+    try:
+        _save_reviews(slug, seeded)
+    except OSError as exc:
+        logger.warning("kb_reviews_save_failed repo=%s err=%s", slug, type(exc).__name__)
+    return seeded
+
+
+def _apply_review(kb: dict[str, Any], review: dict | None, *,
+                  report: ImportReport | None = None, vault_path: str = "") -> None:
+    """Set the status Celmis reports from the card's own claim and a person's
+    verification of its current text (``kb["sha"]`` must be final)."""
+    claimed = str(kb.get("status") or "draft")
+    for key in ("claimed_status", "verified_by", "verified_at"):
+        kb.pop(key, None)
+    if review and review.get("sha") == kb.get("sha"):
+        status, state = "verified", "verified"
+        kb["verified_by"] = str(review.get("by") or "")
+        kb["verified_at"] = str(review.get("at") or "")
+    elif review:
+        status, state = "needs-review", "changed"
+    else:
+        status, state = ("draft" if claimed == "verified" else claimed), "none"
+        if claimed == "verified" and report is not None:
+            report.warnings.append({"path": vault_path, "message":
+                                    "status verified is given in Celmis by a person with the editor "
+                                    "role or higher; the card reads as draft until then"})
+    kb["review"] = state
+    kb["status"] = status
+    if claimed != status:
+        kb["claimed_status"] = claimed
+    stale = (kb.get("staleness") or {}).get("state") == "stale"
+    kb["effective_status"] = "needs-review" if stale else status
+
+
+def set_review(slug: str, vault_path: str, *, sha: str, verified: bool, by: str,
+               workspace_id: str | None) -> ImportReport:
+    """Verify the card at ``vault_path`` (its text as ``sha`` names it), or take
+    the verification back; then rewrite the cards whose status changed."""
+    directory = vault_dir(slug)
+    with _REVIEW_LOCK:
+        existing = _existing(directory)
+        note = existing.get(vault_path)
+        if note is None:
+            raise ReviewConflict("There is no imported card at this path. Reload the page.")
+        current = str(note[0]["kb"].get("sha") or "")
+        if verified and (not sha or sha != current):
+            raise ReviewConflict("The card changed after you opened it. Reload the page and read it again.")
+        reviews = dict(_reviews(slug, existing))
+        if verified:
+            reviews[vault_path] = {"sha": current, "by": by, "at": _now()}
+        else:
+            reviews.pop(vault_path, None)
+        _save_reviews(slug, reviews)
+    report = recheck(slug, workspace_id=workspace_id, by=by)
+    # After the rewrite: the change log shows one line per note, its latest.
+    changes.record(directory, vault_path, "verified" if verified else "unverified", by=by)
+    return report
+
+
 # ─── import ───────────────────────────────────────────────────────────
 
 
@@ -409,12 +525,14 @@ def import_cards(
         from src.config import get_settings
 
         index = ChangeIndex(get_settings().repo_path(code_repo))
+    reviews = _reviews(slug, existing)
     writer = VaultWriter(workspace_id=workspace_id)
     try:
         with writer.batched_qdrant():
             for vault_path, card in cards:
                 kb = _kb_block(card, code_repo=code_repo, lookup=lookup, index=index,
                                report=report, vault_path=vault_path)
+                _apply_review(kb, reviews.get(vault_path), report=report, vault_path=vault_path)
                 old = existing.get(vault_path)
                 if old is not None and isinstance(old[0].get("kb"), dict) \
                         and _same(old[0]["kb"], kb) and old[0].get("type") == card.type:
@@ -474,6 +592,7 @@ def recheck(slug: str, *, workspace_id: str | None, by: str = "check") -> Import
     from src.config import get_settings
 
     index = ChangeIndex(get_settings().repo_path(code_repo)) if code_repo else None
+    reviews = _reviews(slug, existing)
     writer = VaultWriter(workspace_id=workspace_id)
     try:
         with writer.batched_qdrant():
@@ -489,6 +608,7 @@ def recheck(slug: str, *, workspace_id: str | None, by: str = "check") -> Import
                 kb = _kb_block(card, code_repo=code_repo, lookup=lookup, index=index,
                                report=report, vault_path=vault_path)
                 kb["sha"] = old_kb.get("sha", kb["sha"])
+                _apply_review(kb, reviews.get(vault_path), report=report, vault_path=vault_path)
                 if _same(old_kb, kb):
                     report.unchanged += 1
                     continue
@@ -528,6 +648,8 @@ def remove_all(slug: str, *, workspace_id: str | None, by: str = "import") -> in
         _delete_note(slug, workspace_id, vault_path, None, by=by)
     with contextlib.suppress(OSError):
         (vault_dir(slug) / BINDING).unlink(missing_ok=True)
+    with contextlib.suppress(OSError):
+        (vault_dir(slug) / REVIEWS).unlink(missing_ok=True)
     return len(existing)
 
 

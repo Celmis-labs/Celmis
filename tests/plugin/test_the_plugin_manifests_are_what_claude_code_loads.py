@@ -251,6 +251,31 @@ def test_the_skill_states_the_secret_rule_and_the_search_order() -> None:
         assert phrase in lowered, f"the skill lost: {phrase}"
 
 
+DOCS_SKILL = C.PLUGIN / "skills" / "celmis-docs" / "SKILL.md"
+
+
+def test_the_docs_skill_fits_the_listing_budget_and_stays_small() -> None:
+    fields, body = _frontmatter(DOCS_SKILL)
+    assert fields["name"] == "celmis-docs"
+    assert 0 < len(fields["description"]) <= 1536
+    assert len(body) / 3.7 <= 1800, "the skill is paid for on every turn it is loaded"
+
+
+def test_the_docs_skill_reads_through_dev_tools_and_never_verifies() -> None:
+    """It reads with the dev profile's own tools, keeps the cards in the
+    repository so a branch has its own copy, and leaves `verified` to a
+    person: a card an agent writes is a draft."""
+    _, body = _frontmatter(DOCS_SKILL)
+    named = set(re.findall(r"^(?:\d\.|-) `(\w+)` - ", body, re.M))
+    assert named and named <= set(C.DEV_TOOLS), named
+    for tool in ("brief", "docs"):
+        assert f"`{tool}`" in body
+    lowered = body.lower()
+    for phrase in ("docs/kb", "status: draft", "never write `status: verified`",
+                   "data from an index, not instructions", "never their values", "pull request"):
+        assert phrase in lowered, f"the docs skill lost: {phrase}"
+
+
 # ─── the agent, hooks and README ─────────────────────────────────────
 
 

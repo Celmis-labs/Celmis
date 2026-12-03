@@ -10,7 +10,7 @@ import frontmatter
 import pytest
 
 from src.kb import changes, store
-from tests.kb.conftest import WS, card, git, make_config_repo
+from tests.kb.conftest import WS, card, git, make_config_repo, verify
 
 GRAPH = {"Documents.Заказ": {"kind": "Document", "path": "Documents/Заказ.xml"},
          "Catalogs.Товары": {"kind": "Catalog", "path": "Catalogs/Товары.xml"}}
@@ -42,7 +42,10 @@ def test_cards_land_under_kb_with_their_front_matter_and_reading(kb_world, graph
     kb = post["kb"]
     assert kb["objects"] == ["Documents.Заказ", "Catalogs.Товары", "Documents.Нема"]
     assert kb["objects_missing"] == ["Documents.Нема"]
-    assert kb["status"] == "verified" and kb["effective_status"] == "needs-review"
+    # the file asks for verified; nobody verified it in Celmis, so it reads as a draft
+    assert kb["claimed_status"] == "verified" and kb["status"] == "draft"
+    assert kb["effective_status"] == "needs-review" and kb["review"] == "none"
+    assert any("verified is given in Celmis" in w["message"] for w in rep.warnings)
     assert kb["staleness"]["changed"] == ["Documents.Заказ"]
 
     payloads = {p["note_path"]: p for p in kb_world.payloads()}
@@ -89,6 +92,7 @@ def test_indexing_the_configuration_marks_a_card_stale_and_logs_it(kb_world, gra
     head = git(cfg, "rev-parse", "HEAD")
     _import([("r.md", card(id="r", status="verified", objects="Документ.Заказ", source=f"erp@{head}"))],
             code_repo="erp")
+    verify("kb-repo", "kb/r.md")
     assert frontmatter.load(kb_world.vault("kb-repo") / "kb" / "r.md")["kb"]["effective_status"] == "verified"
 
     (cfg / "Documents" / "Заказ.xml").write_text("<x changed='1'/>", encoding="utf-8")

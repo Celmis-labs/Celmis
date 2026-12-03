@@ -3955,7 +3955,12 @@ export type KbCard = {
   fm: Record<string, unknown>;
   kb: {
     id?: string; status?: string; effective_status?: string; source?: string; source_sha?: string;
-    code_repo?: string; not_objects?: string[]; staleness?: KbStaleness; [k: string]: unknown;
+    code_repo?: string; not_objects?: string[]; staleness?: KbStaleness; sha?: string;
+    /** The status the card's own file asks for, when Celmis reports another. */
+    claimed_status?: string;
+    /** "verified": a person verified this text; "changed": its text changed after that; "none". */
+    review?: "verified" | "changed" | "none";
+    verified_by?: string; verified_at?: string; [k: string]: unknown;
   };
   objects: { name: string; found: boolean | null }[];
   links: { out: KbLink[]; back: KbLink[]; dangling: string[] };
@@ -3990,6 +3995,10 @@ export const kbApi = {
     api<KbReport>(`/api/kb/${encodeURIComponent(slug)}/check`, { token, method: "POST" }),
   removeAll: (token: string, slug: string) =>
     api<{ removed: number }>(`/api/kb/${encodeURIComponent(slug)}`, { token, method: "DELETE" }),
+  /** A person verifies the card's current text (`sha`), or takes it back. */
+  review: (token: string, slug: string, body: { path: string; sha: string; verified: boolean }) =>
+    api<{ path: string; verified: boolean; updated: number }>(
+      `/api/kb/${encodeURIComponent(slug)}/review`, { token, method: "POST", json: body }),
   note: (token: string, slug: string, path: string) =>
     api<KbCard>(`/api/kb/${encodeURIComponent(slug)}/note?path=${encodeURIComponent(path)}`, { token }),
   graph: (token: string, slug: string) =>

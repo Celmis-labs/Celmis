@@ -11,7 +11,7 @@ import pytest
 
 from src.kb import store
 from src.mcp_server.dev_profile import tools_docs
-from tests.kb.conftest import WS, card, git, make_config_repo
+from tests.kb.conftest import WS, card, git, make_config_repo, verify
 
 SLUG = "kb-repo"
 
@@ -41,6 +41,7 @@ def world(kb_world, monkeypatch):
         ("ship.md", card(id="proc-ship", objects="Справочник.Товары, Документ.Нема",
                          body="# Відвантаження\n\nЧернетка процесу.\n")),
     ], workspace_id=WS, code_repo="erp")
+    verify(SLUG, "kb/reserve.md")
 
     deny = ("private/**",)
     dec = RepoAccessDecision(repo_slug=SLUG, visibility="code", open_default=False,

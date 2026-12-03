@@ -20,6 +20,35 @@ derives it from there.
 
 ## [Unreleased]
 
+### Added
+
+- **An agent can connect a repository's documentation folder with a token.**
+  The new MCP tool `import_repo_docs` on `/mcp` (scope `write:repos`) does
+  what **Import cards → From this repository** does on the Documentation
+  page: the markdown under a folder (`docs/kb` by default) becomes the
+  repository's knowledge base, and with `follow` every index imports it
+  again. Both doors run the same function and the same checks: the
+  repository must be in the workspace and in the token's list, the token's
+  owner must be able to read it, and viewers are refused.
+- **`celmis-docs` skill in the Claude Code plugin.** Before a change the
+  skill reads the service's documentation through `brief` and
+  `docs repo=`. Before the agent finishes, it checks the diff for changes
+  that need documenting and updates the cards in `docs/kb/` in the same
+  commit. A branch has its own copy of the cards, and Celmis serves the
+  merged version.
+
+### Changed
+
+- **Only a person can verify a knowledge-base card.** `status: verified` in a
+  card's file is now a request. The card reads as `draft` until a person with
+  the `editor` role or higher clicks **Verify** on the Documentation page
+  (`POST /api/kb/{repo}/review`). That person must be signed in; no token can
+  verify a card. The verification belongs to the text the person read. When
+  the text changes, the card reads as `needs-review` until someone verifies it
+  again. Verifications and their removal appear in the change log. Cards that
+  read as verified before this release keep that status for their current
+  text.
+
 ## [3.1.44] — 2026-12-02
 
 ### Added

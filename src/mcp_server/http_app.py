@@ -531,6 +531,7 @@ _TOOL_SCOPES: dict[str, str] = {
     "add_repo": "write:repos",
     "start_dep_audit": "write:repos",
     "generate_docs": "write:repos",
+    "import_repo_docs": "write:repos",
     "set_auto_review": "write:repos",
     "list_workspace_repos": "read:graph",
     "get_dep_audit": "read:graph",
@@ -1138,6 +1139,33 @@ def _register_tools(mcp, legacy_tools) -> None:  # noqa: ANN001
                     actor, s, repo_slugs=repo_slugs, owner=owner,
                     missing_only=missing_only, language=language, engine=engine,
                 )
+            )}
+        except ActionError as exc:
+            return {"ok": False, "error": str(exc)}
+
+    @mcp.tool(
+        name="import_repo_docs",
+        description=(
+            "Make the markdown under prefix (default docs/kb) of a repo's "
+            "indexed branch its knowledge base, served by docs and brief; with "
+            "follow it is imported again after every index, so a merge updates "
+            "it. A snapshot: cards no longer in the folder are removed. Cards "
+            "read as draft until a person verifies them in Celmis."
+        ),
+    )
+    @enforcing("write:repos")
+    async def _import_repo_docs(
+        repo: str,
+        prefix: str | None = None,
+        follow: bool = True,
+    ) -> dict[str, Any]:
+        from src.automation.actions import ActionError
+        from src.automation.actions_kb import import_repo_docs
+
+        try:
+            actor = _actor("mcp", writing=True)
+            return {"ok": True, **await _in_session(
+                lambda s: import_repo_docs(actor, s, repo=repo, prefix=prefix, follow=follow)
             )}
         except ActionError as exc:
             return {"ok": False, "error": str(exc)}

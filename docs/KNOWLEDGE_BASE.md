@@ -37,7 +37,7 @@ Celmis reads these keys. Every other key is kept as written.
 |---|---|
 | `type` | Any word: `process`, `decision`, `glossary`, `migration` and so on. Defaults to `note`. Five words belong to the generator (`module`, `feature`, `integration`, `overview`, `security`), so a card that uses one is stored as `kb-<type>` and the import warns about it. |
 | `id` | The card's name in links and in `docs path=<id>`. Defaults to the file name. Two cards with the same id in one import: the second is skipped. |
-| `status` | `draft`, `verified` or `needs-review`. Defaults to `draft`. Spellings such as `Verified`, `needs_review` and their Ukrainian and Russian equivalents are accepted. |
+| `status` | `draft`, `verified` or `needs-review`. Defaults to `draft`. Spellings such as `Verified`, `needs_review` and their Ukrainian and Russian equivalents are accepted. `verified` in the file is a request: the card reads as verified only after a person verifies it in Celmis (see below). |
 | `domain`, `author`, `lang`, `tags` | Filters. |
 | `objects_1c` (or `objects`) | The 1C objects the card is about. See below. |
 | `source` | `repo@<commit>` or a bare commit: the revision of the configuration the card was written against. |
@@ -57,6 +57,23 @@ most 500 characters.
 - A card is downgraded to `needs-review` automatically when it goes stale (see
   below). The card's file keeps the status it was written with. The web panel
   shows both.
+
+### A person verifies a card
+
+The author of a card cannot make it read as verified. `status: verified` in the
+file is what the author asks for. The card reads as `draft` until a person with
+the `editor` role or higher opens it on **Documentation** and clicks **Verify**.
+That person must be signed in to the web app; no API or MCP token can verify a
+card. So an agent that writes or updates a card never marks it as checked.
+
+A verification belongs to the text the person read. When the card's text
+changes, for example after the next import of the folder, the card reads as
+`needs-review` until someone verifies it again. **Remove verification** takes it
+back. Both appear in the change log (`docs changed_since=`) with the person's
+email.
+
+Cards that read as verified before this rule existed keep their status for
+their current text. Their next change asks for a review.
 
 ### 1C objects
 
@@ -112,7 +129,11 @@ of the following:
   re-indexes code. A card deleted from the folder disappears from the
   documentation.
 
-Importing needs the `member` role or higher. Viewers read the cards. An import
+Importing needs the `member` role or higher. Viewers read the cards.
+An agent can run the same import with an MCP token that may write
+(`write:repos`), through the `import_repo_docs` tool on `/mcp`:
+`import_repo_docs repo=<repo> prefix=docs/kb follow=true`. It is refused for
+a repository outside the token's list, or one the token's owner may not read. An import
 writes only changed cards; an unchanged card is neither rewritten nor
 re-embedded. The report lists what was created, changed, removed and skipped
 (with the reason), the missing objects, and the stale cards.
@@ -128,6 +149,7 @@ Through the API, with the same roles:
 | `POST /api/kb/{repo}/import` | multipart `files` (md or zip), `code_repo`, `replace` |
 | `POST /api/kb/{repo}/import-repo` | `{"prefix": "docs/kb", "code_repo": "", "follow": true}` |
 | `POST /api/kb/{repo}/check` | check objects and staleness again |
+| `POST /api/kb/{repo}/review` | `{"path": "kb/…", "sha": "<kb.sha>", "verified": true}`; editor or higher, signed in; `409` when the card changed |
 | `DELETE /api/kb/{repo}` | remove every imported card (generated notes stay) |
 | `GET /api/kb/{repo}` | the notes, filtered by `type`, `status`, `domain`, `author`, `lang`, `object`, `tag`, `where=key=value …`, `cards_only` |
 | `GET /api/kb/{repo}/note?path=` | one note: front matter, objects, staleness, links and back-links |
