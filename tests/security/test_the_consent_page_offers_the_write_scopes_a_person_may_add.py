@@ -13,8 +13,18 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from tests.security.test_browser_oauth_flow import (  # noqa: F401 — `world` is a fixture
-    BASE, RESOURCE, WS_A, _authorize_params, _claims, _code_from, _exchange, _pkce, _register,
-    _verify, connect, world,
+    BASE,
+    RESOURCE,
+    WS_A,
+    _authorize_params,
+    _claims,
+    _code_from,
+    _exchange,
+    _pkce,
+    _register,
+    _verify,
+    connect,
+    world,
 )
 
 READS = "read:groups read:graph read:reviews"   # what an MCP client asks for: the advertised set
