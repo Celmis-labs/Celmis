@@ -4749,6 +4749,8 @@
   "kb.change.deleted": "entfernt",
   "kb.change.stale": "zu prüfen",
   "kb.change.fresh": "wieder aktuell",
+  "kb.change.verified": "bestätigt",
+  "kb.change.unverified": "Bestätigung entfernt",
   "codebase.viewer.fields": "Front-Matter-Felder",
   "codebase.search.where": "Nach Front Matter filtern",
   "codebase.search.wherePlaceholder": "Filter, z. B. status=verified lang=uk",

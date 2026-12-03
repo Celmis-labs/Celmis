@@ -4749,6 +4749,8 @@
   "kb.change.deleted": "odstraněno",
   "kb.change.stale": "ke kontrole",
   "kb.change.fresh": "opět aktuální",
+  "kb.change.verified": "ověřeno",
+  "kb.change.unverified": "ověření odebráno",
   "codebase.viewer.fields": "Pole front matter",
   "codebase.search.where": "Filtr podle front matter",
   "codebase.search.wherePlaceholder": "Filtr, např. status=verified lang=uk",

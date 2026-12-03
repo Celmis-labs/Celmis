@@ -4749,6 +4749,8 @@
   "kb.change.deleted": "supprimée",
   "kb.change.stale": "à revoir",
   "kb.change.fresh": "de nouveau à jour",
+  "kb.change.verified": "vérifiée",
+  "kb.change.unverified": "vérification retirée",
   "codebase.viewer.fields": "Champs du front matter",
   "codebase.search.where": "Filtrer par front matter",
   "codebase.search.wherePlaceholder": "Filtre, p. ex. status=verified lang=uk",

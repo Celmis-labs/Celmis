@@ -4749,6 +4749,8 @@
   "kb.change.deleted": "kaldırıldı",
   "kb.change.stale": "incelenecek",
   "kb.change.fresh": "yeniden güncel",
+  "kb.change.verified": "doğrulandı",
+  "kb.change.unverified": "doğrulama kaldırıldı",
   "codebase.viewer.fields": "Front matter alanları",
   "codebase.search.where": "Front matter'a göre filtrele",
   "codebase.search.wherePlaceholder": "Filtre, örn. status=verified lang=uk",

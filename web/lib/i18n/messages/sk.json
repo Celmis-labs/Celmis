@@ -4749,6 +4749,8 @@
   "kb.change.deleted": "odstránené",
   "kb.change.stale": "na kontrolu",
   "kb.change.fresh": "opäť aktuálne",
+  "kb.change.verified": "overené",
+  "kb.change.unverified": "overenie odobraté",
   "codebase.viewer.fields": "Polia front matter",
   "codebase.search.where": "Filtrovať podľa front matter",
   "codebase.search.wherePlaceholder": "Filter, napr. status=verified lang=uk",

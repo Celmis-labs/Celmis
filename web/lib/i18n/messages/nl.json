@@ -4749,6 +4749,8 @@
   "kb.change.deleted": "verwijderd",
   "kb.change.stale": "te controleren",
   "kb.change.fresh": "weer actueel",
+  "kb.change.verified": "gecontroleerd",
+  "kb.change.unverified": "controle ingetrokken",
   "codebase.viewer.fields": "Front-matter-velden",
   "codebase.search.where": "Filteren op front matter",
   "codebase.search.wherePlaceholder": "Filter, bijv. status=verified lang=uk",

@@ -4749,6 +4749,8 @@
   "kb.change.deleted": "видалено",
   "kb.change.stale": "потребує перегляду",
   "kb.change.fresh": "знову актуальна",
+  "kb.change.verified": "підтверджено",
+  "kb.change.unverified": "підтвердження знято",
   "codebase.viewer.fields": "Поля front matter",
   "codebase.search.where": "Фільтр за front matter",
   "codebase.search.wherePlaceholder": "Фільтр, напр. status=verified lang=uk",

@@ -20,6 +20,10 @@ derives it from there.
 
 ## [Unreleased]
 
+### Fixed
+- The Changes view of the knowledge base names a verification and a removed
+  verification in every language, instead of showing the dictionary key.
+
 ## [3.1.46] — 2026-12-03
 
 ### Added

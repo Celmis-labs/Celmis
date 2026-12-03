@@ -4749,6 +4749,8 @@
   "kb.change.deleted": "削除",
   "kb.change.stale": "要確認",
   "kb.change.fresh": "再び最新",
+  "kb.change.verified": "確認済み",
+  "kb.change.unverified": "確認を取り消し",
   "codebase.viewer.fields": "フロントマターのフィールド",
   "codebase.search.where": "フロントマターで絞り込む",
   "codebase.search.wherePlaceholder": "フィルタ（例: status=verified lang=uk）",

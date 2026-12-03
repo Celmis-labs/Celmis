@@ -4749,6 +4749,8 @@
   "kb.change.deleted": "已移除",
   "kb.change.stale": "待审核",
   "kb.change.fresh": "再次最新",
+  "kb.change.verified": "已确认",
+  "kb.change.unverified": "已取消确认",
   "codebase.viewer.fields": "Front matter 字段",
   "codebase.search.where": "按 front matter 筛选",
   "codebase.search.wherePlaceholder": "筛选，例如 status=verified lang=uk",

@@ -4749,6 +4749,8 @@
   "kb.change.deleted": "삭제됨",
   "kb.change.stale": "검토 필요",
   "kb.change.fresh": "다시 최신",
+  "kb.change.verified": "확인됨",
+  "kb.change.unverified": "확인 취소됨",
   "codebase.viewer.fields": "프런트 매터 필드",
   "codebase.search.where": "프런트 매터로 필터",
   "codebase.search.wherePlaceholder": "필터, 예: status=verified lang=uk",

@@ -4749,6 +4749,8 @@
   "kb.change.deleted": "eliminată",
   "kb.change.stale": "de revizuit",
   "kb.change.fresh": "din nou la zi",
+  "kb.change.verified": "verificată",
+  "kb.change.unverified": "verificare retrasă",
   "codebase.viewer.fields": "Câmpurile front matter",
   "codebase.search.where": "Filtrează după front matter",
   "codebase.search.wherePlaceholder": "Filtru, de ex. status=verified lang=uk",
