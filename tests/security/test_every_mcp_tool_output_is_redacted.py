@@ -25,6 +25,7 @@ ARGS: dict[str, dict] = {
     "review_pr": {"repo_slug": "r", "provider": "github", "repo": "a/b", "pr_number": 1},
     "query_graph": {"cypher": "MATCH (n) RETURN n"},
     "add_repo": {"url": "https://example.com/a/b"},
+    "import_repo_docs": {"repo": "qq"},
     "list_dep_findings": {"run_id": "x"},
     "update_issue": {"issue_ids": ["x"], "status": "open"},
     "ask_code": {"question": "q"},

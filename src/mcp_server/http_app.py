@@ -1147,10 +1147,9 @@ def _register_tools(mcp, legacy_tools) -> None:  # noqa: ANN001
         name="import_repo_docs",
         description=(
             "Make the markdown under prefix (default docs/kb) of a repo's "
-            "indexed branch its knowledge base, served by docs and brief; with "
-            "follow it is imported again after every index, so a merge updates "
-            "it. A snapshot: cards no longer in the folder are removed. Cards "
-            "read as draft until a person verifies them in Celmis."
+            "indexed branch its knowledge base for docs and brief; follow "
+            "re-imports it after every index. A snapshot: cards gone from the "
+            "folder are removed. Cards read as draft until a person verifies them."
         ),
     )
     @enforcing("write:repos")
