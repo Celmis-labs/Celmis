@@ -36,7 +36,7 @@ Celmis reads these keys. Every other key is kept as written.
 | Key | What Celmis does with it |
 |---|---|
 | `type` | Any word: `process`, `decision`, `glossary`, `migration` and so on. Defaults to `note`. Five words belong to the generator (`module`, `feature`, `integration`, `overview`, `security`), so a card that uses one is stored as `kb-<type>` and the import warns about it. |
-| `id` | The card's name in links and in `docs path=<id>`. Defaults to the file name. Two cards with the same id in one import: the second is skipped. |
+| `id` | The card's name in links and in `docs path=<id>`. Defaults to the file name; when another card already has that name (several `README.md` in different folders), to the path: `design/logo/README.md` → `design-logo-readme`, and the shallowest file keeps the plain name. A written `id` wins over a derived one. Two cards with the same written id in one import: the second is skipped. |
 | `status` | `draft`, `verified` or `needs-review`. Defaults to `draft`. Spellings such as `Verified`, `needs_review` and their Ukrainian and Russian equivalents are accepted. `verified` in the file is a request: the card reads as verified only after a person verifies it in Celmis (see below). |
 | `domain`, `author`, `lang`, `tags` | Filters. |
 | `objects_1c` (or `objects`) | The 1C objects the card is about. See below. |

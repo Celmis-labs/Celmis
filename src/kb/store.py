@@ -40,7 +40,7 @@ from typing import Any
 import frontmatter
 
 from src.kb import changes
-from src.kb.cards import Card, CardProblem, parse_card
+from src.kb.cards import Card, CardProblem, _slug, parse_card
 from src.kb.objects import ChangeIndex, canonical_all, graph_lookup, staleness
 
 logger = logging.getLogger(__name__)
@@ -479,6 +479,54 @@ def _delete_note(slug: str, workspace_id: str | None, vault_path: str, report: I
         report.deleted.append(vault_path)
 
 
+def _path_id(src_path: str) -> str:
+    """The id a card gets from its whole path: ``design/logo/README.md`` → ``design-logo-readme``."""
+    return _slug(src_path.rsplit(".", 1)[0].replace("/", "-"))
+
+
+def _assign_ids(parsed: list[tuple[str, Card]], report: ImportReport) -> set[str]:
+    """Give every card a unique id; return the paths of the cards that got one.
+
+    An id written in the front matter is the author's choice: a second card with
+    the same one is skipped. A card without one is named after its file, and
+    folders often repeat a file name (README.md, PROMPT.md), so when that name
+    is taken the card is named after its path instead. Names are handed out from
+    the shallowest path down, so a top README keeps ``readme`` when a sub-folder
+    adds its own.
+    """
+    ids: dict[str, str] = {}
+    kept: set[str] = set()
+
+    def claim(vault_path: str, card: Card) -> None:
+        ids[card.id.lower()] = vault_path
+        kept.add(vault_path)
+
+    def skip(vault_path: str, card: Card) -> None:
+        report.skipped.append({"path": vault_path,
+                               "reason": f"id {card.id!r} is already used by {ids[card.id.lower()]}"})
+
+    named = [(p, c) for p, c in parsed if str(c.fm.get("id") or "").strip()]
+    derived = sorted(((p, c) for p, c in parsed if not str(c.fm.get("id") or "").strip()),
+                     key=lambda pc: (pc[0].count("/"), pc[0]))
+    for vault_path, card in named:
+        if card.id.lower() in ids:
+            skip(vault_path, card)
+        else:
+            claim(vault_path, card)
+    for vault_path, card in derived:
+        if card.id.lower() in ids:
+            taken, other = card.id, ids[card.id.lower()]
+            alt = _path_id(card.src_path)
+            if alt.lower() in ids:
+                skip(vault_path, card)
+                continue
+            card.id = alt
+            card.warnings.append(f"id {taken!r} is taken by {other}; using {alt!r} "
+                                 "(set id in the front matter to choose another)")
+        claim(vault_path, card)
+    return kept
+
+
 def import_cards(
     slug: str,
     files: list[tuple[str, str]],
@@ -503,21 +551,15 @@ def import_cards(
     directory = vault_dir(slug)
     existing = _existing(directory)
 
-    cards: list[tuple[str, Card]] = []
-    ids: dict[str, str] = {}
+    parsed: list[tuple[str, Card]] = []
     for rel, text in files:
         vault_path = f"{KB_DIR}/{rel}"
         try:
-            card = parse_card(rel, text)
+            parsed.append((vault_path, parse_card(rel, text)))
         except CardProblem as exc:
             report.skipped.append({"path": vault_path, "reason": str(exc)})
-            continue
-        if card.id.lower() in ids:
-            report.skipped.append({"path": vault_path,
-                                   "reason": f"id {card.id!r} is already used by {ids[card.id.lower()]}"})
-            continue
-        ids[card.id.lower()] = vault_path
-        cards.append((vault_path, card))
+    kept = _assign_ids(parsed, report)
+    cards = [(p, c) for p, c in parsed if p in kept]
 
     lookup, close = graph_lookup(code_repo) if code_repo else (None, lambda: None)
     index = None

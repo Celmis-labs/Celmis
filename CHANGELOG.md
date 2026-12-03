@@ -20,9 +20,18 @@ derives it from there.
 
 ## [Unreleased]
 
+## [3.2.0] — 2026-12-03
+
 ### Fixed
 - The Changes view of the knowledge base names a verification and a removed
   verification in every language, instead of showing the dictionary key.
+- Imported cards whose files share a name in different folders (several
+  `README.md`, `PROMPT.md`) are all imported. A card without an `id` in its
+  front matter is named after its file; when another card has that name, it is
+  named after its path (`design/logo/README.md` → `design-logo-readme`) and the
+  import warns. The shallowest file keeps the plain name. An `id` written in the
+  front matter wins over a derived one; a second card with the same written `id`
+  is still skipped.
 
 ## [3.1.46] — 2026-12-03
 

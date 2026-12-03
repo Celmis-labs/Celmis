@@ -81,6 +81,26 @@ def test_a_broken_card_and_a_second_card_with_the_same_id_are_skipped_not_fatal(
     assert (kb_world.vault("kb-repo") / "kb" / "keep.md").exists() and not rep.deleted
 
 
+def test_files_named_alike_in_different_folders_are_all_imported(kb_world, graph):
+    plain = "# Readme\n\nText.\n"
+    rep = _import([("design/logo/README.md", plain), ("README.md", plain), ("design/README.md", plain),
+                   ("named.md", card(id="notes"))])
+    assert not rep.skipped
+    assert sorted(rep.created) == ["kb/README.md", "kb/design/README.md", "kb/design/logo/README.md", "kb/named.md"]
+
+    def kb_id(rel):
+        return frontmatter.load(kb_world.vault("kb-repo") / "kb" / rel).metadata["kb"]["id"]
+
+    # the shallowest file keeps the plain name whatever the order of the files
+    assert kb_id("README.md") == "readme"
+    assert kb_id("design/README.md") == "design-readme"
+    assert kb_id("design/logo/README.md") == "design-logo-readme"
+    assert [w for w in rep.warnings if w["path"] == "kb/design/logo/README.md"]
+    # an id written down wins; a derived id that cannot be made unique is still skipped, not fatal
+    rep = _import([("README.md", plain), ("design/README.md", plain), ("x.md", card(id="design-readme"))])
+    assert [s["path"] for s in rep.skipped] == ["kb/design/README.md"]
+
+
 def test_a_card_cannot_take_a_generator_type(kb_world, graph):
     _import([("m.md", card(id="m", type="module"))])
     assert frontmatter.load(kb_world.vault("kb-repo") / "kb" / "m.md")["type"] == "kb-module"
