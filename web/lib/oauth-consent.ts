@@ -37,6 +37,13 @@ export interface ConsentScope {
   reason: string | null;
 }
 
+/** A write scope the person may add though the app asked only to read. */
+export interface ConsentOffer {
+  scope: string;
+  /** Ticked when the page opens. */
+  checked: boolean;
+}
+
 export interface ConsentInfo {
   client: {
     client_id: string;
@@ -48,6 +55,8 @@ export interface ConsentInfo {
   workspaces: ConsentWorkspace[];
   scopes: ConsentScope[];
   granted: string[];
+  /** Write scopes the person may tick (their role and the administrator's grant allow them). */
+  offer?: ConsentOffer[];
   /** Set when this person may not connect an app here: the sentence to show. */
   blocked: string | null;
 }
@@ -92,11 +101,12 @@ export function fetchConsentInfo(
 /** Send Allow or Deny. Resolves to the address the API says to go to. */
 export async function submitConsent(
   token: string, req: ConsentRequest, decision: "allow" | "deny", workspace?: string | null,
+  extraScopes: string[] = [],
 ): Promise<string> {
   const out = await api<{ redirect_to: string }>("/oauth/authorize/consent", {
     token,
     method: "POST",
-    json: { ...req, workspace: workspace ?? null, decision },
+    json: { ...req, workspace: workspace ?? null, decision, extra_scopes: extraScopes },
   });
   return out.redirect_to;
 }
@@ -135,8 +145,17 @@ export function loginAddressFor(pathname: string, search: string): string {
 
 const KNOWN_SCOPES = new Set([
   "read:graph", "read:groups", "read:reviews", "read:code",
-  "write:repos", "write:config", "write:reviews",
+  "write:repos", "write:config", "write:reviews", "write:docs",
 ]);
+
+/** The scopes to add on Allow: the person's own ticks when they made any, else
+ * what the offer ticks by default. Only scopes still on offer, so a workspace
+ * switched to after ticking never carries a scope from the other one. */
+export function chosenScopes(offer: ConsentOffer[] | undefined, ticked: string[] | null): string[] {
+  const list = offer ?? [];
+  const wanted = ticked ?? list.filter((o) => o.checked).map((o) => o.scope);
+  return list.map((o) => o.scope).filter((s) => wanted.includes(s));
+}
 
 /** The dictionary key that says a scope in plain words; unknown scopes get a
  * generic line, never a raw machine name as the only explanation. */

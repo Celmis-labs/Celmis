@@ -20,6 +20,22 @@ derives it from there.
 
 ## [Unreleased]
 
+## [3.1.46] — 2026-12-03
+
+### Added
+- **A browser connection can write what the person may.** MCP clients ask
+  only for the read scopes the endpoint advertises, so signing in through the
+  browser always gave a read-only connection, whatever the person's role or
+  the superadmin's grant allowed, and writing meant making a token by hand.
+  The consent page for `/mcp` now offers the write scopes the person may add:
+  the ones their role allows and, under a superadmin's grant, the ones its
+  write switch allows. The token carries what was ticked. A scope that was
+  not offered is refused; the developer endpoint offers none.
+- **Scope `write:docs`** for `import_repo_docs`, held by members and up (the
+  same people who may import in the web app). It is offered ticked on the
+  consent page. `write:repos` includes it, so tokens issued before keep
+  working. It can be ticked on the MCP settings page too.
+
 ## [3.1.45] — 2026-12-03
 
 ### Added

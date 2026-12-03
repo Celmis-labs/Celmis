@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  isSafeRedirect, isWriteScope, loginAddressFor, parseConsentRequest, scopeKey,
+  chosenScopes, isSafeRedirect, isWriteScope, loginAddressFor, parseConsentRequest, scopeKey,
 } from "./oauth-consent";
 
 const q = (s: string) => new URLSearchParams(s);
@@ -68,5 +68,21 @@ describe("scopes", () => {
   it("tells writes from reads", () => {
     expect(isWriteScope("write:repos")).toBe(true);
     expect(isWriteScope("read:graph")).toBe(false);
+  });
+});
+
+describe("chosenScopes", () => {
+  const offer = [{ scope: "write:docs", checked: true }, { scope: "write:repos", checked: false }];
+  it("starts from what the offer ticks", () => {
+    expect(chosenScopes(offer, null)).toEqual(["write:docs"]);
+    expect(chosenScopes(undefined, null)).toEqual([]);
+  });
+  it("follows the person's ticks, but never adds a scope that is not on offer", () => {
+    expect(chosenScopes(offer, ["write:repos"])).toEqual(["write:repos"]);
+    expect(chosenScopes(offer, [])).toEqual([]);
+    expect(chosenScopes(offer, ["write:config", "write:docs"])).toEqual(["write:docs"]);
+  });
+  it("names the documentation scope in plain words", () => {
+    expect(scopeKey("write:docs")).toBe("oauth.scope.write:docs");
   });
 });

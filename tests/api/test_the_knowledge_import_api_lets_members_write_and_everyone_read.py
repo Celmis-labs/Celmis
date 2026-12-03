@@ -197,7 +197,7 @@ async def test_only_an_editor_or_higher_verifies_a_card_and_only_the_text_they_r
 
 
 async def test_an_agent_with_a_token_imports_the_folder_through_the_same_gates(tmp_path, monkeypatch):
-    """`import_repo_docs` (MCP, `write:repos`) runs the route's own function:
+    """`import_repo_docs` (MCP, `write:docs`) runs the route's own function:
     a member may, a viewer may not, and a repository outside the token's list
     or the workspace is unknown. It never verifies anything."""
     from src.automation.actions import ActionError, Actor
@@ -235,7 +235,7 @@ def test_the_import_tool_needs_a_write_token_and_no_tool_verifies_a_card():
 
     from src.mcp_server import http_app
 
-    assert http_app._TOOL_SCOPES["import_repo_docs"] == "write:repos"
+    assert http_app._TOOL_SCOPES["import_repo_docs"] == "write:docs"
     root = Path(__file__).resolve().parents[2] / "src" / "mcp_server"
     for module in root.rglob("*.py"):
         text = module.read_text(encoding="utf-8")

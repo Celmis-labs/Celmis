@@ -34,6 +34,20 @@ SCOPE_DEV = "read:code"
 # Special scope that grants everything — bypasses per-tool checks
 ADMIN_SCOPE = "admin"
 
+#: A scope that includes narrower ones. ``write:repos`` was the scope of
+#: ``import_repo_docs`` before ``write:docs`` existed, and covers what it does
+#: (connecting a repository's documentation is one of the changes to a
+#: repository it already allowed), so a token issued with it keeps working.
+IMPLIED_SCOPES: dict[str, tuple[str, ...]] = {"write:repos": ("write:docs",)}
+
+
+def with_implied(scopes) -> list[str]:  # noqa: ANN001
+    """``scopes`` plus every scope one of them includes, in order, without repeats."""
+    out = list(dict.fromkeys(str(s) for s in scopes))
+    for s in list(out):
+        out.extend(x for x in IMPLIED_SCOPES.get(s, ()) if x not in out)
+    return out
+
 
 class ScopeError(PermissionError):
     """Tool invocation denied because of a missing scope."""

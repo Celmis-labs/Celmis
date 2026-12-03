@@ -8,7 +8,7 @@ import { OAuthConsentCard } from "@/components/oauth-consent-card";
 import { Callout } from "@/components/ui/callout";
 import { useT } from "@/lib/i18n";
 import {
-  fetchConsentInfo, isSafeRedirect, parseConsentRequest, submitConsent,
+  chosenScopes, fetchConsentInfo, isSafeRedirect, parseConsentRequest, submitConsent,
 } from "@/lib/oauth-consent";
 import { useToken } from "@/lib/use-token";
 
@@ -22,6 +22,8 @@ export function ConsentView() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
+  // Null until the person changes a tick: the offer's own defaults apply.
+  const [ticked, setTicked] = useState<string[] | null>(null);
 
   const info = useQuery({
     queryKey: ["oauth-consent-info", params.toString(), picked],
@@ -43,11 +45,18 @@ export function ConsentView() {
     return <div className="text-sm text-[var(--color-muted-foreground)]">{t("oauth.consent.loading")}</div>;
   }
 
+  const chosen = chosenScopes(info.data.offer, ticked);
+  const toggle = (scope: string) =>
+    setTicked(chosen.includes(scope) ? chosen.filter((s) => s !== scope) : [...chosen, scope]);
+
   const decide = async (decision: "allow" | "deny") => {
     setBusy(true);
     setError(null);
     try {
-      const target = await submitConsent(token!, request, decision, picked ?? info.data!.workspace.slug);
+      const target = await submitConsent(
+        token!, request, decision, picked ?? info.data!.workspace.slug,
+        decision === "allow" ? chosen : [],
+      );
       if (!isSafeRedirect(target, request.redirect_uri)) {
         setError(t("oauth.consent.badRedirect"));
         setBusy(false);
@@ -65,7 +74,9 @@ export function ConsentView() {
     <OAuthConsentCard
       info={info.data}
       workspace={picked ?? info.data.workspace.slug}
-      onWorkspace={setPicked}
+      onWorkspace={(slug) => { setPicked(slug); setTicked(null); }}
+      chosen={chosen}
+      onToggle={toggle}
       busy={busy}
       error={error}
       onAllow={() => decide("allow")}

@@ -22,6 +22,8 @@ workspace role could use anyway:
     write:config   owner / admin   budget, review settings and rules
     write:repos    owner / admin   register repos, audits, docs, alerts, jobs
     write:reviews  editor and up   cross-repo migration PRs
+    write:docs     member and up   connect a repo's documentation folder
+                                   (import_repo_docs; write:repos includes it)
 
 A scope is a ceiling, never a grant: every tool still applies the caller's own
 role, so asking for one the role cannot use is refused here rather than issued
@@ -50,17 +52,20 @@ _TOKEN_SCOPES = ["read:graph", "read:groups", "read:reviews"]
 #: The write scopes a caller may ASK for, and who may have each one. Roles come
 #: from `src.users.roles`, so a role added there is not forgotten here.
 def _write_scope_roles() -> dict[str, frozenset[str]]:
+    from src.api.deps import ISSUE_WRITE_ROLES
     from src.users.roles import PROMPT_EDITOR_ROLES, WORKSPACE_ADMIN_ROLES
 
     return {
         "write:config": WORKSPACE_ADMIN_ROLES,
         "write:repos": WORKSPACE_ADMIN_ROLES,
         "write:reviews": PROMPT_EDITOR_ROLES,
+        # The same people who may import a knowledge base in the web app.
+        "write:docs": ISSUE_WRITE_ROLES,
     }
 
 
 #: Names of the requestable write scopes, for the page's selector.
-WRITE_SCOPES = ("write:repos", "write:config", "write:reviews")
+WRITE_SCOPES = ("write:repos", "write:config", "write:reviews", "write:docs")
 
 #: Long enough to be worth pasting into a config file, short enough that a
 #: leaked one expires. Thirty days: an MCP client config is edited rarely, and

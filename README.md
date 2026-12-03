@@ -827,7 +827,7 @@ them. Thirty-five are read-only; the seventeen that write — `add_repo`,
 `migrate_consumers`, `ack_alert`, `retry_job`, `cancel_job`, `set_budget`,
 `update_review_setting`, `propose_review_rules`, `generate_review_rules`,
 `review_pr`, `index_repo`, `update_issue` —
-require a write scope (`write:repos`, `write:config`, `write:reviews`) that a
+require a write scope (`write:repos`, `write:config`, `write:reviews`, `write:docs`) that a
 default token does not carry, so they are absent from a read client's tool list
 and refused if called by name. This is what the read-only ones answer, and they are
 the questions a grep cannot:

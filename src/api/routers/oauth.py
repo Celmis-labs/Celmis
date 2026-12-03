@@ -723,9 +723,58 @@ async def _connect_block(session: AsyncSession, user: User, workspace_id: str) -
     return _NO_GRANT
 
 
+#: The write scope the consent page offers ticked: keeping a service's
+#: documentation in Celmis is what an agent connected to the full endpoint is
+#: most often asked to do, and it only imports markdown the repository already
+#: holds (cards stay draft until a person verifies them). Others start unticked.
+_OFFER_TICKED = frozenset({"write:docs"})
+
+
+async def _offer(
+    session: AsyncSession, user: User, client: OAuthClient, pick: dict[str, Any],
+    granted: list[str], resource: str | None,
+) -> list[dict[str, Any]]:
+    """The write scopes the person may add on the consent page though the app
+    did not ask for them.
+
+    MCP clients ask for what the endpoint advertises, and it advertises only
+    read scopes (``oauth_metadata._RESOURCE_SCOPES``), so a browser connection
+    could never write, whatever the person's role or the administrator's grant
+    allowed. RFC 6749 section 3.3 lets the authorization server issue other
+    scopes than the ones requested on the resource owner's instructions; the
+    token response names them. What may be offered: a write scope the client
+    was registered for, that the person's role in the workspace may use, and,
+    when a superadmin granted the person access here (``oauth_grant``), that
+    the grant's write switch allows. Nothing for the developer endpoint, which
+    has no write tools."""
+    if rules.is_read_only_resource(resource):
+        return []
+    from src.api.routers.mcp_access import _write_scope_roles
+    from src.mcp_server import token_store
+    from src.mcp_server.scopes import with_implied
+
+    ceiling: set[str] | None = None  # None: the person's own role is the ceiling
+    grant = await _grant_id(session, user.id, pick["id"])
+    if grant:
+        view = await session.run_sync(lambda s: token_store.lookup_fresh(s, grant))
+        ceiling = set(with_implied(view.scopes)) if view is not None and view.allow_write else set()
+    allowed = set(client.allowed_scopes or [])
+    roles = _write_scope_roles()
+    out: list[dict[str, Any]] = []
+    for scope in rules.write_scopes():
+        if scope in granted or scope not in allowed:
+            continue
+        if not (user.is_admin or pick["role"] in roles.get(scope, ())):
+            continue
+        if ceiling is not None and scope not in ceiling:
+            continue
+        out.append({"scope": scope, "checked": scope in _OFFER_TICKED})
+    return out
+
+
 async def _plan(
     session: AsyncSession, request: Request, user: User, client: OAuthClient,
-    requested: list[str], redirect_uri: str, slug: str | None,
+    requested: list[str], redirect_uri: str, slug: str | None, resource: str | None = None,
 ) -> dict[str, Any]:
     pick, options = await _choose_workspace(session, request, user, slug)
     granted, withheld = rules.scope_plan(requested, pick["role"], is_admin=bool(user.is_admin))
@@ -739,6 +788,7 @@ async def _plan(
         "workspaces": options,
         "scopes": [{"scope": s, "granted": s in granted, "reason": reasons.get(s)} for s in shown],
         "granted": granted,
+        "offer": await _offer(session, user, client, pick, granted, resource),
         "blocked": await _connect_block(session, user, pick["id"]),
     }
 
@@ -758,11 +808,11 @@ async def consent_info(
 ) -> JSONResponse:
     """What the consent page shows: who is asking, from which host, for what, and
     in which workspace. Same validation as /authorize; changes nothing."""
-    client, requested, _res = await _validated(
+    client, requested, res = await _validated(
         session, client_id=client_id, redirect_uri=redirect_uri,
         code_challenge=code_challenge, method=code_challenge_method, scope=scope,
         resource=resource, base=_issuer(request))
-    plan = await _plan(session, request, user, client, requested, redirect_uri, workspace)
+    plan = await _plan(session, request, user, client, requested, redirect_uri, workspace, res)
     return _no_store(plan)
 
 
@@ -776,6 +826,8 @@ class ConsentIn(BaseModel):
     resource: str | None = None
     workspace: str | None = None
     decision: Literal["allow", "deny"]
+    #: Write scopes the person ticked among the page's offer (`_offer`).
+    extra_scopes: list[str] = Field(default_factory=list, max_length=8)
     model_config = ConfigDict(extra="forbid")
 
 
@@ -825,21 +877,30 @@ async def authorize_consent(
              "error_description": "The user denied the request"}, issuer)})
 
     plan = await _plan(session, request, user, client, requested, payload.redirect_uri,
-                       payload.workspace)
+                       payload.workspace, resource)
     if plan["blocked"]:
         raise OAuthRefusal(403, "access_denied", plan["blocked"])
+    extra = list(dict.fromkeys(payload.extra_scopes))
+    offered = {o["scope"] for o in plan["offer"]}
+    refused = [s for s in extra if s not in offered]
+    if refused:
+        # The role or the grant changed since the page loaded, or the request
+        # was made by hand: never a token that is not what the person saw.
+        raise OAuthRefusal(400, "invalid_scope",
+                           f"These cannot be added here: {', '.join(refused)}. Reload the page.")
+    granted = [*plan["granted"], *extra]
     workspace_id = plan["workspace"]["id"]
     code = _bind_workspace(secrets.token_urlsafe(32), workspace_id)
     session.add(OAuthAuthCode(
         code=code, client_id=client.client_id, user_id=user.id,
         redirect_uri=payload.redirect_uri, code_challenge=payload.code_challenge,
-        code_challenge_method="S256", scope=" ".join(plan["granted"]), resource=resource,
+        code_challenge_method="S256", scope=" ".join(granted), resource=resource,
         consumed=False,
         expires_at=datetime.now(UTC) + timedelta(seconds=_CODE_TTL_SECONDS),
     ))
     await session.commit()
     logger.info("oauth_code_issued client=%s user=%s ws=%s scopes=%s",
-                client.client_id, user.email, workspace_id, plan["granted"])
+                client.client_id, user.email, workspace_id, granted)
     return _no_store({"redirect_to": _redirect_with(
         client, payload.redirect_uri, {"code": code, "state": payload.state}, issuer)})
 
@@ -1047,7 +1108,10 @@ async def _session_grant(
     admin_grant = await _grant_id(session, user_id, workspace_id)
     if admin_grant:
         view = await session.run_sync(lambda s: token_store.lookup_fresh(s, admin_grant))
-        ceiling = set(view.scopes) if view is not None else set()
+        from src.mcp_server.scopes import with_implied
+
+        # A grant issued before write:docs existed carries write:repos, which includes it.
+        ceiling = set(with_implied(view.scopes)) if view is not None else set()
         kept = [s for s in scopes if s in ceiling or s == "read:code"]
         return admin_grant, kept or [s for s in scopes if s.startswith("read:")]
 

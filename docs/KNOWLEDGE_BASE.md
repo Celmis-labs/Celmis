@@ -130,8 +130,10 @@ of the following:
   documentation.
 
 Importing needs the `member` role or higher. Viewers read the cards.
-An agent can run the same import with an MCP token that may write
-(`write:repos`), through the `import_repo_docs` tool on `/mcp`:
+An agent can run the same import through the `import_repo_docs` tool on `/mcp`
+with the scope `write:docs` (role member or higher; `write:repos` includes it). When
+you connect the agent through the browser, the consent page offers it ticked, so there
+is no token to make:
 `import_repo_docs repo=<repo> prefix=docs/kb follow=true`. It is refused for
 a repository outside the token's list, or one the token's owner may not read. An import
 writes only changed cards; an unchanged card is neither rewritten nor

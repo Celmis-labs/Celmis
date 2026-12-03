@@ -531,7 +531,7 @@ _TOOL_SCOPES: dict[str, str] = {
     "add_repo": "write:repos",
     "start_dep_audit": "write:repos",
     "generate_docs": "write:repos",
-    "import_repo_docs": "write:repos",
+    "import_repo_docs": "write:docs",
     "set_auto_review": "write:repos",
     "list_workspace_repos": "read:graph",
     "get_dep_audit": "read:graph",
@@ -1152,7 +1152,7 @@ def _register_tools(mcp, legacy_tools) -> None:  # noqa: ANN001
             "folder are removed. Cards read as draft until a person verifies them."
         ),
     )
-    @enforcing("write:repos")
+    @enforcing("write:docs")
     async def _import_repo_docs(
         repo: str,
         prefix: str | None = None,

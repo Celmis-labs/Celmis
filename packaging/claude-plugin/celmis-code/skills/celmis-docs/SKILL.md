@@ -80,7 +80,11 @@ branch's documentation in Celmis before the merge.
 
 The first time, the repository's folder must be connected once. A member does
 it on the Documentation page (Import cards, From this repository, folder
-`docs/kb`, Import again after every push), or an agent with a token that may
-write calls `import_repo_docs` on the full MCP endpoint. Check with
+`docs/kb`, Import again after every push), or an agent calls
+`import_repo_docs` on the full MCP endpoint. That tool needs the scope
+`write:docs`: when the person connects the agent through the browser, the
+consent page offers it ticked. If the tool is not in your list, ask the user to
+sign in again in `/mcp` and keep "Connect and update the documentation" ticked.
+Check with
 `docs repo=<service>`: if the cards you merged are not listed, ask the user to
 connect the folder.

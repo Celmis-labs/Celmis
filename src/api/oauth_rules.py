@@ -170,6 +170,13 @@ def clean_client_name(raw: object) -> str:
 RESOURCE_PATHS = ("/mcp", "/mcp/dev")
 
 
+def is_read_only_resource(resource: str | None) -> bool:
+    """Whether ``resource`` is the developer endpoint, which has no write tools."""
+    if not resource:
+        return False
+    return urlsplit(resource).path.rstrip("/").endswith("/mcp/dev")
+
+
 def resource_problem(resource: str | None, base: str) -> str | None:
     """Why ``resource`` is not one of this server's MCP endpoints, or None.
 

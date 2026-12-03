@@ -48,7 +48,7 @@ type McpToken = {
  *  button that silently does nothing on the one page whose whole job is
  *  "copy this" is worse than no button. */
 /** The write scopes a token may ask for — the server's `WRITE_SCOPES`. */
-const WRITE_SCOPES = ["write:config", "write:repos", "write:reviews"];
+const WRITE_SCOPES = ["write:docs", "write:config", "write:repos", "write:reviews"];
 
 /** `read -s` asks for the token without echoing it: it is neither on screen nor in
  *  the shell history. A box of its own, run alone (the connection guide says why). */

@@ -23,6 +23,9 @@ export interface OAuthConsentCardProps {
   /** The slug of the workspace the grant is for. */
   workspace: string;
   onWorkspace: (slug: string) => void;
+  /** The offered write scopes that are ticked. */
+  chosen?: string[];
+  onToggle?: (scope: string) => void;
   busy: boolean;
   error: string | null;
   onAllow: () => void;
@@ -34,6 +37,8 @@ export function OAuthConsentCard(p: OAuthConsentCardProps) {
   const { info } = p;
   const granted = info.scopes.filter((s) => s.granted);
   const withheld = info.scopes.filter((s) => !s.granted);
+  const offer = info.offer ?? [];
+  const chosen = p.chosen ?? [];
   const canAllow = !info.blocked && !p.busy;
 
   return (
@@ -64,6 +69,26 @@ export function OAuthConsentCard(p: OAuthConsentCardProps) {
             {t("oauth.consent.ownAccess")}
           </p>
         </div>
+
+        {offer.length > 0 && !info.blocked && (
+          <fieldset className="space-y-1.5" data-testid="oauth-offer">
+            <legend className="mb-1 text-sm font-medium">{t("oauth.consent.offer")}</legend>
+            {offer.map((o) => (
+              <label key={o.scope} className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={chosen.includes(o.scope)}
+                  disabled={p.busy}
+                  onChange={() => p.onToggle?.(o.scope)}
+                  data-testid={`oauth-offer-${o.scope}`}
+                />
+                <span>{t(scopeKey(o.scope))}</span>
+              </label>
+            ))}
+            <p className="text-xs text-[var(--color-muted-foreground)]">{t("oauth.consent.offerHint")}</p>
+          </fieldset>
+        )}
 
         {withheld.length > 0 && (
           <Callout tone="warning">

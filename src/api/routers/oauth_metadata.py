@@ -34,7 +34,7 @@ router = APIRouter(tags=["oauth"])
 #: of them; whether a person may hand out a write scope is decided at consent.
 _FULL_SCOPES = [
     "read:groups", "read:graph", "read:reviews", "read:code",
-    "write:reviews", "write:config", "write:repos",
+    "write:reviews", "write:config", "write:repos", "write:docs",
 ]
 
 #: What the full endpoint advertises as ITS scopes. A client that sends no scope

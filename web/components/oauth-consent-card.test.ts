@@ -15,10 +15,10 @@ const info = (over: Partial<ConsentInfo> = {}): ConsentInfo => ({
   ...over,
 });
 
-const render = (i: ConsentInfo) =>
+const render = (i: ConsentInfo, chosen: string[] = []) =>
   renderToStaticMarkup(createElement(OAuthConsentCard, {
     info: i, workspace: "ws-a", onWorkspace: () => {}, busy: false, error: null,
-    onAllow: () => {}, onDeny: () => {},
+    onAllow: () => {}, onDeny: () => {}, chosen, onToggle: () => {},
   }));
 
 describe("OAuthConsentCard", () => {
@@ -47,5 +47,14 @@ describe("OAuthConsentCard", () => {
     const html = render(info({ blocked: "Ask an administrator." }));
     expect(html).toContain("Ask an administrator.");
     expect(html).toMatch(/data-testid="oauth-allow"[^>]*disabled|disabled[^>]*data-testid="oauth-allow"/);
+  });
+  it("offers the write scopes the person may add, ticked as chosen", () => {
+    const offer = [{ scope: "write:docs", checked: true }, { scope: "write:repos", checked: false }];
+    const html = render(info({ offer }), ["write:docs"]);
+    expect(html).toContain('data-testid="oauth-offer"');
+    expect(html).toMatch(/<input[^>]*data-testid="oauth-offer-write:docs"[^>]*checked/);
+    expect(html).not.toMatch(/<input[^>]*data-testid="oauth-offer-write:repos"[^>]*checked/);
+    expect(render(info())).not.toContain('data-testid="oauth-offer"');
+    expect(render(info({ offer, blocked: "Ask an administrator." }))).not.toContain('data-testid="oauth-offer"');
   });
 });

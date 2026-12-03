@@ -397,6 +397,9 @@ class JwtTokenVerifier(TokenVerifier):
             scopes = [str(s) for s in scope_str]
         else:
             scopes = []
+        from src.mcp_server.scopes import with_implied
+
+        scopes = with_implied(scopes)
 
         problem = _workspace_problem(payload)
         if problem:

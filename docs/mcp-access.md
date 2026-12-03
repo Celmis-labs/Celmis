@@ -261,10 +261,25 @@ self-service token. The session runs under a grant row of its own. The row shows
 workspaces share with the chosen workspace. A sign-in that can write reads none. The
 **Repositories** page lists them in the card "Shared with this workspace".
 
-**Scopes.** A client that asks for none gets read-only. Write scopes
-(`write:reviews`, `write:repos`, `write:config`) are granted only when the client asks
-for them and the person's role in the workspace may use them (table above); the consent
-page lists what is withheld. The token is bound to the MCP endpoint it was approved for
+**Scopes.** A client that asks for none, or only for the read scopes the endpoint
+advertises, gets read-only. Each write scope has a role it needs in the workspace:
+
+| Scope | Role | What it allows |
+|---|---|---|
+| `write:docs` | member and up | connect a repository's documentation folder (`import_repo_docs`) |
+| `write:repos` | owner, admin | register repositories, audits, documentation, alerts, jobs; includes `write:docs` |
+| `write:config` | owner, admin | budget, review settings and rules |
+| `write:reviews` | editor and up | cross-repository migration pull requests |
+
+A write scope the client asks for is granted when the role allows it; the consent page
+lists what is withheld. MCP clients ask only for what the endpoint advertises, which is
+read-only, so the consent page for the full endpoint also **offers** the write scopes the
+person may add: those their role allows and, when a superadmin granted them access
+(`oauth_grant`), that the grant's write switch allows. `write:docs` is ticked, the others
+are not, and the token carries what was ticked (RFC 6749 section 3.3: the token response
+names the scopes). So a person whose grant may write needs nothing but the browser sign-in
+to let an agent keep a service's documentation in Celmis. A scope that was not offered is
+refused, and the developer endpoint offers none. The token is bound to the MCP endpoint it was approved for
 (`resource`, RFC 8707): a token for `/mcp/dev/` does not open `/mcp/`.
 
 **Registration.** `POST /oauth/register` is open to anyone but only for public clients

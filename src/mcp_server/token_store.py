@@ -40,7 +40,7 @@ PROFILES = ("dev", "full")
 #: Read scopes every token carries; ``write:*`` only when the row allows writing.
 READ_SCOPES = ("read:graph", "read:groups", "read:reviews")
 DEV_SCOPES = ("read:code",)
-WRITE_SCOPES = ("write:repos", "write:config", "write:reviews")
+WRITE_SCOPES = ("write:repos", "write:config", "write:reviews", "write:docs")
 
 #: A repo pattern: slug alphabet plus the glob characters. Nothing that could
 #: be mistaken for a path traversal or a regex.
