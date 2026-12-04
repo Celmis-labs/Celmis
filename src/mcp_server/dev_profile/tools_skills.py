@@ -153,8 +153,8 @@ def _emit_lines(head: list[str], lines: list[str], *, off: int, h: str, pin: dic
 
 
 def run(query: str = "", name: str = "", path: str = "", detailed: bool = False,
-        cursor_: str = "", where: str = "") -> str:
-    access.require_dev_scope()
+        cursor_: str = "", where: str = "", *, scope: str = "") -> str:
+    access.require_dev_scope(scope)
     query, name, path = (query or "").strip(), (name or "").strip(), (path or "").strip()
     try:
         clauses = where_mod.parse(where)
@@ -407,8 +407,8 @@ def _repos_cut(arg: str) -> list[str]:
     return out
 
 
-def run_brief(task: str = "", repos: str = "") -> str:
-    access.require_dev_scope()
+def run_brief(task: str = "", repos: str = "", *, scope: str = "") -> str:
+    access.require_dev_scope(scope)
     task = (task or "").strip()[:MAX_TASK]
     if not task:
         return emit.error(None, "task is empty", "paste the task text")
@@ -458,3 +458,45 @@ TOOLS = (
     ("skills", skills, SKILLS_DESCRIPTION),
     ("brief", brief, BRIEF_DESCRIPTION),
 )
+
+#: The scope of the two tools on the full endpoint (`/mcp/`), where a browser
+#: sign-in grants the read scopes and not `read:code`. The same as `howto`'s
+#: there: what a caller may read is still decided per call from live rows.
+FULL_SCOPE = "read:graph"
+
+
+async def skills_on_full(query: str = "", name: str = "", path: str = "",
+                         detailed: bool = False, cursor: str = "", where: str = "") -> str:
+    return await asyncio.to_thread(run, query, name, path, detailed, cursor, where,
+                                   scope=FULL_SCOPE)
+
+
+async def brief_on_full(task: str, repos: str = "") -> str:
+    return await asyncio.to_thread(run_brief, task, repos, scope=FULL_SCOPE)
+
+
+FULL_TOOLS = (
+    ("skills", skills_on_full, SKILLS_DESCRIPTION),
+    ("brief", brief_on_full, BRIEF_DESCRIPTION),
+)
+
+
+def register_on_full(mcp: Any, *, scoped: Any = None) -> None:
+    """Register `skills` and `brief` on the full endpoint too.
+
+    They were served only on `/mcp/dev/`, so a person who connected the address
+    the settings page shows (`/mcp/`) was told the workspace had no skills.
+    ``scoped(scope)`` is the endpoint's per-tool scope decorator."""
+    try:
+        from mcp.types import ToolAnnotations
+
+        annotations: Any = ToolAnnotations(readOnlyHint=True, idempotentHint=True,
+                                           openWorldHint=False)
+    except ImportError:  # older SDK: no annotations
+        annotations = None
+    for name, fn, description in FULL_TOOLS:
+        handler = scoped(FULL_SCOPE)(fn) if scoped is not None else fn
+        kwargs: dict[str, Any] = {"name": name, "description": description}
+        if annotations is not None:
+            kwargs["annotations"] = annotations
+        mcp.tool(**kwargs, structured_output=False)(handler)

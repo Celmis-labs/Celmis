@@ -50,7 +50,7 @@ so.
 | | |
 |---|---|
 | **Ask the code** | Questions across several repositories, answered with `file:line` citations on both sides of a call. [Ask the code](#ask-the-code) |
-| **Codebase and MCP** | 52 tools over MCP, a compact `/mcp/dev` profile for editors, a Claude Code plugin, and versioned knowledge packs of the skills your team already explains out loud. [MCP](#connect-claude-code-and-other-mcp-clients) · [Packs](docs/CODEBASE.md) |
+| **Codebase and MCP** | 54 tools over MCP, a compact `/mcp/dev` profile for editors, a Claude Code plugin, and versioned knowledge packs of the skills your team already explains out loud. [MCP](#connect-claude-code-and-other-mcp-clients) · [Packs](docs/CODEBASE.md) |
 | **Pull-request review** | Agents read the diff and name the other repositories that call a changed route or function, with file and line. Talk to it with `@celmis`, teach it with `remember`, and it stays quiet when there is nothing to say. [Review](#pull-request-review) |
 | **Evidence** | Dependency audit, CycloneDX SBOM and an evidence pack whose manifest a third party recomputes. [SBOM and evidence](#dependencies-sbom-and-the-evidence-pack) |
 | **Fix from here** | An alert or a dependency finding becomes an embedded session, then a branch, then a pull request. A human reviews and merges; Celmis never merges. [Fix from here](#fix-from-here) · [Alerts](#alerts-and-fixing-from-a-phone) |
@@ -120,7 +120,7 @@ the other repository open.
 | **A pull request needs reviewing** | Agents read the diff — and, where the graph is built, who else calls what is being changed, including from another repository → [Pull-request review](#pull-request-review) |
 | **Forty services need the same thing done to them** | Write the sentence. Celmis shows which repositories it resolves to and waits for a second press, rather than finding them among forty and pressing a button forty times → [Ask for work across repositories](#ask-for-work-across-repositories) |
 | **An alert fires at 02:00 and you are not at a desk** | It lands in Celmis and goes out to the workspace's chat channel, and *Fix from here* opens a session already holding the alert. The runner opens the pull request → [Alerts, and fixing from a phone](#alerts-and-fixing-from-a-phone) |
-| **Your own agent or editor needs to understand the codebase** | Point it at `/mcp/`. Fifty-one tools over the same index, thirty-five of them read-only, under the same access rules — no second copy of your code anywhere → [Connect Claude Code and other MCP clients](#connect-claude-code-and-other-mcp-clients) |
+| **Your own agent or editor needs to understand the codebase** | Point it at `/mcp/`. Fifty-four tools over the same index, thirty-seven of them read-only, under the same access rules — no second copy of your code anywhere → [Connect Claude Code and other MCP clients](#connect-claude-code-and-other-mcp-clients) |
 
 The first three are the ones a code-review tool does not do at all, and they are
 the reason this is a platform rather than a reviewer: index once, then read that
@@ -821,8 +821,8 @@ scope, through two tools, `search_project` and `ask_project`. Details and the
 
 ### What an agent can ask
 
-The HTTP mount serves **52 tools**, and a client does not necessarily see all of
-them. Thirty-five are read-only; the seventeen that write — `add_repo`,
+The HTTP mount serves **54 tools**, and a client does not necessarily see all of
+them. Thirty-seven are read-only; the seventeen that write — `add_repo`,
 `start_dep_audit`, `cancel_dep_audit`, `generate_docs`, `import_repo_docs`, `set_auto_review`,
 `migrate_consumers`, `ack_alert`, `retry_job`, `cancel_job`, `set_budget`,
 `update_review_setting`, `propose_review_rules`, `generate_review_rules`,
@@ -854,10 +854,11 @@ The HTTP mount also writes with `review_pr` (queue a review of one PR or every o
 | `audit_delta` · `export_sbom` | what changed since the previous audit; the SBOM download URL |
 | `list_members` | workspace members with roles and teams |
 | `howto` | how a repository does one thing (db, auth, config, http_client, logging, messaging, cache): code slices, the env and setting names it reads and where their values come from, never the values; needs `read:graph` on `/mcp/`, `read:code` on `/mcp/dev/` |
+| `skills` · `brief` | the workspace's knowledge packs: list, search and open a skill; the skills, checklists and API examples that fit a pasted task. Same scopes as `howto` |
 
 **The two transports are not the same set.** `analyzer mcp serve` over stdio
 serves 13 older, graph-shaped tools (`find_symbol`, `find_callers`,
-`query_graph`); the HTTP mount serves the 35 read-only ones (the two project-token tools, `search_project` and `ask_project`, among them). Neither is a subset of the
+`query_graph`); the HTTP mount serves the 37 read-only ones (the two project-token tools, `search_project` and `ask_project`, among them). Neither is a subset of the
 other — pick the transport for the tools you want.
 
 A step-by-step guide, with the scopes each tool needs and the failure modes,
@@ -876,7 +877,7 @@ boundary a diff never crosses is the one this makes ordinary.
 
 
 The table below is the stdio server's graph-shaped set (`analyzer mcp serve`, 13 tools).
-The HTTP mount at `/mcp/` serves 52 tools in all (35 read, 17 write) over Streamable HTTP,
+The HTTP mount at `/mcp/` serves 54 tools in all (37 read, 17 write) over Streamable HTTP,
 authenticated like `/api/`, and a token sees only the ones its scopes allow. The graph
 lookups:
 

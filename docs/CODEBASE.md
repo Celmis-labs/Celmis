@@ -4,8 +4,8 @@ A **pack** is a small, versioned folder of the things a team already knows how t
 do and keeps explaining: *skills* (step by step procedures an agent can follow),
 *API examples*, *checklists* and *notes* about how other services do it. A pack
 lives in one workspace. People read it in the web app (Codebase in the
-sidebar), and coding assistants read it through the developer MCP profile
-(`skills` and `brief`, see [MCP_DEV.md](MCP_DEV.md)).
+sidebar), and coding assistants read it through MCP (`skills` and `brief`, on
+both `/mcp/` and the developer profile `/mcp/dev/`, see [MCP_DEV.md](MCP_DEV.md)).
 
 A pack holds text only. It never holds a secret, and it never takes the place of
 the repository: a note can *point* at a repository (`billing:src/invoice.py:40`),

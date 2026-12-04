@@ -315,7 +315,9 @@ or ops. See [mcp-howto.md](mcp-howto.md) for the topics and the redaction rules.
 
 A workspace keeps its own guidance in knowledge packs (the Codebase section of the web
 app; see [CODEBASE.md](CODEBASE.md)): skills, checklists, API examples and notes, in
-versions. Two tools put them in front of the agent.
+versions. Two tools put them in front of the agent. Both are served here and on the
+full endpoint `/mcp/` too, where they need `read:graph` (the scope a browser sign-in
+grants there) instead of `read:code`.
 
 - `brief(task, repos?)`: paste the task as written. The answer is built from the current
   version of every pack you can read, ranked against the task: the skills to follow, then

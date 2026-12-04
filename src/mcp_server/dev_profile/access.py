@@ -188,13 +188,14 @@ def mcp_scope(candidates=None) -> DevScope:  # noqa: ANN001
     )
 
 
-def require_dev_scope() -> None:
+def require_dev_scope(scope: str = "") -> None:
     """Refuse a token that was not issued for the dev profile.
 
     The transport already demands `read:code` (see `build_dev_mcp`); this is
     the same check inside the tool, for a call that reaches it another way. No
     token at all (stdio, in-process) is the trusted local case, as everywhere
-    else in this server.
+    else in this server. A tool the full endpoint serves as well names the
+    scope it is served under there (`scope`), and that one is checked instead.
     """
     from mcp.server.fastmcp.exceptions import ToolError
 
@@ -209,6 +210,10 @@ def require_dev_scope() -> None:
     if token is None:
         return
     scopes = set(token.scopes or [])
+    if scope and scope != SCOPE_DEV:
+        if scope not in scopes and "admin" not in scopes:
+            raise ToolError(f"this token has no '{scope}' scope")
+        return
     if SCOPE_DEV not in scopes and "admin" not in scopes:
         raise ToolError(
             f"this token has no '{SCOPE_DEV}' scope; ask the superadmin for a "

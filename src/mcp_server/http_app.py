@@ -552,6 +552,9 @@ _TOOL_SCOPES: dict[str, str] = {
     "ask_project": "read:project_search",
     # lane:howto: cross-repo patterns without secret values
     "howto": "read:graph",
+    # the workspace's knowledge packs (also on /mcp/dev/ under read:code)
+    "skills": "read:graph",
+    "brief": "read:graph",
 }
 
 # Operations + review-configuration tools: scopes are defined next to the tools.
@@ -1481,6 +1484,12 @@ def _register_tools(mcp, legacy_tools) -> None:  # noqa: ANN001
     from src.mcp_server.howto import register_howto
 
     register_howto(mcp, scoped=enforcing)
+
+    # The workspace's knowledge packs, also served on /mcp/dev/
+    # (src/mcp_server/dev_profile/tools_skills.py).
+    from src.mcp_server.dev_profile.tools_skills import register_on_full
+
+    register_on_full(mcp, scoped=enforcing)
 
 
 def _run_async(coro):

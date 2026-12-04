@@ -46,6 +46,10 @@ derives it from there.
 
 - The share dialog no longer offers the personal workspace of an erased or deactivated
   account.
+- `skills` and `brief` are served on the full MCP endpoint (`/mcp/`) as well, under
+  `read:graph`, the scope a browser sign-in grants there. They were served only on
+  `/mcp/dev/`, so an agent connected to the address the settings page shows said the
+  workspace had no skills. On `/mcp/dev/` they still need `read:code`.
 
 ## [3.2.0] — 2026-12-03
 
