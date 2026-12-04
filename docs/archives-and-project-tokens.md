@@ -57,42 +57,57 @@ archives and scripts.
 - With the chunked upload a proxy only needs to allow a body of one part (about
   33 MB by default).
 
-### New versions from a GitLab project
+### New versions from a Git repository
 
-When a team keeps the same code in a project of the workspace's GitLab (it
-commits each new export there), the uploaded repository can follow that
-project instead of waiting for a person to upload. In the new-version dialog,
-under **Follow a GitLab project**, give the project (`group/name` or its
-address on the connected GitLab), the branch (empty: the default branch) and,
-optionally, a path. Celmis checks the project and the branch at once.
+When a team keeps the same code in a repository on the workspace's GitLab,
+GitHub or Bitbucket (it commits each new export there), the uploaded
+repository can follow that repository instead of waiting for a person to
+upload. In the new-version dialog, under **Follow a Git repository**, choose
+where the repository is: each provider shows whether the workspace is
+connected to it (and to which host), and one that is not connected links to
+**Connections**. Then give the repository (`group/name` on GitLab,
+`owner/name` on GitHub, `workspace/name` on Bitbucket, or its address), the
+branch (empty: the default branch) and, optionally, a path. Celmis checks the
+repository and the branch at once.
 
 - Every `CELMIS_UPLOAD_FOLLOW_MINUTES` (60; `0` turns it off) Celmis looks at
   the head of the branch. When it moved, a job downloads the code at the new
   commit and applies it as the next version, exactly like an upload: unpacked
   and indexed aside, swapped in last, the knowledge base checked after. The
-  version's history names it `gitlab:<project>@<commit>`.
+  version's history names it `<provider>:<repository>@<commit>`.
 - What is downloaded: the archive file the path names (`.zip`, `.tar.gz`,
-  `.tgz`, read through Git LFS when it is stored there); else the one archive
-  of the folder when the folder has exactly one and no sub-folders; else the
-  folder itself as GitLab's repository archive. Two archives side by side are
+  `.tgz`); else the one archive of the folder when the folder has exactly one
+  and no sub-folders; else the folder itself. Two archives side by side are
   refused: name the one to follow in the path.
+- Git LFS: an archive stored in LFS is read through it on GitLab and GitHub.
+  Bitbucket's API gives only the LFS pointer, so such a commit is refused with
+  the reason: commit the archive there without LFS.
+- A folder: GitLab archives the folder alone. GitHub and Bitbucket archive the
+  whole repository at the commit; Celmis keeps the folder and drops the rest
+  before it unpacks, so the version holds the folder only.
 - A commit is tried once. An archive that is refused, over the upload limit or
   no different from the current version is recorded against its commit; the
-  next commit is tried. A GitLab that cannot be reached, a manual upload in
+  next commit is tried. A provider that cannot be reached, a manual upload in
   progress and a job lost to a restart are tried again at the next check.
   **Check now** looks without waiting.
 - To take a commit at once instead of at the next check, add a webhook to the
-  GitLab project: the workspace's GitLab webhook address and secret (Settings,
-  Webhooks), with **Push events**. A push to the followed branch then checks
-  the uploads of that workspace that follow the project. The check still reads
-  the head from GitLab; the push only says when to look. The periodic check
-  stays as the fallback for a push the hook missed.
-- The workspace's GitLab connection supplies the address and the token, under
-  the same address rules as every GitLab call. The token needs read access to
-  the project (`read_api` and `read_repository`, or `api`).
+  repository with the workspace's webhook address and secret for that provider
+  (Settings, Webhooks): **Push events** on GitLab, the `push` event on GitHub,
+  **Repository push** on Bitbucket. A push to the followed branch then checks
+  the uploads of that workspace that follow the repository. The check still
+  reads the head from the provider; the push only says when to look. The
+  periodic check stays as the fallback for a push the hook missed.
+- The workspace's connection to the provider supplies the token (and, for
+  GitLab, the address), under the same address rules as every other call. The
+  token needs read access to the repository: on GitLab `read_api` and
+  `read_repository` (or `api`); on GitHub repository contents and metadata,
+  read; on Bitbucket repository read (an API token with its Atlassian e-mail,
+  or an access token).
 - Superadmin only, like uploading. `GET`/`PUT`/`DELETE /api/repos/{slug}/follow`,
-  `POST /api/repos/{slug}/follow/check`. Stopping keeps the versions already
-  applied.
+  `POST /api/repos/{slug}/follow/check`; `PUT` takes `provider` (`gitlab`,
+  the default, `github` or `bitbucket`), and `GET` lists the workspace's
+  `connections`. A repository that followed GitLab before the choice keeps
+  following it. Stopping keeps the versions already applied.
 
 Languages without a symbol extractor (for example `.bsl`, `.xml`, `.txt`) are
 still searchable: Q&A and project MCP fall back to plain, Unicode-aware text

@@ -800,7 +800,7 @@ def build_app() -> FastAPI:
             except Exception as exc:  # noqa: BLE001
                 logger.warning("refresh_scheduler_start_failed err=%s", exc)
 
-        # Uploads that follow a GitLab project: look at the branch head every
+        # Uploads that follow a GitLab, GitHub or Bitbucket repository: look at the branch head every
         # CELMIS_UPLOAD_FOLLOW_MINUTES (60; 0 turns it off) and queue the new
         # version when it moved (src/repos/upload_follow.py).
         if os.environ.get("CELMIS_DISABLE_UPLOAD_FOLLOW", "").strip() != "1":

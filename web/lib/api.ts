@@ -777,9 +777,21 @@ export interface RepoVersionUpdate {
   result: RepoVersionResult | null;
 }
 
-/** An uploaded repository that takes its new versions from a GitLab project. */
+export type FollowProvider = "gitlab" | "github" | "bitbucket";
+
+/** Whether the workspace is connected to a provider an upload can follow. */
+export interface FollowConnection {
+  provider: FollowProvider;
+  connected: boolean;
+  /** The provider's host: the workspace's GitLab instance, github.com, bitbucket.org. */
+  host: string;
+}
+
+/** An uploaded repository that takes its new versions from a repository on
+ *  GitLab, GitHub or Bitbucket. */
 export interface RepoFollow {
   following: boolean;
+  provider: FollowProvider;
   project: string | null;
   /** Null: the project's default branch. */
   branch: string | null;
@@ -794,12 +806,15 @@ export interface RepoFollow {
   state: string;
   message: string;
   version: number | null;
+  /** Which providers the workspace is connected to, for the choice in the dialog. */
+  connections: FollowConnection[];
 }
 
 export const repoFollowApi = {
   get: (token: string, slug: string) =>
     api<RepoFollow>(`/api/repos/${encodeURIComponent(slug)}/follow`, { token }),
-  set: (token: string, slug: string, body: { project: string; branch?: string; path?: string }) =>
+  set: (token: string, slug: string,
+    body: { provider: FollowProvider; project: string; branch?: string; path?: string }) =>
     api<RepoFollow>(`/api/repos/${encodeURIComponent(slug)}/follow`, {
       token, method: "PUT", json: body,
     }),

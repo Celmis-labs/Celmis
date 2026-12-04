@@ -11,17 +11,19 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2Icon, UploadIcon } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import {
   repoFollowApi, repoVersionsApi, uploadRepoVersion,
-  type RepoFollow, type RepoOut, type RepoVersion, type RepoVersionResult,
+  type FollowProvider, type RepoFollow, type RepoOut, type RepoVersion, type RepoVersionResult,
 } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { formatBytes } from "@/lib/codebase";
 import { useToken } from "@/lib/use-token";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import {
@@ -30,6 +32,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 
 const PHASES = ["queued", "starting", "unpacking", "comparing", "indexing", "swapping", "cleaning"];
 
@@ -64,7 +67,16 @@ const FOLLOW_TONE: Record<string, "danger" | "success" | "info"> = {
   failed: "danger", done: "success", unchanged: "info", queued: "info", running: "info", idle: "info",
 };
 
-/** Take new versions from a GitLab project instead of uploading them by hand. */
+const PROVIDERS: { value: FollowProvider; name: string }[] = [
+  { value: "gitlab", name: "GitLab" },
+  { value: "github", name: "GitHub" },
+  { value: "bitbucket", name: "Bitbucket" },
+];
+const providerName = (p: string) => PROVIDERS.find((x) => x.value === p)?.name ?? p;
+
+/** Take new versions from a repository on the workspace's GitLab, GitHub or
+ *  Bitbucket instead of uploading them by hand. Each provider shows whether the
+ *  workspace is connected to it, and following waits for that connection. */
 function FollowSection({ repo, open }: { repo: RepoOut; open: boolean }) {
   const token = useToken();
   const t = useT();
@@ -85,8 +97,9 @@ function FollowSection({ repo, open }: { repo: RepoOut; open: boolean }) {
     qc.invalidateQueries({ queryKey: ["repo-versions", repo.slug] });
   };
   const fail = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e));
+  const [picked, setPicked] = useState<FollowProvider | null>(null);
   const save = useMutation({
-    mutationFn: (body: { project: string; branch?: string; path?: string }) =>
+    mutationFn: (body: { provider: FollowProvider; project: string; branch?: string; path?: string }) =>
       repoFollowApi.set(token!, repo.slug, body),
     onSuccess: (d) => { done(d); toast.success(t("repoFollow.saved")); },
     onError: fail,
@@ -103,6 +116,12 @@ function FollowSection({ repo, open }: { repo: RepoOut; open: boolean }) {
   });
   const f = follow.data;
   const busy = save.isPending || check.isPending || stop.isPending;
+  const conns = f?.connections ?? [];
+  const provider: FollowProvider = picked
+    ?? (conns.find((c) => c.connected)?.provider as FollowProvider | undefined) ?? "gitlab";
+  const conn = conns.find((c) => c.provider === provider);
+  // Unknown until the first answer: do not hold the form back meanwhile.
+  const connected = conn ? conn.connected : !f;
 
   return (
     <section className="flex flex-col gap-2 border-t border-[var(--color-border)] pt-3"
@@ -112,7 +131,10 @@ function FollowSection({ repo, open }: { repo: RepoOut; open: boolean }) {
       {f?.following ? (
         <>
           <div className="text-sm">
-            {t("repoFollow.following", { project: f.project ?? "", branch: f.branch || t("repoFollow.defaultBranch") })}
+            {t("repoFollow.following", {
+              project: f.project ?? "", provider: providerName(f.provider),
+              branch: f.branch || t("repoFollow.defaultBranch"),
+            })}
             {f.path ? ` · ${f.path}` : ""}
           </div>
           <Callout tone={FOLLOW_TONE[f.state] ?? "info"}>
@@ -136,27 +158,62 @@ function FollowSection({ repo, open }: { repo: RepoOut; open: boolean }) {
           e.preventDefault();
           const d = new FormData(e.currentTarget);
           const s = (k: string) => String(d.get(k) ?? "").trim();
-          save.mutate({ project: s("project"), branch: s("branch") || undefined, path: s("path") || undefined });
+          save.mutate({
+            provider, project: s("project"), branch: s("branch") || undefined,
+            path: s("path") || undefined,
+          });
         }}>
+          <div className="flex flex-col gap-1">
+            <SegmentedControl<FollowProvider> size="sm" value={provider} onValueChange={setPicked}
+              label={t("repoFollow.provider")}
+              segments={PROVIDERS.map((p) => {
+                const on = conns.find((c) => c.provider === p.value)?.connected ?? false;
+                return {
+                  value: p.value,
+                  label: (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span aria-hidden className={cn("size-1.5 rounded-full",
+                        on ? "bg-[var(--color-success)]" : "bg-[var(--color-muted-foreground)]/40")} />
+                      {p.name}
+                      <span className="sr-only">
+                        {on ? t("repoFollow.connected") : t("repoFollow.notConnectedShort")}
+                      </span>
+                    </span>
+                  ),
+                };
+              })} />
+            {conn?.connected ? (
+              <p className="text-xs text-[var(--color-muted-foreground)]">
+                {t("repoFollow.connectedTo", { host: conn.host })}
+              </p>
+            ) : conn ? (
+              <Callout tone="warning">
+                {t("repoFollow.notConnected", { provider: providerName(provider) })}{" "}
+                <Link href="/connections" className="font-medium underline underline-offset-4">
+                  {t("repoFollow.connect", { provider: providerName(provider) })}
+                </Link>
+              </Callout>
+            ) : null}
+          </div>
           <div>
             <Label htmlFor="follow-project">{t("repoFollow.project")}</Label>
-            <Input id="follow-project" name="project" required disabled={busy}
-              placeholder={t("repoFollow.projectHint")} />
+            <Input id="follow-project" name="project" required disabled={busy || !connected}
+              placeholder={t(`repoFollow.projectHint.${provider}`)} />
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div>
               <Label htmlFor="follow-branch">{t("repoFollow.branch")}</Label>
-              <Input id="follow-branch" name="branch" disabled={busy}
+              <Input id="follow-branch" name="branch" disabled={busy || !connected}
                 placeholder={t("repoFollow.defaultBranch")} />
             </div>
             <div>
               <Label htmlFor="follow-path">{t("repoFollow.path")}</Label>
-              <Input id="follow-path" name="path" disabled={busy}
+              <Input id="follow-path" name="path" disabled={busy || !connected}
                 placeholder={t("repoFollow.pathHint")} />
             </div>
           </div>
           <div>
-            <Button type="submit" size="sm" disabled={busy || !token}>
+            <Button type="submit" size="sm" disabled={busy || !token || !connected}>
               {save.isPending ? t("repoFollow.saving") : t("repoFollow.save")}
             </Button>
           </div>

@@ -20,6 +20,17 @@ derives it from there.
 
 ## [Unreleased]
 
+### Added
+
+- An uploaded repository can follow a repository on GitHub or Bitbucket, not only on GitLab.
+  The new-version dialog asks where the repository is and shows, for each provider, whether
+  the workspace is connected to it; one that is not connected links to Connections and the
+  form waits for it. A push hook from any of the three checks the uploads that follow that
+  repository. On GitHub an archive in Git LFS is read through LFS; Bitbucket serves only the
+  LFS pointer, so such a commit is refused with the reason. A folder is cut out of the whole
+  repository's archive on GitHub and Bitbucket, which do not archive one folder. A follow set
+  before the choice keeps following GitLab.
+
 ## [3.2.2] — 2026-12-04
 
 ### Added

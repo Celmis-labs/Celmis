@@ -551,9 +551,10 @@ _FOLLOW_INFLIGHT: set[str] = set()
 
 
 async def _dispatch_upload_follow(info: dict, *, expected_workspace_id: str | None) -> None:
-    """A push to a GitLab project: check now the uploads of the workspace whose
-    secret the hook was verified against that follow it, instead of at the next
-    periodic check. The check reads the head from GitLab itself; the payload
+    """A push to a GitLab, GitHub or Bitbucket project (``info["provider"]``, GitLab
+    when absent): check now the uploads of the workspace whose secret the hook
+    was verified against that follow it, instead of at the next
+    periodic check. The check reads the head from the provider itself; the payload
     only says when to look. The legacy URL names no workspace and follows
     nothing. Never raises."""
     workspace_id = expected_workspace_id
@@ -569,7 +570,8 @@ async def _dispatch_upload_follow(info: dict, *, expected_workspace_id: str | No
         checked = await asyncio.to_thread(
             upload_follow.on_push, workspace_id, project=str(info["repo"]),
             branch=str(info["ref"])[len("refs/heads/"):],
-            default_branch=info.get("default_branch"))
+            default_branch=info.get("default_branch"),
+            provider=str(info.get("provider") or "gitlab"))
         if checked:
             logger.info("upload_follow_push repo=%s checked=%s", info["repo"], checked)
     except Exception as exc:  # noqa: BLE001
@@ -1324,6 +1326,10 @@ def build_webhook_app(
                 return JSONResponse({"status": "ignored", "reason": "not the tracked branch"})
             asyncio.create_task(_dispatch_refresh(
                 "github", info["repo"], expected_workspace_id=workspace_id))
+            default = (payload.get("repository") or {}).get("default_branch")
+            asyncio.create_task(_dispatch_upload_follow(
+                {**info, "provider": "github", "default_branch": default},
+                expected_workspace_id=workspace_id))
             asyncio.create_task(_dispatch_issue_recheck(
                 "github", info["repo"], info["ref"][len("refs/heads/"):],
                 expected_workspace_id=workspace_id))
@@ -1667,6 +1673,8 @@ def build_webhook_app(
                     {"status": "ignored", "reason": "not a branch update"})
             asyncio.create_task(_dispatch_refresh(
                 "bitbucket", push["repo"], expected_workspace_id=workspace_id))
+            asyncio.create_task(_dispatch_upload_follow(
+                {**push, "provider": "bitbucket"}, expected_workspace_id=workspace_id))
             stats_counter["dispatched"] += 1
             return JSONResponse({"status": "accepted", **push}, status_code=202)
 

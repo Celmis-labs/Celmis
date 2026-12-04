@@ -13,7 +13,7 @@ the list.
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import (
@@ -729,11 +729,13 @@ def list_repo_versions(
     return VersionsOut(current=history[0] if history else None, history=history[:20])
 
 
-# ─── an upload that follows a GitLab project (src/repos/upload_follow.py) ─
+# ─── an upload that follows a git project (src/repos/upload_follow.py) ─────
 
 
 class FollowIn(BaseModel):
-    #: group/name, gitlab:group/name, or the project's address on the connected GitLab.
+    #: Where the project is: the workspace's connection to that provider is used.
+    provider: Literal["gitlab", "github", "bitbucket"] = "gitlab"
+    #: group/name (owner/name, workspace/name), or the project's address there.
     project: str = Field(..., min_length=3, max_length=400)
     #: Empty: the project's default branch.
     branch: str | None = Field(None, max_length=255)
@@ -741,8 +743,15 @@ class FollowIn(BaseModel):
     path: str | None = Field(None, max_length=400)
 
 
+class FollowConnection(BaseModel):
+    provider: str
+    connected: bool
+    host: str = ""
+
+
 class FollowOut(BaseModel):
     following: bool
+    provider: str = "gitlab"
     project: str | None = None
     branch: str | None = None
     path: str = ""
@@ -755,27 +764,35 @@ class FollowOut(BaseModel):
     state: str = "idle"
     message: str = ""
     version: int | None = None
+    #: Which providers the workspace is connected to, for the choice in the dialog.
+    connections: list[FollowConnection] = Field(default_factory=list)
 
 
-def _follow_out(data: dict[str, Any] | None) -> FollowOut:
+def _follow_out(data: dict[str, Any] | None, *, workspace_id: str, user_id: str) -> FollowOut:
+    from src.repos.upload_follow import connections, provider_of
+
+    conns = [FollowConnection(**c) for c in connections(workspace_id, user_id)]
     if not data:
-        return FollowOut(following=False)
-    return FollowOut(following=True, **{k: v for k, v in data.items()
-                                        if k in FollowOut.model_fields and k != "following"})
+        return FollowOut(following=False, connections=conns)
+    return FollowOut(following=True, connections=conns, **{
+        **{k: v for k, v in data.items()
+           if k in FollowOut.model_fields and k not in ("following", "connections")},
+        "provider": provider_of(data)})
 
 
 @router.get("/{slug}/follow", response_model=FollowOut)
 def get_repo_follow(
     slug: str,
     _perm: User = Depends(require_repo_permission("admin")),
-    _admin: User = Depends(require_superadmin),
+    admin: User = Depends(require_superadmin),
     workspace_id: str = Depends(current_workspace_id),
 ) -> FollowOut:
-    """Which GitLab project this uploaded repository follows, and how the last check went."""
+    """Which project this uploaded repository follows, how the last check went, and
+    which providers the workspace is connected to."""
     from src.repos.upload_follow import read_follow
 
     _require_upload_repo(slug, workspace_id)
-    return _follow_out(read_follow(slug))
+    return _follow_out(read_follow(slug), workspace_id=workspace_id, user_id=admin.id)
 
 
 @router.put("/{slug}/follow", response_model=FollowOut)
@@ -787,33 +804,36 @@ def set_repo_follow(
     user: User = Depends(require_superadmin),
     workspace_id: str = Depends(current_workspace_id),
 ) -> FollowOut:
-    """Follow a project of the workspace's GitLab: checked now, then every interval."""
+    """Follow a project on the workspace's GitLab, GitHub or Bitbucket: checked now,
+    then every interval."""
     from src.repos import upload_follow as uf
 
     _require_upload_repo(slug, workspace_id)
     try:
-        instance, token = uf._connection(workspace_id, user.id)
-        project = uf.normalise_project(body.project, instance.host)
-        path = uf.normalise_path(body.path)
-        with uf.GitLab(instance, token) as gl:
-            info = gl.project(project)
-            branch, _sha = gl.head(project, (body.branch or "").strip() or None)
+        with uf.open_source(body.provider, workspace_id, user.id) as src:
+            host = src.instance.host if body.provider == "gitlab" else uf.HOSTS[body.provider]
+            project = uf.normalise_project(body.project, host, body.provider)
+            path = uf.normalise_path(body.path)
+            name, web_url = src.info(project)
+            branch, _sha = src.head(project, (body.branch or "").strip() or None)
     except uf.FollowError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from None
-    uf.set_follow(slug, project=str(info.get("path_with_namespace") or project),
+    uf.set_follow(slug, provider=body.provider, project=name,
                   branch=(body.branch or "").strip() or None, path=path, user_id=user.id,
-                  set_by=user.email, web_url=str(info.get("web_url") or ""))
+                  set_by=user.email, web_url=web_url)
     record_action(action="repo.follow_set", actor=user.email, actor_id=user.id,
                   workspace_id=workspace_id, target=slug, ip=client_ip(request),
-                  detail={"project": project, "branch": branch, "path": path})
-    return _follow_out(uf.check(slug, workspace_id=workspace_id))
+                  detail={"provider": body.provider, "project": project, "branch": branch,
+                          "path": path})
+    return _follow_out(uf.check(slug, workspace_id=workspace_id),
+                       workspace_id=workspace_id, user_id=user.id)
 
 
 @router.post("/{slug}/follow/check", response_model=FollowOut)
 def check_repo_follow(
     slug: str,
     _perm: User = Depends(require_repo_permission("admin")),
-    _admin: User = Depends(require_superadmin),
+    admin: User = Depends(require_superadmin),
     workspace_id: str = Depends(current_workspace_id),
 ) -> FollowOut:
     """Look at the followed branch now instead of at the next interval."""
@@ -822,7 +842,8 @@ def check_repo_follow(
     _require_upload_repo(slug, workspace_id)
     if uf.read_follow(slug) is None:
         raise HTTPException(status_code=404, detail="This repository follows no project.")
-    return _follow_out(uf.check(slug, workspace_id=workspace_id))
+    return _follow_out(uf.check(slug, workspace_id=workspace_id),
+                       workspace_id=workspace_id, user_id=admin.id)
 
 
 @router.delete("/{slug}/follow", status_code=status.HTTP_204_NO_CONTENT)
