@@ -20,6 +20,8 @@ derives it from there.
 
 ## [Unreleased]
 
+## [3.2.3] — 2026-12-04
+
 ### Added
 
 - An uploaded repository can follow a repository on GitHub or Bitbucket, not only on GitLab.
