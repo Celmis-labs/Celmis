@@ -550,11 +550,13 @@ _REFRESH_INFLIGHT: set[str] = set()
 _FOLLOW_INFLIGHT: set[str] = set()
 
 
-async def _dispatch_upload_follow(workspace_id: str | None, info: dict) -> None:
-    """A push to a GitLab project: check now the uploads of this workspace that
-    follow it, instead of at the next periodic check. The check reads the head
-    from GitLab itself; the payload only says when to look. The legacy URL
-    names no workspace and follows nothing. Never raises."""
+async def _dispatch_upload_follow(info: dict, *, expected_workspace_id: str | None) -> None:
+    """A push to a GitLab project: check now the uploads of the workspace whose
+    secret the hook was verified against that follow it, instead of at the next
+    periodic check. The check reads the head from GitLab itself; the payload
+    only says when to look. The legacy URL names no workspace and follows
+    nothing. Never raises."""
+    workspace_id = expected_workspace_id
     if not workspace_id:
         return
     key = f"{workspace_id}:{str(info.get('repo', '')).lower()}"
@@ -1496,7 +1498,7 @@ def build_webhook_app(
                 return JSONResponse({"status": "ignored", "reason": "not a branch push"})
             asyncio.create_task(_dispatch_refresh(
                 "gitlab", info["repo"], expected_workspace_id=workspace_id))
-            asyncio.create_task(_dispatch_upload_follow(workspace_id, info))
+            asyncio.create_task(_dispatch_upload_follow(info, expected_workspace_id=workspace_id))
             stats_counter["dispatched"] += 1
             return JSONResponse({"status": "accepted", **info}, status_code=202)
 

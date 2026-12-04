@@ -123,7 +123,8 @@ def test_a_push_refreshes_the_index_and_checks_the_followers_and_books_no_review
     refresh.assert_awaited_once()
     assert refresh.await_args.args == ("gitlab", PROJECT)
     follow.assert_awaited_once()
-    assert follow.await_args.args[1]["ref"] == "refs/heads/main"
+    assert follow.await_args.args[0]["ref"] == "refs/heads/main"
+    assert "expected_workspace_id" in follow.await_args.kwargs
     review.assert_not_awaited()
 
 
@@ -146,4 +147,5 @@ async def test_the_legacy_address_names_no_workspace_and_follows_nothing(monkeyp
     from src.review import webhook
 
     monkeypatch.setattr(upload_follow, "on_push", lambda *a, **kw: pytest.fail("checked"))
-    await webhook._dispatch_upload_follow(None, {"repo": PROJECT, "ref": "refs/heads/main"})
+    await webhook._dispatch_upload_follow({"repo": PROJECT, "ref": "refs/heads/main"},
+                                          expected_workspace_id=None)
