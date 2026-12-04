@@ -57,6 +57,36 @@ archives and scripts.
 - With the chunked upload a proxy only needs to allow a body of one part (about
   33 MB by default).
 
+### New versions from a GitLab project
+
+When a team keeps the same code in a project of the workspace's GitLab (it
+commits each new export there), the uploaded repository can follow that
+project instead of waiting for a person to upload. In the new-version dialog,
+under **Follow a GitLab project**, give the project (`group/name` or its
+address on the connected GitLab), the branch (empty: the default branch) and,
+optionally, a path. Celmis checks the project and the branch at once.
+
+- Every `CELMIS_UPLOAD_FOLLOW_MINUTES` (60; `0` turns it off) Celmis looks at
+  the head of the branch. When it moved, a job downloads the code at the new
+  commit and applies it as the next version, exactly like an upload: unpacked
+  and indexed aside, swapped in last, the knowledge base checked after. The
+  version's history names it `gitlab:<project>@<commit>`.
+- What is downloaded: the archive file the path names (`.zip`, `.tar.gz`,
+  `.tgz`, read through Git LFS when it is stored there); else the one archive
+  of the folder when the folder has exactly one and no sub-folders; else the
+  folder itself as GitLab's repository archive. Two archives side by side are
+  refused: name the one to follow in the path.
+- A commit is tried once. An archive that is refused, over the upload limit or
+  no different from the current version is recorded against its commit; the
+  next commit is tried. A GitLab that cannot be reached is tried again at the
+  next check. **Check now** looks without waiting.
+- The workspace's GitLab connection supplies the address and the token, under
+  the same address rules as every GitLab call. The token needs read access to
+  the project (`read_api` and `read_repository`, or `api`).
+- Superadmin only, like uploading. `GET`/`PUT`/`DELETE /api/repos/{slug}/follow`,
+  `POST /api/repos/{slug}/follow/check`. Stopping keeps the versions already
+  applied.
+
 Languages without a symbol extractor (for example `.bsl`, `.xml`, `.txt`) are
 still searchable: Q&A and project MCP fall back to plain, Unicode-aware text
 search over the allowed files (binaries and very large files are skipped).

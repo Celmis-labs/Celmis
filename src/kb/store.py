@@ -49,6 +49,8 @@ KB_DIR = "kb"
 BINDING = ".celmis_kb.json"
 #: Which cards a person verified, and which text of each (vault path → sha, by, at).
 REVIEWS = ".celmis_kb_reviews.json"
+#: Left by a person removing the knowledge base: no automatic import after it.
+AUTO_OFF = ".celmis_kb_auto_off.json"
 #: Who "verified" a card that read as verified before reviews existed.
 LEGACY_REVIEWER = "before-review"
 MD_SUFFIXES = (".md", ".markdown")
@@ -692,7 +694,66 @@ def remove_all(slug: str, *, workspace_id: str | None, by: str = "import") -> in
         (vault_dir(slug) / BINDING).unlink(missing_ok=True)
     with contextlib.suppress(OSError):
         (vault_dir(slug) / REVIEWS).unlink(missing_ok=True)
+    # A person took the knowledge base away: the automatic import must not
+    # bring it back on the next index. Importing again by hand still works.
+    with contextlib.suppress(OSError):
+        directory = vault_dir(slug)
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / AUTO_OFF).write_text(json.dumps(
+            {"removed_at": datetime.now(UTC).isoformat(timespec="seconds"), "by": by}), encoding="utf-8")
     return len(existing)
+
+
+# ─── the automatic import ─────────────────────────────────────────────
+
+
+def auto_import_prefixes() -> list[str]:
+    """The folders ``kb_auto_import_prefix`` names, in order; empty when off."""
+    from src.config import get_settings
+
+    raw = str(get_settings().kb_auto_import_prefix or "")
+    out: list[str] = []
+    for part in raw.split(","):
+        pre = part.strip().strip("/")
+        if pre and safe_rel(pre + "/x.md") is not None and pre not in out:
+            out.append(pre)
+    return out
+
+
+def _has_cards(root: Path) -> bool:
+    """Whether ``root`` holds at least one file an import would read."""
+    if not root.is_dir():
+        return False
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        for name in filenames:
+            if safe_rel((Path(dirpath) / name).relative_to(root).as_posix()) is not None:
+                return True
+    return False
+
+
+def _auto_import(slug: str, ws: str | None) -> bool:
+    """Import ``slug``'s own markdown when it has no knowledge base yet.
+
+    Only for a repository that belongs to one workspace, never after a person
+    removed the knowledge base, and only from the first configured folder that
+    has markdown. Returns whether an import ran."""
+    if ws is None or (vault_dir(slug) / AUTO_OFF).exists():
+        return False
+    from src.config import get_settings
+
+    checkout = get_settings().repo_path(slug)
+    for prefix in auto_import_prefixes():
+        if not _has_cards(checkout / prefix):
+            continue
+        try:
+            report = import_from_checkout(slug, workspace_id=ws, prefix=prefix, follow=True, by="auto")
+        except ImportRefused as exc:
+            logger.info("kb_auto_import_refused repo=%s prefix=%s why=%s", slug, prefix, exc)
+            return False
+        logger.info("kb_auto_import repo=%s prefix=%s created=%d", slug, prefix, len(report.created))
+        return True
+    return False
 
 
 # ─── after an index ───────────────────────────────────────────────────
@@ -717,6 +778,8 @@ def after_index(slug: str) -> None:
             import_from_checkout(slug, workspace_id=ws, prefix=str(binding.get("prefix") or ""),
                                  code_repo=code_repo, follow=True, by="sync")
             reimported = True
+        elif binding is None:
+            reimported = _auto_import(slug, ws)
         for target in bindings_to(slug):
             if target == slug and reimported:
                 continue

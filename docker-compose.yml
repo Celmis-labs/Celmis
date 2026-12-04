@@ -545,6 +545,11 @@ services:
       CELMIS_RL_UPLOAD_PART: "${CELMIS_RL_UPLOAD_PART:-600}"
       CELMIS_RL_LLM_TEST: "${CELMIS_RL_LLM_TEST:-12}"
       CELMIS_UPLOAD_CHUNK_BYTES: "${CELMIS_UPLOAD_CHUNK_BYTES:-33554432}"
+      # Uploads that follow a GitLab project: minutes between checks of the branch head (0 = off).
+      CELMIS_UPLOAD_FOLLOW_MINUTES: "${CELMIS_UPLOAD_FOLLOW_MINUTES:-60}"
+      # Folders whose markdown becomes a repository's knowledge base by itself
+      # after an index, e.g. "docs/kb,docs" (empty = only by an explicit import).
+      KB_AUTO_IMPORT_PREFIX: "${KB_AUTO_IMPORT_PREFIX:-}"
       # Knowledge packs: install defaults of the limits (empty = built-in; a workspace
       # admin may override them up to the ceilings), the archive ceiling (5 MB until
       # raised; it is also the pack-upload body cap) and search by meaning.

@@ -800,6 +800,16 @@ def build_app() -> FastAPI:
             except Exception as exc:  # noqa: BLE001
                 logger.warning("refresh_scheduler_start_failed err=%s", exc)
 
+        # Uploads that follow a GitLab project: look at the branch head every
+        # CELMIS_UPLOAD_FOLLOW_MINUTES (60; 0 turns it off) and queue the new
+        # version when it moved (src/repos/upload_follow.py).
+        if os.environ.get("CELMIS_DISABLE_UPLOAD_FOLLOW", "").strip() != "1":
+            try:
+                from src.repos.upload_follow import start_upload_follow
+                start_upload_follow()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("upload_follow_start_failed err=%s", exc)
+
         # Daily backlog sweep: is an issue of a merged PR fixed on the target
         # branch by now? CELMIS_ISSUES_SWEEP_INTERVAL_HOURS=0 turns it off.
         if os.environ.get("CELMIS_DISABLE_ISSUES_SWEEP", "").strip() != "1":

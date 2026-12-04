@@ -319,6 +319,11 @@ class Settings(BaseSettings):
     #: Size of one card, and of everything one upload carries.
     kb_max_file_bytes: int = 1_000_000
     kb_max_upload_bytes: int = 50_000_000
+    #: Folders (comma-separated, e.g. "docs/kb,docs") whose markdown becomes a
+    #: repository's knowledge base by itself: after an index, a repository with
+    #: no knowledge base yet and markdown in the first of these folders is
+    #: imported and followed, as if a person had run the import. Empty: off.
+    kb_auto_import_prefix: str = ""
 
     # ─── Graph backend (FalkorDBLite, embedded) ──────────────────────
     graph_db_filename: str = "graph.fdblite"  # located in data_dir/{repo_slug}/

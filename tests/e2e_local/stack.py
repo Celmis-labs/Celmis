@@ -152,6 +152,7 @@ class Stack:
             CELMIS_DISABLE_SYNC_WORKER="1",
             CELMIS_DISABLE_OWNERSHIP_SCHED="1",
             CELMIS_DISABLE_REFRESH_SCHED="1",
+            CELMIS_DISABLE_UPLOAD_FOLLOW="1",
             CELMIS_DISABLE_SAMPLER="1",
             CELMIS_REFRESH_INTERVAL_HOURS="0",
             # Nothing here may call out: the LLM and embeddings are off.

@@ -140,6 +140,22 @@ writes only changed cards; an unchanged card is neither rewritten nor
 re-embedded. The report lists what was created, changed, removed and skipped
 (with the reason), the missing objects, and the stale cards.
 
+### Importing without anybody asking
+
+An installation can make a repository's own markdown its knowledge base by itself.
+Set `KB_AUTO_IMPORT_PREFIX` to the folders to look in, first match wins, for example
+`docs/kb,docs`. After every index, a repository that has no knowledge base yet and has
+markdown in one of these folders is imported and followed, as if a person had run the
+import with that folder. The binding then reads `by: auto`; later imports read `by: sync`.
+
+- Nothing happens for a repository that already has a knowledge base, whatever its
+  source: an uploaded one is not replaced.
+- Removing the knowledge base is final for the automatic import: a marker in the
+  vault (`.celmis_kb_auto_off.json`) keeps it from coming back. An import by hand
+  still works.
+- A repository registered in more than one workspace is not imported.
+- Empty (the default): only an explicit import connects a folder.
+
 The limits: 3,000 files, 1 MB per file, 50 MB per upload. Paths that leave the
 folder, hidden folders, `__MACOSX`, links and files that are not markdown are
 skipped.

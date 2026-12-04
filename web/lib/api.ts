@@ -777,6 +777,40 @@ export interface RepoVersionUpdate {
   result: RepoVersionResult | null;
 }
 
+/** An uploaded repository that takes its new versions from a GitLab project. */
+export interface RepoFollow {
+  following: boolean;
+  project: string | null;
+  /** Null: the project's default branch. */
+  branch: string | null;
+  path: string;
+  web_url: string;
+  set_by: string;
+  set_at: string | null;
+  last_checked_at: string | null;
+  head: string | null;
+  applied_commit: string | null;
+  /** idle | queued | running | done | unchanged | failed */
+  state: string;
+  message: string;
+  version: number | null;
+}
+
+export const repoFollowApi = {
+  get: (token: string, slug: string) =>
+    api<RepoFollow>(`/api/repos/${encodeURIComponent(slug)}/follow`, { token }),
+  set: (token: string, slug: string, body: { project: string; branch?: string; path?: string }) =>
+    api<RepoFollow>(`/api/repos/${encodeURIComponent(slug)}/follow`, {
+      token, method: "PUT", json: body,
+    }),
+  check: (token: string, slug: string) =>
+    api<RepoFollow>(`/api/repos/${encodeURIComponent(slug)}/follow/check`, {
+      token, method: "POST",
+    }),
+  remove: (token: string, slug: string) =>
+    api<void>(`/api/repos/${encodeURIComponent(slug)}/follow`, { token, method: "DELETE" }),
+};
+
 export const repoVersionsApi = {
   list: (token: string, slug: string) =>
     api<RepoVersions>(`/api/repos/${encodeURIComponent(slug)}/versions`, { token }),

@@ -15,8 +15,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import {
-  repoVersionsApi, uploadRepoVersion,
-  type RepoOut, type RepoVersion, type RepoVersionResult,
+  repoFollowApi, repoVersionsApi, uploadRepoVersion,
+  type RepoFollow, type RepoOut, type RepoVersion, type RepoVersionResult,
 } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useT } from "@/lib/i18n";
@@ -57,6 +57,112 @@ function VersionLine({ v }: { v: RepoVersion }) {
       </span>
       <Changes v={v} />
     </li>
+  );
+}
+
+const FOLLOW_TONE: Record<string, "danger" | "success" | "info"> = {
+  failed: "danger", done: "success", unchanged: "info", queued: "info", running: "info", idle: "info",
+};
+
+/** Take new versions from a GitLab project instead of uploading them by hand. */
+function FollowSection({ repo, open }: { repo: RepoOut; open: boolean }) {
+  const token = useToken();
+  const t = useT();
+  const qc = useQueryClient();
+  const key = ["repo-follow", repo.slug];
+  const follow = useQuery({
+    queryKey: key,
+    queryFn: () => repoFollowApi.get(token!, repo.slug),
+    enabled: !!token && open,
+    refetchInterval: (q) => {
+      const s = (q.state.data as RepoFollow | undefined)?.state;
+      return s === "queued" || s === "running" ? 10_000 : false;
+    },
+  });
+  const done = (data?: RepoFollow) => {
+    if (data) qc.setQueryData(key, data);
+    else qc.invalidateQueries({ queryKey: key });
+    qc.invalidateQueries({ queryKey: ["repo-versions", repo.slug] });
+  };
+  const fail = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e));
+  const save = useMutation({
+    mutationFn: (body: { project: string; branch?: string; path?: string }) =>
+      repoFollowApi.set(token!, repo.slug, body),
+    onSuccess: (d) => { done(d); toast.success(t("repoFollow.saved")); },
+    onError: fail,
+  });
+  const check = useMutation({
+    mutationFn: () => repoFollowApi.check(token!, repo.slug),
+    onSuccess: (d) => done(d),
+    onError: fail,
+  });
+  const stop = useMutation({
+    mutationFn: () => repoFollowApi.remove(token!, repo.slug),
+    onSuccess: () => done(),
+    onError: fail,
+  });
+  const f = follow.data;
+  const busy = save.isPending || check.isPending || stop.isPending;
+
+  return (
+    <section className="flex flex-col gap-2 border-t border-[var(--color-border)] pt-3"
+      aria-label={t("repoFollow.title")}>
+      <div className="text-sm font-medium">{t("repoFollow.title")}</div>
+      <p className="text-xs text-[var(--color-muted-foreground)]">{t("repoFollow.intro")}</p>
+      {f?.following ? (
+        <>
+          <div className="text-sm">
+            {t("repoFollow.following", { project: f.project ?? "", branch: f.branch || t("repoFollow.defaultBranch") })}
+            {f.path ? ` · ${f.path}` : ""}
+          </div>
+          <Callout tone={FOLLOW_TONE[f.state] ?? "info"}>
+            <div>{t(`repoFollow.state.${f.state}`)}{f.message ? `: ${f.message}` : ""}</div>
+            <div className="text-xs">
+              {f.last_checked_at
+                ? t("repoFollow.checkedAt", { when: formatDateTime(f.last_checked_at) })
+                : t("repoFollow.notChecked")}
+              {f.head ? ` · ${f.head.slice(0, 12)}` : ""}
+            </div>
+          </Callout>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" size="sm" disabled={busy || !token}
+              onClick={() => check.mutate()}>{t("repoFollow.checkNow")}</Button>
+            <Button type="button" variant="ghost" size="sm" disabled={busy || !token}
+              onClick={() => stop.mutate()}>{t("repoFollow.stop")}</Button>
+          </div>
+        </>
+      ) : (
+        <form className="flex flex-col gap-2" onSubmit={(e) => {
+          e.preventDefault();
+          const d = new FormData(e.currentTarget);
+          const s = (k: string) => String(d.get(k) ?? "").trim();
+          save.mutate({ project: s("project"), branch: s("branch") || undefined, path: s("path") || undefined });
+        }}>
+          <div>
+            <Label htmlFor="follow-project">{t("repoFollow.project")}</Label>
+            <Input id="follow-project" name="project" required disabled={busy}
+              placeholder={t("repoFollow.projectHint")} />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <Label htmlFor="follow-branch">{t("repoFollow.branch")}</Label>
+              <Input id="follow-branch" name="branch" disabled={busy}
+                placeholder={t("repoFollow.defaultBranch")} />
+            </div>
+            <div>
+              <Label htmlFor="follow-path">{t("repoFollow.path")}</Label>
+              <Input id="follow-path" name="path" disabled={busy}
+                placeholder={t("repoFollow.pathHint")} />
+            </div>
+          </div>
+          <div>
+            <Button type="submit" size="sm" disabled={busy || !token}>
+              {save.isPending ? t("repoFollow.saving") : t("repoFollow.save")}
+            </Button>
+          </div>
+        </form>
+      )}
+    </section>
   );
 }
 
@@ -195,6 +301,7 @@ export function RepoVersionButton({ repo, onDone }: { repo: RepoOut; onDone: () 
             </Button>
           </DialogFooter>
         </form>
+        <FollowSection repo={repo} open={open} />
       </DialogContent>
     </Dialog>
   );

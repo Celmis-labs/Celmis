@@ -20,6 +20,19 @@ derives it from there.
 
 ## [Unreleased]
 
+## [3.2.2] — 2026-12-04
+
+### Added
+
+- An uploaded repository can follow a GitLab project. Celmis looks at the branch head
+  every `CELMIS_UPLOAD_FOLLOW_MINUTES` (60). When the head moves, Celmis downloads the new
+  commit and applies it as the next version through the same path as a manual upload.
+  The download is the named archive, the single archive in the folder, or the folder
+  itself. Set it up in the new-version dialog or with `PUT /api/repos/{slug}/follow`.
+- `KB_AUTO_IMPORT_PREFIX` (e.g. `docs/kb,docs`) imports and follows a repository's own
+  markdown after an index, when the repository has no knowledge base yet. A knowledge
+  base that a person removed is not brought back.
+
 ## [3.2.0] — 2026-12-03
 
 ### Fixed

@@ -44,7 +44,8 @@ VERSIONS_FILE = "versions.json"
 #: Kept in the history; older entries fall off (the newest ones are what a person reads).
 MAX_HISTORY = 100
 #: Files of the data directory that survive a swap: they are not derived from the code.
-_PERSISTENT = frozenset({VERSIONS_FILE, "upload.json", ".update.lock", ".grep-index.lock"})
+_PERSISTENT = frozenset({VERSIONS_FILE, "upload.json", ".update.lock", ".grep-index.lock",
+                         "follow.json"})
 #: How many removed paths an answer lists (the count is always complete).
 SAMPLE_PATHS = 20
 

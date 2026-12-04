@@ -729,6 +729,119 @@ def list_repo_versions(
     return VersionsOut(current=history[0] if history else None, history=history[:20])
 
 
+# ─── an upload that follows a GitLab project (src/repos/upload_follow.py) ─
+
+
+class FollowIn(BaseModel):
+    #: group/name, gitlab:group/name, or the project's address on the connected GitLab.
+    project: str = Field(..., min_length=3, max_length=400)
+    #: Empty: the project's default branch.
+    branch: str | None = Field(None, max_length=255)
+    #: Empty: the root. An archive file, or a folder (one archive in it, or its files).
+    path: str | None = Field(None, max_length=400)
+
+
+class FollowOut(BaseModel):
+    following: bool
+    project: str | None = None
+    branch: str | None = None
+    path: str = ""
+    web_url: str = ""
+    set_by: str = ""
+    set_at: str | None = None
+    last_checked_at: str | None = None
+    head: str | None = None
+    applied_commit: str | None = None
+    state: str = "idle"
+    message: str = ""
+    version: int | None = None
+
+
+def _follow_out(data: dict[str, Any] | None) -> FollowOut:
+    if not data:
+        return FollowOut(following=False)
+    return FollowOut(following=True, **{k: v for k, v in data.items()
+                                        if k in FollowOut.model_fields and k != "following"})
+
+
+@router.get("/{slug}/follow", response_model=FollowOut)
+def get_repo_follow(
+    slug: str,
+    _perm: User = Depends(require_repo_permission("admin")),
+    _admin: User = Depends(require_superadmin),
+    workspace_id: str = Depends(current_workspace_id),
+) -> FollowOut:
+    """Which GitLab project this uploaded repository follows, and how the last check went."""
+    from src.repos.upload_follow import read_follow
+
+    _require_upload_repo(slug, workspace_id)
+    return _follow_out(read_follow(slug))
+
+
+@router.put("/{slug}/follow", response_model=FollowOut)
+def set_repo_follow(
+    slug: str,
+    body: FollowIn,
+    request: Request,
+    _perm: User = Depends(require_repo_permission("admin")),
+    user: User = Depends(require_superadmin),
+    workspace_id: str = Depends(current_workspace_id),
+) -> FollowOut:
+    """Follow a project of the workspace's GitLab: checked now, then every interval."""
+    from src.repos import upload_follow as uf
+
+    _require_upload_repo(slug, workspace_id)
+    try:
+        instance, token = uf._connection(workspace_id, user.id)
+        project = uf.normalise_project(body.project, instance.host)
+        path = uf.normalise_path(body.path)
+        with uf.GitLab(instance, token) as gl:
+            info = gl.project(project)
+            branch, _sha = gl.head(project, (body.branch or "").strip() or None)
+    except uf.FollowError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from None
+    uf.set_follow(slug, project=str(info.get("path_with_namespace") or project),
+                  branch=(body.branch or "").strip() or None, path=path, user_id=user.id,
+                  set_by=user.email, web_url=str(info.get("web_url") or ""))
+    record_action(action="repo.follow_set", actor=user.email, actor_id=user.id,
+                  workspace_id=workspace_id, target=slug, ip=client_ip(request),
+                  detail={"project": project, "branch": branch, "path": path})
+    return _follow_out(uf.check(slug, workspace_id=workspace_id))
+
+
+@router.post("/{slug}/follow/check", response_model=FollowOut)
+def check_repo_follow(
+    slug: str,
+    _perm: User = Depends(require_repo_permission("admin")),
+    _admin: User = Depends(require_superadmin),
+    workspace_id: str = Depends(current_workspace_id),
+) -> FollowOut:
+    """Look at the followed branch now instead of at the next interval."""
+    from src.repos import upload_follow as uf
+
+    _require_upload_repo(slug, workspace_id)
+    if uf.read_follow(slug) is None:
+        raise HTTPException(status_code=404, detail="This repository follows no project.")
+    return _follow_out(uf.check(slug, workspace_id=workspace_id))
+
+
+@router.delete("/{slug}/follow", status_code=status.HTTP_204_NO_CONTENT)
+def remove_repo_follow(
+    slug: str,
+    request: Request,
+    _perm: User = Depends(require_repo_permission("admin")),
+    user: User = Depends(require_superadmin),
+    workspace_id: str = Depends(current_workspace_id),
+) -> None:
+    """Stop following. The versions already applied stay."""
+    from src.repos.upload_follow import remove_follow
+
+    _require_upload_repo(slug, workspace_id)
+    if remove_follow(slug):
+        record_action(action="repo.follow_removed", actor=user.email, actor_id=user.id,
+                      workspace_id=workspace_id, target=slug, ip=client_ip(request), detail={})
+
+
 @router.post("/{slug}/versions/sessions", response_model=UploadSessionOut,
              status_code=status.HTTP_201_CREATED)
 def open_version_session(
