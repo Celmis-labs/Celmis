@@ -176,9 +176,15 @@ def _receiving_workspace(session, reference: object, owner: str):  # noqa: ANN00
     return workspace
 
 
-def receiving_workspaces(session, owner_workspace_id: str) -> list[Any]:  # noqa: ANN001
+def receiving_workspaces(  # noqa: ANN001
+    session, owner_workspace_id: str, is_active_by_id: dict[str, bool] | None = None,
+) -> list[Any]:
     """The workspaces a share of ``owner_workspace_id`` could be made to: every other
     workspace of the installation except the built-in ``default`` one, by name.
+
+    With ``is_active_by_id`` (every known account id to its ``is_active``), the
+    personal workspace of an erased or deactivated account is left out too, as the
+    admin list of workspaces leaves it out: nobody can sign in to it.
 
     This tells the caller which workspaces EXIST, so it is only for an installation
     whose workspaces are one organisation (``single_tenant``); the route refuses
@@ -194,7 +200,10 @@ def receiving_workspaces(session, owner_workspace_id: str) -> list[Any]:  # noqa
     rows = session.execute(
         select(Workspace).order_by(func.lower(Workspace.name), Workspace.id)
     ).scalars().all()
-    return [w for w in rows if w.id != owner_workspace_id and repo_shares.may_take_part(w.id)]
+    from src.api.workspace_provision import is_dead_personal
+
+    return [w for w in rows if w.id != owner_workspace_id and repo_shares.may_take_part(w.id)
+            and (is_active_by_id is None or not is_dead_personal(w.slug, is_active_by_id))]
 
 
 def _running(session, column, workspace_id: str, now: datetime) -> int:  # noqa: ANN001

@@ -33,6 +33,7 @@ import {
 } from "@/lib/sharing";
 import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
+import { Combobox } from "@/components/combobox";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -184,9 +185,15 @@ function CreateShareForm({
       ) : (
         <div className="space-y-1">
           <Label htmlFor="share-workspace">{t("sharing.dialog.workspacePick")}</Label>
-          <Select id="share-workspace" className="w-full" value={form.workspace}
-                  onChange={(v) => set({ workspace: v })} placeholder={t("common.select")}
-                  disabled={targets.isPending || choices.length === 0} options={choices} />
+          {/* Typed into: an installation can have many workspaces. */}
+          <Combobox id="share-workspace" className="w-full" options={choices}
+                    selected={choices.find((c) => c.value === form.workspace) ?? null}
+                    onSelect={(o) => set({ workspace: o?.value ?? "" })}
+                    loading={targets.isPending}
+                    placeholder={t("sharing.dialog.workspaceSearch")}
+                    emptyText={t("sharing.dialog.workspaceNoMatch")}
+                    clearLabel={t("sharing.dialog.workspaceClear")}
+                    moreText={(n) => t("sharing.dialog.workspaceMore", { count: String(n) })} />
           {targets.isSuccess && choices.length === 0 && (
             <p className="text-xs text-[var(--color-muted-foreground)]">
               {t("sharing.dialog.workspaceNone")}

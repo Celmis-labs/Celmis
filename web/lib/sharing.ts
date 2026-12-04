@@ -218,7 +218,7 @@ export function createProblem(form: CreateForm, maxDays: number): string | null 
  *  tell them apart; a workspace without a name is read by its slug. */
 export function workspaceOptions(
   targets: ReadonlyArray<ShareTarget>,
-): Array<{ value: string; label: string }> {
+): Array<{ value: string; label: string; keywords: string[] }> {
   const seen = new Map<string, number>();
   for (const w of targets) {
     const key = w.name.trim().toLowerCase();
@@ -226,9 +226,10 @@ export function workspaceOptions(
   }
   return targets.map((w) => {
     const name = w.name.trim();
-    if (name === "") return { value: w.id, label: w.slug };
+    // The slug is searched too, so a workspace is found by either.
+    if (name === "") return { value: w.id, label: w.slug, keywords: [w.slug] };
     const alone = seen.get(name.toLowerCase()) === 1;
-    return { value: w.id, label: alone ? name : `${name} (${w.slug})` };
+    return { value: w.id, label: alone ? name : `${name} (${w.slug})`, keywords: [w.slug] };
   });
 }
 

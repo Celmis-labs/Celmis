@@ -42,7 +42,7 @@ settles these, and can only ever narrow them afterwards without the licence:
 
 | Choice | Default | Limits | What it means |
 |---|---|---|---|
-| Receiving workspace | none | another workspace of the installation, by slug or id | Not the owner itself and not `default`. The web dialog picks it from a list under `single_tenant` and takes a typed slug under `multi_tenant`. |
+| Receiving workspace | none | another workspace of the installation, by slug or id | Not the owner itself and not `default`. The web dialog finds it by name or slug in a list under `single_tenant` and takes a typed slug under `multi_tenant`. |
 | Repository | none | one registered in the owner's workspace, readable in full by the person making the share | The provider and name it has today are written on the share; a slug that is later registered for a different repository does not revive it. |
 | Expiry | 30 days from now | 1 day to `CELMIS_MCP_TOKEN_MAX_DAYS` (90 unless you set it) | A hard end. A token that lives longer simply stops reading the repository at the end of the share. |
 | Hidden paths (`deny_globs`) | none | up to 100 patterns of up to 200 characters | Paths the receiving workspace never sees, on top of the owner's own rules for the repository. |
@@ -93,9 +93,10 @@ GET /api/sharing-grants/workspaces
 ```
 
 It lists every other workspace of the installation by display name, never the owner
-itself and never `default`, to whoever may make a share from the active workspace (the
-same roles as `POST /api/sharing-grants`; a plain member is `403`). The dialog then shows
-a list and sends the workspace's `id`.
+itself, never `default` and never the personal workspace of an erased or deactivated
+account (nobody can sign in to it), to whoever may make a share from the active workspace
+(the same roles as `POST /api/sharing-grants`; a plain member is `403`). In the dialog the
+workspace is found by typing part of its name or slug, and the dialog sends its `id`.
 
 This tells a workspace admin which other workspaces exist, which is fine only where they
 are all one organisation. So the route is there under `CELMIS_DEPLOYMENT_MODE=single_tenant`

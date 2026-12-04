@@ -125,13 +125,16 @@ def list_receiving_workspaces(
     _mode: None = Depends(_where_workspaces_are_one_organisation),
     workspace_id: str = Depends(current_workspace_id),
     _user: User = Depends(require_workspace_admin),
+    users: UserStore = Depends(get_users),
 ) -> list[ReceivingWorkspaceOut]:
     """The other workspaces of the installation that could receive a share from the
-    active one, by name: not this workspace itself and not the built-in ``default``
-    one. For the people who may make a share from it (its owners and admins, and the
-    global administrators), and only where workspaces are one organisation."""
+    active one, by name: not this workspace itself, not the built-in ``default`` one
+    and not the personal workspace of an erased or deactivated account. For the people
+    who may make a share from it (its owners and admins, and the global
+    administrators), and only where workspaces are one organisation."""
+    active = {u.id: bool(u.is_active) for u in users.list(active_only=False)}
     with _session() as s:
-        rows = service.receiving_workspaces(s, workspace_id)
+        rows = service.receiving_workspaces(s, workspace_id, active)
         return [ReceivingWorkspaceOut(id=w.id, slug=w.slug, name=w.name) for w in rows]
 
 

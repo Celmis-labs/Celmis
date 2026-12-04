@@ -33,6 +33,16 @@ derives it from there.
   markdown after an index, when the repository has no knowledge base yet. A knowledge
   base that a person removed is not brought back.
 
+### Changed
+
+- In the share dialog, the receiving workspace is found by typing part of its name or
+  slug, instead of in a long menu.
+
+### Fixed
+
+- The share dialog no longer offers the personal workspace of an erased or deactivated
+  account.
+
 ## [3.2.0] — 2026-12-03
 
 ### Fixed

@@ -151,6 +151,27 @@ async def test_the_list_is_ordered_by_display_name_whatever_the_ids_are(single_t
     assert [w["name"] for w in r.json()] == ["aardvark", "Alpha", "Charlie"]
 
 
+async def test_the_personal_workspace_of_an_erased_or_deactivated_account_is_not_in_the_list(
+        single_tenant):
+    """Nobody can sign in to it, so the admin list of workspaces leaves it out; so does this."""
+    from sqlalchemy.orm import Session
+
+    import src.users.store as users_mod
+    from src.db.models import Workspace
+
+    live, off = single_tenant.users["member_b"].id, single_tenant.users["member_a"].id
+    users_mod._default_store.set_active(off, False)
+    with Session(single_tenant.engine) as s:
+        s.add(Workspace(id="p-live", name="Person live", slug=f"u-{live}", description=""))
+        s.add(Workspace(id="p-off", name="Person off", slug=f"u-{off}", description=""))
+        s.add(Workspace(id="p-gone", name="Person gone", slug="u-erased-account", description=""))
+        s.commit()
+
+    r = await _list(single_tenant)
+
+    assert [w["id"] for w in r.json()] == [WS_A, WS_C, "p-live"]
+
+
 async def test_a_workspace_from_the_list_can_be_named_by_its_id_to_make_a_share(single_tenant):
     picked = (await _list(single_tenant)).json()[0]
 

@@ -6,6 +6,7 @@ import {
   narrowIntroKey, narrowProblem, refusalKey, revokeReasonKey, sharesToSave, splitGlobs,
   wasShortened, wholeNumber, workspaceOptions,
 } from "./sharing";
+import { filterOptions } from "./pickers";
 
 const NOW = new Date("2026-10-22T12:00:00Z");
 const DAY = 24 * 60 * 60 * 1000;
@@ -144,8 +145,8 @@ describe("the receiving-workspace picker", () => {
       { id: "w-1", slug: "research", name: "Research" },
       { id: "w-2", slug: "partner", name: "Partner" },
     ])).toEqual([
-      { value: "w-1", label: "Research" },
-      { value: "w-2", label: "Partner" },
+      { value: "w-1", label: "Research", keywords: ["research"] },
+      { value: "w-2", label: "Partner", keywords: ["partner"] },
     ]);
   });
 
@@ -155,16 +156,25 @@ describe("the receiving-workspace picker", () => {
       { id: "w-2", slug: "partner", name: "team" },
       { id: "w-3", slug: "other", name: "Other" },
     ])).toEqual([
-      { value: "w-1", label: "Team (research)" },
-      { value: "w-2", label: "team (partner)" },
-      { value: "w-3", label: "Other" },
+      { value: "w-1", label: "Team (research)", keywords: ["research"] },
+      { value: "w-2", label: "team (partner)", keywords: ["partner"] },
+      { value: "w-3", label: "Other", keywords: ["other"] },
     ]);
   });
 
   it("falls back to the slug for a workspace without a name", () => {
     expect(workspaceOptions([{ id: "w-1", slug: "research", name: " " }])).toEqual([
-      { value: "w-1", label: "research" },
+      { value: "w-1", label: "research", keywords: ["research"] },
     ]);
+  });
+
+  it("finds a workspace by its slug as well as by its name", () => {
+    const options = workspaceOptions([
+      { id: "w-1", slug: "u-42", name: "Olena's workspace" },
+      { id: "w-2", slug: "research", name: "Research" },
+    ]);
+    expect(filterOptions(options, "u-42").map((o) => o.value)).toEqual(["w-1"]);
+    expect(filterOptions(options, "olena").map((o) => o.value)).toEqual(["w-1"]);
   });
 
   it("offers nothing when there is nothing to offer", () => {
