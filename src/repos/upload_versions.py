@@ -53,9 +53,11 @@ SAMPLE_PATHS = 20
 class UpdateError(Exception):
     """A refusal with the HTTP status the router should answer."""
 
-    def __init__(self, message: str, status: int = 422) -> None:
+    def __init__(self, message: str, status: int = 422, *, busy: bool = False) -> None:
         super().__init__(message)
         self.status = status
+        # Another version was being applied: nothing was decided about this one.
+        self.busy = busy
 
 
 # ─── the record ──────────────────────────────────────────────────────
@@ -271,8 +273,8 @@ def _update_lock(slug: str) -> Iterator[None]:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            raise UpdateError("Another version of this repository is being applied.", 409) \
-                from None
+            raise UpdateError("Another version of this repository is being applied.", 409,
+                              busy=True) from None
         try:
             yield
         finally:

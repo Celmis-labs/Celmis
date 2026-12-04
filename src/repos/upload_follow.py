@@ -299,8 +299,8 @@ def check(slug: str, *, workspace_id: str | None, enqueue_job=None) -> dict[str,
     if sha == data.get("applied_commit"):
         keep = {} if data.get("state") in ("done", "unchanged", "failed") else {"state": "done"}
         return _update(slug, last_checked_at=_now(), head=sha, **keep)
-    if data.get("state") in ("queued", "running") and data.get("head") == sha:
-        return _update(slug, last_checked_at=_now())
+    # A job for this commit that is still pending or running is not queued twice
+    # (the queue's dedup key); one lost to a restart is queued again.
     if enqueue_job is None:
         from src.sync.queue import enqueue as enqueue_job
     from src.sync.queue import KIND_UPLOAD_FOLLOW
@@ -310,7 +310,9 @@ def check(slug: str, *, workspace_id: str | None, enqueue_job=None) -> dict[str,
         payload={"repo_slug": slug, "workspace_id": workspace_id, "commit": sha, "branch": branch},
         enqueued_by="upload-follow", max_attempts=1,
     )
-    state = "queued" if job is not None or data.get("state") in ("queued", "running") else data.get("state")
+    # No new job means one for this commit is still waiting or at work.
+    at_work = job is None and data.get("state") == "running" and data.get("head") == sha
+    state = "running" if at_work else "queued"
     return _update(slug, last_checked_at=_now(), head=sha, state=state,
                    message="" if state == "queued" else data.get("message", ""))
 
@@ -340,6 +342,9 @@ def apply_commit(slug: str, *, workspace_id: str | None, commit: str) -> dict[st
                                    uploaded_by=f"gitlab:{project}@{commit[:12]}",
                                    workspace_id=workspace_id)
     except UpdateError as exc:
+        if exc.busy:
+            return _update(slug, state="failed",
+                           message=f"{exc} It is tried again at the next check.")
         same = exc.status == 409
         return _update(slug, applied_commit=commit, state="unchanged" if same else "failed",
                        message=str(exc))

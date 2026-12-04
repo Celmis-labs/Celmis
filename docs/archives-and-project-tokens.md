@@ -78,8 +78,9 @@ optionally, a path. Celmis checks the project and the branch at once.
   refused: name the one to follow in the path.
 - A commit is tried once. An archive that is refused, over the upload limit or
   no different from the current version is recorded against its commit; the
-  next commit is tried. A GitLab that cannot be reached is tried again at the
-  next check. **Check now** looks without waiting.
+  next commit is tried. A GitLab that cannot be reached, a manual upload in
+  progress and a job lost to a restart are tried again at the next check.
+  **Check now** looks without waiting.
 - The workspace's GitLab connection supplies the address and the token, under
   the same address rules as every GitLab call. The token needs read access to
   the project (`read_api` and `read_repository`, or `api`).

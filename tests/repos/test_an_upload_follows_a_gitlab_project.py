@@ -200,6 +200,31 @@ def test_only_a_moved_head_queues_work(served):
     assert [j["payload"]["commit"] for j in jobs] == [HEAD1, HEAD2]
 
 
+def test_a_job_lost_to_a_restart_is_queued_again(served):
+    # the state says running, but the queue has no job for that commit any more
+    upload_follow._update(SLUG, head=HEAD1, state="running")
+    jobs, enqueue = _jobs()
+    state = upload_follow.check(SLUG, workspace_id="ws-a", enqueue_job=enqueue)
+    assert state["state"] == "queued" and [j["payload"]["commit"] for j in jobs] == [HEAD1]
+
+    # while its job is still at work, the state stays running and nothing is added
+    upload_follow._update(SLUG, state="running")
+    state = upload_follow.check(SLUG, workspace_id="ws-a", enqueue_job=enqueue)
+    assert state["state"] == "running" and len(jobs) == 1
+
+
+def test_a_commit_met_by_another_update_is_tried_again(served):
+    upload_follow._update(SLUG, head=HEAD1)
+    with upload_versions._update_lock(SLUG):
+        state = upload_follow.apply_commit(SLUG, workspace_id="ws-a", commit=HEAD1)
+    assert state["state"] == "failed" and state["applied_commit"] is None
+    assert "tried again" in state["message"]
+    assert len(upload_versions.read_versions(SLUG)) == 1
+
+    state = upload_follow.apply_commit(SLUG, workspace_id="ws-a", commit=HEAD1)
+    assert state["state"] == "done" and state["applied_commit"] == HEAD1
+
+
 def test_a_check_without_a_connection_says_so(served, monkeypatch):
     monkeypatch.setattr("src.credentials.resolve_git_credential", lambda *a, **kw: None)
     state = upload_follow.check(SLUG, workspace_id="ws-a", enqueue_job=lambda **kw: None)
