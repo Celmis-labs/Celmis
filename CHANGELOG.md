@@ -32,6 +32,10 @@ derives it from there.
 - `KB_AUTO_IMPORT_PREFIX` (e.g. `docs/kb,docs`) imports and follows a repository's own
   markdown after an index, when the repository has no knowledge base yet. A knowledge
   base that a person removed is not brought back.
+- The GitLab webhook takes push events (`Push Hook`). A branch push re-indexes the
+  project when its tracked branch moved, as a GitHub or Bitbucket push does, and checks
+  at once the uploads of the workspace that follow the project. The hook installer does
+  not subscribe to push events; add them to the hook by hand.
 
 ### Changed
 

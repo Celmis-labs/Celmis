@@ -398,6 +398,40 @@ def _minutes() -> float:
     return _number(_ENV_INTERVAL, 60.0)
 
 
+def on_push(workspace_id: str, *, project: str, branch: str,
+            default_branch: str | None) -> list[str]:
+    """A push to ``project``@``branch`` on the workspace's GitLab: check now every
+    upload of that workspace that follows this project and branch (an empty
+    branch follows the default one). Returns the repositories checked. Never
+    raises."""
+    from src.api.auto_review import get_auto_review_store
+    from src.repos.upload import is_upload_provider
+
+    try:
+        configs = get_auto_review_store().list_all()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("upload_follow_push_list_failed err=%s", type(exc).__name__)
+        return []
+    checked: list[str] = []
+    for cfg in configs:
+        if cfg.workspace_id != workspace_id or not is_upload_provider(cfg.provider):
+            continue
+        data = read_follow(cfg.repo_slug)
+        if data is None or str(data.get("project") or "").lower() != project.lower():
+            continue
+        wanted = data.get("branch") or default_branch
+        if wanted and wanted != branch:
+            continue
+        try:
+            check(cfg.repo_slug, workspace_id=workspace_id)
+        except Exception as exc:  # noqa: BLE001 — one repository must not end the others
+            logger.warning("upload_follow_push_check_failed repo=%s err=%s",
+                           cfg.repo_slug, type(exc).__name__)
+            continue
+        checked.append(cfg.repo_slug)
+    return checked
+
+
 async def tick_once() -> dict[str, int]:
     """One check of every upload that follows a project. Never raises for one."""
     from src.api.auto_review import get_auto_review_store

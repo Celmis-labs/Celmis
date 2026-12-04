@@ -248,6 +248,32 @@ def _extract_github_push(payload: dict) -> dict | None:
     return {"repo": repo, "ref": ref, "after": after}
 
 
+#: GitLab's name for a branch push (`X-Gitlab-Event`).
+GITLAB_PUSH_EVENT = "Push Hook"
+
+
+def _extract_gitlab_push(payload: dict) -> dict | None:
+    """(repo, ref, after, default branch) from a GitLab push, or None when it
+    is not ours: the same rules as :func:`_extract_github_push` (a branch push
+    that does not delete the branch). The repository is the project's
+    ``path_with_namespace``."""
+    if payload.get("object_kind") not in (None, "push"):
+        return None
+    ref = str(payload.get("ref") or "")
+    if not ref.startswith("refs/heads/"):
+        return None
+    after = str(payload.get("after") or "")
+    if not after or set(after) == {"0"}:
+        return None
+    project = payload.get("project")
+    repo = project.get("path_with_namespace") if isinstance(project, dict) else None
+    if not isinstance(repo, str) or not repo:
+        return None
+    default = project.get("default_branch")
+    return {"repo": repo, "ref": ref, "after": after,
+            "default_branch": default if isinstance(default, str) and default else None}
+
+
 def _extract_bitbucket_push(payload: dict) -> dict | None:
     """(repo, ref, after) from a Bitbucket `repo:push`, or None when it is not ours.
 
@@ -517,6 +543,37 @@ async def _dispatch_issue_recheck(
 #: five pushes of one branch being force-pushed into one check.
 _REFRESH_GATE = asyncio.Semaphore(4)
 _REFRESH_INFLIGHT: set[str] = set()
+
+
+#: Upload repositories being checked after a GitLab push, one check per project
+#: and workspace at a time: a burst of pushes is answered by the check running.
+_FOLLOW_INFLIGHT: set[str] = set()
+
+
+async def _dispatch_upload_follow(workspace_id: str | None, info: dict) -> None:
+    """A push to a GitLab project: check now the uploads of this workspace that
+    follow it, instead of at the next periodic check. The check reads the head
+    from GitLab itself; the payload only says when to look. The legacy URL
+    names no workspace and follows nothing. Never raises."""
+    if not workspace_id:
+        return
+    key = f"{workspace_id}:{str(info.get('repo', '')).lower()}"
+    if key in _FOLLOW_INFLIGHT:
+        return
+    _FOLLOW_INFLIGHT.add(key)
+    try:
+        from src.repos import upload_follow
+
+        checked = await asyncio.to_thread(
+            upload_follow.on_push, workspace_id, project=str(info["repo"]),
+            branch=str(info["ref"])[len("refs/heads/"):],
+            default_branch=info.get("default_branch"))
+        if checked:
+            logger.info("upload_follow_push repo=%s checked=%s", info["repo"], checked)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("upload_follow_push_failed repo=%s err=%s", info.get("repo"), exc)
+    finally:
+        _FOLLOW_INFLIGHT.discard(key)
 
 
 async def _dispatch_refresh(
@@ -1407,7 +1464,7 @@ def build_webhook_app(
         stats_counter["verified"] += 1
 
         # 2. Filter event
-        if x_gitlab_event not in ("Merge Request Hook", GITLAB_NOTE_EVENT):
+        if x_gitlab_event not in ("Merge Request Hook", GITLAB_NOTE_EVENT, GITLAB_PUSH_EVENT):
             return JSONResponse({"status": "ignored", "event": x_gitlab_event})
 
         # 3. Parse
@@ -1430,7 +1487,20 @@ def build_webhook_app(
                 403, "This event comes from a GitLab instance this workspace is "
                      "not connected to")
 
-        # 3c. A comment is a command, not a merge request event.
+        # 3c. A push is an INDEX trigger, as on GitHub: re-index a registered
+        # project when its tracked branch moved, and check the uploads that
+        # follow the project. Never a review.
+        if x_gitlab_event == GITLAB_PUSH_EVENT:
+            info = _extract_gitlab_push(payload)
+            if info is None:
+                return JSONResponse({"status": "ignored", "reason": "not a branch push"})
+            asyncio.create_task(_dispatch_refresh(
+                "gitlab", info["repo"], expected_workspace_id=workspace_id))
+            asyncio.create_task(_dispatch_upload_follow(workspace_id, info))
+            stats_counter["dispatched"] += 1
+            return JSONResponse({"status": "accepted", **info}, status_code=202)
+
+        # 3d. A comment is a command, not a merge request event.
         if x_gitlab_event == GITLAB_NOTE_EVENT:
             return _comment_response(
                 extract_gitlab_note(payload), workspace_id, settings, stats_counter)

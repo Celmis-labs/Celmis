@@ -184,10 +184,12 @@ example, is in [Sharing a repository with another workspace](SHARING.md).
 
 ## Freshness
 
-A push to the tracked branch re-indexes the repository: GitHub and Bitbucket
-(`repo:push`) hooks go through the same freshness check as the daily sweep. The
-hook installer subscribes Bitbucket to `repo:push` for new installs; an existing
-Bitbucket hook needs the event added once (reinstall or repair the webhook).
+A push to the tracked branch re-indexes the repository: GitHub, Bitbucket
+(`repo:push`) and GitLab (`Push Hook`) hooks go through the same freshness check as
+the daily sweep. The hook installer subscribes Bitbucket to `repo:push` for new
+installs; an existing Bitbucket hook needs the event added once (reinstall or repair
+the webhook). The installer does not subscribe GitLab to push events: tick **Push
+events** on the project's hook by hand.
 
 ## Use it from Claude Code (plugin)
 

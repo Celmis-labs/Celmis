@@ -81,6 +81,12 @@ optionally, a path. Celmis checks the project and the branch at once.
   next commit is tried. A GitLab that cannot be reached, a manual upload in
   progress and a job lost to a restart are tried again at the next check.
   **Check now** looks without waiting.
+- To take a commit at once instead of at the next check, add a webhook to the
+  GitLab project: the workspace's GitLab webhook address and secret (Settings,
+  Webhooks), with **Push events**. A push to the followed branch then checks
+  the uploads of that workspace that follow the project. The check still reads
+  the head from GitLab; the push only says when to look. The periodic check
+  stays as the fallback for a push the hook missed.
 - The workspace's GitLab connection supplies the address and the token, under
   the same address rules as every GitLab call. The token needs read access to
   the project (`read_api` and `read_repository`, or `api`).
