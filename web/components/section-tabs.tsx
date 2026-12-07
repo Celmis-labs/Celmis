@@ -182,7 +182,6 @@ export const SECTION_TABS = {
   codebase: [
     { href: "/codebase", labelKey: "codebase.tab.packs", exact: true, requiresFeature: "codebase", alsoUnder: ["/codebase/packs"] },
     { href: "/codebase/search", labelKey: "codebase.tab.search", requiresFeature: "codebase" },
-    { href: "/codebase/connect", labelKey: "codebase.tab.connect", requiresFeature: "codebase" },
   ],
   // What is left is the global-infrastructure section proper — every /admin
   // route that no workspace-scoped section claims. Sanity check for anyone

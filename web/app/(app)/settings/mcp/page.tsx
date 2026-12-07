@@ -15,7 +15,6 @@
  */
 
 import { useState, useSyncExternalStore } from "react";
-import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { CheckIcon, CopyIcon, KeyIcon, PlugIcon, TerminalIcon } from "lucide-react";
@@ -30,7 +29,6 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Callout } from "@/components/ui/callout";
 import { InlineHelp } from "@/components/ui/inline-help";
 import { ConnectedApps } from "@/components/connected-apps";
 
@@ -51,7 +49,7 @@ type McpToken = {
 const WRITE_SCOPES = ["write:docs", "write:config", "write:repos", "write:reviews"];
 
 /** `read -s` asks for the token without echoing it: it is neither on screen nor in
- *  the shell history. A box of its own, run alone (the connection guide says why). */
+ *  the shell history. A box of its own, run alone (the step text says why). */
 const READ_TOKEN = "read -rs CELMIS_MCP_TOKEN && export CELMIS_MCP_TOKEN";
 
 /** The address is known only in the browser. Reading `window` during render made the
@@ -142,9 +140,8 @@ export default function McpPage() {
   const secret = issued?.token ?? "${CELMIS_MCP_TOKEN}";
 
   // The shell command always names the variable, never the token: a token typed
-  // into a command stays on screen and in the shell history (the connect guide,
-  // /codebase/connect, says so too). The variable is filled by READ_TOKEN, a line of its
-  // own. The JSON file below is a file, not a command.
+  // into a command stays on screen and in the shell history. The variable is filled
+  // by READ_TOKEN, a line of its own. The JSON file below is a file, not a command.
   const claudeCode = `claude mcp add --transport http celmis \\
   ${url} \\
   --header "Authorization: Bearer \${CELMIS_MCP_TOKEN}"`;
@@ -176,15 +173,6 @@ export default function McpPage() {
         description={t("mcp.subtitle")}
         tabs={<SectionTabs set="settings" />}
       />
-
-      {/* The step-by-step guide lives on the Connect page; this page only issues
-          and lists tokens, and says which route to prefer. */}
-      <Callout tone="info" className="flex flex-wrap items-center justify-between gap-2">
-        <span className="min-w-0">{t("mcp.guideHint")}</span>
-        <Link href="/codebase/connect" className="font-medium underline">
-          {t("mcp.guideLink")}
-        </Link>
-      </Callout>
 
       {/* The recommended way: the app signs in through the browser. */}
       <ConnectedApps />

@@ -236,8 +236,9 @@ not either. If nothing asks, run this command inside Claude Code:
 /plugin configure celmis-code@celmis
 ```
 
-The prompt asks for the address, then for the token in a masked field. Give the address that
-the Connect page of the web app shows. Use `https://`, with no trailing slash and no `/mcp`.
+The prompt asks for the address, then for the token in a masked field. Give the address of
+the Celmis server: the MCP address under Settings, MCP in the web app, without the `/mcp/` at
+its end. Use `https://`, with no trailing slash and no `/mcp`.
 On the bundled deployment the address ends in `/backend`, for example
 `https://celmis.example.com/backend`. Leave the token field empty. The browser sign-in
 needs no token, and the plugin never sends a token to the server. Give a token only for the
@@ -277,7 +278,6 @@ configuration`, a refused token (HTTP 401; the server now says so in a plain sen
 "The token was not accepted: it is unknown, revoked or expired". Get a new token, or
 remove the token header and sign in through the browser with Authenticate), 403 and
 `read:code`, a shared repository that is missing, and `repo not found or not accessible`.
-The same list is on the web app's Connect page, with your server's address filled in.
 
 A server older than this fix still answers the refused token with a page that is not
 JSON, and the client then shows `JSON Parse error: Unrecognized token '<'` with an

@@ -173,7 +173,7 @@ function Empty({ canCreate, onCreate }: { canCreate: boolean; onCreate: () => vo
       action={
         <>
           {canCreate && <Button onClick={onCreate}><PlusIcon />{t("codebase.newPack")}</Button>}
-          <Link href="/codebase/connect" className={buttonVariants({ variant: "outline" })}>
+          <Link href="/settings/mcp" className={buttonVariants({ variant: "outline" })}>
             <PlugIcon />{t("codebase.empty.connect")}
           </Link>
         </>

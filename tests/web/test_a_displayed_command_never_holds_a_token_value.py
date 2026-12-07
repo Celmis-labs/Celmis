@@ -3,9 +3,8 @@
 A token typed into a command is on screen while the command is read and in the
 shell history after it is run. The project token card showed
 `claude mcp add ... --header "Authorization: Bearer <the token>"` with the
-issued token in the command text, a second way to leak the token that the
-connect guide (/codebase/connect) had already closed for its manual route:
-there the command names `${CELMIS_MCP_TOKEN}` and a box of its own, run alone,
+issued token in the command text, a second way to leak the token. The safe
+shape: the command names `${CELMIS_MCP_TOKEN}` and a box of its own, run alone,
 fills the variable with `read -rs` (no echo, no history).
 
 What is pinned:
@@ -18,7 +17,7 @@ What is pinned:
     could take, and lets the safe ones through;
   * the project token card: the token sits in a field of its own with its own
     copy button, the command names the variable, the box that fills the variable
-    comes first and is the guide's line, and the guide's sentence explains both.
+    comes first and is the settings page's line, and a sentence explains both.
 
 A JSON file for an editor (`settings/mcp`, `admin/mcp-tokens`) is a file to save,
 not a command to run, and carries the token by design; it is not a shell
@@ -41,7 +40,7 @@ from tests.web.test_a_configured_reasoning_setting_survives_the_save import (
 
 WEB = Path(__file__).resolve().parents[2] / "web"
 CARD = WEB / "components" / "project-mcp-tokens.tsx"
-GUIDE = WEB / "app" / "(app)" / "codebase" / "connect" / "page.tsx"
+SETTINGS = WEB / "app" / "(app)" / "settings" / "mcp" / "page.tsx"
 
 #: A template literal is a shell command when one of its lines starts with a
 #: program an operator types, or it carries a header flag.
@@ -193,7 +192,7 @@ def test_the_commands_that_show_a_bearer_all_name_the_variable() -> None:
             if "claude mcp add" in text and "Bearer" in text:
                 found += 1
                 assert "Bearer \\${CELMIS_MCP_TOKEN}" in text, f"{path.name}:{line}"
-    assert found == 3, "the guide, the MCP settings page and the project token card"
+    assert found == 2, "the MCP settings page and the project token card"
 
 
 # ─── the project token card ──────────────────────────────────────────
@@ -224,15 +223,15 @@ def test_the_token_is_shown_once_in_a_field_of_its_own_and_only_there() -> None:
     assert re.search(r"copy\(issued\.token,", code)
 
 
-def test_the_box_that_fills_the_variable_is_the_guides_line_and_comes_first() -> None:
+def test_the_box_that_fills_the_variable_is_the_settings_line_and_comes_first() -> None:
     code = _card()
-    guide = _strip_comments(GUIDE.read_text(encoding="utf-8"))
+    settings = _strip_comments(SETTINGS.read_text(encoding="utf-8"))
     line = 'const READ_TOKEN = "read -rs CELMIS_MCP_TOKEN && export CELMIS_MCP_TOKEN";'
-    assert line in code and line in guide, "the card and the guide teach the same line"
+    assert line in code and line in settings, "the card and Settings, MCP teach the same line"
     assert len(re.findall(r"\bread -", code)) == 1
     assert set(re.findall(r"export (CELMIS\w+)", code)) == {"CELMIS_MCP_TOKEN"}
     # a sentence first, then the box that fills the variable, then the command
-    sentence = code.index('t("codebase.connect.manual.prepare")')
+    sentence = code.index('t("projects.mcp.prepare")')
     fills = code.index("{READ_TOKEN}</code>")
     command = code.index("{command}</code>")
     assert sentence < fills < command
@@ -243,7 +242,7 @@ def test_the_sentence_the_card_reuses_exists_and_says_how_without_echoing() -> N
     import json
 
     messages = WEB / "lib" / "i18n" / "messages"
-    key = "codebase.connect.manual.prepare"
+    key = "projects.mcp.prepare"
     for path in sorted(messages.glob("*.json")):
         mine = json.loads(path.read_text(encoding="utf-8"))
         assert mine.get(key, "").strip(), f"{key} is missing in {path.stem}"

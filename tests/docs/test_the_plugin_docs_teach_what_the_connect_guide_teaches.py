@@ -1,4 +1,7 @@
-"""The plugin README and `docs/MCP_DEV.md` say what the Connect page says.
+"""The plugin README and `docs/MCP_DEV.md` say what the Connect page said.
+
+The web app's Connect page left in 3.2.5 (Settings, MCP is the one place in the app that
+says how to connect), so these two documents are now the only full guide to the plugin.
 
 The page was rewritten from a real first connection, where each of these went wrong: the
 token came from the superadmin only, a token typed inside `${...}` was shown back, Discover

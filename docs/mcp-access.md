@@ -202,8 +202,7 @@ An MCP client connects with the address alone, the way hosted MCP servers work:
 claude mcp add --transport http celmis https://celmis.example.com/backend/mcp/
 ```
 
-Per client (the web app shows the same list under Settings, MCP, and on the Codebase
-Connect page):
+Per client (the web app shows the same list under Settings, MCP):
 
 - **Claude Code (terminal).** Run the command above. In Claude Code, type `/mcp`. Choose
   `celmis`. Press Authenticate. The browser opens. Sign in and press Allow. To use the
@@ -212,7 +211,7 @@ Connect page):
   press Authenticate. You do not need a token. The plugin does not send a token that is
   already saved.
 - **claude.ai and Claude Desktop.** Open the connection instructions in the web app (Settings,
-  MCP, or the Codebase Connect page). Click **Add to Claude**. claude.ai opens with the name
+  MCP). Click **Add to Claude**. claude.ai opens with the name
   and the address filled in. If you are signed out, sign in to claude.ai first. Check the
   name and the address, then click **Add**. Click **Connect** and sign in to Celmis. Leave
   the client id and secret empty. Claude Desktop uses the connectors of the same claude.ai

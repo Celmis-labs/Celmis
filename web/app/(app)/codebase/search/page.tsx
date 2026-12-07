@@ -211,7 +211,7 @@ export default function CodebaseSearchPage() {
               <PlugIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
               <span>
                 {t("codebase.brief.connectHint")}{" "}
-                <Link href="/codebase/connect" className="underline">{t("codebase.brief.connectLink")}</Link>
+                <Link href="/settings/mcp" className="underline">{t("codebase.brief.connectLink")}</Link>
               </span>
             </p>
           </CardContent>

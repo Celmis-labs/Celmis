@@ -20,6 +20,24 @@ derives it from there.
 
 ## [Unreleased]
 
+### Removed
+
+- The Codebase section no longer has the **Connect an agent** tab (`/codebase/connect`). The
+  tab gave the address of the read-only developer endpoint (`/mcp/dev/`), and Settings, MCP
+  gave the address of the full endpoint (`/mcp/`) and the browser sign-in. Two pages with two
+  addresses for one task made people ask which address is correct. Settings, MCP is now the
+  one place in the web app that tells how to connect an agent: the address, the browser
+  sign-in and the tokens.
+  - The old address opens Settings, MCP, so old links and bookmarks still work.
+  - The **Connect an agent** button on an empty Codebase page and the link under the brief on
+    Search & brief open Settings, MCP.
+  - Settings, MCP no longer links to the guide. The texts of the guide are removed in all
+    sixteen languages. The project token card keeps its sentence about the two boxes under
+    its own key.
+  - The plugin's address prompt, its README, `celmis-pack` and `docs/MCP_DEV.md` say that
+    the plugin address is the MCP address under Settings, MCP without `/mcp/`. The plugin
+    README and `docs/MCP_DEV.md` are now the full guide to the plugin.
+
 ## [3.2.3] — 2026-12-04
 
 ### Added

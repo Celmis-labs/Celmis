@@ -40,8 +40,7 @@ async function copy(text: string, done: string, failed: string) {
 /** The token is shown once, in a field of its own, and never typed into a command: a
  *  token in a command stays on screen and in the shell history. The command names a
  *  shell variable instead and READ_TOKEN fills it (`read -s` takes the value without
- *  echoing it). The same two lines as the manual route of the connect guide
- *  (/codebase/connect), and the guide's sentence says how to use them. */
+ *  echoing it). The sentence above the two boxes says how to use them. */
 const READ_TOKEN = "read -rs CELMIS_MCP_TOKEN && export CELMIS_MCP_TOKEN";
 
 /** One line on purpose: a command pasted in several lines is how a line ends up in the
@@ -117,7 +116,7 @@ export function ProjectMcpTokens({ projectId }: { projectId: string }) {
               {t("projects.mcp.copy")}
             </Button>
             <p className="text-xs font-medium">{t("projects.mcp.command")}</p>
-            <p className="text-xs text-muted-foreground">{t("codebase.connect.manual.prepare")}</p>
+            <p className="text-xs text-muted-foreground">{t("projects.mcp.prepare")}</p>
             <code className="block break-all text-xs">{READ_TOKEN}</code>
             <Button size="sm" variant="outline"
               onClick={() => copy(READ_TOKEN, t("projects.mcp.copied"), t("projects.mcp.copyFailed"))}>

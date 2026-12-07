@@ -98,9 +98,12 @@ def test_every_user_config_option_is_valid_by_the_documented_schema() -> None:
             f"{key}: a default would put a secret in the manifest"
 
 
-def test_the_option_texts_name_the_connect_page_and_hold_no_token_or_company() -> None:
+def test_the_option_texts_say_where_the_address_is_and_hold_no_token_or_company() -> None:
     config = _user_config()
-    assert "Connect" in config[C.OPTION_URL]["description"]
+    # the web app's Connect page left in 3.2.5: the address is the MCP address under
+    # Settings, MCP, without its /mcp/
+    assert "Settings, MCP" in config[C.OPTION_URL]["description"]
+    assert "Connect page" not in config[C.OPTION_URL]["description"]
     assert "https://" in config[C.OPTION_URL]["description"]
     assert "example.com" in config[C.OPTION_URL]["description"], "an example address, never a real one"
     raw = json.dumps(config)

@@ -14,7 +14,7 @@
       "type": "string",
       "required": true,
       "title": "Celmis server address",
-      "description": "The address the Connect page of your Celmis web app shows, for example https://celmis.example.com/backend: https, no trailing slash, no /mcp. Only localhost may use http."
+      "description": "The address of your Celmis server: the MCP address under Settings, MCP in the web app, without /mcp/. For example https://celmis.example.com/backend: https, no trailing slash, no /mcp. Only localhost may use http."
     },
     "celmis_token": {
       "type": "string",

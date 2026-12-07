@@ -3,7 +3,7 @@ and does not show itself to an install that does not have it.
 
 Four promises, each checked on the code that keeps it:
 
-* the sidebar entry and the three tabs come from ONE list (`SECTION_TABS`),
+* the sidebar entry and the two tabs come from ONE list (`SECTION_TABS`),
   sit before Administration (which must stay last: a guide test reads the
   list up to its closing brace), and carry `requiresFeature: "codebase"`, so
   a build without the router shows neither;
@@ -43,7 +43,6 @@ CODEBASE_COMPONENTS = WEB / "components" / "codebase"
 ROUTES = {
     "/codebase": CODEBASE_APP / "page.tsx",
     "/codebase/search": CODEBASE_APP / "search" / "page.tsx",
-    "/codebase/connect": CODEBASE_APP / "connect" / "page.tsx",
     "/codebase/packs/<id>": CODEBASE_APP / "packs" / "[id]" / "page.tsx",
     "/codebase/join/<token>": CODEBASE_APP / "join" / "[token]" / "page.tsx",
 }
@@ -73,9 +72,11 @@ def _tab_block() -> str:
     return m.group(1)
 
 
-def test_the_section_has_three_tabs_and_each_needs_the_feature():
+def test_the_section_has_two_tabs_and_each_needs_the_feature():
+    # the third tab, the connection guide, left in 3.2.5: Settings, MCP is the one
+    # place that says how to connect, with one address
     tabs = re.findall(r'\{ href: "([^"]+)"[^}]*\}', _tab_block())
-    assert tabs == ["/codebase", "/codebase/search", "/codebase/connect"]
+    assert tabs == ["/codebase", "/codebase/search"]
     for entry in re.findall(r'\{ href: "[^"]+"[^}]*\}', _tab_block()):
         assert 'requiresFeature: "codebase"' in entry, entry
 

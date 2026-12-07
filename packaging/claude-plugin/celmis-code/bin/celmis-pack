@@ -383,7 +383,7 @@ def _retry_after(reply: Reply) -> int:
 
 
 #: What CELMIS_URL must be when the reply came from something other than the API.
-CELMIS_URL_HINT = ("CELMIS_URL is the address the Connect page shows; on the bundled deployment "
+CELMIS_URL_HINT = ("CELMIS_URL is the MCP address under Settings, MCP without /mcp/; on the bundled deployment "
                    "it ends in /backend")
 
 

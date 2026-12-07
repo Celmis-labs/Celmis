@@ -37,8 +37,8 @@ row of tabs at the top of the page.
   [knowledge packs for coding agents](/codebase) (skills, API examples,
   checklists, notes; each pack is shown to the whole workspace, to chosen
   teams, or to named people only), "Search & brief" =
-  [search the packs and preview an agent's brief](/codebase/search),
-  "Connect an agent" = [plug a coding agent into the packs](/codebase/connect).
+  [search the packs and preview an agent's brief](/codebase/search). A coding
+  agent connects to the packs from [Settings, MCP](/settings/mcp).
   Owners, admins and editors create packs.
 - "Agent": "Sessions" = [Claude Code sessions](/claude) that edit a
   repository and open a pull request.

@@ -2,7 +2,7 @@
 
 /**
  * How to connect an MCP client by signing in through the browser, one short
- * section per client. Shared by Settings > MCP and the Codebase Connect page;
+ * section per client. Shared by Settings > MCP and the 1C check's connect dialog;
  * `url` is the address each of them already computes for its own endpoint.
  */
 
