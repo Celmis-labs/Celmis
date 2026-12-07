@@ -20,6 +20,8 @@ derives it from there.
 
 ## [Unreleased]
 
+## [3.2.5] — 2026-12-07
+
 ### Removed
 
 - The Codebase section no longer has the **Connect an agent** tab (`/codebase/connect`). The
