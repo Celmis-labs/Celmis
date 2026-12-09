@@ -186,7 +186,8 @@ async def test_the_brief_quotes_only_packs_the_person_may_read(pack_world):
 async def test_a_brief_with_nothing_visible_reads_like_a_brief_nothing_matches(pack_world):
     pack_world.as_caller("su")
     nothing_matches, _ = pack_world.call(ts.run_brief, "zzqqxx wwvvyy", tool="brief")
-    assert nothing_matches.endswith(NO_MATCH)
+    # the built-in skill for reading code is offered to everybody, so it follows the line
+    assert NO_MATCH in nothing_matches and "skills name=celmis/celmis-search" in nothing_matches
     for who in ("xm", "outsider", "admin_b"):
         pack_world.as_caller(who)
         text, rec = pack_world.call(ts.run_brief, "invoicing routine", tool="brief")

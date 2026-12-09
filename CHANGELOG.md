@@ -20,6 +20,48 @@ derives it from there.
 
 ## [Unreleased]
 
+### Added
+
+- An answer of `find`, `outline` or `read_symbol` that has hits ends with a `next:` line that
+  names the call to make next, with the arguments filled in. After `find` it is `read_symbol`
+  (the body) for the best hit, or `refs` when the caller may read only the metadata of the
+  repository. After `outline` it is `read_symbol` for the first symbol of the file, or
+  `outline` for the first file of a directory. After `read_symbol` it is `refs`. The line is
+  plain text, inside the answer's budget, and comes before the cursor line. An answer with no
+  hits has none.
+- `search_code` (own repositories) and `search_symbols` have a `next` field with the same call.
+  A shared repository's `search_code` answers through `find`, so it has the `next:` line.
+- Celmis serves its own two skills to every client, so an agent in Codex, Cursor, Gemini CLI or
+  Hermes gets the guidance that the Claude Code plugin gave. They are the built-in pack
+  `celmis` of the `skills` tool, for every token and every workspace: `skills` lists
+  `celmis/celmis-search` and `celmis/celmis-docs` first, `skills name=celmis/celmis-search`
+  opens one, `skills query=` finds them, and `brief` names them in one line. Their source is
+  `src/mcp_server/builtin_skills/<name>/SKILL.md`; the plugin's copies are byte-identical and a
+  test checks it.
+  - A workspace pack may also be named `celmis`. Its own skills stay as they are, and a
+    workspace skill with the name of a built-in one is listed under its path. The two built-in
+    names always open the built-in text.
+- Two MCP prompts, `celmis-search` and `celmis-docs`, on both `/mcp/` and `/mcp/dev/`. A prompt
+  is the skill without its front matter. A token that cannot call the code-reading tools lists
+  no prompt and cannot get one by name.
+- The instructions of `/mcp/` and `/mcp/dev/` say that `find` only locates a symbol and the
+  body comes from `read_symbol`, and that a checkout whose HEAD differs from the sha on the
+  `idx:` line must be read from disk. The `celmis-search` skill says how to check it by hand
+  (`git rev-parse HEAD`, `git status`): the plugin does it in a hook, other clients have none.
+
+### Changed
+
+- The descriptions of `find`, `read_symbol`, `search_code`, `search_symbols` and `skills` say
+  where the body comes from, and the `skills` description names the built-in pack.
+
+### Fixed
+
+- The notice that `/mcp/dev/` is deprecated ran into the last line of an answer in clients
+  that join the text blocks of a result. It now starts with a blank line.
+- An agent that took the path and the signature from `find` or `search_code` did not know that
+  the body comes from `read_symbol` and answered from the signature. The `next:` line, the
+  `next` field, the descriptions and the instructions now say it in the result itself.
+
 ## [3.2.7] — 2026-12-09
 
 ### Changed

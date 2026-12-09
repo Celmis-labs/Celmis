@@ -482,6 +482,11 @@ skills are installed and used*) counts those rows. The same call is mirrored to
 the audit trail as `mcp.call` *without* the packs: the audit page is read by
 owners and admins who may not see a restricted pack.
 
+Besides the workspace's packs, `skills` serves the built-in pack `celmis` (the two skills
+`celmis-search` and `celmis-docs`) to every caller. It is not a row of any workspace, so a
+call that reads it leaves no pack id in the log. See "Built-in skills and prompts" in
+[MCP_DEV.md](MCP_DEV.md).
+
 ## REST
 
 All routes are under `/api/codebase`, in the active workspace

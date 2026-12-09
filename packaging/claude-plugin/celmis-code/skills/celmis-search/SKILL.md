@@ -36,7 +36,10 @@ that part and tell the user. When `brief` finds nothing, carry on.
    expected is missing, you have no access to it; do not guess other spellings.
 2. `find` - ranked symbol search (exact, then prefix, then fuzzy) across all
    your repositories. Narrow with `repo=`, `kind=`. A hit line is
-   `<slug> <path>:<start>-<end> <kind> <signature>`.
+   `<slug> <path>:<start>-<end> <kind> <signature>`. A hit only locates the
+   symbol: do not stop there. The answer ends with a `next:` line that names the
+   call returning the body (read_symbol, step 4); `search_code` and
+   `search_symbols` give the same in a `next` field.
 3. `outline` - the symbols of one file, or the files of a directory, by line.
    Use it instead of reading a file to learn its shape.
 4. `read_symbol` - signature, docstring, body slice and location of one
@@ -91,8 +94,12 @@ compose file, a pipeline variable, a vault path). It never returns values.
 
 - Line numbers are true at the commit on the `idx:` line, not necessarily in
   your working tree. Verify with `Read` before editing.
-- When a hook adds `[stale-locally] <file>`, that file differs locally from the
-  indexed commit: read it from disk and ignore the line numbers from Celmis.
+- Check it yourself: when the repository is the one checked out here, compare
+  `git rev-parse HEAD` with the sha on the `idx:` line and run `git status` on
+  the hit files. If HEAD differs or a file has local changes, read those files
+  from disk and ignore the line numbers from Celmis. The Claude Code plugin
+  does this in a hook that adds `[stale-locally] <file>`; other clients have no
+  hook, so do it by hand.
 - `STALE` on the idx line means the remote has moved past the indexed commit.
 
 ## Budgets and paging

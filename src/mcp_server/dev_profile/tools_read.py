@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from src.mcp_server.dev_profile import common, cursor, emit, git_io
+from src.mcp_server.dev_profile import common, cursor, emit, git_io, hints
 from src.mcp_server.dev_profile.access import RepoNotAccessible
 from src.mcp_server.dev_profile.freshness import idx_line
 from src.mcp_server.dev_profile.paths import is_unsafe_rel_path
@@ -82,12 +82,24 @@ def outline(repo: str, path: str, depth: int = 1, response_format: str = "concis
         return _dir_outline(scope, store, slug, fresh, rel, depth, detailed)
 
 
+def _file_next(scope, slug: str, rel: str, nested: list) -> str:  # noqa: ANN001
+    """The calls after a file outline: the body of its first top-level class or function
+    (any symbol when it has none), and who uses it."""
+    pick = (next((s for d, s in nested if d == 0 and s.kind in _GOOD_KINDS), None)
+            or next((s for _d, s in nested if s.kind in _GOOD_KINDS), None)
+            or next((s for _d, s in nested if s.kind != "file_module"), None))
+    if pick is None:
+        return ""
+    return hints.calls(slug, str(pick.name), rel, readable=scope.readable(slug, rel))
+
+
 def _file_outline(scope, slug, fresh, rel, symbols, detailed) -> str:  # noqa: ANN001
     lines_src = None
     if scope.readable(slug, rel) and detailed:
         lines_src = git_io.show_file(slug, fresh.sha, rel)
     lines = [f"{slug} {rel} {len(symbols)} symbols"]
-    for depth, s in _nest(symbols):
+    nested = _nest(symbols)
+    for depth, s in nested:
         end = s.end_line
         span = f"{s.start_line}-{end}" if end and end > s.start_line else f"{s.start_line}"
         if not scope.readable(slug, rel):
@@ -98,7 +110,8 @@ def _file_outline(scope, slug, fresh, rel, symbols, detailed) -> str:  # noqa: A
                 text = emit.clip(derive_signature(lines_src, s.start_line) or "", MAX_CHARS)
         shown = text if text and s.name in text else (f"{s.name} {text}".strip() if text else s.name)
         lines.append(f"{'  ' * depth}{span} {s.kind} {shown}")
-    return emit.render_text("outline", [fresh], lines, detailed=detailed)
+    return emit.render_text("outline", [fresh], lines, detailed=detailed,
+                            next_hint=hints.line(_file_next(scope, slug, rel, nested)))
 
 
 def _tree(store, prefix: str) -> dict[str, int]:
@@ -166,7 +179,17 @@ def _dir_outline(scope, store, slug, fresh, rel, depth, detailed) -> str:  # noq
     for f, n in sorted(leaves.items()):
         top = ", ".join(names.get(f, [])[: (8 if detailed else 4)])
         lines.append(f"{f}  {n} symbols" + (f": {top}" if top else ""))
-    return emit.render_text("outline", [fresh], lines, detailed=detailed)
+    return emit.render_text("outline", [fresh], lines, detailed=detailed,
+                            next_hint=hints.line(_dir_next(slug, dirs, leaves)))
+
+
+def _dir_next(slug: str, dirs: dict, leaves: dict) -> str:
+    """After a directory outline: the first file's outline, else the first directory's."""
+    first = next(iter(sorted(leaves)), None)
+    if first is not None:
+        return hints.outline_call(slug, first)
+    sub = next(iter(sorted(dirs)), None)
+    return hints.outline_call(slug, sub) if sub else ""
 
 
 # ─── read_symbol ─────────────────────────────────────────────────────
@@ -320,6 +343,10 @@ def read_symbol(repo: str, name: str, path: str = "", max_lines: int = 60,
     def cursor_at(o: int) -> str:
         return cursor.encode(h, o, pin)
 
+    # Who uses it is the question after reading a body; its line is kept out of the room
+    # of the body so that a long one still ends with it.
+    hint = hints.line(hints.refs_call(slug, str(best["name"])))
+    room -= len(hint) + 1
     if off:
         head = [title, *([note] if note else []), f"lines {start + off}-… of {start}-{end}"]
         page = _next_page(span, start, off, max_lines, room - _chars(head) - 8, cursor_at)
@@ -327,7 +354,7 @@ def read_symbol(repo: str, name: str, path: str = "", max_lines: int = 60,
         head[-1] = f"lines {start + off}-{start + off + shown - 1} of {start}-{end}"
         out = [*head, "---", *page, "---"]
         return emit.render_text("read_symbol", [fresh], out, detailed=detailed,
-                                budget_tokens=budget)
+                                budget_tokens=budget, next_hint=hint)
 
     sig = emit.clip(best.get("signature") or "", MAX_CHARS) \
         or emit.clip(derive_signature(src, 1) or str(best["name"]), MAX_CHARS)
@@ -345,7 +372,7 @@ def read_symbol(repo: str, name: str, path: str = "", max_lines: int = 60,
     out.append("---")
     out.extend(neighbours)
     return emit.render_text("read_symbol", [fresh], out, detailed=detailed,
-                            budget_tokens=budget)
+                            budget_tokens=budget, next_hint=hint)
 
 
 def _neighbours(scope, store, slug: str, row: dict, include: str) -> list[str]:  # noqa: ANN001

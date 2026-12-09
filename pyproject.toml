@@ -200,6 +200,11 @@ version = {attr = "src.__version__"}
 where = ["."]
 include = ["src*"]
 
+[tool.setuptools.package-data]
+# The two skills the server serves to every client (the built-in pack `celmis` of the
+# `skills` tool and the MCP prompts): text files next to the code that reads them.
+"src.mcp_server.builtin_skills" = ["*/SKILL.md"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py314"

@@ -6,7 +6,8 @@ What this pins, by building both servers and comparing them:
 * every tool of the developer profile (the ten code-reading tools and the three that other
   modules plug in: `howto`, `skills`, `brief`) is on the full server under the same name,
   the same description, the same read-only annotation and the same arguments;
-* neither server has resources or prompts, so there is nothing to carry over;
+* neither server has resources, and both have the same two prompts, Celmis's built-in skills
+  (`celmis-search`, `celmis-docs`: tests/mcp_server/test_celmis_skills_reach_every_client.py);
 * the instructions of the full server name the code-reading workflow and no longer send a
   client to `/mcp/dev`, and the alias says in its own first line that it is a legacy alias;
 * a developer-profile token (`read:code` and nothing else) sees exactly those tools on
@@ -86,14 +87,15 @@ def test_the_full_server_does_not_pad_the_arguments_of_the_shared_tools_with_tit
         assert '"title"' not in json.dumps(full[name].inputSchema), name
 
 
-def test_neither_server_has_resources_or_prompts_to_carry_over():
+def test_neither_server_has_resources_and_both_have_the_same_two_prompts():
     from src.mcp_server.dev_profile import build_dev_mcp
     from src.mcp_server.http_app import _build_mcp
 
     for server in (build_dev_mcp(), _build_mcp()):
         assert asyncio.run(server.list_resources()) == []
         assert asyncio.run(server.list_resource_templates()) == []
-        assert asyncio.run(server.list_prompts()) == []
+        assert {p.name for p in asyncio.run(server.list_prompts())} == {
+            "celmis-search", "celmis-docs"}
 
 
 def test_the_full_instructions_teach_the_code_workflow_and_do_not_point_at_the_alias():
@@ -153,8 +155,29 @@ def test_every_answer_of_the_alias_ends_with_the_notice(monkeypatch):
         name="repos", arguments={}))
     result = anyio.run(handler, req)
     content = result.root.content
-    assert content[-1].text == sunset_notice()
+    assert content[-1].text.strip() == sunset_notice()
     assert "2030-01-31" in content[-1].text
+
+
+def test_the_notice_block_starts_with_a_blank_line_so_a_joined_answer_does_not_run_into_it(
+        monkeypatch):
+    """Some clients join the text blocks of an answer with no separator: the notice then read
+    "...mode=exactNotice: ..." on the last line of the answer. The block begins with a blank
+    line, so the joined text puts the notice on a line of its own."""
+    import anyio
+    import mcp.types as types
+
+    from src.mcp_server.dev_profile import build_dev_mcp, sunset_notice
+
+    dev = build_dev_mcp()
+    handler = dev._mcp_server.request_handlers[types.CallToolRequest]
+    req = types.CallToolRequest(method="tools/call", params=types.CallToolRequestParams(
+        name="repos", arguments={}))
+    blocks = [b.text for b in anyio.run(handler, req).root.content]
+    assert len(blocks) >= 2 and blocks[-1].startswith("\n\n")
+    joined = "".join(blocks)
+    assert joined.rsplit("\n\n", 1)[-1] == sunset_notice()
+    assert not blocks[-2].endswith("\n\n"), "the gap comes from the notice block, not the answer"
 
 
 def test_a_developer_token_lists_the_code_tools_on_the_one_endpoint_and_nothing_else(monkeypatch):

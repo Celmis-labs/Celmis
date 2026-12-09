@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from src.mcp_server.dev_profile import common, cursor, emit, git_io, rank
+from src.mcp_server.dev_profile import common, cursor, emit, git_io, hints, rank
 from src.mcp_server.dev_profile.signature import MAX_CHARS, derive_signature
 
 DEFAULT_LIMIT = 10
@@ -111,6 +111,17 @@ def line_for(scope, hit: Hit, sha: str, cache: dict, *, detailed: bool) -> str: 
     return text
 
 
+def next_calls(scope, page: list[Hit]) -> str:  # noqa: ANN001
+    """The calls that follow the top hit of ``page``: its body and its callers (callers
+    only, when the caller may not read the code of that file). '' without hits."""
+    if not page:
+        return ""
+    top = page[0]
+    file = str(top.row.get("file") or "")
+    return hints.calls(top.slug, str(top.row.get("name") or ""), file,
+                       readable=scope.readable(top.slug, file))
+
+
 def run(query: str, repo: str = "", kind: str = "", mode: str = "auto",
         limit: int = DEFAULT_LIMIT, cursor_: str = "",
         response_format: str = "concise") -> str:
@@ -150,4 +161,5 @@ def run(query: str, repo: str = "", kind: str = "", mode: str = "auto",
         head=[cut] if cut else None,
         empty=empty + "; try mode=fuzzy, a shorter name, or grep for a literal",
         more_hint=MORE_HINT, detailed=detailed, raised=limit > DEFAULT_LIMIT, pin=pin,
+        next_hint=hints.line(next_calls(scope, page)),
     )

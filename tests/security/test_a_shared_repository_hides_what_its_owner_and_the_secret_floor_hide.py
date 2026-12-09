@@ -162,3 +162,22 @@ def test_a_path_the_owner_denies_is_not_read_by_the_dev_tools(world):
     assert "return 2" not in tools_read.read_symbol(SHARED, "helper")
     assert "def helper" not in tools_grep.run("def helper", repo=SHARED)
     assert "src/util.py" not in tools_read.outline(SHARED, "src/")
+
+
+def test_the_next_call_a_find_names_for_a_holder_is_one_the_holder_may_make(world):
+    """An answer with a hit ends with the call that follows. For a shared repository it names
+    the shared repository and a path the holder may read; a symbol in a hidden path gives no
+    hit, so it gives no hint that would name that path or its symbol."""
+    from src.mcp_server.dev_profile import tools_find
+
+    _owner_rule(world, deny=["src/util.py"])
+    world.as_(_holder(world))
+    found = tools_find.run("handler", repo=SHARED)
+    hint = [x for x in found.splitlines() if x.startswith("next: ")]
+    assert len(hint) == 1 and f"read_symbol repo={SHARED} name=handler path=src/app.py" in hint[0]
+    both = tools_find.run("load", repo=SHARED)         # one in src/app.py, one under the floor
+    assert "secrets/keys.py" not in both
+    assert "path=src/app.py" in "\n".join(x for x in both.splitlines() if x.startswith("next: "))
+    for hidden in ("helper", "load_key"):               # denied by the owner / under the floor
+        answer = tools_find.run(hidden, repo=SHARED)
+        assert "next: " not in answer and "util.py" not in answer, answer

@@ -10,6 +10,8 @@ Output contract (see `dev_contract`):
   * plain text, one hit per line — no JSON, no nulls, no URLs;
   * line 1 is the idx line (repository, branch@sha, age, fresh|STALE|unknown),
     present on success, on empty results and on errors;
+  * an answer with hits has one ``next: <call> …`` line (see `hints`) after the
+    items, inside the budget; none without hits;
   * when the budget (or the page) cuts the list, the last line is
     ``… +N more · cursor=<opaque> · narrow with <hint>``.
 
@@ -175,9 +177,12 @@ def render_list(
     detailed: bool = False, raised: bool = False,
     pin: dict[str, str] | None = None,
     batch: int = 0, before: list[str] | None = None, then: str = "",
+    next_hint: str = "",
 ) -> str:
     """Header, `head` lines, then `page` (the items at `offset` of `total` in
-    the full ranked list) trimmed to the budget, then the truncation line when
+    the full ranked list) trimmed to the budget, then the `next_hint` line (the
+    call to make after these hits; its room is kept out of the items' budget and
+    it is left out when the page is empty), then the truncation line when
     anything — the rest of the page or later pages — was left out.
 
     `pin` is the slug -> sha map the cursor is bound to; the tool passes the
@@ -194,16 +199,20 @@ def render_list(
         lines.extend(_safe(h) for h in (head or []))
         cap = budget_chars(tool, detailed=detailed, raised=raised)
         used = len(header) + sum(len(x) + 1 for x in lines)
+        hint = _safe(next_hint) if next_hint and page else ""
+        room = cap - (len(hint) + 1 if hint else 0)
         shown = 0
         for it in page:
             text = _safe(it)
-            if shown and used + len(text) + 1 > cap:
+            if shown and used + len(text) + 1 > room:
                 break
             lines.append(text)
             used += len(text) + 1
             shown += 1
         if not page:
             lines.append(empty)
+        if hint:
+            lines.append(hint)
         remaining = total - (offset + shown)
         if remaining > 0:
             cur = cursor_mod.encode(
@@ -223,17 +232,21 @@ def render_list(
 
 def render_text(
     tool: str, entries: list[RepoFresh], lines: list[str], *,
-    detailed: bool = False, budget_tokens: int | None = None,
+    detailed: bool = False, budget_tokens: int | None = None, next_hint: str = "",
 ) -> str:
     """Header plus a block of text that is not a list (a symbol, an answer).
 
     The block is redacted as ONE text — a multi-line secret (a PEM body) is
     only recognisable whole — and cut at the budget on a line boundary.
+    `next_hint` is the last line (the call to make next); its room is kept out of
+    the block's budget, so a cut block still ends with it.
     """
     try:
         header = idx_line(entries)
         body = _safe("\n".join(lines))
+        hint = _safe(next_hint) if next_hint else ""
         cap = budget_chars(tool, detailed=detailed, budget_tokens=budget_tokens)
+        cap -= len(hint) + 1 if hint else 0
         shared = _shared_note()
         out: list[str] = []
         used = len(header) + sum(len(x) + 1 for x in shared)
@@ -246,6 +259,8 @@ def render_text(
             used += len(ln) + 1
         if cut:
             out.append("… truncated to the token budget")
+        if hint:
+            out.append(hint)
         return header + "\n" + "\n".join([*shared, *out])
     except RedactionFailed:
         return withheld(entries)

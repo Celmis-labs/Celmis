@@ -10,7 +10,8 @@ mounted as a legacy alias for clients and tokens set up for it; nothing hands it
 any more.
 
 The legacy alias tells its clients that it is deprecated: in the first line of its
-instructions and in a last text block of every answer. Two optional settings make the
+instructions and in a last text block of every answer (the block starts with a blank line,
+so it does not run into the answer when a client joins the blocks). Two optional settings make the
 notice concrete: `MCP_DEV_SUNSET` (`YYYY-MM-DD`, the day you switch the alias off) and
 `MCP_DEV_GUIDE_URL` (an `https://` page that says how to connect to `/mcp/`). A value in
 another form is ignored and logged.
@@ -42,7 +43,7 @@ call is audited (facts, never content).
 | Tool | Use it for |
 |---|---|
 | `repos` | Which repositories you can read, at what level, how fresh. Call first. |
-| `find` | Ranked symbol search across your repos (exact, prefix, token, substring, fuzzy). |
+| `find` | Ranked symbol search across your repos (exact, prefix, token, substring, fuzzy). It only locates: the body comes from `read_symbol`. |
 | `outline` | The symbols of a file, or files and top symbols of a directory. |
 | `read_symbol` | One symbol's body from the indexed commit, middle elided past `max_lines` or the token budget; the `cursor` it prints pages through the rest. |
 | `refs` | Callers, callees or importers; text mentions in sibling repos and across a share. |
@@ -51,7 +52,7 @@ call is audited (facts, never content).
 | `ask` | A written answer from the Q&A pipeline. Paid, rate limited. |
 | `howto` | The code to copy for "do it like service X", with the names (never the values) it needs. |
 | `brief` | Paste the task: the workspace's skills, checklists, API examples and notes that fit it. |
-| `skills` | List, search and open the skills (and files) of the workspace's knowledge packs. |
+| `skills` | List, search and open the skills (and files) of the workspace's knowledge packs and the built-in pack `celmis`. |
 | `inspect_external` | A 1C `.erf`, `.epf` or `Form.bin` that is in no repository: upload it once, then compare it with a configuration and check it statically. |
 | `docs` | The documentation of your repositories, generated notes and the team's imported cards: search, filter by front matter, open one, what changed. Each line says a card's status. |
 
@@ -62,6 +63,24 @@ Line numbers refer to that revision, which can differ from your checkout: for
 files you are editing, and for literals inside the repository you are working
 in, use local search. `STALE` means the remote has moved on since the index was
 built.
+
+When the repository is the one checked out in your working directory, compare `git rev-parse
+HEAD` with the sha on the `idx:` line and run `git status` on the hit files. If HEAD differs, or
+a hit file has local changes, read that file from disk: the line numbers are the indexed sha's.
+The Claude Code plugin does this check in a hook and adds `[stale-locally] <file>` to the
+answer. A client without a hook gets the same rule in the instructions of `/mcp/` and in the
+`celmis-search` skill, and does the check by hand.
+
+An answer that has hits (`find`, `outline`, `read_symbol`) ends with one line that names the
+call to make next, with the arguments filled in:
+`next: read_symbol repo=<slug> name=<name> path=<path> (body)`. After `find` it is
+`read_symbol` for the best hit (`refs` for a repository whose bodies the caller may not
+read); after `outline` it is `read_symbol` for the first symbol of the file, or `outline`
+for the first file of a directory; after `read_symbol` it is `refs` (callers). The line is
+plain text inside the answer's budget, comes before the cursor line, and is absent when
+there are no hits. `search_code` (own repositories) and `search_symbols` have the same call
+in a `next` field; `search_code` for a shared repository answers through `find`, so it has
+the line. `find` only locates a symbol: a path, lines and a signature are not the code.
 
 A list that was cut ends with `… +N more · cursor=<token> · narrow with <hint>`.
 Pass the cursor back to get the next page (it is about 20 characters). A cursor
@@ -210,7 +229,8 @@ events** on the project's hook by hand.
 The repository ships a plugin, `packaging/claude-plugin/celmis-code`, that connects
 `/mcp/`, teaches the search order (`repos`, `find`, `outline`, `read_symbol`,
 `refs`; `howto` for "do it like service X"; `brief` then `skills` at the start of a task)
-and adds three small hooks. The plugin holds no token. Claude Code keeps the server address
+and adds three small hooks. A client without the plugin gets the same two skills from the
+server ("Built-in skills and prompts" above). The plugin holds no token. Claude Code keeps the server address
 for it. You give the address with `/plugin configure`, below. Claude Code puts it into the
 plugin's server entry (`${user_config.celmis_url}/mcp/`). The first time it connects,
 Claude Code signs you in through the browser. Type `/mcp`, choose `celmis`, and press
@@ -346,12 +366,51 @@ endpoint `/mcp/`, and on the legacy alias `/mcp/dev/`. They need `read:code`, as
   what else each pack holds; `query=` searches every file of every pack you can read;
   `name="pack/skill"` (or a bare skill name that only one pack has) opens a skill, `path=`
   one of its files, and `name="pack"` with `path=` a file of the pack. A long body is paged
-  with `cursor=` like every other answer.
+  with `cursor=` like every other answer. The built-in skills `celmis/celmis-search` and
+  `celmis/celmis-docs` come first in the list (see "Built-in skills and prompts").
   `where='status=verified lang=uk type=process'` keeps only the items whose front matter
   matches (AND across keys, `a|b` for either, a list field matches by membership,
   case-insensitive); it works on the catalogue and on `query=`. An opened skill or file shows
   its front-matter fields on a `fields:` line. `query=` also finds items by meaning (no shared
   word needed) when the install has embeddings; see [CODEBASE.md](CODEBASE.md#search-and-the-brief).
+
+### Built-in skills and prompts
+
+The Claude Code plugin teaches the tools with two skills. An agent in Codex, Cursor, Gemini
+CLI, Hermes or any other client has no plugin, and not every client shows server
+instructions. Celmis therefore serves the same two texts itself, to every token and every
+workspace:
+
+- `celmis-search`: the order of work (`repos`, `find`, `outline`, `read_symbol`, `refs`),
+  the budgets, the freshness check, and how to start a task with `brief`.
+- `celmis-docs`: read a service's documentation before a change, and keep it current in the
+  same commit as the code.
+
+They are served in two ways. First, as the built-in pack `celmis` of the `skills` tool:
+`skills` lists `celmis/celmis-search` and `celmis/celmis-docs` first, marked `(built-in)`;
+`skills name=celmis/celmis-search` (or the bare name) opens one, with a `source:` line that
+says it is built in and not workspace guidance; `skills name=celmis` lists the pack;
+`query=` finds them when every query word is a word of their name or description; `where=`
+filters them like any item. They are not rows of a workspace and leave no pack id in the
+call log. `brief` adds one line that names the search skill (the documentation skill
+too when the task is about documentation), inside the answer's budget.
+
+Second, as the MCP prompts `celmis-search` and `celmis-docs`, on `/mcp/` and on `/mcp/dev/`.
+A prompt is the skill without its front matter; its description is the skill's description
+cut at a sentence boundary (300 characters at most). A token that cannot call the
+code-reading tools lists no prompt and cannot get one by name.
+
+A workspace pack may also be named `celmis`. Its own skills, checklists and notes stay as
+they are. The two built-in names always open the built-in text, so a workspace pack cannot
+pass its own text off as Celmis's: a workspace skill with the same name is listed as
+`celmis path=<path>` and marked `(workspace pack; celmis/<skill> is built in)`, and
+`skills name=celmis` shows the workspace pack with a note about it. Open such a file with
+`name=celmis path=<path>`.
+
+The source is `src/mcp_server/builtin_skills/<name>/SKILL.md`. The plugin's copies,
+`packaging/claude-plugin/celmis-code/skills/<name>/SKILL.md`, are byte-identical to it; a
+test fails when they differ. The Docker image copies `src/` only, so the server reads the
+texts from there.
 
 Who sees what is decided on every call from live rows, never from the token:
 
