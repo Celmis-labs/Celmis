@@ -20,6 +20,8 @@ derives it from there.
 
 ## [Unreleased]
 
+## [3.2.9] — 2026-12-09
+
 ### Added
 
 - An answer of `find`, `outline` or `read_symbol` that has hits ends with a `next:` line that
