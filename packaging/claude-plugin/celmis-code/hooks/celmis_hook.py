@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Hooks for the Celmis Claude Code plugin.
+"""Hooks for the Celmis code plugin (Claude Code, Codex, Cursor).
 
-One stdlib-only script, three subcommands, run as ``python3 -I celmis_hook.py``:
+One stdlib-only script, three subcommands, run as
+``python3 -I celmis_hook.py [--client claude|codex|cursor] <subcommand>``
+(``--client`` defaults to ``claude``):
 
 ``session``
     SessionStart. At most three lines of context: that the Celmis tools exist,
@@ -39,6 +41,25 @@ Contract
   literal.
 * The regexes below are copies of ``src/mcp_server/dev_contract.py`` (a plugin
   cannot import the server). ``tests/plugin`` fails when they drift.
+
+Clients
+-------
+``--client claude`` is the Claude Code plugin and behaves exactly as it always
+has. The other two clients differ in the payload they send and the output they
+read, and a client that has no ``userConfig`` has no plugin options either:
+
+* ``codex``: the payload is Claude-shaped (``session_id``, ``cwd``, ``tool_name``,
+  ``tool_input``, ``tool_response``), a Celmis tool is ``mcp__<server>__<tool>``, and
+  the search tool is the shell (``Bash``), so ``pregrep`` reads the command line.
+  Output is the same ``hookSpecificOutput`` JSON. Source:
+  https://learn.chatgpt.com/docs/hooks
+* ``cursor``: ``conversation_id`` and ``workspace_roots`` instead of ``session_id``
+  and ``cwd``, the MCP tool is named ``MCP:<tool>`` and its result is the
+  ``tool_output`` string, and the output is ``{"additional_context": ...}`` (for
+  ``preToolUse``: ``{"permission": "allow", "agent_message": ...}``, never a denial,
+  and always a valid JSON answer because Cursor blocks a permission hook that
+  prints none). Plugin hooks run from the plugin's own folder, so the workspace is
+  never ``os.getcwd()``. Source: https://docs.grok.com/build/agents-window/hooks
 """
 
 from __future__ import annotations
@@ -47,6 +68,7 @@ import contextlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -65,6 +87,11 @@ HIT_RE = r"^(?P<slug>\S+) (?P<path>[^\s:]+):(?P<start>\d+)(?:-(?P<end>\d+))?\b"
 HOWTO_HEAD_RE = r"^howto (?P<topic>\S+) (?P<slug>[A-Za-z0-9._/-]+)"
 HOWTO_HIT_RE = r"^\s*\d+\) (?P<path>[^\s:]+):(?P<start>\d+)"
 
+#: The clients this script speaks for. ``claude`` is the default and the only one
+#: with plugin options (``userConfig``).
+CLIENTS = ("claude", "codex", "cursor")
+CLIENT_KEY = "_celmis_client"
+
 GIT_TIMEOUT_S = 1.5
 #: The environment variables Claude Code sets for a hook from the plugin's
 #: ``userConfig`` options (``celmis_url``, ``celmis_token`` in ``plugin.json``):
@@ -79,9 +106,30 @@ _IDENT_RE = re.compile(r"^(?:\\b)?[A-Za-z_][A-Za-z0-9_]{3,}(?:\\b)?$")
 _HEX_RE = re.compile(r"^[0-9a-f]{7,40}$")
 
 
-def _json_out(event: str, text: str) -> str:
+def _json_out(event: str, text: str, client: str = "claude") -> str:
+    """The client's JSON for "add this to the model's context"."""
+    if client == "cursor":
+        if event == "PreToolUse":
+            # A hook that can deny must always answer; this one never denies.
+            return json.dumps({"permission": "allow", "agent_message": text})
+        return json.dumps({"additional_context": text})
     return json.dumps({"hookSpecificOutput": {"hookEventName": event,
                                               "additionalContext": text}})
+
+
+def _client(event: dict) -> str:
+    """The client ``run`` normalised this event for; ``claude`` for a bare event."""
+    value = event.get(CLIENT_KEY)
+    return value if value in CLIENTS else "claude"
+
+
+def _cwd(event: dict) -> str:
+    """Where the checkout is. Cursor runs plugin hooks from the plugin's own folder,
+    so for it a payload without a workspace means no checkout, never ``getcwd()``."""
+    given = str(event.get("cwd") or "")
+    if given or _client(event) == "cursor":
+        return given
+    return os.getcwd()
 
 
 # ---------------------------------------------------------------- git helpers
@@ -142,6 +190,8 @@ def _remote_candidates(remote: str) -> set[str]:
 
 def _checkout(cwd: str) -> dict | None:
     """The repository around ``cwd``: top, head, branch, remote candidates."""
+    if not cwd:
+        return None
     top = _git(cwd, "rev-parse", "--show-toplevel")
     if not top:
         return None
@@ -156,21 +206,33 @@ def _checkout(cwd: str) -> dict | None:
 # ------------------------------------------------------------------- parsing
 
 
-def _collect_text(node, out: list[str], depth: int = 0) -> None:
-    """All text of a tool_response, whatever envelope the client used."""
+def _collect_text(node, out: list[str], depth: int = 0, decode: bool = False) -> None:
+    """All text of a tool_response, whatever envelope the client used.
+
+    ``decode``: a string that is itself JSON (Cursor's ``tool_output`` is "a
+    JSON-stringified string") is parsed and read again; one that is not stays text.
+    """
     if depth > 6 or sum(map(len, out)) > MAX_TEXT:
         return
     if isinstance(node, str):
+        if decode and node[:1] in ('{', '[', '"'):
+            try:
+                inner = json.loads(node)
+            except ValueError:
+                inner = None
+            if isinstance(inner, (dict, list, str)):
+                _collect_text(inner, out, depth + 1, decode)
+                return
         out.append(node)
     elif isinstance(node, list):
         for item in node:
-            _collect_text(item, out, depth + 1)
+            _collect_text(item, out, depth + 1, decode)
     elif isinstance(node, dict):
         if isinstance(node.get("text"), str):
             out.append(node["text"])
         for key in ("content", "result", "output", "structuredContent"):
             if key in node:
-                _collect_text(node[key], out, depth + 1)
+                _collect_text(node[key], out, depth + 1, decode)
 
 
 def parse_idx(text: str) -> list[dict]:
@@ -220,6 +282,140 @@ def _tool_is_celmis(tool_name: str) -> bool:
     return "celmis" in tool_name.lower() and short in DEV_TOOLS
 
 
+# ------------------------------------------------------- per-client payloads
+
+#: Shell commands that search text, and the options of them that take a value
+#: (so the value is not mistaken for the pattern).
+_SEARCH_COMMANDS = frozenset({"rg", "grep", "egrep", "fgrep", "ag", "ack"})
+_VALUE_OPTIONS = frozenset({
+    "-g", "--glob", "-t", "--type", "-T", "--type-not", "-A", "-B", "-C", "-m", "-d",
+    "--max-count", "--max-depth", "--include", "--exclude", "--exclude-dir", "-f", "--file",
+    "--context", "--after-context", "--before-context", "-j", "--threads", "--color",
+    "--colour", "--sort", "--sortr", "-M", "--max-columns", "--path-separator"})
+_SEARCH_TOOL_NAMES = {"codex": frozenset({"Bash"}), "cursor": frozenset({"Grep", "Shell"})}
+_NAME_SEPARATORS = "_-.:"
+
+
+def _shell_segments(command: str) -> list[list[str]]:
+    """The commands of a shell line, split at ``|`` ``;`` ``&&`` ``||``. Parsed, never run."""
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    segments: list[list[str]] = [[]]
+    try:
+        for token in lexer:
+            if token and all(c in ";&|<>()" for c in token):
+                segments.append([])
+            else:
+                segments[-1].append(token)
+    except ValueError:  # an unclosed quote: not a line worth reading
+        return []
+    return [seg for seg in segments if seg]
+
+
+def search_pattern_of_command(command: str) -> str:
+    """The pattern of the first ``rg``/``grep``-style command in a shell line, else ``""``."""
+    for words in _shell_segments(command):
+        if os.path.basename(words[0]) == "git" and words[1:2] == ["grep"]:
+            words = words[1:]
+        if os.path.basename(words[0]) not in _SEARCH_COMMANDS:
+            continue
+        args = words[1:]
+        i = 0
+        while i < len(args):
+            arg = args[i]
+            if arg in ("-e", "--regexp") and i + 1 < len(args):
+                return args[i + 1]
+            if arg.startswith("--regexp="):
+                return arg.split("=", 1)[1]
+            if arg == "--":
+                return args[i + 1] if i + 1 < len(args) else ""
+            if arg in _VALUE_OPTIONS:
+                i += 2
+                continue
+            if arg.startswith("-"):
+                i += 1
+                continue
+            return arg
+        return ""
+    return ""
+
+
+def _command_text(tool_input: dict) -> str:
+    """The shell line of a tool call: a string, or an argv list (``bash -lc LINE``)."""
+    raw = tool_input.get("command")
+    if isinstance(raw, list):
+        words = [str(w) for w in raw]
+        return words[-1] if len(words) >= 3 and words[-2] in ("-c", "-lc") else shlex.join(words)
+    return raw if isinstance(raw, str) else ""
+
+
+def _as_dict(value) -> dict:
+    """``tool_input`` as a dict: Cursor sends some of them as a JSON string."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _search_pattern(client: str, tool_name: str, tool_input: dict) -> str:
+    """What a client's search tool call is looking for; ``""`` for any other tool."""
+    if tool_name not in _SEARCH_TOOL_NAMES.get(client, frozenset()):
+        return ""
+    for key in ("pattern", "query", "regex"):
+        if isinstance(tool_input.get(key), str):
+            return tool_input[key]
+    return search_pattern_of_command(_command_text(tool_input))
+
+
+def _mcp_name(name: str, server: str) -> str:
+    """A Cursor MCP tool name (``MCP:find``) as ``mcp__<server>__<tool>``.
+
+    The server is the payload's ``mcp_server_name`` when it has one; otherwise it is
+    taken to be ``celmis``, which is safe because the dirty-guard acts only on an
+    answer that carries an ``idx:`` line. A name that is not an MCP name is returned as is.
+    """
+    prefixed = name[:4].upper() == "MCP:"
+    bare = name[4:] if prefixed else name
+    if name.startswith("mcp__") or not (prefixed or server):
+        return name
+    for tool in sorted(DEV_TOOLS, key=len, reverse=True):
+        if bare == tool or (bare.endswith(tool) and bare[-len(tool) - 1] in _NAME_SEPARATORS):
+            prefix = bare[: -len(tool)].rstrip(_NAME_SEPARATORS)
+            return f"mcp__{server or prefix or 'celmis'}__{tool}"
+    return name
+
+
+def normalise(client: str, raw: dict) -> dict:
+    """The event as the subcommands read it: Claude-shaped, with the client noted.
+
+    Claude's payload is kept as it is. For the others the fields the subcommands use
+    (``tool_name``, ``tool_input``, ``tool_response``, ``cwd``, ``session_id``) are
+    filled from wherever that client puts them.
+    """
+    event = dict(raw)
+    event[CLIENT_KEY] = client
+    if client == "claude":
+        return event
+    tool_name = str(raw.get("tool_name") or "")
+    tool_input = _as_dict(raw.get("tool_input"))
+    event["tool_input"] = {"pattern": _search_pattern(client, tool_name, tool_input)}
+    if client == "cursor":
+        server = str(raw.get("mcp_server_name") or "")
+        event["tool_name"] = _mcp_name(tool_name, server)
+        response = raw.get("tool_output", raw.get("result_json", raw.get("tool_response")))
+        roots = raw.get("workspace_roots")
+        event["cwd"] = (str(raw.get("cwd") or "")
+                        or (str(roots[0]) if isinstance(roots, list) and roots else "")
+                        or os.environ.get("CURSOR_PROJECT_DIR", ""))
+        event["session_id"] = raw.get("conversation_id") or raw.get("session_id") or ""
+    else:
+        response = raw.get("tool_response")
+    event["tool_response"] = response
+    return event
+
+
 # --------------------------------------------------------------- subcommands
 
 
@@ -246,29 +442,49 @@ def _option(name: str) -> str:
     return os.environ.get(name, "").strip()
 
 
-def cmd_session(event: dict) -> str:
-    cwd = str(event.get("cwd") or os.getcwd())
+#: Session-start text for the clients without plugin options: the server address is
+#: in the package's ``mcp.json``, so there is no "not configured" state to detect.
+#: The sign-in hint is for the one case where the tools are missing.
+_OTHER_CLIENTS_SESSION = {
+    "codex": ("Celmis code search is the MCP server 'celmis' (tools mcp__celmis__*): for "
+              "definitions, callers and other repositories use repos -> find -> outline -> "
+              "read_symbol -> refs; keep grep for uncommitted code here. On a new task, "
+              "brief (paste the task) names the workspace's skills and checklists for it. "
+              "If its tools are missing, ask the user to sign in: codex mcp login celmis."),
+    "cursor": ("Celmis code search is the MCP server 'celmis': for definitions, callers "
+               "and other repositories use repos -> find -> outline -> read_symbol -> refs; "
+               "keep Grep for uncommitted code here. On a new task, brief (paste the task) "
+               "names the workspace's skills and checklists for it. If its tools are "
+               "missing, ask the user to sign in to the celmis server in the MCP settings."),
+}
+
+
+def _claude_session_lines() -> list[str]:
+    """The first session line for Claude Code: connected, insecure, or not configured."""
     url = _option(URL_OPTION)
     configured = bool(url) and bool(_option(TOKEN_OPTION))
-    lines: list[str] = []
     if configured and insecure_url(url):
-        configured = False
-        lines.append("The Celmis server address is not https, so the Celmis token would travel "
-                     "unencrypted: its tools are not to be used until the address is https "
-                     "(localhost is the only exception). Use Grep/Read as usual, change it with "
-                     "/plugin configure celmis-code@celmis (celmis-code@inline with --plugin-dir), "
-                     "and tell your administrator.")
-    elif configured:
-        lines.append("Celmis is connected (tools mcp__plugin_celmis-code_celmis__*): for "
-                     "definitions, callers and other repositories use repos -> find -> "
-                     "outline -> read_symbol -> refs; keep Grep for uncommitted code here. "
-                     "On a new task, brief (paste the task) names the workspace's skills "
-                     "and checklists for it.")
-    else:
-        lines.append("Celmis plugin installed but its server address or token is not set, so "
-                     "its tools are not available: run /plugin configure celmis-code@celmis "
-                     "(celmis-code@inline with --plugin-dir; the token comes from your Celmis "
-                     "administrator), or use Grep/Read as usual.")
+        return ["The Celmis server address is not https, so the Celmis token would travel "
+                "unencrypted: its tools are not to be used until the address is https "
+                "(localhost is the only exception). Use Grep/Read as usual, change it with "
+                "/plugin configure celmis-code@celmis (celmis-code@inline with --plugin-dir), "
+                "and tell your administrator."]
+    if configured:
+        return ["Celmis is connected (tools mcp__plugin_celmis-code_celmis__*): for "
+                "definitions, callers and other repositories use repos -> find -> "
+                "outline -> read_symbol -> refs; keep Grep for uncommitted code here. "
+                "On a new task, brief (paste the task) names the workspace's skills "
+                "and checklists for it."]
+    return ["Celmis plugin installed but its server address or token is not set, so "
+            "its tools are not available: run /plugin configure celmis-code@celmis "
+            "(celmis-code@inline with --plugin-dir; the token comes from your Celmis "
+            "administrator), or use Grep/Read as usual."]
+
+
+def cmd_session(event: dict) -> str:
+    client = _client(event)
+    cwd = _cwd(event)
+    lines = _claude_session_lines() if client == "claude" else [_OTHER_CLIENTS_SESSION[client]]
     co = _checkout(cwd)
     if co and co["head"]:
         name = next((s for s in sorted(co["slugs"]) if "/" in s),
@@ -277,15 +493,17 @@ def cmd_session(event: dict) -> str:
         dirty = len([ln for ln in status.splitlines() if ln.strip()])
         lines.append(f"local checkout: {name} {co['branch']}@{co['head'][:8]}"
                      + (f", {dirty} tracked file(s) modified" if dirty else ""))
-    return _json_out("SessionStart", "\n".join(lines[:3])) if lines else ""
+    return _json_out("SessionStart", "\n".join(lines[:3]), client) if lines else ""
 
 
 def cmd_pregrep(event: dict) -> str:
-    url = _option(URL_OPTION)
-    if not url or not _option(TOKEN_OPTION):
-        return ""  # not configured: there are no Celmis tools to nudge towards
-    if insecure_url(url):
-        return ""  # never nudge towards a server the token cannot safely reach
+    client = _client(event)
+    if client == "claude":
+        url = _option(URL_OPTION)
+        if not url or not _option(TOKEN_OPTION):
+            return ""  # not configured: there are no Celmis tools to nudge towards
+        if insecure_url(url):
+            return ""  # never nudge towards a server the token cannot safely reach
     tool_input = event.get("tool_input") or {}
     pattern = str(tool_input.get("pattern") or "").strip()
     if not _IDENT_RE.match(pattern):
@@ -306,7 +524,7 @@ def cmd_pregrep(event: dict) -> str:
                      f"'{pattern}' looks like a symbol name. If it may live in another "
                      "repository, or you want its callers, the Celmis tools find / refs "
                      "answer that in one call; Grep is right for this checkout's "
-                     "uncommitted code.")
+                     "uncommitted code.", client)
 
 
 def stale_files(co: dict, sha: str, paths: set[str]) -> list[str] | None:
@@ -329,13 +547,14 @@ def stale_files(co: dict, sha: str, paths: set[str]) -> list[str] | None:
 def cmd_postmcp(event: dict) -> str:
     if not _tool_is_celmis(str(event.get("tool_name") or "")):
         return ""
+    client = _client(event)
     texts: list[str] = []
-    _collect_text(event.get("tool_response"), texts)
+    _collect_text(event.get("tool_response"), texts, decode=client != "claude")
     text = "\n".join(texts)[:MAX_TEXT]
     entries = parse_idx(text)
     if not entries:
         return ""
-    co = _checkout(str(event.get("cwd") or os.getcwd()))
+    co = _checkout(_cwd(event))
     if not co or not co["slugs"]:
         return ""
     mine = next((e for e in entries if e["slug"].lower() in co["slugs"]), None)
@@ -348,31 +567,53 @@ def cmd_postmcp(event: dict) -> str:
     if stale is None:
         return _json_out("PostToolUse",
                          f"index sha {mine['sha'][:8]} is not in your clone; line numbers "
-                         "may differ from your files (git fetch, or read locally).")
+                         "may differ from your files (git fetch, or read locally).", client)
     if not stale:
         return ""
     return _json_out("PostToolUse",
-                     "[stale-locally] " + ", ".join(stale) + " - read locally")
+                     "[stale-locally] " + ", ".join(stale) + " - read locally", client)
 
 
 COMMANDS = {"session": cmd_session, "pregrep": cmd_pregrep, "postmcp": cmd_postmcp}
 
 
-def run(command: str, raw: str) -> str:
-    """The hook's output for ``raw`` stdin. Never raises."""
+def run(command: str, raw: str, client: str = "claude") -> str:
+    """The hook's output for ``raw`` stdin. Never raises.
+
+    Cursor's ``preToolUse`` is a permission hook and blocks on a missing answer, so for it
+    "nothing to say" (and any failure) is spelled ``{"permission": "allow"}``.
+    """
+    out = ""
     try:
-        fn = COMMANDS.get(command)
-        if fn is None:
-            return ""
-        try:
-            event = json.loads(raw) if raw.strip() else {}
-        except ValueError:
-            event = {}
-        if not isinstance(event, dict):
-            event = {}
-        return fn(event) or ""
+        fn = COMMANDS.get(command) if client in CLIENTS else None
+        if fn is not None:
+            try:
+                event = json.loads(raw) if raw.strip() else {}
+            except ValueError:
+                event = {}
+            if not isinstance(event, dict):
+                event = {}
+            out = fn(normalise(client, event)) or ""
     except Exception:  # noqa: BLE001 - fail open, always
-        return ""
+        out = ""
+    if not out and client == "cursor" and command == "pregrep":
+        out = json.dumps({"permission": "allow"})
+    return out
+
+
+def _parse_args(argv: list[str]) -> tuple[str, str]:
+    """``(subcommand, client)`` from ``[--client X] <subcommand>`` in any order.
+    An unknown client is kept as it is: ``run`` answers nothing for it."""
+    client, rest, i = "claude", [], 0
+    while i < len(argv):
+        if argv[i] == "--client" and i + 1 < len(argv):
+            client, i = argv[i + 1], i + 2
+        elif argv[i].startswith("--client="):
+            client, i = argv[i].split("=", 1)[1], i + 1
+        else:
+            rest.append(argv[i])
+            i += 1
+    return (rest[0] if rest else ""), client
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -381,7 +622,8 @@ def main(argv: list[str] | None = None) -> int:
         raw = sys.stdin.read(MAX_TEXT * 2) if not sys.stdin.isatty() else ""
     except Exception:  # noqa: BLE001
         raw = ""
-    out = run(argv[0] if argv else "", raw)
+    command, client = _parse_args(argv)
+    out = run(command, raw, client)
     if out:
         with contextlib.suppress(Exception):
             sys.stdout.write(out + "\n")
