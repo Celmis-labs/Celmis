@@ -615,6 +615,10 @@ def build_app() -> FastAPI:
     app.include_router(sharing_router.router)
     from src.api.routers import automation as automation_router
     app.include_router(automation_router.router)
+    # Public, unauthenticated download of the code plugin for Codex, Cursor and
+    # Agent Plugins clients, built for this server's own address. Public content only.
+    from src.client_plugins import router as client_plugins_router
+    app.include_router(client_plugins_router.router)
 
     # The one place the AGPL application touches src/ee (LICENSE_EE). A build
     # without that package — or one whose licence is absent, invalid or
