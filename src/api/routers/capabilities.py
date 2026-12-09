@@ -274,6 +274,9 @@ FEATURES: tuple[Feature, ...] = (
     # `/api/onec` takes the uploads of the dev tool `inspect_external`.
     Feature("mcp", ("/api/mcp", "/mcp", "/api/onec"), ("/settings/mcp",)),
     Feature("oauth_provider", ("/oauth", "/.well-known"), ("/admin/oauth-clients",)),
+    # The public download of the code plugin for Codex, Cursor and Agent Plugins
+    # clients (src/client_plugins). No page of its own.
+    Feature("client_plugins", ("/client-plugins",)),
     # The receiver and the setup endpoint that tells you where to point the
     # provider are one feature: a mounted receiver nobody can find the URL of
     # is the "looked broken rather than unconfigured" state routers/webhooks.py
