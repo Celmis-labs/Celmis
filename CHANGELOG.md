@@ -51,10 +51,24 @@ derives it from there.
   `idx:` line must be read from disk. The `celmis-search` skill says how to check it by hand
   (`git rev-parse HEAD`, `git status`): the plugin does it in a hook, other clients have none.
 
+- Plugin packages for Codex, Cursor and other Agent Plugins clients.
+  `packaging/build_plugins.py --client codex|cursor|agent-plugins --url <server>` builds a
+  package for one server, and the server serves the same package at
+  `/client-plugins/<client>.zip`: public content, no sign-in, no token in the package. The
+  Codex and Cursor packages carry the skills, the server entry and the hooks; the Cursor one
+  also carries the `celmis-explore` subagent. Install steps and what does not port:
+  `docs/CLIENT_PLUGINS.md`.
+- The plugin's hook script takes `--client claude|codex|cursor`. Claude Code's output is as
+  before.
+
 ### Changed
 
 - The descriptions of `find`, `read_symbol`, `search_code`, `search_symbols` and `skills` say
   where the body comes from, and the `skills` description names the built-in pack.
+
+- The source of the plugin's hook script and subagent is `src/client_plugins/assets/`, and of
+  its skills `src/mcp_server/builtin_skills/`. `packaging/build_plugins.py --sync` copies them
+  into `packaging/claude-plugin/celmis-code`, and a test fails when the copies differ.
 
 ### Fixed
 

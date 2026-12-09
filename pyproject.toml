@@ -204,6 +204,8 @@ include = ["src*"]
 # The two skills the server serves to every client (the built-in pack `celmis` of the
 # `skills` tool and the MCP prompts): text files next to the code that reads them.
 "src.mcp_server.builtin_skills" = ["*/SKILL.md"]
+# The hook script and subagent the plugin packages are built from (`/client-plugins/`).
+"src.client_plugins" = ["assets/*"]
 
 [tool.ruff]
 line-length = 100
