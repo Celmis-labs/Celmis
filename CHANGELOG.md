@@ -20,6 +20,41 @@ derives it from there.
 
 ## [Unreleased]
 
+## [3.3.0] — 2026-12-09
+
+### Changed
+
+- One MCP endpoint: `/mcp/` has all the tools. The code-reading tools of the developer
+  endpoint are now on `/mcp/` with the same names, arguments and answers: `repos`, `find`,
+  `outline`, `read_symbol`, `refs`, `grep`, `map`, `ask`, `inspect_external` and `docs`, together
+  with `howto`, `skills` and `brief`. Before, `/mcp/` gave no source text, and an agent
+  connected to it could not read the body of a function.
+  - A token with `read:graph` also has `read:code`, so a browser sign-in to `/mcp/` gets the
+    code-reading tools. A developer token (`read:code` only) works on `/mcp/` and sees the same
+    13 tools as on `/mcp/dev/`.
+  - The instructions of `/mcp/` give the order of work: `repos`, `find`, `outline`,
+    `read_symbol`, `refs`; `grep` for literals; `brief` and `skills` for the workspace's packs.
+  - `/mcp/dev/` is deprecated. It works as before, and a later release removes it. A token
+    from a browser sign-in to `/mcp/dev/` does not work on `/mcp/`: connect to `/mcp/` again.
+  - The Claude Code plugin, Settings, MCP, the token page and the CLI give the `/mcp/` address.
+- Every token of a person reads the repositories shared with their workspace, also a token
+  that can write. Before, a token with a write scope read no shared repository. The browser
+  sign-in ticks `write:docs` by default, so a person who connected with the defaults lost all
+  shared repositories.
+  - Write scopes do not apply to a shared repository. Every tool that changes something takes
+    the repository from the workspace's own list and refuses a shared one with the message
+    that shared repositories are read-only.
+  - A superadmin can put shared repositories on a personal token of either profile, also on a
+    token that can write.
+
+### Fixed
+
+- `search_code` with the `repo_slug` of a shared repository answered "Not registered in this
+  workspace". Now `kind=search` answers through `find` and `kind=usages` through `refs`.
+  `kind=owner` and `kind=architecture` name the tools that read a shared repository.
+- `ask_code` on a shared repository whose owner did not allow questions says so, and names
+  the tools that read it.
+
 ## [3.2.5] — 2026-12-07
 
 ### Removed
