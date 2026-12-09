@@ -3,6 +3,9 @@
 Search and read code across all the repositories your Celmis token covers, from
 Claude Code, with a small tool list and a hard token budget on every answer.
 
+For Codex, Cursor and other clients that read the Agent Plugins standard, see
+[`docs/CLIENT_PLUGINS.md`](../../../docs/CLIENT_PLUGINS.md).
+
 The plugin ships:
 
 | Part | What it does |
