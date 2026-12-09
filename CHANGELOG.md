@@ -36,6 +36,10 @@ derives it from there.
     `read_symbol`, `refs`; `grep` for literals; `brief` and `skills` for the workspace's packs.
   - `/mcp/dev/` is deprecated. It works as before, and a later release removes it. A token
     from a browser sign-in to `/mcp/dev/` does not work on `/mcp/`: connect to `/mcp/` again.
+  - `/mcp/dev/` tells its clients that it is deprecated: in the first line of its
+    instructions and at the end of every answer. Two new optional settings make the notice
+    concrete: `MCP_DEV_SUNSET` (the day the alias stops working) and `MCP_DEV_GUIDE_URL`
+    (a page that says how to connect to `/mcp/`).
   - The Claude Code plugin, Settings, MCP, the token page and the CLI give the `/mcp/` address.
 - Every token of a person reads the repositories shared with their workspace, also a token
   that can write. Before, a token with a write scope read no shared repository. The browser

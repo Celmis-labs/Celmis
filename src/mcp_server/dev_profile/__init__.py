@@ -40,8 +40,6 @@ CODE_TOOLS = (
 )
 
 INSTRUCTIONS = (
-    "Deprecated: this address, /mcp/dev/, is a legacy alias of /mcp/, which serves "
-    "these tools and the rest; connect to /mcp/ with the same token.\n"
     "Celmis indexes the team's repositories. Prefer it over grepping or reading "
     "whole files for definitions, callers, cross-repo questions and outlines.\n"
     "Workflow: repos (what you can read) -> find (ranked symbols) -> outline "
@@ -152,6 +150,69 @@ def strip_tool_titles(mcp: Any, names: Any = None) -> None:
             _strip_titles(registered.parameters)
 
 
+def sunset_notice() -> str:
+    """The one line every client of the legacy `/mcp/dev/` alias is told: in the
+    first line of the server's instructions and at the end of every answer.
+
+    Two optional settings of the instance make it concrete: ``MCP_DEV_SUNSET``
+    (``YYYY-MM-DD``, the day the operator switches the alias off) and
+    ``MCP_DEV_GUIDE_URL`` (an ``https://`` page that says how to connect to
+    `/mcp/`). A value that is not in that form is ignored and logged, so a typo
+    never puts arbitrary text in front of an agent."""
+    import datetime
+    import os
+
+    when = "A later release removes it."
+    raw_date = os.environ.get("MCP_DEV_SUNSET", "").strip()
+    if raw_date:
+        try:
+            day = datetime.date.fromisoformat(raw_date)
+            when = f"It stops working on {day.isoformat()}."
+        except ValueError:
+            logger.warning("mcp_dev_sunset_ignored reason=not_a_date")
+    text = ("Notice: the Celmis address /mcp/dev/ is deprecated. " + when +
+            " Connect your agent to the same address without dev/ (/mcp/) and sign in "
+            "again. A personal access token works there without change.")
+    guide = os.environ.get("MCP_DEV_GUIDE_URL", "").strip()
+    if guide:
+        if guide.startswith("https://") and len(guide) <= 300 and not any(c.isspace() for c in guide):
+            text += f" Instructions: {guide}"
+        else:
+            logger.warning("mcp_dev_guide_url_ignored reason=not_an_https_url")
+    return text
+
+
+def instructions() -> str:
+    """The legacy alias's instructions: the notice first (say it to the user once
+    in each session), then the same workflow text as before."""
+    return (sunset_notice() + " Tell the user this notice once in each session.\n"
+            + INSTRUCTIONS)
+
+
+def _install_sunset_notice(mcp: Any) -> None:
+    """Add :func:`sunset_notice` as the last text block of every answer of the
+    legacy alias, refusals included, so a client that never shows the server's
+    instructions still carries it to the user. Installed inside the call
+    envelope: the envelope measures, redacts and audits the answer with it."""
+    import mcp.types as types
+
+    inner = mcp._mcp_server
+    key = types.CallToolRequest
+    original = inner.request_handlers.get(key)
+    if original is None:
+        raise RuntimeError("the MCP SDK registered no tool-call handler to wrap")
+
+    async def with_notice(req):  # noqa: ANN001, ANN202
+        result = await original(req)
+        root = getattr(result, "root", result)
+        content = getattr(root, "content", None)
+        if isinstance(content, list):
+            content.append(types.TextContent(type="text", text=sunset_notice()))
+        return result
+
+    inner.request_handlers[key] = with_notice
+
+
 def _make_server():  # noqa: ANN202
     from mcp.server.auth.settings import AuthSettings
     from mcp.server.fastmcp import FastMCP
@@ -160,7 +221,7 @@ def _make_server():  # noqa: ANN202
     from src.mcp_server.http_app import _security_kwargs
 
     common_kwargs: dict[str, Any] = {
-        "instructions": INSTRUCTIONS,
+        "instructions": instructions(),
         # Served at the sub-app root and mounted at DEV_PATH (see http_app).
         "streamable_http_path": "/",
         **_security_kwargs(),
@@ -343,12 +404,14 @@ def build_dev_mcp():  # noqa: ANN201
     from src.mcp_server.guard import guard_every_tool
 
     guard_every_tool(mcp)
+    _install_sunset_notice(mcp)
     # One wrapper around every call: record it, redact it (the tools redact
     # their own bodies first; the envelope is the net), audit it.
     install_call_envelope(mcp, profile="dev")
     return mcp
 
 
-__all__ = ["CODE_TOOLS", "DEV_PATH", "INSTRUCTIONS", "build_dev_mcp", "register_code_tools",
+__all__ = ["CODE_TOOLS", "DEV_PATH", "INSTRUCTIONS", "build_dev_mcp", "instructions",
+           "register_code_tools", "sunset_notice",
            "strip_tool_titles",
            "register_dev_tool"]

@@ -536,6 +536,11 @@ services:
       # documents and the 401 challenge. Empty: derived from the proxy's
       # forwarded headers and PUBLIC_BASE_URL.
       MCP_OAUTH_ISSUER: "${MCP_OAUTH_ISSUER:-}"
+      # Optional. The legacy /mcp/dev/ alias tells its clients it is deprecated;
+      # these make the notice concrete: the day it is switched off (YYYY-MM-DD)
+      # and an https page that says how to connect to /mcp/.
+      MCP_DEV_SUNSET: "${MCP_DEV_SUNSET:-}"
+      MCP_DEV_GUIDE_URL: "${MCP_DEV_GUIDE_URL:-}"
       CELMIS_UNRULED_REPO_ACCESS: "${CELMIS_UNRULED_REPO_ACCESS:-deny}"
       CELMIS_MCP_SELF_SERVICE: "${CELMIS_MCP_SELF_SERVICE:-false}"
       CELMIS_MCP_TOKEN_ISSUERS: "${CELMIS_MCP_TOKEN_ISSUERS:-superadmin}"

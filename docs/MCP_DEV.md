@@ -9,6 +9,12 @@ sees exactly those tools. `/mcp/dev/` is the same set as a stand-alone server. I
 mounted as a legacy alias for clients and tokens set up for it; nothing hands it out
 any more.
 
+The legacy alias tells its clients that it is deprecated: in the first line of its
+instructions and in a last text block of every answer. Two optional settings make the
+notice concrete: `MCP_DEV_SUNSET` (`YYYY-MM-DD`, the day you switch the alias off) and
+`MCP_DEV_GUIDE_URL` (an `https://` page that says how to connect to `/mcp/`). A value in
+another form is ignored and logged.
+
 ```
 claude mcp add --transport http celmis https://celmis.example.com/backend/mcp/ \
   --header "Authorization: Bearer $CELMIS_TOKEN"
