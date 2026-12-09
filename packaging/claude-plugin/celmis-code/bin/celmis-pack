@@ -782,7 +782,7 @@ MAX_PAGES = 50
 
 class McpClient:
     def __init__(self, base: str, token: str):
-        self.url = base + "/mcp/dev/"
+        self.url = base + "/mcp/"
         self.token = token
         self.session = ""
         self.version = "2025-03-26"

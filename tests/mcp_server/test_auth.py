@@ -162,7 +162,8 @@ class TestJwtTokenVerifier:
         assert result is not None
         assert result.token == token
         assert result.client_id == "my-client"
-        assert result.scopes == ["read:graph", "read:groups"]
+        # `read:graph` includes `read:code` (scopes.IMPLIED_SCOPES)
+        assert result.scopes == ["read:graph", "read:groups", "read:code"]
         assert result.resource == config.audience
 
     @pytest.mark.asyncio

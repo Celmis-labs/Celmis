@@ -44,7 +44,7 @@ def agent_of(headers: dict) -> str | None:
 
 def celmis(method, path, _headers, body):
     """A server that answers every route the tool uses, MCP included."""
-    if path.startswith("/mcp/dev/"):
+    if path.startswith("/mcp/"):
         if method == "DELETE":
             return 204, {}, b""
         message = json.loads(body)
@@ -73,7 +73,7 @@ def test_the_name_the_tool_sends_carries_the_version_the_package_has():
     ("push", {("GET", "/api/codebase/publish"), ("POST", "/api/codebase/publish")}),
     ("status", {("GET", "/api/codebase/publish")}),
     ("pull", {("GET", "/api/codebase/publish"), ("GET", "/api/codebase/publish/archive")}),
-    ("verify", {("GET", "/api/codebase/publish"), ("POST", "/mcp/dev/"), ("DELETE", "/mcp/dev/")}),
+    ("verify", {("GET", "/api/codebase/publish"), ("POST", "/mcp/"), ("DELETE", "/mcp/")}),
 ])
 def test_every_request_a_command_makes_carries_the_celmis_pack_user_agent(tmp_path, command, routes):
     folder = pack_folder(tmp_path)
@@ -86,7 +86,7 @@ def test_every_request_a_command_makes_carries_the_celmis_pack_user_agent(tmp_pa
 
 
 @pytest.mark.parametrize("command,route", [("status", "/api/codebase"), ("push", "/api/codebase"),
-                                           ("pull", "/api/codebase"), ("verify", "/mcp/dev/")])
+                                           ("pull", "/api/codebase"), ("verify", "/mcp/")])
 @pytest.mark.parametrize("body,ctype", [(b"error code: 1010", "text/plain"),
                                         (b"<html><title>Attention Required! | Cloudflare</title></html>", "text/html"),
                                         (b"", "text/plain")])
@@ -109,7 +109,7 @@ def test_a_403_from_something_in_front_of_the_server_is_not_called_a_refused_tok
 
 def test_a_403_that_celmis_itself_sent_keeps_its_own_wording(tmp_path):
     def answer(method, path, headers, body):
-        if path.startswith("/mcp/dev/"):
+        if path.startswith("/mcp/"):
             return 403, JSON, json.dumps({"error": "access_denied", "error_description": "left the workspace"}).encode()
         return celmis(method, path, headers, body)
 

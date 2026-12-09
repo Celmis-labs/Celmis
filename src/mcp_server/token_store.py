@@ -76,12 +76,13 @@ class TokenView:
     def shares_apply(self) -> bool:
         """The row may carry shares, and they count: a ``pat`` or an
         ``oauth_grant`` (the superadmin's permission to connect through the
-        browser) of the ``dev`` profile that cannot write. For any other row the
-        column is ignored, even when somebody put ids in it directly in the
-        database. Before 3.1.43 an ``oauth_grant`` stored the shares ticked for it
-        and never used them."""
-        return (self.kind in ("pat", "oauth_grant") and self.profile == "dev"
-                and not self.allow_write and self.authoritative)
+        browser), whatever its profile and whether or not it can write. A share is
+        consent to READ; the write scopes of the token do not extend to a shared
+        repository (every write verb resolves the repository from the workspace's
+        own registry). For any other row the column is ignored, even when somebody
+        put ids in it directly in the database. Before 3.1.43 an ``oauth_grant``
+        stored the shares ticked for it and never used them."""
+        return self.kind in ("pat", "oauth_grant") and self.authoritative
 
     @property
     def authoritative(self) -> bool:
@@ -186,15 +187,18 @@ def normalise_patterns(patterns: Iterable[str], *, allow_empty: bool = False) ->
     return out
 
 
-def normalise_shares(shares: Iterable[str] | None, *, kind: str, profile: str,
-                     allow_write: bool) -> list[str]:
+def normalise_shares(shares: Iterable[str] | None, *, kind: str, profile: str = "dev",
+                     allow_write: bool = False) -> list[str]:
     """The share ids of a token, validated, once each.
 
-    Only a ``pat`` of the ``dev`` profile that cannot write may carry shares; for
-    any other token a non-empty list is refused, not dropped, so a caller that
-    thinks it granted a share finds out it did not. This checks the SHAPE of the
-    ids. Whether a share exists, is for the token's workspace and has room is the
-    issuing code's business (and is judged again on every call)."""
+    Only a ``pat`` may carry shares, of either profile and whether or not it can
+    write (a share is read-only for every token: the write scopes never reach a
+    shared repository); for any other kind a non-empty list is refused, not
+    dropped, so a caller that thinks it granted a share finds out it did not.
+    ``profile`` and ``allow_write`` are accepted for the callers that pass the
+    whole row and play no part. This checks the SHAPE of the ids. Whether a share
+    exists, is for the token's workspace and has room is the issuing code's
+    business (and is judged again on every call)."""
     from src.access.shares import MAX_SHARES_PER_TOKEN, clean_ids, is_share_id
 
     raw = [] if shares is None else list(shares)
@@ -203,9 +207,8 @@ def normalise_shares(shares: Iterable[str] | None, *, kind: str, profile: str,
     if not all(is_share_id(s) for s in raw):
         raise TokenError("not a share id")
     out = clean_ids(raw)
-    if kind != "pat" or profile != "dev" or allow_write:
-        raise TokenError(
-            "only a read-only developer token (kind 'pat', profile 'dev') can carry shared repositories")
+    if kind != "pat":
+        raise TokenError("only a personal access token (kind 'pat') can carry shared repositories")
     if len(out) > MAX_SHARES_PER_TOKEN:
         raise TokenError(f"at most {MAX_SHARES_PER_TOKEN} shared repositories per token")
     return out
@@ -590,8 +593,7 @@ def update_row(session, token_id: str, *, patterns: Iterable[str] | None = None,
         return None
     new_shares = None if shares is None else normalise_shares(
         shares, kind=row.kind, profile=row.profile or "dev", allow_write=bool(row.allow_write))
-    can_share = (row.kind == "pat" and (row.profile or "dev") == "dev"
-                 and not row.allow_write)
+    can_share = row.kind == "pat"
     final_shares = (new_shares if new_shares is not None
                     else [str(x) for x in (row.shared_repos or [])] if can_share else [])
     if patterns is not None:

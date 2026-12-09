@@ -146,8 +146,9 @@ def test_the_url_carries_the_trailing_slash():
     assert re.search(r'f"\{base\}/mcp/"', ROUTER), (
         "the advertised URL lost its trailing slash"
     )
-    assert re.search(r'f"\{base\}/mcp/dev/"', ROUTER), (
-        "the advertised dev URL lost its trailing slash"
+    # one address for every token: the legacy `/mcp/dev/` alias is no longer handed out
+    assert not re.search(r'f"\{base\}/mcp/dev/"', ROUTER), (
+        "the router advertises the legacy dev address again"
     )
 
 
@@ -279,7 +280,8 @@ def test_the_endpoint_mints_a_self_token_with_the_granted_write_flag(monkeypatch
 
         plain = issue_mcp_token(None, user, "ws-1")
         assert seen[-1]["allow_write"] is False
-        assert plain.url.endswith("/mcp/dev/")
+        # a read-only token connects to the same address: `/mcp/` serves the code tools too
+        assert plain.url.endswith("/mcp/") and "/mcp/dev" not in plain.url
 
         monkeypatch.setattr(deps, "workspace_role", lambda uid, ws: "member")
         with pytest.raises(HTTPException) as exc:

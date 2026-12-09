@@ -13,7 +13,8 @@ the developer notes meets the same people, so the same facts have to be there, a
 document may recommend a shell command that holds or reads the token.
 
 A review of the page added what the first version missed: a token made with "Allow changes"
-ticked answers 403 with the plugin, a person revokes an exposed token themselves, only the
+ticked is more than the plugin needs (it answered 403 while the plugin used the developer
+endpoint; it connects now that the plugin uses `/mcp/`), a person revokes an exposed token themselves, only the
 installing from a terminal was seen not to ask (the menu may not either), and the table of
 symptoms is one table in the README, not three copies.
 """
@@ -94,13 +95,23 @@ def test_the_token_comes_from_the_superadmin_with_the_share_ticked() -> None:
         assert "Shared with us" in text and "30 seconds" in text, name
 
 
-def test_a_token_that_can_change_things_is_said_not_to_work_with_the_plugin() -> None:
-    # `mcp.writeScopes` on the settings page: a write-scope token gets the full profile and
-    # no `read:code`, so the plugin's endpoint answers 403 for the first person who ticks it
+def test_a_token_that_can_change_things_is_said_to_connect_but_to_carry_more_than_needed() -> None:
+    # The plugin connects to `/mcp/`, the one endpoint, where every token kind that holds
+    # `read:code` (or `read:graph`, which includes it) sees the code tools. A token made with
+    # "Allow changes" ticked therefore works; the guide still says to leave it off, because
+    # the plugin only reads. The old claim, "does not work with the plugin (403)", is gone.
     for name, text in (("README", _install_section()), ("MCP_DEV", _plugin_section())):
         assert "Allow changes" in text, name
-        assert re.search(r"does not work with the plugin", text), name
-    assert "Allow changes" in _troubleshooting()
+        assert "does not work with the plugin" not in text, name
+        assert re.search(r"does connect", text), name
+        assert re.search(r"more power than it needs", text), name
+    assert "does not work with the plugin" not in _troubleshooting()
+    # and the one endpoint is the address both documents give
+    for path in (README, DEV):
+        assert "/mcp/dev/" not in " ".join(
+            line for line in path.read_text(encoding="utf-8").splitlines()
+            if "url" in line.lower() and "mcp/dev" in line and "legacy" not in line.lower()
+        ), path.name
 
 
 def test_a_person_revokes_an_exposed_token_themselves() -> None:

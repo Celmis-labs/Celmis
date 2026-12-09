@@ -84,6 +84,63 @@ def _token_slugs(actor: Actor) -> set[str] | None:
     return {c.repo_slug for c in workspace_configs(actor)}
 
 
+#: What a caller is told about a repository another workspace shares with theirs
+#: when they ask for anything but a read. Said only to somebody who reads it
+#: (they see it in `list_accessible_repos` and `repos`); everybody else gets the
+#: answer for a repository that is not there.
+SHARED_READ_ONLY = (
+    "{names}: shared with your workspace by another workspace. Shared repositories "
+    "are read-only: read them with find, read_symbol, refs and grep. Reviews, "
+    "documentation, indexing, settings and changes apply only to repositories "
+    "registered in your own workspace.")
+
+
+def _read_shares(actor: Actor, slugs: Any = None) -> dict[str, Any]:
+    """``{slug: grant}`` of the repositories of OTHER workspaces this actor reads
+    through a live share right now (consent, expiry, blocked people, the
+    owner's registration: :func:`src.access.shares.live_grants`), optionally
+    limited to ``slugs``.
+
+    Empty for an actor whose token carries no share (a person in the web app, a
+    connector) and for anything that cannot be read: an unreadable share grants
+    nothing. This is how a verb that resolves repositories from the workspace's
+    own registry tells "not registered" from "shared, so read-only"; it never
+    widens what the verb may touch."""
+    if not getattr(actor, "token_shares", ()):
+        return {}
+    try:
+        from sqlalchemy.orm import Session
+
+        from src.access import shares
+        from src.access.resolver import _sync_engine
+
+        with Session(_sync_engine()) as session:
+            return shares.live_grants(
+                session, share_ids=actor.token_shares,
+                workspace_id=actor.workspace_id, user_id=actor.user_id,
+                slugs=None if slugs is None else list(slugs))
+    except Exception as exc:  # noqa: BLE001 — refuse rather than grant
+        logger.warning("read_shares_unreadable ws=%s err=%s", actor.workspace_id,
+                       type(exc).__name__)
+        return {}
+
+
+def _not_registered(actor: Actor, names: Any) -> ActionError:
+    """The refusal for repositories that are not registered in the actor's
+    workspace. A name that is a repository shared with it says so, and that
+    shared repositories are read-only."""
+    wanted = sorted({str(n).strip() for n in names if str(n).strip()})
+    shared = _read_shares(actor, wanted) if wanted else {}
+    plain = [n for n in wanted if n not in shared]
+    parts: list[str] = []
+    if plain:
+        parts.append("Not registered in this workspace: " + ", ".join(plain))
+    if shared:
+        parts.append(SHARED_READ_ONLY.format(
+            names=", ".join(n for n in wanted if n in shared)))
+    return ActionError(" ".join(parts))
+
+
 def register_repo(
     actor: Actor,
     url: str,
@@ -128,6 +185,8 @@ def register_repo(
     # this check an automation could quietly move another tenant's repository.
     bound = store.existing_workspace_binding(parsed.provider.value, full_name)
     if bound is not None and bound != actor.workspace_id:
+        if _read_shares(actor, [parsed.slug]):
+            raise _not_registered(actor, [parsed.slug])
         raise ActionError("That repository is registered in another workspace.")
 
     from src.repos.indexing import (
@@ -245,9 +304,7 @@ async def start_dep_audit(
             # Named and refused, not silently dropped — an audit that covers
             # three of four repositories and says nothing is the failure mode
             # this whole surface exists to avoid.
-            raise ActionError(
-                f"Not registered in this workspace: {', '.join(sorted(unknown))}",
-            )
+            raise _not_registered(actor, unknown)
 
     live = (await session.scalars(
         select(DepAuditRun).where(
@@ -461,8 +518,7 @@ async def generate_docs(
     if repo_slugs:
         unknown = [s for s in repo_slugs if s not in registered]
         if unknown:
-            raise ActionError(
-                f"Not registered in this workspace: {', '.join(sorted(unknown))}")
+            raise _not_registered(actor, unknown)
         chosen = list(dict.fromkeys(repo_slugs))
     else:
         chosen = sorted(registered)
@@ -573,9 +629,7 @@ def set_auto_review(
     if repo_slugs:
         unknown = [s for s in repo_slugs if s not in registered]
         if unknown:
-            raise ActionError(
-                "Not registered in this workspace: " + ", ".join(sorted(unknown))
-            )
+            raise _not_registered(actor, unknown)
         chosen = list(dict.fromkeys(repo_slugs))
     else:
         chosen = sorted(registered)
@@ -820,6 +874,10 @@ def resolve_repo(actor: Actor, repo: str | None) -> str:
 
     Either spelling a person uses — the slug or owner/name — is accepted, the
     same two `_require_repo_in_workspace` accepts on the policy routes.
+
+    A repository another workspace shares with the actor's is NOT registered
+    here: the share is consent to read it, and the write scopes of a token do
+    not extend to it. It is refused with a sentence that says so.
     """
 
     wanted = (repo or "").strip()
@@ -828,7 +886,10 @@ def resolve_repo(actor: Actor, repo: str | None) -> str:
     for cfg in workspace_configs(actor):
         if wanted in (cfg.repo_slug, cfg.full_name):
             return cfg.repo_slug
-    raise ActionError(f"Not registered in this workspace: {wanted}")
+    # Only the workspace's own registry is searched, so a verb that changes
+    # anything can never reach a repository another workspace shares: it is
+    # refused here, and told why.
+    raise _not_registered(actor, [wanted])
 
 
 def normalise_review_rules(rules: Any) -> list[dict[str, Any]]:

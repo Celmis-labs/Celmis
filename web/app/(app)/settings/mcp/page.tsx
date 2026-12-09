@@ -131,9 +131,9 @@ export default function McpPage() {
 
   // Shown before a token exists too, so the shape is readable without having
   // to generate anything first — the config is the part to understand.
-  // The developer endpoint is the one a person connects an editor to: read-only
-  // tools over the repositories their token names.
-  const ownUrl = useSyncExternalStore(noopSubscribe, () => publicMcpUrl("/mcp/dev/"), () => "/mcp/dev/");
+  // One address for every token: /mcp/ serves the code-reading tools a developer
+  // token opens as well as the rest (/mcp/dev/ stays as a legacy alias).
+  const ownUrl = useSyncExternalStore(noopSubscribe, () => publicMcpUrl("/mcp/"), () => "/mcp/");
   const url = issued?.url && issued.url !== "/mcp/" && issued.url !== "/mcp/dev/"
     ? issued.url
     : ownUrl;

@@ -3,16 +3,18 @@
 A *share* (``repo_shares``) is one workspace's consent that ONE other workspace may
 read one of its repositories, for research, for a while. It is not a grant of
 anything beyond reading. Every member of the receiving workspace reads the
-repository with their own read-only MCP connection (a ``pat`` or ``oauth_grant``
-that cannot write, or a read-only ``self`` token from a sign-in through the
-browser): membership is what opens it, nobody has to put the share on a token.
+repository with their own MCP connection (a ``pat``, an ``oauth_grant`` or a
+``self`` token from a sign-in through the browser): membership is what opens it,
+nobody has to put the share on a token. A token that can write reads it too; the
+permission to write never extends to it (every write verb resolves its repository
+from the receiving workspace's own registry, where a shared one is not).
 The owner can still switch a person off, hide paths, and end the share. Every
 condition below still holds ON THE CALL, read from the database each time (the
 30 s token cache holds the token's list of ids and nothing else):
 
-  C1  the token cannot write, is alive, and its holder is still a member of the
-      receiving workspace (decided by the identity resolver, which hands this
-      module the ids only for such a token);
+  C1  the token is alive, and its holder is still a member of the receiving
+      workspace (decided by the identity resolver, which hands this module the
+      ids only for such a token);
   C2  the share's id is on the token, or :func:`opened_to` finds it;
   C3  the share is for the token's workspace, and neither side is the built-in
       ``default`` workspace (:func:`_is_a_side`);
@@ -488,8 +490,9 @@ def ask_targets(
 def holders(session, share_id: str, *, now: datetime | None = None) -> dict[str, list[str]]:  # noqa: ANN001
     """``{user id: [token ids]}`` of the people whose live token carries the share.
 
-    Only a token the share can work on counts: a ``pat`` or ``oauth_grant`` of the
-    ``dev`` profile that cannot write, not revoked, not expired, in the receiving workspace. And
+    Only a token the share can work on counts: a ``pat`` or ``oauth_grant``, not
+    revoked, not expired, in the receiving workspace, of either profile and
+    whether or not it can write (the share is read-only for all of them). And
     only a person the owner has not switched off: a blocked person's token reads
     nothing (C6), so it must not keep a place in ``max_people`` either; otherwise
     blocking somebody would leave the owner unable to lower the ceiling below the
@@ -513,14 +516,13 @@ def holders(session, share_id: str, *, now: datetime | None = None) -> dict[str,
         select(McpToken).where(
             McpToken.workspace_id == share.grantee_workspace_id,
             McpToken.kind.in_(("pat", "oauth_grant")),
-            McpToken.profile == "dev",
             McpToken.revoked_at.is_(None),
             McpToken.expires_at > moment,
         )
     ).scalars().all()
     out: dict[str, list[str]] = {}
     for token in rows:
-        if token.allow_write or token.user_id in blocked:
+        if token.user_id in blocked:
             continue
         if share_id not in clean_ids(token.shared_repos):
             continue
@@ -606,8 +608,8 @@ def member_shares(session, user_id: str, workspace_id: str) -> list[str]:  # noq
 
 def held_shares(session, user_id: str, workspace_id: str) -> list[str]:  # noqa: ANN001
     """Ids of the shares on ``user_id``'s own live tokens in ``workspace_id`` that a
-    share works on (C1: a superadmin-issued ``pat`` or ``oauth_grant`` of the ``dev``
-    profile that cannot write)."""
+    share works on (C1: a superadmin-issued ``pat`` or ``oauth_grant``, of either
+    profile, able to write or not)."""
     from sqlalchemy import select
 
     from src.db.models import McpToken
@@ -617,24 +619,21 @@ def held_shares(session, user_id: str, workspace_id: str) -> list[str]:  # noqa:
             McpToken.workspace_id == workspace_id,
             McpToken.user_id == user_id,
             McpToken.kind.in_(("pat", "oauth_grant")),
-            McpToken.profile == "dev",
             McpToken.revoked_at.is_(None),
             McpToken.expires_at > _now(),
         )
     ).scalars().all()
     out: list[str] = []
     for token in rows:
-        if token.allow_write:
-            continue
         out.extend(i for i in clean_ids(token.shared_repos) if i not in out)
     return out
 
 
 def opened_to(session, user_id: str, workspace_id: str) -> list[str]:  # noqa: ANN001
     """The shares a person reads with their OWN rights in a workspace: the ones on
-    their live developer token there and the ones membership opens (every live
-    share to the workspace that does not switch them off). Every read-only token
-    of theirs carries this list. Ids only; every one is still judged by
+    a live token of theirs there and the ones membership opens (every live share to
+    the workspace that does not switch them off). Every token of theirs carries
+    this list, whether or not it can write. Ids only; every one is still judged by
     :func:`live_grants` on the call (C3-C7)."""
     out = held_shares(session, user_id, workspace_id)
     out.extend(i for i in member_shares(session, user_id, workspace_id) if i not in out)

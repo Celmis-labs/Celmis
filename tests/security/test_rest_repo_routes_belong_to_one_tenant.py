@@ -662,13 +662,15 @@ async def test_the_registry_of_the_receiver_is_what_it_was_with_a_share_in_force
     assert store.get_in_workspace(WS_B, B_REPO) is not None
 
 
-async def test_the_automation_verbs_of_a_token_holder_know_nothing_of_the_shared_repository(
+async def test_the_automation_verbs_of_a_token_holder_never_resolve_the_shared_repository(
         sw, monkeypatch):
     """Automation, review and the packs resolve repositories from the workspace's own
-    registry. A token that carries a share (`token_shares`) changes none of that: the
-    repository list, the lookup by slug and the registration check answer as they do
-    for a slug nobody registered. Only `ask` reads the share, and it is pinned apart
-    (tests/security/test_ask_on_a_shared_repo.py)."""
+    registry. A token that carries a share (`token_shares`) adds nothing to it: the
+    repository list and the lookup by slug do not hold the repository, and the
+    resolver refuses it. A holder is told why in plain words (the repository is in
+    their `repos`, so nothing is disclosed); anybody else gets the answer for a slug
+    nobody registered. Only `ask` and the code-reading tools read the share (pinned
+    apart: tests/security/test_ask_on_a_shared_repo.py)."""
     from src.automation.actions import (
         ActionError,
         Actor,
@@ -689,9 +691,15 @@ async def test_the_automation_verbs_of_a_token_holder_know_nothing_of_the_shared
         assert B_REPO not in str(listing)
         with pytest.raises(ActionError) as shared:
             resolve_repo(actor, B_REPO)
+        assert "read-only" in str(shared.value)
         with pytest.raises(ActionError) as ghost:
             resolve_repo(actor, "github_nobody-nothing")
-        assert str(shared.value).replace(B_REPO, "<slug>") == (
+        assert str(ghost.value) == "Not registered in this workspace: github_nobody-nothing"
+        bare = Actor(user_id=admin.id, email=admin.email, workspace_id=WS_A, label="agent",
+                     token_filter=token_filter)
+        with pytest.raises(ActionError) as unread:
+            resolve_repo(bare, B_REPO)
+        assert str(unread.value).replace(B_REPO, "<slug>") == (
             str(ghost.value).replace("github_nobody-nothing", "<slug>"))
     assert resolve_repo(Actor(user_id=admin.id, email=admin.email, workspace_id=WS_A,
                               label="agent"), A_REPO) == A_REPO

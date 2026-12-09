@@ -103,7 +103,7 @@ an environment variable so the file can be committed:
   "mcpServers": {
     "celmis": {
       "type": "http",
-      "url": "https://celmis.example.com/backend/mcp/dev/",
+      "url": "https://celmis.example.com/backend/mcp/",
       "headers": { "Authorization": "Bearer ${CELMIS_MCP_TOKEN}" }
     }
   }
@@ -131,11 +131,14 @@ response warns about it, and listing exact slugs avoids it.
 ### Repositories other workspaces share
 
 A repository that another workspace shares with this one opens to every member of this
-workspace. The member reads it through any read-only MCP connection. This means a browser
-sign-in (a self-service token) or a read-only developer token (`pat` or `oauth_grant`, `dev`
-profile). Nobody has to name the share on a token. A token that can write reads no share.
+workspace. The member reads it through any MCP connection of their own: a browser sign-in
+(a self-service token) or a developer or personal access token (`pat` or `oauth_grant`), of
+either profile, with or without write scopes. Nobody has to name the share on a token. A
+token that can write reads a share too, but a share stays read-only: every write tool
+refuses a repository that is not registered in the caller's own workspace ("shared
+repositories are read-only").
 
-The superadmin can still name a share on a developer token. Use `shares` when issuing, or
+The superadmin can still name a share on a personal access token. Use `shares` when issuing, or
 `PATCH /api/admin/mcp-tokens/{id}` with `shares` to add or remove one without reissuing.
 This gives no more than membership gives. `max_people` limits how many people the superadmin
 can name a share for. It does not limit who reads.
@@ -257,7 +260,8 @@ self-service token. The session runs under a grant row of its own. The row shows
 **Settings, MCP, Connected apps**.
 
 **Shared repositories.** A read-only sign-in also reads the repositories that other
-workspaces share with the chosen workspace. A sign-in that can write reads none. The
+workspaces share with the chosen workspace, also when the sign-in can write; a write never
+reaches a shared repository. The
 **Repositories** page lists them in the card "Shared with this workspace".
 
 **Scopes.** A client that asks for none, or only for the read scopes the endpoint
@@ -278,8 +282,9 @@ person may add: those their role allows and, when a superadmin granted them acce
 are not, and the token carries what was ticked (RFC 6749 section 3.3: the token response
 names the scopes). So a person whose grant may write needs nothing but the browser sign-in
 to let an agent keep a service's documentation in Celmis. A scope that was not offered is
-refused, and the developer endpoint offers none. The token is bound to the MCP endpoint it was approved for
-(`resource`, RFC 8707): a token for `/mcp/dev/` does not open `/mcp/`.
+refused, and the legacy developer endpoint offers none. The token is bound to the MCP endpoint it was approved for
+(`resource`, RFC 8707): a token for the legacy alias `/mcp/dev/` does not open `/mcp/`;
+connect again to `/mcp/`, which serves the code-reading tools too.
 
 **Registration.** `POST /oauth/register` is open to anyone but only for public clients
 (no secret) whose redirect URI is `http://localhost`, `127.0.0.1` or `[::1]` on any port,
@@ -302,8 +307,8 @@ code presented twice revokes the sessions it started.
 
 A connection made under self-service lasts at most `CELMIS_MCP_TOKEN_MAX_DAYS`; after
 that the client asks the person to sign in again. The `client_credentials` grant names
-a client, not a person, so its tokens are not accepted by the MCP server and never by
-`/mcp/dev`. A per-person token (above) remains the fallback for a setup with no browser.
+a client, not a person, so its tokens are not accepted by the MCP server, nor by the
+legacy alias `/mcp/dev`. A per-person token (above) remains the fallback for a setup with no browser.
 
 ## The call log
 

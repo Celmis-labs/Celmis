@@ -38,7 +38,15 @@ ADMIN_SCOPE = "admin"
 #: ``import_repo_docs`` before ``write:docs`` existed, and covers what it does
 #: (connecting a repository's documentation is one of the changes to a
 #: repository it already allowed), so a token issued with it keeps working.
-IMPLIED_SCOPES: dict[str, tuple[str, ...]] = {"write:repos": ("write:docs",)}
+#: ``read:graph`` includes ``read:code``: the code-reading tools (``find``,
+#: ``read_symbol``, ``grep``, ...) are part of the one ``/mcp/`` endpoint, and a
+#: token that reads the graph reads the code it was built from, under the same
+#: per-repository access rules. A token with ``read:code`` alone (the developer
+#: profile) does not gain ``read:graph`` the other way round.
+IMPLIED_SCOPES: dict[str, tuple[str, ...]] = {
+    "write:repos": ("write:docs",),
+    "read:graph": (SCOPE_DEV,),
+}
 
 
 def with_implied(scopes) -> list[str]:  # noqa: ANN001
@@ -125,7 +133,7 @@ def _check_scopes(required: set[str], tool_name: str) -> None:
         return
 
     actual = list(token.scopes or [])
-    actual_set = set(actual)
+    actual_set = set(with_implied(actual))
 
     # Admin bypass
     if ADMIN_SCOPE in actual_set:

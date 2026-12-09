@@ -2,7 +2,7 @@
   "mcpServers": {
     "celmis": {
       "type": "http",
-      "url": "${user_config.celmis_url}/mcp/dev/"
+      "url": "${user_config.celmis_url}/mcp/"
     }
   }
 }

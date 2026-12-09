@@ -386,27 +386,33 @@ def resolve_grant(payload: dict, user_id: str) -> _Grant:
         patterns=view.patterns if view.authoritative else None,
         allow_write=view.allow_write,
         workspace_id=view.workspace_id,
-        # Every read-only token of the person carries the shares they read with
-        # their own rights (membership of the receiving workspace, or a share
-        # the superadmin named on their developer token): :func:`_own_shares`.
-        # The column of a superadmin-issued token adds to that, never replaces it.
+        # Every token of the person carries the shares they read with their own
+        # rights (membership of the receiving workspace, or a share named on a
+        # token of theirs): :func:`_own_shares`. Reading only: the write scopes a
+        # token carries never reach a shared repository. The column of a
+        # superadmin-issued token adds to that, never replaces it.
         shares=_own_shares(view),
     )
 
 
 def _own_shares(view) -> tuple[str, ...]:  # noqa: ANN001
-    """The shares a read-only token reads: the ids on its own row when the row may
-    carry them (:attr:`TokenView.shares_apply`), plus the ones its holder reads with
-    their own rights in the workspace (:func:`src.access.shares.opened_to`). A token
-    that can write reads no share: a share is consent to READ. Read from the
-    database on every call, like the rest of the share; anything unreadable is no
-    share (the column alone, if it applies). A superadmin-issued token of another
-    profile than ``dev`` gets no share it was not given: that profile is the one
-    whose tools read another workspace's data where it lives."""
+    """The shares a token reads: the ids on its own row when the row may carry them
+    (:attr:`TokenView.shares_apply`), plus the ones its holder reads with their own
+    rights in the workspace (:func:`src.access.shares.opened_to`).
+
+    EVERY token of a person has them, read-only or not (``self``, ``pat``,
+    ``oauth_grant``): a share is consent to READ, and the permission to write that
+    a token may also carry does not extend to a shared repository, whose
+    verbs all resolve repositories from the workspace's own registry and refuse
+    one that is not in it (:func:`src.automation.actions.resolve_repo`). Reading is
+    therefore the same for a token that can write: a person who connected with the
+    defaults of the browser sign-in (which tick ``write:docs``) keeps every
+    repository shared with their workspace. Read from the database on every call,
+    like the rest of the share; anything unreadable is no share (the column alone,
+    if it applies). A ``cli`` or ``internal`` token is not a person's connection and
+    reads only what its row carries."""
     column = tuple(view.shares) if view.shares_apply else ()
-    if view.allow_write:
-        return column
-    if view.kind != "self" and not (view.kind in ("pat", "oauth_grant") and view.profile == "dev"):
+    if view.kind not in ("self", "pat", "oauth_grant"):
         return column
     try:
         from sqlalchemy.orm import Session

@@ -79,8 +79,7 @@ def _live_tokens(user_id: str, workspace_id: str) -> list:
 def _held_shares(user_id: str, workspace_id: str) -> dict[str, str]:
     """``{share id: token id}`` for the shares named on the caller's own live tokens
     in this workspace, counting only the tokens whose shares apply over MCP too: a
-    superadmin-issued read-only ``pat`` of the ``dev`` profile, issued to this
-    person for this workspace."""
+    superadmin-issued ``pat``, issued to this person for this workspace."""
     out: dict[str, str] = {}
     for view in _live_tokens(user_id, workspace_id):
         if view.user_id != user_id or view.workspace_id != workspace_id:

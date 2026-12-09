@@ -103,7 +103,7 @@ def pack_folder(tmp_path: Path, name="skills", **more) -> Path:
 
 
 class FakeMcp:
-    """Just enough of /mcp/dev/ to check the client's side of the protocol."""
+    """Just enough of /mcp/ to check the client's side of the protocol."""
 
     def __init__(self):
         self.token = CONSUMER
@@ -115,7 +115,7 @@ class FakeMcp:
 
 
 def mount_mcp(app, mcp: FakeMcp):
-    @app.post("/mcp/dev/")
+    @app.post("/mcp/")
     async def dev(request: Request):
         if request.headers.get("authorization") != f"Bearer {mcp.token}":
             return Response(status_code=401)
@@ -143,7 +143,7 @@ def mount_mcp(app, mcp: FakeMcp):
                             media_type="text/event-stream", headers=headers)
         return JSONResponse(body, headers=headers)
 
-    @app.delete("/mcp/dev/")
+    @app.delete("/mcp/")
     async def close(request: Request):
         mcp.closed = request.headers.get("mcp-session-id") == "sess-1"
         return Response(status_code=204)

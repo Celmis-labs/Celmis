@@ -220,7 +220,7 @@ def test_a_missing_scope_keeps_its_403_and_gains_the_same_pointer(client, monkey
 
     monkeypatch.setenv("CELMIS_MCP_LEGACY_TOKENS", "accept")
     get_settings.cache_clear()
-    r = _post(client, "/mcp/dev/", token=_jwt("read:graph"))
+    r = _post(client, "/mcp/dev/", token=_jwt("read:reviews"))
     assert r.status_code == 403
     header = r.headers["www-authenticate"]
     assert "insufficient_scope" in header

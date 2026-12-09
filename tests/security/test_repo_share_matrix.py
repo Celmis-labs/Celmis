@@ -11,11 +11,11 @@ deployment modes, and assert two things each time:
     and no listing names it.
 
 A share is the owner's consent to the receiving workspace, not a grant of more
-than reading: membership opens it, through any read-only token of the person (a
-``self`` sign-in of any profile, a ``pat`` or an ``oauth_grant`` of the ``dev``
-profile), and only while every condition still holds on the call (the 30 s token
-cache holds the list of ids and nothing else). A token that can write, a ``pat`` or
-``oauth_grant`` of another profile, a person the owner switched off, somebody who is
+than reading: membership opens it, through any token of the person (a ``self``
+sign-in, a ``pat`` or an ``oauth_grant``, of any profile, with or without the right
+to write; a write never reaches the share, which is the writing paths' own rule),
+and only while every condition still holds on the call (the 30 s token cache holds
+the list of ids and nothing else). A person the owner switched off, somebody who is
 not a member of A, a share that ended, and B's repositories that nobody shared get
 no access. The ids the superadmin names on a token (and the ceiling on people,
 which only limits how many may be named) do not decide what is read. Anything
@@ -111,10 +111,11 @@ def test_a_share_on_a_token_leaves_what_its_repository_list_matches_as_it_was(wo
     assert _readable(world, _holder(world, s1, own=["github_aco-app"])) == {GRANTED, SHARED}
 
 
-#: Every read-only credential a share works on: (kind, profile). A ``self`` token (a
-#: sign-in through the browser) has no list of its own and works in any profile; a
-#: ``pat`` or an ``oauth_grant`` only in the developer one.
-READ_ONLY = [("self", "full"), ("self", "dev"), ("pat", "dev"), ("oauth_grant", "dev")]
+#: The credentials the matrix runs a share through: (kind, profile). A share works on
+#: all of them: a ``self`` token (a sign-in through the browser) has no list of its own,
+#: a ``pat`` or an ``oauth_grant`` has one; the profile does not matter.
+READ_ONLY = [("self", "full"), ("self", "dev"), ("pat", "dev"), ("oauth_grant", "dev"),
+             ("pat", "full"), ("oauth_grant", "full")]
 READ_ONLY_IDS = [f"{kind}-{profile}" for kind, profile in READ_ONLY]
 #: The ones that reach the dev tools (they need the ``read:code`` scope of that profile).
 DEV_TOOLS = [(k, p) for k, p in READ_ONLY if p == "dev"]
@@ -378,7 +379,6 @@ def test_a_pattern_over_such_a_slug_reads_it_as_the_receivers_own_only_where_tha
 
 @pytest.mark.parametrize(("kind", "profile"), [
     ("cli", "full"), ("cli", "dev"), ("internal", "full"), ("internal", "dev"),
-    ("oauth_grant", "full"),
 ])
 def test_a_share_written_into_a_token_a_share_does_not_work_on_is_ignored(world, kind, profile):
     s1 = make_share(world)
@@ -386,7 +386,7 @@ def test_a_share_written_into_a_token_a_share_does_not_work_on_is_ignored(world,
     baseline = _readable(world, bearer)
     tamper_token(world, view.id, shared_repos=[s1])
     assert _readable(world, bearer) == baseline
-    assert SHARED not in baseline, "membership opens it for the read-only kinds only"
+    assert SHARED not in baseline, "membership opens it for a person's own tokens only"
 
 
 def test_a_self_service_token_reads_the_share_by_membership_whatever_its_column_holds(world):
@@ -415,18 +415,19 @@ def test_a_read_only_oauth_grant_of_the_dev_profile_reads_a_share_in_its_column(
     assert access[SHARED].via_share == s1
 
 
-def test_an_oauth_grant_column_counts_only_where_a_pat_column_counts(world, monkeypatch):
+def test_an_oauth_grant_column_counts_where_a_pat_column_counts_in_any_profile(world, monkeypatch):
     from src.access import shares
 
     monkeypatch.setattr(shares, "opened_to", lambda *a, **k: [])
     s1 = make_share(world)
-    for profile, write in (("full", False), ("full", True)):
+    for profile, write in (("dev", False), ("full", False), ("full", True)):
         bearer, view = world.issue("mn", [WILD], kind="oauth_grant", profile=profile, write=write)
+        assert _readable(world, bearer) == {WILD}, "nothing named yet"
         tamper_token(world, view.id, shared_repos=[s1])
-        assert _readable(world, bearer) == {WILD}, (profile, write)
-    bearer, view = world.issue("mn", [WILD], kind="oauth_grant", profile="dev")
-    tamper_token(world, view.id, shared_repos=[s1], allow_write=True)
-    assert _readable(world, bearer) == {WILD}
+        assert _readable(world, bearer) == {WILD, SHARED}, (profile, write)
+        pat, pat_view = world.issue("mn", [WILD], kind="pat", profile=profile, write=write)
+        tamper_token(world, pat_view.id, shared_repos=[s1])
+        assert _readable(world, pat) == _readable(world, bearer), (profile, write)
 
 
 def test_a_share_on_a_token_with_no_row_behind_it_cannot_exist(world):
@@ -443,45 +444,48 @@ def test_a_token_of_another_kind_cannot_be_issued_with_a_share(world, kind):
         holder_token(world, [s1], own=[WILD], kind=kind)
 
 
-# ─── T12: nor a full-profile or a writing token ──────────────────────
+# ─── T12: the profile and the right to write do not change what is read ──
 
 
 @pytest.mark.parametrize("kind", ["pat", "oauth_grant"])
-def test_a_token_of_the_full_profile_reads_no_share_in_its_column_or_by_membership(world, kind):
+def test_a_token_of_the_full_profile_reads_a_share_in_its_column_and_by_membership(world, kind):
     s1 = make_share(world)
     bearer, view = world.issue("mn", [WILD], kind=kind, profile="full")
-    assert _readable(world, bearer) == {WILD}
+    assert _readable(world, bearer) == {WILD, SHARED}, "by membership"
     tamper_token(world, view.id, shared_repos=[s1])
-    assert _readable(world, bearer) == {WILD}
+    assert _readable(world, bearer) == {WILD, SHARED}
 
 
 @pytest.mark.parametrize("kind", ["self", "pat", "oauth_grant"])
-def test_a_token_that_can_write_reads_no_share_in_its_column_or_by_membership(world, kind):
+def test_a_token_that_can_write_reads_a_share_in_its_column_and_by_membership(world, kind):
+    """A share is readable by every token; what a write token adds does not reach it
+    (the writing paths refuse it on their own: see test_a_write_never_reaches_...)."""
     s1 = make_share(world)
     bearer, view = world.issue("mn", ["*"] if kind == "self" else [WILD], kind=kind,
                                profile="full", write=True)
     baseline = _readable(world, bearer)
-    assert SHARED not in baseline
+    assert SHARED in baseline
     tamper_token(world, view.id, shared_repos=[s1])
     assert _readable(world, bearer) == baseline
 
 
-def test_a_share_written_into_a_token_that_can_write_is_ignored(world):
+def test_a_share_on_a_token_keeps_working_once_the_token_can_write(world):
     s1 = make_share(world)
     bearer, view = holder_token(world, [s1], own=[WILD])
     assert _readable(world, bearer) == {WILD, SHARED}
     tamper_token(world, view.id, allow_write=True)
-    assert _readable(world, bearer) == {WILD}, "it read the share; once it can write it does not"
+    assert _readable(world, bearer) == {WILD, SHARED}
+    decisions = _decisions(world, bearer)[1]
+    assert decisions[SHARED].via_share == s1, "and it says it is a share, which a write refuses"
+    assert decisions[WILD].via_share is None
 
 
-def test_a_developer_token_cannot_be_issued_with_writing_and_a_share(world):
-    from src.mcp_server import token_store
-
+@pytest.mark.parametrize(("profile", "write"), [("dev", False), ("full", False), ("full", True)])
+def test_a_token_of_any_profile_can_be_issued_with_a_share(world, profile, write):
     s1 = make_share(world)
-    with pytest.raises(token_store.TokenError):
-        holder_token(world, [s1], own=[WILD], write=True)
-    with pytest.raises(token_store.TokenError):
-        holder_token(world, [s1], own=[WILD], profile="full")
+    bearer, view = holder_token(world, [s1], own=[WILD], profile=profile, write=write)
+    assert view.shares == (s1,) and view.shares_apply
+    assert _readable(world, bearer) == {WILD, SHARED}
 
 
 # ─── T13: the full server does not honour a developer token ──────────
@@ -554,17 +558,13 @@ def test_a_member_the_owner_switched_off_reads_nothing_though_the_share_is_named
 
 
 @pytest.mark.parametrize("kind", ["self", "pat", "oauth_grant"])
-def test_a_token_that_can_write_or_of_another_profile_gets_no_share_by_membership(world, kind):
+def test_a_token_that_can_write_or_of_another_profile_gets_the_share_by_membership_too(
+        world, kind):
     make_share(world)
     for who in ("owner", "mn"):
-        assert SHARED not in _readable(world, _bearer(world, who, kind, profile="full",
-                                                      write=True)), who
-    if kind != "self":
-        assert SHARED not in _readable(world, _bearer(world, "mn", kind, profile="full")), (
-            "read-only but not the developer profile: no share at all")
-    else:
-        assert SHARED in _readable(world, _bearer(world, "mn", kind, profile="full")), (
-            "a sign-in through the browser reads it in any profile, while it cannot write")
+        assert SHARED in _readable(world, _bearer(world, who, kind, profile="full",
+                                                  write=True)), who
+        assert SHARED in _readable(world, _bearer(world, who, kind, profile="full")), who
 
 
 @pytest.mark.parametrize(("kind", "profile"), READ_ONLY, ids=READ_ONLY_IDS)
@@ -699,7 +699,8 @@ def test_only_a_token_the_share_can_work_on_takes_a_place(world):
     tamper_token(world, writing.id, allow_write=True)
     tamper_token(world, other_kind.id, kind="cli")
     with world.session() as s:
-        assert shares.holders(s, s1) == {}
+        assert set(shares.holders(s, s1)) == {world.users["mr"]}, (
+            "a token that can write reads the share too, so it holds a place")
         assert shares.has_room(s, s1, world.users["mn"])
 
 
@@ -713,7 +714,10 @@ def test_an_oauth_grant_of_the_dev_profile_that_names_the_share_takes_a_place_li
     with world.session() as s:
         assert set(shares.holders(s, s1)) == {world.users["mn"], world.users["mg"]}
         assert not shares.has_room(s, s1, world.users["mr"])
-    tamper_token(world, grant.id, profile="full")           # a grant a share cannot work on
+    tamper_token(world, grant.id, profile="full")           # the profile does not matter
+    with world.session() as s:
+        assert set(shares.holders(s, s1)) == {world.users["mn"], world.users["mg"]}
+    tamper_token(world, grant.id, kind="cli")               # a kind the share cannot work on
     with world.session() as s:
         assert set(shares.holders(s, s1)) == {world.users["mn"]}
 

@@ -477,7 +477,8 @@ def test_the_whole_flow_gives_an_mcp_token_the_server_accepts_and_a_refresh_toke
     assert claims["aud"] == ["mcp-code-analyzer", RESOURCE] and claims["resource"] == RESOURCE
     assert claims["grant"], "the token has to name the row it runs under"
     access = _verify(body["access_token"])
-    assert access is not None and set(access.scopes) == {"read:graph", "read:reviews"}
+    # the token names what was asked; the server reads read:graph as including read:code
+    assert access is not None and set(access.scopes) == {"read:graph", "read:reviews", "read:code"}
 
 
 def test_responses_from_the_token_endpoint_are_never_cached(world):

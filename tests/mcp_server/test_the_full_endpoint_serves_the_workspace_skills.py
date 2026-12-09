@@ -3,8 +3,10 @@
 The settings page shows `/mcp/` as the address to connect. A person who
 connected it and signed in through the browser got the read scopes, and no
 `skills` tool: their agent said the workspace had no skills, although the
-packs were there. Now the full endpoint serves both tools under `read:graph`,
-the scope a browser sign-in grants, as it serves `howto`.
+packs were there. Now the full endpoint serves both tools under `read:code`, as it
+serves `howto` and the rest of the code-reading tools. A browser sign-in holds
+`read:graph`, which includes `read:code`, and a developer-profile token holds
+`read:code` itself, so both reach them.
 """
 
 from __future__ import annotations
@@ -26,12 +28,12 @@ def _full():
     return _build_mcp()
 
 
-def test_the_full_endpoint_serves_skills_and_brief_under_the_graph_scope():
+def test_the_full_endpoint_serves_skills_and_brief_under_the_code_scope():
     from src.mcp_server import http_app
 
     tools = _full()._tool_manager._tools
     assert {"skills", "brief"} <= set(tools)
-    assert http_app._TOOL_SCOPES["skills"] == http_app._TOOL_SCOPES["brief"] == "read:graph"
+    assert http_app._TOOL_SCOPES["skills"] == http_app._TOOL_SCOPES["brief"] == "read:code"
     assert tools["skills"].annotations.readOnlyHint is True
 
 
@@ -51,29 +53,38 @@ def test_a_browser_sign_in_may_call_them_and_a_token_without_the_scope_may_not(m
     with pytest.raises(ScopeError):
         asyncio.run(skills())
 
-    # the scopes a sign-in through the browser grants on /mcp/
+    # the scopes a sign-in through the browser grants on /mcp/ (`read:graph` includes
+    # `read:code`: the verifier adds it, so the token the tool sees carries both)
     monkeypatch.setattr(ac, "get_access_token", lambda: AccessToken(
-        token="t", client_id="c", scopes=["read:groups", "read:graph", "read:reviews"]))
+        token="t", client_id="c", scopes=["read:groups", "read:graph", "read:code", "read:reviews"]))
+    assert isinstance(asyncio.run(skills()), str)
+
+    # a developer-profile token holds `read:code` and nothing else
+    monkeypatch.setattr(ac, "get_access_token", lambda: AccessToken(
+        token="t", client_id="c", scopes=["read:code"]))
     assert isinstance(asyncio.run(skills()), str)
 
 
-def test_the_developer_profile_still_asks_for_its_own_scope(monkeypatch):
-    """The graph scope opens the two tools on /mcp/ only: on /mcp/dev/ they still
-    need `read:code`, as every tool of that profile does."""
+def test_the_developer_profile_asks_for_the_same_scope_and_a_graph_token_satisfies_it(monkeypatch):
+    """The one scope opens the two tools on /mcp/ and on /mcp/dev/ alike: a token
+    without it is refused on both, and `read:graph` includes it."""
     import mcp.server.auth.middleware.auth_context as ac
     from mcp.server.auth.provider import AccessToken
     from mcp.server.fastmcp.exceptions import ToolError
 
+    from src.mcp_server import guard
     from src.mcp_server.dev_profile import tools_skills
 
+    monkeypatch.setattr(guard, "refuse_if_refused", lambda: None)
     monkeypatch.setattr(ac, "get_access_token", lambda: AccessToken(
-        token="t", client_id="c", scopes=["read:graph"]))
+        token="t", client_id="c", scopes=["read:reviews"]))
     with pytest.raises(ToolError, match="read:code"):
         asyncio.run(tools_skills.skills())
     with pytest.raises(ToolError, match="read:code"):
         asyncio.run(tools_skills.brief("a task"))
-    # and the full endpoint's own pair refuses a token without its scope
-    monkeypatch.setattr(ac, "get_access_token", lambda: AccessToken(
-        token="t", client_id="c", scopes=["read:reviews"]))
-    with pytest.raises(ToolError, match="read:graph"):
+    with pytest.raises(ToolError, match="read:code"):
         asyncio.run(tools_skills.brief_on_full("a task"))
+    # `read:graph` includes `read:code`
+    monkeypatch.setattr(ac, "get_access_token", lambda: AccessToken(
+        token="t", client_id="c", scopes=["read:graph"]))
+    assert isinstance(asyncio.run(tools_skills.skills()), str)

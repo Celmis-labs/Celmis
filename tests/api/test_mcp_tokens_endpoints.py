@@ -158,7 +158,7 @@ async def test_the_snippet_reads_the_token_from_the_environment(tokens):
     assert issued["token"] not in str(issued["mcp_json"])
     server = issued["mcp_json"]["mcpServers"]["celmis"]
     assert server["headers"]["Authorization"] == "Bearer ${CELMIS_MCP_TOKEN}"
-    assert server["url"].endswith("/mcp/dev/"), "the dev endpoint, trailing slash included"
+    assert server["url"].endswith("/mcp/"), "the one endpoint, trailing slash included"
     assert issued["url"] == server["url"]
 
 
@@ -338,6 +338,19 @@ async def test_a_self_issued_token_is_a_self_kind_capped_by_its_holder(tokens, m
     r = await tokens.client.post("/api/mcp/token", json={"scopes": ["write:config"]},
                                  headers=tokens.h("member_a", "ws-a"))
     assert r.status_code == 403, "a member may not ask for a configuration scope"
+
+
+async def test_a_self_issued_token_of_either_profile_is_handed_the_one_address(tokens, monkeypatch):
+    """`/mcp/` serves the code tools too, so a read-only token and one that can write
+    connect to the same address; `/mcp/dev/` (the legacy alias) is not handed out."""
+    _env(monkeypatch, CELMIS_MCP_SELF_SERVICE="on")
+    read = await tokens.client.post("/api/mcp/token", headers=tokens.h("owner_a", "ws-a"))
+    write = await tokens.client.post("/api/mcp/token", json={"scopes": ["write:docs"]},
+                                     headers=tokens.h("owner_a", "ws-a"))
+    for r in (read, write):
+        assert r.status_code == 200, r.text
+        assert r.json()["url"].endswith("/mcp/"), r.json()["url"]
+        assert "/mcp/dev" not in r.json()["url"]
 
 
 # ─── the workspace picker: nothing dead is offered, nothing dead is issued for ─

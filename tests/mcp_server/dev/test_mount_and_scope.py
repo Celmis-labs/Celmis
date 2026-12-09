@@ -52,8 +52,14 @@ def test_the_dev_endpoint_refuses_a_call_without_a_token(client):
 
 
 def test_the_dev_endpoint_refuses_a_token_that_lacks_the_read_code_scope(client):
-    r = client.post("/mcp/dev/", json=INIT, headers=_bearer("read:graph"))
+    r = client.post("/mcp/dev/", json=INIT, headers=_bearer("read:reviews"))
     assert r.status_code == 403
+
+
+def test_the_legacy_dev_endpoint_answers_a_token_that_reads_the_graph(client):
+    """`read:graph` includes `read:code`: a token of the one endpoint also opens the alias."""
+    r = client.post("/mcp/dev/", json=INIT, headers=_bearer("read:graph"))
+    assert r.status_code == 200, r.text
 
 
 def test_the_dev_endpoint_answers_a_token_with_the_read_code_scope(client):

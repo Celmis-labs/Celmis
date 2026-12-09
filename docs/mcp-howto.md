@@ -3,7 +3,7 @@
 `howto(topic, repo)` answers "how does this repo do X". Topics: `db`, `auth`,
 `config`, `http_client`, `logging`, `messaging`, `cache`.
 
-To connect, run `claude mcp add --transport http celmis <address>/mcp/dev/` and sign in in
+To connect, run `claude mcp add --transport http celmis <address>/mcp/` and sign in in
 the browser. To connect claude.ai, click **Add to Claude** in the connection instructions
 of the web app. Then check the name and the address, and click **Add**. "Browser sign-in"
 in `mcp-access.md` lists the steps for each client (Claude Code, the plugin, claude.ai and
@@ -15,9 +15,9 @@ the code reads, and where each value comes from (file and line of the
 value. The last lines say: copy this pattern, get the values from the sources
 listed, ask the user or ops.
 
-- Scope: `read:graph` on `/mcp/`, which every token kind carries (standard, personal access
-  token, browser sign-in); `read:code` on `/mcp/dev/`, the only scope a dev token has. A token limited
-  to other scopes does not see the tool. What a caller may read
+- Scope: `read:code`, the only scope a dev token has; `read:graph` includes it, so every
+  token kind (standard, personal access token, browser sign-in) reaches the tool on `/mcp/`.
+  A token limited to other scopes does not see the tool. (`/mcp/dev/` is a legacy alias.) What a caller may read
   is decided by the access rules, not by the scope.
 - Access: only repos the caller may read as code are candidates, and `deny_globs`
   hide paths. A repo that is denied and one that does not exist give the same reply.

@@ -1,7 +1,8 @@
 """A configuration another workspace shares, in the web tab.
 
-A share counts when it is named on one of the person's own live read-only
-developer tokens in this workspace, or when membership opens it (the rule itself
+A share counts when it is named on one of the person's own live personal access
+tokens in this workspace (of either profile, able to write or not: a share is read-only
+for all of them), or when membership opens it (the rule itself
 is tested against a database in tests/security/test_check_a_file_offers_a_share_by_membership.py); a slug the
 workspace has itself stays its own; a model sees shared code only when the owner
 allowed asking; every report built on a share is noted by share id.
@@ -40,13 +41,13 @@ def _grant(slug: str, *, ask: bool) -> SharedGrant:
 @pytest.mark.parametrize(("token", "counted"), [
     (_token("t-ok"), True),
     (_token("t-self", kind="self"), False),             # self-service never carries a share
-    (_token("t-write", write=True), False),             # a token that can write never does
-    (_token("t-full", profile="full"), False),          # only the developer profile
+    (_token("t-write", write=True), True),              # a share is read-only: writing does not matter
+    (_token("t-full", profile="full"), True),           # nor does the profile
     (_token("t-other", user="u-2"), False),             # somebody else's token
     (_token("t-elsewhere", ws="ws-x"), False),          # a token of another workspace
     (_token("t-revoked", revoked=datetime.now(UTC)), False),
 ])
-def test_only_a_read_only_developer_token_of_mine_carries_a_share(monkeypatch, token, counted):
+def test_only_a_personal_token_of_mine_in_this_workspace_carries_a_share(monkeypatch, token, counted):
     monkeypatch.setattr(review, "_live_tokens", lambda u, w: [token])
     assert (review._held_shares(ME, WS) == {"sh-1": token.id}) is counted
 

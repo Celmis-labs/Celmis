@@ -186,8 +186,9 @@ def issue_mcp_token(
         # Trailing slash on purpose: without it Starlette answers 307, and a
         # redirected POST is not something the MCP streamable-HTTP client is
         # guaranteed to follow.
-        url=(f"{base}/mcp/" if base else "/mcp/") if wants_write
-        else (f"{base}/mcp/dev/" if base else "/mcp/dev/"),
+        # One address for every token: `/mcp/` serves the code-reading tools too.
+        # (`/mcp/dev/` stays mounted as a legacy alias and is no longer handed out.)
+        url=f"{base}/mcp/" if base else "/mcp/",
         workspace_id=workspace_id,
     )
 

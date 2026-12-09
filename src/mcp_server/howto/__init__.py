@@ -22,9 +22,11 @@ from typing import Any
 from src.mcp_server.howto.detectors import TOPICS, topic_for
 from src.mcp_server.howto.engine import NOT_ACCESSIBLE, IdxInfo, run_howto, set_idx_provider
 
-# ``read:graph`` is issued to every token (standard, PAT and OAuth), so the tool is callable;
-# what a caller may see is decided by the access rules, not by this scope.
-SCOPE = "read:graph"
+# ``read:code`` is the scope of the code-reading tools; ``read:graph``, which is issued to
+# every standard, PAT and OAuth token, includes it (``scopes.IMPLIED_SCOPES``), so the tool
+# is callable by all of them and by a developer-profile token. What a caller may see is
+# decided by the access rules, not by this scope.
+SCOPE = "read:code"
 TOOL_NAME = "howto"
 
 DESCRIPTION = (

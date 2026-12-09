@@ -1,11 +1,12 @@
 """Where a share id may be written, and where it is read.
 
-`mcp_tokens.shared_repos` is a column beside the repository list. The issuing code
-refuses it on any token that is not a `pat` of the `dev` profile that cannot write,
-so a caller that thinks it granted a share finds out it did not; the verifier counts
-the column on a read-only `dev` `pat` or `oauth_grant` (a grant stored the ids and
-never applied them before 3.1.43) and ignores it on every other token even when
-somebody wrote ids into it in the database; and a token may have an empty list of
+`mcp_tokens.shared_repos` is a column beside the repository list. A share is consent to
+READ, so the column counts on a `pat` or an `oauth_grant` of either profile, with or
+without the write scopes: what a token that can write may change is decided by the
+workspace's own registry, which a shared repository is never in. The issuing code refuses
+the column on any token that is not a `pat`, so a caller that thinks it granted a share
+finds out it did not; the verifier ignores it on a `cli`, `self` or `internal` token even
+when somebody wrote ids into it in the database; and a token may have an empty list of
 its own only because it has a share.
 """
 
@@ -57,13 +58,19 @@ def test_something_that_is_not_an_id_is_refused_not_dropped(bad):
 
 @pytest.mark.parametrize("kind,profile,write", [
     ("cli", "dev", False), ("self", "dev", False), ("oauth_grant", "dev", False),
-    ("internal", "dev", False), ("pat", "full", False), ("pat", "dev", True),
+    ("internal", "dev", False), ("cli", "full", True), ("oauth_grant", "full", True),
 ])
 def test_a_token_a_share_cannot_be_issued_with_is_refused_one(kind, profile, write):
     # The issuing side stops at `pat`: an `oauth_grant` is never issued with a share,
     # although its column counts when it is there (see the verifier tests below).
-    with pytest.raises(token_store.TokenError, match="read-only developer token"):
+    with pytest.raises(token_store.TokenError, match="personal access token"):
         token_store.normalise_shares([IDS[0]], kind=kind, profile=profile, allow_write=write)
+
+
+@pytest.mark.parametrize("profile,write", [("dev", False), ("full", False), ("full", True)])
+def test_a_personal_token_may_be_issued_with_a_share_of_either_profile_and_with_write(profile, write):
+    got = token_store.normalise_shares([IDS[0]], kind="pat", profile=profile, allow_write=write)
+    assert got == [IDS[0]]
 
 
 def test_at_most_ten_shares_to_a_token():
@@ -106,8 +113,7 @@ def test_a_token_with_nothing_to_read_is_refused(mcp_world):
 
 
 @pytest.mark.parametrize("over", [
-    {"kind": "cli"}, {"kind": "oauth_grant"}, {"kind": "self"}, {"profile": "full"},
-    {"allow_write": True, "profile": "full"},
+    {"kind": "cli"}, {"kind": "oauth_grant"}, {"kind": "self"},
 ])
 def test_an_issue_of_the_wrong_kind_with_a_share_fails_and_leaves_no_row(mcp_world, over):
     from sqlalchemy import func, select
@@ -124,10 +130,7 @@ def test_an_issue_of_the_wrong_kind_with_a_share_fails_and_leaves_no_row(mcp_wor
 # ─── the verifier ────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("over", [
-    {"kind": "cli"}, {"kind": "self"}, {"profile": "full"},
-    {"kind": "oauth_grant", "profile": "full"},
-])
+@pytest.mark.parametrize("over", [{"kind": "cli"}, {"kind": "self"}])
 def test_a_column_written_behind_the_issuers_back_is_not_a_share_on_such_a_token(mcp_world, over):
     s1 = make_share(mcp_world)
     row = _row(mcp_world, **over)
@@ -150,15 +153,21 @@ def test_a_column_written_on_a_read_only_developer_oauth_grant_is_a_share(mcp_wo
     view = token_store.lookup(row.id)
     assert view.shares == (s1,) and view.shares_apply
     tamper_token(mcp_world, row.id, allow_write=True)
-    assert not token_store.lookup(row.id).shares_apply
+    assert token_store.lookup(row.id).shares_apply, "writing is not what a share is about"
 
 
-def test_a_token_that_can_write_does_not_count_its_shares(mcp_world):
+def test_a_token_that_can_write_counts_its_shares_and_so_does_one_of_the_full_profile(mcp_world):
+    """A share is consent to read. The write scopes of the token do not extend to the
+    shared repository (the write paths refuse it: see the share write boundary tests)."""
     from tests.security.share_world import tamper_token
 
-    row = _row(mcp_world, shared=[make_share(mcp_world)])
+    s1 = make_share(mcp_world)
+    row = _row(mcp_world, shared=[s1])
     tamper_token(mcp_world, row.id, allow_write=True)
-    assert not token_store.lookup(row.id).shares_apply
+    assert token_store.lookup(row.id).shares_apply
+    tamper_token(mcp_world, row.id, profile="full")
+    view = token_store.lookup(row.id)
+    assert view.shares == (s1,) and view.shares_apply
 
 
 def test_a_corrupt_column_is_no_shares_rather_than_an_error(mcp_world):

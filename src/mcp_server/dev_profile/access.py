@@ -189,17 +189,24 @@ def mcp_scope(candidates=None) -> DevScope:  # noqa: ANN001
 
 
 def require_dev_scope(scope: str = "") -> None:
-    """Refuse a token that was not issued for the dev profile.
+    """Refuse a token that may not read code.
 
-    The transport already demands `read:code` (see `build_dev_mcp`); this is
-    the same check inside the tool, for a call that reaches it another way. No
-    token at all (stdio, in-process) is the trusted local case, as everywhere
-    else in this server. A tool the full endpoint serves as well names the
-    scope it is served under there (`scope`), and that one is checked instead.
+    The transport of `/mcp/dev` already demands `read:code` (see
+    `build_dev_mcp`) and the call gate of `/mcp/` does the same for the tools it
+    serves; this is the same check inside the tool, for a call that reaches it
+    another way. ``read:graph`` includes ``read:code`` (`scopes.IMPLIED_SCOPES`),
+    so an ordinary full-endpoint token passes. No token at all (stdio, in-process)
+    is the trusted local case, as everywhere else in this server. A token with no
+    scopes is the legacy full-access kind, which the full endpoint lets through
+    everywhere; it is let through here only when the call came in on that
+    endpoint (`/mcp/dev` refuses it at the transport, and so does this check, in
+    case a call reaches the tool without one). A tool the full endpoint serves
+    under another scope names it (`scope`), and that one is checked instead.
     """
     from mcp.server.fastmcp.exceptions import ToolError
 
     from src.mcp_server.dev_contract import SCOPE_DEV
+    from src.mcp_server.scopes import with_implied
 
     try:
         from mcp.server.auth.middleware.auth_context import get_access_token
@@ -209,7 +216,9 @@ def require_dev_scope(scope: str = "") -> None:
         return
     if token is None:
         return
-    scopes = set(token.scopes or [])
+    scopes = set(with_implied(token.scopes or []))
+    if not scopes and _on_full_endpoint():
+        return
     if scope and scope != SCOPE_DEV:
         if scope not in scopes and "admin" not in scopes:
             raise ToolError(f"this token has no '{scope}' scope")
@@ -218,3 +227,11 @@ def require_dev_scope(scope: str = "") -> None:
         raise ToolError(
             f"this token has no '{SCOPE_DEV}' scope; ask the superadmin for a "
             "developer token")
+
+
+def _on_full_endpoint() -> bool:
+    """Is the call in flight on the full `/mcp/` endpoint (its call record says so)?"""
+    from src.mcp_server import callctx
+
+    rec = callctx.current()
+    return rec is not None and rec.profile == "full"

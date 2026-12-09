@@ -459,10 +459,11 @@ TOOLS = (
     ("brief", brief, BRIEF_DESCRIPTION),
 )
 
-#: The scope of the two tools on the full endpoint (`/mcp/`), where a browser
-#: sign-in grants the read scopes and not `read:code`. The same as `howto`'s
-#: there: what a caller may read is still decided per call from live rows.
-FULL_SCOPE = "read:graph"
+#: The scope of the two tools on the full endpoint (`/mcp/`): `read:code`, as on
+#: `/mcp/dev/` and as `howto`'s. A browser sign-in grants `read:graph`, which
+#: includes it, and a developer-profile token carries it. What a caller may read
+#: is still decided per call from live rows.
+FULL_SCOPE = "read:code"
 
 
 async def skills_on_full(query: str = "", name: str = "", path: str = "",

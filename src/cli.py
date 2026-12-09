@@ -1550,7 +1550,7 @@ def mcp_issue_token_cmd(
     write: bool = typer.Option(
         False, "--write", help="Allow write tools. Needs --profile full."),
     profile: str = typer.Option(
-        "dev", "--profile", help="'dev' (read-only /mcp/dev/) or 'full' (/mcp/)."),
+        "dev", "--profile", help="'dev' (read:code only) or 'full'; both connect to /mcp/."),
     label: str = typer.Option("", "--label", help="Free text shown in the token list."),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:

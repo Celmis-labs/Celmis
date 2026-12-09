@@ -115,7 +115,7 @@ def test_verify_goes_on_with_the_whole_token(tmp_path):
     with stub(celmis) as s:
         code, out, err = run("verify", pack_folder(tmp_path), url=s.url, token=GOOD, consumer=JWT)
     assert code != 2 and "cut short" not in err, (out, err)
-    assert ("POST", "/mcp/dev/") in {(m, p) for m, p, _h, _b in s.requests}
+    assert ("POST", "/mcp/") in {(m, p) for m, p, _h, _b in s.requests}
     assert JWT not in out + err
 
 

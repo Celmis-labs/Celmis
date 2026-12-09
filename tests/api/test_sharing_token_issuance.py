@@ -105,8 +105,26 @@ async def test_the_list_and_the_holders_own_page_show_the_shares_and_what_became
 
 
 async def test_a_token_that_cannot_use_its_shares_does_not_show_them(sw):
-    """Ids put into a row by hand on a token the shares do not count for (a write
-    token, another kind) are not presented as if they worked."""
+    """Ids put into a row by hand on a token the shares do not count for (another kind
+    than a personal token or a grant) are not presented as if they worked."""
+    share_id = add_share(sw)
+    token_id = (await _issue(sw, [share_id], repos=[A_REPO])).json()["id"]
+    from sqlalchemy.orm import Session
+
+    from src.db.models import McpToken
+    from src.mcp_server import token_store
+
+    with Session(sw.engine) as s:
+        s.get(McpToken, token_id).kind = "cli"
+        s.commit()
+    token_store.invalidate(token_id)
+    listed = (await sw.client.get("/api/admin/mcp-tokens", headers=sw.h("su", "ws-a"))).json()
+    assert listed[0]["shares"] == []
+
+
+async def test_a_token_that_can_write_shows_its_shares_for_they_work(sw):
+    """A share is read-only for every token: the write scopes a token carries do not
+    extend to it, so the share stays on a token that can write and is listed as working."""
     share_id = add_share(sw)
     token_id = (await _issue(sw, [share_id], repos=[A_REPO])).json()["id"]
     from sqlalchemy.orm import Session
@@ -119,7 +137,7 @@ async def test_a_token_that_cannot_use_its_shares_does_not_show_them(sw):
         s.commit()
     token_store.invalidate(token_id)
     listed = (await sw.client.get("/api/admin/mcp-tokens", headers=sw.h("su", "ws-a"))).json()
-    assert listed[0]["shares"] == []
+    assert [x["share_id"] for x in listed[0]["shares"]] == [share_id]
 
 
 # ─── the refusals ────────────────────────────────────────────────────
@@ -182,13 +200,21 @@ async def test_a_share_for_somebody_elses_workspace_is_refused_even_to_the_super
 @pytest.mark.parametrize("over", [
     {"profile": "full"},
     {"profile": "full", "allow_write": True},
-    {"allow_write": True},
 ])
-async def test_only_a_read_only_developer_token_carries_a_share(sw, over):
+async def test_a_personal_token_carries_a_share_whatever_its_profile_and_with_write(sw, over):
+    """A share is consent to read; the write scopes of the token never reach it."""
     share_id = add_share(sw)
     r = await _issue(sw, [share_id], repos=[A_REPO], **over)
+    assert r.status_code == 201, r.text
+    assert _token_row(sw, r.json()["id"]).shared_repos == [share_id]
+
+
+async def test_a_developer_token_cannot_be_given_the_write_switch(sw):
+    # the profile is a fact about the request, whatever it carries: a share changes nothing here
+    share_id = add_share(sw)
+    r = await _issue(sw, [share_id], repos=[A_REPO], allow_write=True)
     assert r.status_code == 422, r.text
-    assert r.json()["detail"] != NO_SUCH_SHARE, "the profile is a fact about the request"
+    assert r.json()["detail"] != NO_SUCH_SHARE
 
 
 async def test_an_oauth_grant_cannot_carry_a_share(sw):
@@ -485,12 +511,30 @@ async def test_removing_a_share_that_has_ended_is_always_allowed(sw):
 
 async def test_a_token_that_cannot_carry_shares_cannot_be_given_one(sw):
     share_id = add_share(sw)
+    # a browser grant is not issued with a share: its holder reads them by membership
+    from sqlalchemy.orm import Session
+
+    from src.db.models import McpToken
+
+    grant = await sw.client.post("/api/admin/mcp-grants", json={
+        "user_ref": HOLDER_EMAIL, "workspace_id": "ws-a", "repos": [A_REPO]},
+        headers=sw.h("su", "ws-a"))
+    assert grant.status_code in (200, 201), grant.text
+    with Session(sw.engine) as s:
+        grant_id = s.query(McpToken).filter(McpToken.kind == "oauth_grant").one().id
+    r = await _patch(sw, grant_id, {"shares": [share_id]})
+    assert r.status_code == 422 and r.json()["detail"] != NO_SUCH_SHARE, r.text
+
+
+async def test_a_full_profile_token_that_can_write_can_be_given_a_share_later(sw):
+    share_id = add_share(sw)
     body = {"user_ref": HOLDER_EMAIL, "workspace_id": "ws-a", "repos": [A_REPO],
             "profile": "full", "allow_write": True}
     full = (await sw.client.post("/api/admin/mcp-tokens", json=body,
                                  headers=sw.h("su", "ws-a"))).json()
     r = await _patch(sw, full["id"], {"shares": [share_id]})
-    assert r.status_code == 422 and r.json()["detail"] != NO_SUCH_SHARE
+    assert r.status_code == 200, r.text
+    assert _token_row(sw, full["id"]).shared_repos == [share_id]
 
 
 async def test_patch_does_not_stretch_a_token_past_its_share_but_says_so(sw):

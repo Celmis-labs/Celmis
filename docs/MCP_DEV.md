@@ -1,11 +1,16 @@
-# The compact developer profile (`/mcp/dev`)
+# The compact code-reading tools (the developer profile)
 
-A second MCP endpoint next to `/mcp`, shaped for a coding assistant that asks
-many small questions a day: eleven read-only tools, plain-text answers, a tool
-list under 6,500 characters.
+One MCP endpoint, `/mcp/`, serves everything. Among its tools are the ones shaped
+for a coding assistant that asks many small questions a day: read-only tools with
+plain-text answers and short descriptions (`repos`, `find`, `outline`, `read_symbol`,
+`refs`, `grep`, `map`, `ask`, `inspect_external`, `docs`, with `howto`, `brief` and
+`skills` beside them). A developer-profile token holds only the scope `read:code` and
+sees exactly those tools. `/mcp/dev/` is the same set as a stand-alone server. It stays
+mounted as a legacy alias for clients and tokens set up for it; nothing hands it out
+any more.
 
 ```
-claude mcp add --transport http celmis https://celmis.example.com/backend/mcp/dev/ \
+claude mcp add --transport http celmis https://celmis.example.com/backend/mcp/ \
   --header "Authorization: Bearer $CELMIS_TOKEN"
 ```
 
@@ -14,14 +19,17 @@ browser. In claude.ai, click **Add to Claude** in the connection instructions of
 app. "Browser sign-in (OAuth)" in [mcp-access.md](mcp-access.md) lists the steps for each
 client.
 
-The token needs the scope `read:code`. A token without it is refused with 403,
-and every tool checks again. `/mcp` is unchanged.
+The code tools need the scope `read:code`; `read:graph` includes it, so an ordinary
+token and a browser sign-in reach them too. A token with neither does not see them,
+and every tool checks again. On the legacy alias `/mcp/dev/` a token without
+`read:code` is refused with 403.
 
 The token is issued by the superadmin for one person with an explicit list of
 repositories (see [mcp-access.md](mcp-access.md)). A repository that is not on
 the list, or that has no access rule yet, does not exist for the caller: every
 tool answers "repo not found or not accessible" for both. A dev token cannot
-call the full `/mcp` tools, and every call is audited (facts, never content).
+call the tools its scope does not open (it sees only the `read:code` ones), and every
+call is audited (facts, never content).
 
 ## Tools
 
@@ -194,11 +202,11 @@ events** on the project's hook by hand.
 ## Use it from Claude Code (plugin)
 
 The repository ships a plugin, `packaging/claude-plugin/celmis-code`, that connects
-`/mcp/dev/`, teaches the search order (`repos`, `find`, `outline`, `read_symbol`,
+`/mcp/`, teaches the search order (`repos`, `find`, `outline`, `read_symbol`,
 `refs`; `howto` for "do it like service X"; `brief` then `skills` at the start of a task)
 and adds three small hooks. The plugin holds no token. Claude Code keeps the server address
 for it. You give the address with `/plugin configure`, below. Claude Code puts it into the
-plugin's server entry (`${user_config.celmis_url}/mcp/dev/`). The first time it connects,
+plugin's server entry (`${user_config.celmis_url}/mcp/`). The first time it connects,
 Claude Code signs you in through the browser. Type `/mcp`, choose `celmis`, and press
 Authenticate.
 
@@ -254,8 +262,9 @@ configure step once when you upgrade.
 
 You need a token only for a server whose administrator did not enable browser connections.
 Who issues it depends on the install. With self-service on, the MCP settings page creates
-your own token. Leave "Allow changes" off. A token that can change things does not work with
-the plugin, and the server answers 403. With self-service off, only the superadmin can issue
+your own token. Leave "Allow changes" off: the plugin only reads, so a token that can change
+things carries more power than it needs (it does connect, and shows the write tools its
+scopes allow). With self-service off, only the superadmin can issue
 a token, on the MCP tokens page. The superadmin issues a developer token (dev profile,
 "Allow write tools" off, read-only) and selects the repositories it covers. A repository
 that another workspace shares with yours needs no tick, because every member of the
@@ -316,8 +325,8 @@ or ops. See [mcp-howto.md](mcp-howto.md) for the topics and the redaction rules.
 A workspace keeps its own guidance in knowledge packs (the Codebase section of the web
 app; see [CODEBASE.md](CODEBASE.md)): skills, checklists, API examples and notes, in
 versions. Two tools put them in front of the agent. Both are served here and on the
-full endpoint `/mcp/` too, where they need `read:graph` (the scope a browser sign-in
-grants there) instead of `read:code`.
+endpoint `/mcp/`, and on the legacy alias `/mcp/dev/`. They need `read:code`, as
+`howto` does; `read:graph`, which a browser sign-in grants, includes it.
 
 - `brief(task, repos?)`: paste the task as written. The answer is built from the current
   version of every pack you can read, ranked against the task: the skills to follow, then

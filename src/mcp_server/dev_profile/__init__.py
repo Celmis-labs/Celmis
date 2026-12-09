@@ -1,15 +1,12 @@
-"""The compact `/mcp/dev` profile: a small, read-only, token-frugal tool set.
+"""The code-reading tools: a small, read-only, token-frugal tool set.
 
-The full `/mcp` server lists 48 tools (about 9k tokens of definitions) and
-answers in pretty-printed JSON, twice. That is the wrong shape for a coding
-agent that calls code search dozens of times a session. This profile is its
-counterpart:
+A coding agent calls code search dozens of times a session, so these tools are
+shaped for it:
 
-  * eleven read-only tools with short descriptions (the whole list is under
-    6,500 characters): eight defined here, `howto`, which lives in its own
+  * ten read-only tools with short descriptions (:data:`CODE_TOOLS`, registered
+    by :func:`register_code_tools`), next to `howto`, which lives in its own
     package, and `skills` / `brief` (the workspace's knowledge packs, in
-    `tools_skills`); the last three are plugged in through
-    :func:`register_dev_tool`;
+    `tools_skills`);
   * every response is plain text, starts with an `idx:` line saying which
     revision of which repository the answer is about and how fresh that is,
     and stays inside a token budget, with a cursor for the rest;
@@ -17,7 +14,12 @@ counterpart:
   * access is the caller's, applied to results — the tool LIST is the same for
     everybody.
 
-Mounted at `/mcp/dev` by `http_app.mount_mcp`, behind the `read:code` scope.
+They are served by the one endpoint, `/mcp/` (`http_app._register_tools` calls
+:func:`register_code_tools` on the full server), under `read:code` (which
+`read:graph` includes). `/mcp/dev` is the same set as a stand-alone server, kept
+as a legacy alias so that a token or a client set up for it keeps working; it
+is mounted by `http_app.mount_mcp` behind the `read:code` scope and behaves as
+it always did.
 """
 
 import asyncio
@@ -31,7 +33,15 @@ from src.mcp_server.dev_profile.freshness import read_freshness
 
 logger = logging.getLogger(__name__)
 
+#: The tools :func:`register_code_tools` registers, in the order of the list.
+CODE_TOOLS = (
+    "repos", "find", "outline", "read_symbol", "refs", "grep", "map", "ask",
+    "inspect_external", "docs",
+)
+
 INSTRUCTIONS = (
+    "Deprecated: this address, /mcp/dev/, is a legacy alias of /mcp/, which serves "
+    "these tools and the rest; connect to /mcp/ with the same token.\n"
     "Celmis indexes the team's repositories. Prefer it over grepping or reading "
     "whole files for definitions, callers, cross-repo questions and outlines.\n"
     "Workflow: repos (what you can read) -> find (ranked symbols) -> outline "
@@ -131,6 +141,17 @@ def _strip_titles(node: Any) -> None:
             _strip_titles(v)
 
 
+def strip_tool_titles(mcp: Any, names: Any = None) -> None:
+    """Drop the `title` keys from the arguments of the tools ``names`` (all of them
+    when None) on ``mcp``: the form the profile has always listed them in, which the
+    full endpoint now shares for the same tools. A test double without a tool manager
+    is left alone."""
+    manager = getattr(mcp, "_tool_manager", None)
+    for registered in manager.list_tools() if manager is not None else ():
+        if names is None or registered.name in names:
+            _strip_titles(registered.parameters)
+
+
 def _make_server():  # noqa: ANN202
     from mcp.server.auth.settings import AuthSettings
     from mcp.server.fastmcp import FastMCP
@@ -171,8 +192,19 @@ def _make_server():  # noqa: ANN202
         return FastMCP("celmis-dev", **common_kwargs)
 
 
-def build_dev_mcp():  # noqa: ANN201
-    """The `celmis-dev` FastMCP server (not yet mounted)."""
+def register_code_tools(mcp: Any, *, scoped: Callable[[str], Callable[[Any], Any]] | None = None) -> None:
+    """Register the ten code-reading tools (:data:`CODE_TOOLS`) on ``mcp``.
+
+    One registration for both servers: the stand-alone `/mcp/dev` profile
+    (:func:`build_dev_mcp`) and the full `/mcp/` server. Same names, same
+    arguments, same plain-text answers (the `idx:` line, the budget, the cursor,
+    the redaction hook of `emit`); each tool also checks `read:code` itself
+    (`common.begin`), so a tool reached any other way still refuses a token
+    without the scope.
+
+    ``scoped(scope)`` is the server's per-tool scope decorator (`enforcing` on
+    the full endpoint); without one the tools are registered bare, as the dev
+    profile has always had them (its transport enforces `read:code`)."""
     from mcp.types import ToolAnnotations
 
     from src.mcp_server.dev_profile import (
@@ -187,13 +219,17 @@ def build_dev_mcp():  # noqa: ANN201
         tools_repos,
     )
 
-    mcp = _make_server()
     ro = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
 
     def tool(name: str, description: str):  # noqa: ANN202
         assert len(description) <= 200, name  # noqa: S101
-        return mcp.tool(name=name, description=description, annotations=ro,
-                        structured_output=False)
+        register = mcp.tool(name=name, description=description, annotations=ro,
+                            structured_output=False)
+
+        def decorate(fn):  # noqa: ANN001, ANN202
+            return register(scoped(SCOPE_DEV)(fn) if scoped is not None else fn)
+
+        return decorate
 
     Fmt = Literal["concise", "detailed"]  # noqa: N806
 
@@ -275,14 +311,33 @@ def build_dev_mcp():  # noqa: ANN201
         return await asyncio.to_thread(tools_docs.run, query, repo, where, path, changed_since,
                                        limit, cursor)
 
+    strip_tool_titles(mcp, CODE_TOOLS)
+    # `howto` reports freshness the way the other code tools do (the indexed sha and
+    # branch, its age, fresh or STALE). The provider is process-wide, and the profile used
+    # to be the only place that installed it: it is installed here, so that the one
+    # endpoint answers the same when the legacy alias is not built or is gone.
+    from src.mcp_server import howto as howto_pkg
+
+    howto_pkg.set_idx_provider(_howto_idx)
+
+
+def build_dev_mcp():  # noqa: ANN201
+    """The `celmis-dev` FastMCP server (not yet mounted): the legacy `/mcp/dev`
+    alias of the code-reading tools, with `howto`, `skills` and `brief`."""
+    from mcp.types import ToolAnnotations
+
+    mcp = _make_server()
+    ro = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
+
+    register_code_tools(mcp)
+
     _plug_in_howto()
     _plug_in_skills()
     for extra in _EXTRA.values():
         mcp.tool(name=extra.name, description=extra.description, annotations=ro,
                  structured_output=False)(extra.fn)
 
-    for t in mcp._tool_manager.list_tools():
-        _strip_titles(t.parameters)
+    strip_tool_titles(mcp)
 
     from src.mcp_server.call_envelope import install_call_envelope
     from src.mcp_server.guard import guard_every_tool
@@ -294,4 +349,6 @@ def build_dev_mcp():  # noqa: ANN201
     return mcp
 
 
-__all__ = ["DEV_PATH", "INSTRUCTIONS", "build_dev_mcp", "register_dev_tool"]
+__all__ = ["CODE_TOOLS", "DEV_PATH", "INSTRUCTIONS", "build_dev_mcp", "register_code_tools",
+           "strip_tool_titles",
+           "register_dev_tool"]

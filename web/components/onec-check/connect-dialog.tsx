@@ -19,7 +19,7 @@ const noopSubscribe = () => () => {};
 
 export function ConnectMcpDialog() {
   const t = useT();
-  const url = useSyncExternalStore(noopSubscribe, () => publicMcpUrl("/mcp/dev/"), () => "/mcp/dev/");
+  const url = useSyncExternalStore(noopSubscribe, () => publicMcpUrl("/mcp/"), () => "/mcp/");
   const codex = `[mcp_servers.celmis]\nurl = "${url}"\nbearer_token_env_var = "CELMIS_MCP_TOKEN"`;
   return (
     <Dialog>

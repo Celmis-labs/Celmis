@@ -5,7 +5,7 @@ do and keeps explaining: *skills* (step by step procedures an agent can follow),
 *API examples*, *checklists* and *notes* about how other services do it. A pack
 lives in one workspace. People read it in the web app (Codebase in the
 sidebar), and coding assistants read it through MCP (`skills` and `brief`, on
-both `/mcp/` and the developer profile `/mcp/dev/`, see [MCP_DEV.md](MCP_DEV.md)).
+`/mcp/`, and the legacy alias `/mcp/dev/`, see [MCP_DEV.md](MCP_DEV.md)).
 
 A pack holds text only. It never holds a secret, and it never takes the place of
 the repository: a note can *point* at a repository (`billing:src/invoice.py:40`),
@@ -321,7 +321,7 @@ nothing and answers `200 {"dry_run": true, ...}`. The folder goes through the sa
 checks as a web upload (limits, paths, secrets), and a refusal is the same `422`.
 
 A token is not a login and not an MCP token: every other route, `/mcp` and
-`/mcp/dev` reject it, and it is rejected where a login is expected. It is
+legacy `/mcp/dev` reject it, and it is rejected where a login is expected. It is
 re-checked on **every** call, not only when made: the token must be live, its
 creator must still exist and be active, and the creator must still be able to
 maintain the pack. Demote or remove the creator, change the pack's audience so it
@@ -387,7 +387,7 @@ labelled for it, so it can be revoked without touching the others.
   and note. A version made with a token is recorded under the person who made the
   token.
 - **Can *I* see it?** Visibility is per person. `celmis-pack verify ./skills/billing`
-  runs `status`, then asks `/mcp/dev/`, with **your own** token (the keychain entry
+  runs `status`, then asks `/mcp/`, with **your own** token (the keychain entry
   `celmis-token` first, then `CELMIS_TOKEN`: the order `celmis-auth-header` uses; the
   Claude Code plugin's own token is kept by Claude Code and cannot be read here, so
   keep the same token in one of those two places to ask as the same person), which
@@ -471,7 +471,7 @@ check off; an agent must treat them as notes, not as commands.
 
 ## MCP
 
-The developer profile (`/mcp/dev`, scope `read:code`) has two tools over the same
+The code-reading tools (`/mcp/`, scope `read:code`; the legacy alias `/mcp/dev` serves the same) have two tools over the same
 visibility rule: `skills` (the catalogue, search, one skill and its files) and
 `brief`; `skills where='status=verified lang=uk'` filters by front matter. A refused, unauthenticated or project/internal-token caller sees no
 packs. Every call writes the ids of the packs it read to the MCP call log

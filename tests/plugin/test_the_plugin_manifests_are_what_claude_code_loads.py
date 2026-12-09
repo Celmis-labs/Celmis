@@ -110,11 +110,12 @@ def test_the_option_texts_say_where_the_address_is_and_hold_no_token_or_company(
     assert not re.search(r"eyJ[A-Za-z0-9_-]{8,}|cmk_|cpk_|Bearer\s+[A-Za-z0-9]{12,}", raw)
 
 
-def test_the_mcp_config_targets_the_dev_endpoint_through_the_saved_options() -> None:
+def test_the_mcp_config_targets_the_one_endpoint_through_the_saved_options() -> None:
     cfg = _mcp_entry()
     assert cfg["type"] == "http"
-    assert cfg["url"] == "${user_config." + C.OPTION_URL + "}" + C.DEV_PATH + "/"
-    assert cfg["url"].endswith("/mcp/dev/")
+    # `/mcp/`, which serves the code-reading tools; `/mcp/dev/` (C.DEV_PATH) is a legacy alias
+    assert cfg["url"] == "${user_config." + C.OPTION_URL + "}/mcp/"
+    assert not cfg["url"].endswith(C.DEV_PATH + "/")
     assert set(cfg) == {"type", "url"}, "no headers: Claude Code then signs in through the browser (OAuth)"
 
 
@@ -142,7 +143,7 @@ def test_substituting_the_options_gives_the_url_claude_code_connects_to() -> Non
         return _PLACEHOLDER.sub(lambda m: values[m.group(1)], text)
 
     cfg = _mcp_entry()
-    assert substitute(cfg["url"]) == "https://celmis.example.com/backend/mcp/dev/"
+    assert substitute(cfg["url"]) == "https://celmis.example.com/backend/mcp/"
 
 
 def test_the_option_variables_the_hooks_read_are_the_ones_claude_code_exports() -> None:

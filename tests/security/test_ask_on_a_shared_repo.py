@@ -737,20 +737,35 @@ def test_the_ask_actor_carries_the_shares_of_the_token_and_a_list_without_them(w
     assert share_id not in repr(actor.token_filter)
 
 
-def test_ask_code_refuses_a_closed_share_by_name_with_the_text_of_a_missing_repository(world):
-    """The second line behind the tool: the verb itself, called with a name."""
+def test_ask_code_refuses_a_closed_share_to_its_reader_and_hides_it_from_the_rest(world):
+    """The second line behind the tool: the verb itself, called with a name. Whoever
+    reads the share already has it in the repository list, so they are told it is
+    closed to questions and what reads it; whoever does not read it (the owner's
+    other repository, a share that ended) gets the text of a repository that is not
+    there."""
     from src.automation.actions import ActionError
     from src.automation.actions_reviews import ask_code
     from src.mcp_server.dev_profile import tools_ask
 
-    bearer, _ = _holder(world)
+    bearer, share_id = _holder(world)
     world.as_(bearer)
     actor = tools_ask._actor()
     with pytest.raises(ActionError) as closed:
         asyncio.run(ask_code(actor, None, question="how?", repo_slugs=[SHARED]))
     with pytest.raises(ActionError) as ghost:
         asyncio.run(ask_code(actor, None, question="how?", repo_slugs=[GHOST]))
-    assert str(closed.value).replace(SHARED, "<slug>") == str(ghost.value).replace(GHOST, "<slug>")
+    assert "has not allowed questions" in str(closed.value)
+    assert "find" in str(closed.value) and "read-only" in str(closed.value)
+    assert str(ghost.value) == f"Not registered in this workspace: {GHOST}"
+    # a share that ended is no longer read, so it answers like the ghost
+    from tests.security.share_world import end_share
+
+    end_share(world, share_id)
+    world.as_(bearer)
+    actor = tools_ask._actor()
+    with pytest.raises(ActionError) as ended:
+        asyncio.run(ask_code(actor, None, question="how?", repo_slugs=[SHARED]))
+    assert str(ended.value).replace(SHARED, "<slug>") == str(ghost.value).replace(GHOST, "<slug>")
 
 
 def test_a_person_asking_with_their_own_rights_has_no_shares_to_ask_about(world):

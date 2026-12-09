@@ -40,6 +40,7 @@ from src.automation.actions import (
     Actor,
     _as_action,
     _clip,
+    _read_shares,
     _require_repo_review,
     _user_for,
     resolve_repo,
@@ -852,14 +853,23 @@ def _resolve_askable(actor: Actor, name: str, shared: Mapping[str, Any]) -> str:
     """The slug `name` means for `ask_code`: a repository of the actor's own
     workspace first, then one shared with it whose owner allows asking.
 
-    Anything else raises the one refusal `resolve_repo` gives, so a repository the
-    owner did not open for questions answers like one that is not there."""
+    A repository the caller reads through a share whose owner did not open it for
+    questions is named as such (it is in `list_accessible_repos`, so nothing is
+    disclosed) and the reader is told what still reads it. Anything else raises the
+    one refusal `resolve_repo` gives: a repository nobody shared with the caller
+    answers like one that is not there."""
     try:
         return resolve_repo(actor, name)
     except ActionError:
         wanted = (name or "").strip()
         if wanted in shared:
             return wanted
+        if wanted in _read_shares(actor, [wanted]):
+            raise ActionError(
+                f"{wanted}: shared with your workspace by another workspace, and its "
+                "owner has not allowed questions on it, so ask_code (and ask) cannot "
+                "answer about it. Shared repositories are read-only: read it with "
+                "find, read_symbol, refs and grep.") from None
         raise
 
 
@@ -982,7 +992,16 @@ async def search_code(
     n = _limit(limit, 15, 50)
     slug = None
     if repo_slug and str(repo_slug).strip():
-        slug = resolve_repo(actor, repo_slug)
+        try:
+            slug = resolve_repo(actor, repo_slug)
+        except ActionError:
+            # Not the workspace's own: it may still be one the caller READS through
+            # a share. Those are answered by the code-reading tools, which apply
+            # the share's conditions and the owner's hidden paths.
+            wanted = str(repo_slug).strip()
+            if wanted not in _read_shares(actor, [wanted]):
+                raise
+            return await _search_shared(kind, query, wanted, n)
         if not await _can_read(actor, user, slug, {}):
             raise ActionError(f"Requires 'read' on {slug}")
 
@@ -1059,6 +1078,38 @@ async def search_code(
                        for c in callers[:n]],
             "count": min(len(callers), n), "truncated": len(callers) > n,
             "links": [_LINK_SEARCH]}
+
+
+async def _search_shared(kind: str, query: str | None, slug: str, n: int) -> dict[str, Any]:
+    """`search_code` on a repository another workspace shares with the caller's.
+
+    A share is read-only and is read through the code-reading tools (`find`,
+    `refs`), which hold its conditions (live consent, the owner's hidden paths,
+    the secret floor) and write the answer as they do anywhere: plain text under
+    an `idx:` line. `search` is `find` limited to the repository, `usages` is
+    `refs` (callers); `owner` and `architecture` are answers about a repository
+    the caller's workspace registered and indexed itself, so they say what reads a
+    shared one instead."""
+    if kind in ("owner", "architecture"):
+        raise ActionError(
+            f"kind={kind} is not available for {slug}: it is shared with your workspace "
+            "by another workspace, and shared repositories are read-only. Read it with "
+            "find, read_symbol and refs (grep for literals).")
+    from src.mcp_server.dev_profile import tools_find, tools_refs
+
+    q = str(query or "").strip()
+    if kind == "usages":
+        if not q:
+            raise ActionError("Say which symbol: query.")
+        text = await asyncio.to_thread(
+            tools_refs.run, slug, q, "callers", 1, True, n, "", "concise")
+    else:
+        if len(q) < 2:
+            raise ActionError("Say what to search for (at least two characters).")
+        text = await asyncio.to_thread(
+            tools_find.run, q[:200], slug, "", "auto", n, "", "concise")
+    return {"kind": kind, "query": q, "repo": slug, "shared": True, "read_only": True,
+            "answered_by": "refs" if kind == "usages" else "find", "result": text}
 
 
 async def _access(user: Any, workspace_id: str, slug: str,

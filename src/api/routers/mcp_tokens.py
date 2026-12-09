@@ -375,17 +375,20 @@ def _public_base() -> str:
         return ""
 
 
-def _endpoint(profile: str) -> str:
+def _endpoint() -> str:
+    """The address every token connects to: `/mcp/`, which serves the code-reading
+    tools too. (`/mcp/dev/` stays mounted as a legacy alias for tokens and clients
+    set up for it; it is no longer handed out.)"""
     base = _public_base()
     # Trailing slash on purpose: without it Starlette answers 307, and a
     # redirected POST is not something every MCP client follows.
-    path = "/mcp/dev/" if profile == "dev" else "/mcp/"
+    path = "/mcp/"
     return f"{base}{path}" if base else path
 
 
-def _mcp_json(profile: str) -> dict:
+def _mcp_json() -> dict:
     return {"mcpServers": {"celmis": {
-        "type": "http", "url": _endpoint(profile),
+        "type": "http", "url": _endpoint(),
         "headers": {"Authorization": "Bearer ${CELMIS_MCP_TOKEN}"},
     }}}
 
@@ -469,7 +472,7 @@ def issue_token(
                            "the token ends when the shared repository stops being shared "
                            f"({ends.date().isoformat()}); the days asked for are more than that."]
     return McpTokenIssuedOut(
-        **out, token=token, url=_endpoint(view.profile), mcp_json=_mcp_json(view.profile))
+        **out, token=token, url=_endpoint(), mcp_json=_mcp_json())
 
 
 class McpGrantIn(BaseModel):

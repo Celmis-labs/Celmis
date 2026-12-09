@@ -20,13 +20,15 @@ repository of its own, until a date.
 - The repository stays where it is. It stays registered in the owner's workspace, its
   graph, clone and vectors stay under the owner's workspace, and nothing is copied.
 - A share is **consent to read, and nothing more**. Every member of the receiving
-  workspace reads the repository through a read-only MCP connection of their own (see
-  "Reaching people"). Nobody has to name the share on a token. The reading holds only
+  workspace reads the repository through an MCP connection of their own, also one that
+  can write, and the share stays read-only (see "Reaching people"). Nobody has to name the share on a token. The reading holds only
   while the conditions below hold on each call.
 - It is **read-only and narrow**. No review, no write, no webhook, no web page, no
   team rule of the receiving workspace and no REST call reaches the repository. The
-  MCP developer tools (`/mcp/dev`) of the receiving members show it, and nothing else
-  does.
+  MCP code-reading tools (`repos`, `find`, `outline`, `read_symbol`, `refs`, `grep`, `ask`,
+  `docs`, and `list_accessible_repos`) of the receiving members show it, whatever kind of
+  token they hold, and nothing else does. Writes never reach it: a write tool refuses a
+  repository that is not registered in the caller's own workspace.
 - It is **not passed on**. Only a repository registered in the owner's own workspace
   can be shared; a repository somebody shared with you is not in your registry, so you
   cannot share it further.
@@ -149,19 +151,24 @@ The owner also reaches all of this from **Admin, Sharing** in the web app.
 ## Reaching people
 
 A share opens to every member of the receiving workspace. The member reads it through any
-read-only MCP connection of their own. Nobody names the share on a token. A person who is
+MCP connection of their own. Nobody names the share on a token. A person who is
 not a member of the receiving workspace gets the answer for a repository that does not
 exist.
 
 These connections read a share:
 
-- A browser sign-in from claude.ai, Claude Desktop or Claude Code. This is a read-only
-  self-service token. Nothing is written on it.
-- A read-only developer token (`pat` or `oauth_grant`, `dev` profile) that the superadmin
+- A browser sign-in from claude.ai, Claude Desktop or Claude Code. This is a self-service
+  token.
+- A developer or personal access token (`pat` or `oauth_grant`) that the superadmin
   issued to the person.
 
-A token that can write reads no share. A token of another profile than `dev` reads none
-either. Each token reads the shares again on every call. Blocking the person, ending the
+A token that can write reads a share as well, and so does a token of the full profile.
+The share stays read-only for it: a write tool resolves the repository from the caller's
+own workspace, so it refuses a shared repository ("shared repositories are read-only").
+On the full endpoint, `search_code` reads a shared repository for `kind=search` (the `find` logic,
+limited to that repository) and `kind=usages` (the `refs` logic); `owner` and `architecture`
+answer with a pointer to `find`, `read_symbol` and `refs`. `ask_code` on a shared repository
+points to `ask`. Each token reads the shares again on every call. Blocking the person, ending the
 share or removing the person from the workspace applies on the next call.
 
 To connect, the member follows "Browser sign-in (OAuth)" in [MCP access](mcp-access.md).
@@ -188,7 +195,7 @@ not say who else reads the share. The **Repositories** page shows the same list 
 ### Naming a share on a token (optional)
 
 The superadmin (or any global admin, if `CELMIS_MCP_TOKEN_ISSUERS=platform_admin` is set)
-can still name a share on the developer token of a person. This gives the person no more
+can still name a share on the personal access token of a person. This gives the person no more
 than membership gives. It counts against `max_people`.
 
 ```

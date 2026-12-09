@@ -5,15 +5,17 @@ access, ``*``. A shared repository was never part of that, so a member of a work
 that has nothing of its own but a share saw "no repositories you can read" while the
 token the superadmin had issued them, unused, would have read the share.
 
-A read-only ``self`` token now carries, on every call, the shares its holder reads
+A ``self`` token now carries, on every call, the shares its holder reads
 with their own rights there and nothing else: every live share to the workspace they
 are a member of. Membership opens it; nobody has to name the share on a token, and
 the share's ceiling on people (``max_people``) only limits how many people the
 superadmin can name it for, not who reads it.
 
 Everything else about a share still holds on the call (C3-C7): switched-off people,
-the end of the share, the repository still the owner's; and a token that can write
-reads no share.
+the end of the share, the repository still the owner's. A token that can write reads the
+share too (the browser sign-in ticks `write:docs` by default): the share stays
+read-only, because every write verb resolves its repository from the workspace's own
+registry (see test_a_write_never_reaches_a_shared_repository).
 """
 
 from __future__ import annotations
@@ -117,10 +119,18 @@ def test_a_share_made_after_the_sign_in_is_read_on_the_next_call(mcp_world):
 # ─── what it does not change ────────────────────────────────────────
 
 
-def test_a_self_token_that_can_write_reads_no_share(mcp_world):
+def test_a_self_token_that_can_write_reads_the_share_like_any_other(mcp_world):
     s1 = make_share(mcp_world, max_people=5)
     holder_token(mcp_world, [s1], own=["*"], who="mn")
-    assert SHARED not in _readable(mcp_world, mcp_world.self_token("mn", write=True)[0])
+    assert SHARED in _readable(mcp_world, mcp_world.self_token("mn", write=True)[0])
+
+
+def test_a_self_token_that_can_write_still_loses_the_share_when_it_ends(mcp_world):
+    s1 = make_share(mcp_world, max_people=5)
+    writer = mcp_world.self_token("mn", write=True)[0]
+    assert SHARED in _readable(mcp_world, writer)
+    end_share(mcp_world, s1)
+    assert SHARED not in _readable(mcp_world, writer)
 
 
 def test_the_repository_list_names_it(mcp_world):

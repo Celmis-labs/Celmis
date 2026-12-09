@@ -51,12 +51,15 @@ def _registered_tools() -> set[str]:
             for kw in dec.keywords:
                 if kw.arg == "name" and isinstance(kw.value, ast.Constant):
                     names.add(kw.value.value)
-    # Tools another module registers on the mount (``register_howto(mcp, ...)``).
+    # Tools another module registers on the mount (``register_howto(mcp, ...)``, the ten code-reading tools of
+    # ``register_code_tools``).
+    from src.mcp_server.dev_profile import CODE_TOOLS
     from src.mcp_server.dev_profile.tools_skills import TOOLS as PACK_TOOLS
     from src.mcp_server.howto import TOOL_NAME as HOWTO
     from src.mcp_server.project_tokens import TOOLS as PROJECT_TOOLS
 
-    return names | {HOWTO} | set(PROJECT_TOOLS) | {name for name, _fn, _d in PACK_TOOLS}
+    return (names | {HOWTO} | set(PROJECT_TOOLS) | set(CODE_TOOLS)
+            | {name for name, _fn, _d in PACK_TOOLS})
 
 
 def _scope_map() -> dict[str, str]:

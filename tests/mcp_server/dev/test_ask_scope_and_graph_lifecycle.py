@@ -31,9 +31,16 @@ def with_token(monkeypatch):
 def test_a_token_without_the_read_code_scope_is_refused_inside_the_tool(with_token):
     from mcp.server.fastmcp.exceptions import ToolError
 
-    with_token(_token("read:graph"))
+    with_token(_token("read:reviews"))
     with pytest.raises(ToolError):
         access.require_dev_scope()
+
+
+def test_a_token_that_reads_the_graph_reads_the_code_too(with_token):
+    """`read:graph` includes `read:code` (scopes.IMPLIED_SCOPES): the ordinary tokens of
+    the full endpoint (a browser sign-in, a person's token) pass without being re-issued."""
+    with_token(_token("read:graph"))
+    access.require_dev_scope()
 
 
 def test_a_token_with_the_read_code_scope_passes(with_token):

@@ -8,7 +8,7 @@ The plugin ships:
 | Part | What it does |
 |---|---|
 | `.claude-plugin/plugin.json` | Declares the plugin's two settings (`userConfig`): the server address and your token. You give them with `/plugin configure` after installing (installing from a terminal does not ask for them). |
-| `.mcp.json` | Connects to the compact read-only endpoint `/mcp/dev/` (eleven tools) at the address you saved and sends your saved token as `Authorization: Bearer`. The plugin never contains a token. |
+| `.mcp.json` | Connects to the one MCP endpoint `/mcp/` at the address you saved (the address the web app's MCP settings show; a developer token, which holds only `read:code`, sees exactly the code-reading tools there; older plugin versions used `/mcp/dev/`, which stays as a legacy alias and still answers) and sends your saved token as `Authorization: Bearer`. The plugin never contains a token. |
 | `skills/celmis-search` | Teaches the order `repos` -> `find` -> `outline` -> `read_symbol` -> `refs`, `grep` for literals, `howto` for "do it like service X", `brief` then `skills` at the start of a task, and when not to use Celmis. |
 | `skills/celmis-docs` | Reads a service's documentation (`brief`, `docs repo=`) before a change, checks the diff for changes that need documenting, and updates the cards in `docs/kb/` in the same commit. Celmis imports the folder after every index of the merged branch. The skill never marks a card verified: a person does that in Celmis. |
 | `agents/celmis-explore` | An optional subagent for open-ended exploration, so search output stays out of the main conversation. |
@@ -34,8 +34,9 @@ fails (see Troubleshooting at the end). Type each command on its own, one at a t
 
 1. **Get a token.** Tokens are issued per person, for a list of repositories, and the
    value is shown once. If the web app's MCP settings page lets you create your own
-   (self-service is on), make one there and leave **Allow changes** off: a token that can
-   change things does not work with the plugin (the server answers 403). Otherwise only
+   (self-service is on), make one there and leave **Allow changes** off: the plugin only reads, so a token that can
+   change things carries more power than it needs (it does connect, and shows the write
+   tools its scopes allow). Otherwise only
    the superadmin can issue it, on
    the MCP tokens page, and you ask for it. Say which workspace it is for, that you want
    a developer token (the dev profile, "Allow write tools" off, so read-only), which
@@ -88,7 +89,7 @@ fails (see Troubleshooting at the end). Type each command on its own, one at a t
 
    | Value | What to give |
    |---|---|
-   | Celmis server address (`celmis_url`) | The address the **Connect** page shows: `https://`, no trailing slash, no `/mcp`. On the bundled deployment it ends in `/backend`, because the API (and `/mcp/dev/`) is served under that prefix, for example `https://celmis.example.com/backend`. |
+   | Celmis server address (`celmis_url`) | The address the **Connect** page shows: `https://`, no trailing slash, no `/mcp`. On the bundled deployment it ends in `/backend`, because the API (and `/mcp/`) is served under that prefix, for example `https://celmis.example.com/backend`. |
    | Celmis token (`celmis_token`) | The token from step 1, pasted as one line. The field is masked; press Enter. |
 
    This masked prompt is the one way to enter the token for a person at a keyboard.
@@ -211,7 +212,7 @@ value.
   "mcpServers": {
     "celmis": {
       "type": "http",
-      "url": "https://celmis.example.com/backend/mcp/dev/",
+      "url": "https://celmis.example.com/backend/mcp/",
       "headersHelper": "\"/home/you/.local/bin/celmis-auth-header\""
     }
   }
@@ -305,7 +306,7 @@ without root certificates (python.org's macOS build, until its
 |---|---|
 | `push DIR [--note T] [--dry-run]` | checks DIR as the server does, uploads it, prints pack, version, files, skills, ignored and the sha; a dry run stores nothing; the same files make no new version |
 | `status [DIR]` | the pack, its version and 30-day use; with DIR, `in sync` or what changed (exit 3) |
-| `verify DIR` | `status DIR`, then asks `/mcp/dev/` with **your own** token which of DIR's skills you can see |
+| `verify DIR` | `status DIR`, then asks `/mcp/` with **your own** token which of DIR's skills you can see |
 | `pull DIR` | downloads the current version into an empty or new DIR |
 
 The token comes from `CELMIS_PACK_TOKEN`, else the keychain entry
@@ -354,7 +355,7 @@ monorepo the hook compares paths relative to the repository root.
 
 ## Why there is no local proxy
 
-A stdio proxy in front of `/mcp/dev/` was considered and left out:
+A stdio proxy in front of `/mcp/` was considered and left out:
 
 - The server already enforces repository access, expiry and revocation on every
   call. A proxy cannot add to that, and it would put a token on disk.
@@ -374,7 +375,7 @@ cannot repair, or if local indexing of uncommitted code is wanted.
 | `claude plugin install` ends with `userConfig options not yet set` | The same: the install worked, the two values are still to give. |
 | `/mcp` shows `celmis` failed with `Server rejected the configured Authorization header (HTTP 401)` | The server refused the saved token: it is wrong, cut short, revoked or expired (a token has an expiry date, shown next to it on the MCP settings page). Get a new one from your Celmis superadmin and replace it with `/plugin configure celmis-code@celmis`. A token that starts with `eyJ` and is not three parts joined by dots was pasted incomplete. With this header set, Claude Code does not fall back to a sign-in flow. |
 | `/mcp` shows `plugin:celmis-code:celmis` **Failed**, `SDK auth failed: Celmis does not sign MCP clients in through the browser, so Authenticate cannot help` (or `The token was not accepted: it is unknown, revoked or expired`) and an **Authenticate** button. A server older than this message shows `SDK auth failed: JSON Parse error: Unrecognized token '<'` instead | The same refusal (HTTP 401) as the row above, shown as a sign-in problem. Celmis signs people in with a token, never through a browser, so Authenticate cannot help, and the server now says so. (An older server answered Claude Code's search for a sign-in document with a web page instead of JSON, which it cannot parse: that is the parse error.) Do not press Authenticate; for the plugin with a token it cannot fix a refusal. Re-enter the token with `/plugin configure celmis-code@celmis` (get a new one if it is not valid), restart, then choose Reconnect in `/mcp`. |
-| `/mcp` shows `celmis` connected, but a tool answers HTTP 403 mentioning `read:code` | The token is not a developer token (the dev profile, read-only) or lacks the scope. A token made with **Allow changes** ticked is the wrong kind for the plugin. Ask the superadmin for a developer token, or, if you made the token yourself, make a new one on the MCP settings page with **Allow changes** off. If the 403 message is a sentence about your membership of the workspace, you were removed from it or deactivated: ask your administrator. |
+| `/mcp` shows `celmis` connected, but a tool answers HTTP 403 mentioning `read:code` | The token lacks the `read:code` scope (a developer token, the dev profile, read-only, holds exactly that; a token with `read:graph` includes it). A token made for something else, such as one for a single project, does not carry it. Ask the superadmin for a developer token, or, if you made the token yourself, make a new one on the MCP settings page with **Allow changes** off. If the 403 message is a sentence about your membership of the workspace, you were removed from it or deactivated: ask your administrator. |
 | `/mcp` shows `celmis` failed to connect | With HTTP 404, the saved address points at the wrong place: it has `/mcp` or a trailing slash in it, or it lacks the `/backend` part on the bundled deployment. With no HTTP status, the server is not reachable from this machine (address, DNS, VPN or firewall). Compare the address with the MCP address under Settings, MCP in the web app, without its `/mcp/`. |
 | A change made with `/plugin configure` has no effect | It applies after a restart of Claude Code. |
 | The start-up note says the address is not https | Change it with `/plugin configure celmis-code@celmis`. Only `localhost`, `127.0.0.1` and `[::1]` should use `http://`; nothing in the plugin's entry enforces it. |

@@ -14,7 +14,7 @@ string; the graph finds the callers, including the ones that reach a symbol
 under an alias or through a re-export.
 
 **THE TWO TRANSPORTS EXPOSE DIFFERENT TOOLS.** This is the first thing to know
-and it surprises everyone: the HTTP mount at `/mcp/` serves **49** tools built
+and it surprises everyone: the HTTP mount at `/mcp/` serves **64** tools built
 for multi-repo work and administration (projects, API surfaces, ownership,
 incident routing, repository and review settings; the 18 read tools a developer
 reaches for first are tabled below);
@@ -59,8 +59,8 @@ docker compose exec api analyzer mcp issue-token \
   --user dev@example.com --workspace acme --repos 'acme/shop-*,acme/ui' --days 30
 ```
 
-`--profile dev` (the default) mints a read-only token for `/mcp/dev/`;
-`--profile full --write` reaches `/mcp/` and the write tools. The token is
+`--profile dev` (the default) mints a read-only token (scope `read:code`);
+`--profile full --write` adds the write tools. Both connect to `/mcp/`. The token is
 printed once and never stored; the grant behind it (person, workspace,
 repositories, expiry) can be listed, narrowed and revoked without reissuing.
 Requires `MCP_JWT_SECRET` (or `CELMIS_JWT_SECRET`) and the database; the command
@@ -76,9 +76,11 @@ an unreachable repository answers exactly like one that does not exist. If a
 repo you expect is missing, ask `get_my_access`, then ask the operator for the
 repository to be added to the token's list (see `docs/mcp-access.md`).
 
-**Two endpoints.** `/mcp/dev/` is the compact read-only profile (eleven tools, scope
-`read:code`); `/mcp/` is the full mount (49 tools). A dev token is refused on the
-full mount and the other way round.
+**One endpoint.** `/mcp/` is the full mount (64 tools); a token sees only the ones its
+scopes open. The compact code-reading tools (`repos`, `find`, `outline`, `read_symbol`,
+`refs`, `grep`, `map`, `ask`, `inspect_external`, `docs`, with `howto`, `brief`, `skills`)
+need `read:code`, which `read:graph` includes; a dev token holds only that. `/mcp/dev/`
+remains as a legacy alias with the same tools.
 
 ### Scopes
 
@@ -154,14 +156,15 @@ Restart the client after editing the config, then confirm with `/mcp`.
 
 ## 4. The tools
 
-The HTTP mount serves 49 tools in all; the 18 below are the ones a developer
+The HTTP mount serves 64 tools in all; the 18 below are the ones a developer
 uses first (the rest are operator tools for repositories, reviews and
 settings; list them with `tools/list`). Verified against a live instance on
 2026-08-25 and recounted against the tool registry on 2026-10-06.
 
-For day-to-day development there is a second, compact endpoint, `/mcp/dev`
-(eleven read-only tools, about 1,500 tokens of tool list, among them `brief` and
-`skills` for the workspace's knowledge packs), and a Claude Code
+For day-to-day development the same endpoint serves a compact set of code-reading
+tools (`repos`, `find`, `outline`, `read_symbol`, `refs`, `grep`, `map`, `ask`,
+`inspect_external`, `docs`, among them `brief` and `skills` for the workspace's knowledge
+packs; the legacy `/mcp/dev` alias serves them alone), and a Claude Code
 plugin that wires it up: `packaging/claude-plugin/celmis-code`. This skill is
 for operators; the plugin carries its own search-workflow skill.
 

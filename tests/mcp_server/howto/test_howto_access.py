@@ -107,7 +107,7 @@ def test_the_tool_is_read_only_and_says_plainly_that_values_are_never_returned()
     assert len(tool.description) <= 200
 
 
-def test_the_tool_is_registered_on_the_http_server_under_the_graph_scope_and_on_stdio(monkeypatch):
+def test_the_tool_is_registered_on_the_http_server_under_the_code_scope_and_on_stdio(monkeypatch):
     import secrets
 
     monkeypatch.setenv("MCP_JWT_SECRET", secrets.token_urlsafe(48))
@@ -116,7 +116,8 @@ def test_the_tool_is_registered_on_the_http_server_under_the_graph_scope_and_on_
 
     assert "howto" in _build_mcp()._tool_manager._tools
     assert "howto" in build_server()._tool_manager._tools
-    assert _TOOL_SCOPES["howto"] == "read:graph"
+    # `read:code`, which `read:graph` includes: an ordinary token and a developer token both reach it
+    assert _TOOL_SCOPES["howto"] == "read:code"
 
 
 def test_a_token_without_the_graph_scope_cannot_call_the_tool(monkeypatch, leaky):
