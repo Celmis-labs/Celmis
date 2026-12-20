@@ -1,0 +1,63 @@
+name: Mirror to GitLab
+
+# The repository is also published at
+#   https://gitlab.com/celmis-labs-group/celmis-labs-project
+# for teams whose work lives on GitLab. It was pushed there once by hand, and a
+# mirror somebody has to remember to push is a mirror that is one release
+# behind by the second release.
+#
+# ONE DIRECTION. GitHub is where pull requests and releases happen; GitLab
+# receives main and the tags and nothing is ever read back from it. The push is
+# never forced: if the two ever disagree this job fails and says so, which is
+# the right answer to a history that was rewritten on either side.
+#
+# THE KEY IS A DEPLOY KEY OF THAT ONE PROJECT, with write access to it and to
+# nothing else on GitLab, held in the secret GITLAB_MIRROR_SSH_KEY. A fork has
+# no such secret, so the job is skipped there rather than failing on every push.
+#
+# THE HOST KEY IS PINNED below, not fetched with ssh-keyscan at run time: a key
+# scanned in the same step that trusts it verifies nothing.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirror-gitlab
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    name: push main and tags
+    if: github.repository == 'Celmis-labs/Celmis'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Push to GitLab
+        env:
+          GITLAB_MIRROR_SSH_KEY: ${{ secrets.GITLAB_MIRROR_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GITLAB_MIRROR_SSH_KEY}" ]; then
+            echo "::error::the secret GITLAB_MIRROR_SSH_KEY is not set"
+            exit 1
+          fi
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "${GITLAB_MIRROR_SSH_KEY}" > ~/.ssh/mirror
+          chmod 600 ~/.ssh/mirror
+          printf '%s\n' 'gitlab.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAfuCHKVTjquxvt6CM6tdG4SLp1Btn/nOeHHE5UOzRdf' > ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/mirror -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+          git fetch --quiet origin main --tags
+          git push git@gitlab.com:celmis-labs-group/celmis-labs-project.git \
+            "refs/remotes/origin/main:refs/heads/main" --tags
+          rm -f ~/.ssh/mirror
