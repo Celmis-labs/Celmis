@@ -4,8 +4,9 @@
 
 **Understand, review, secure and fix your code, in one self-hosted place.**
 One machine. Your model, your network. The code never leaves the company.
+Free for up to five people; [published prices](https://celmis-labs.github.io/pricing/) above that.
 
-[**Website**](https://celmis-labs.github.io) · [Documentation](https://celmis-labs.github.io/docs/) · [Quick start](#quick-start) · [What's new](#whats-new-in-v3) · [Results](#results)
+[**Website**](https://celmis-labs.github.io) · [Documentation](https://celmis-labs.github.io/docs/) · [Pricing](https://celmis-labs.github.io/pricing/) · [Quick start](#quick-start) · [What's new](#whats-new-in-v3) · [Results](#results)
 
 ![licence](https://img.shields.io/badge/licence-AGPLv3-0E5537) ![release](https://img.shields.io/github/v/release/Celmis-labs/Celmis?color=3DBE83) ![MCP tools](https://img.shields.io/badge/MCP%20tools-51-C08A3E) ![languages](https://img.shields.io/badge/languages%20parsed-24-0E5537)
 
@@ -68,7 +69,14 @@ Then open <http://localhost> and paste one model provider key under Settings →
 
 **197 seconds** from clone to six healthy services on a clean server. Postgres and
 Qdrant are bundled; about 4 GB of RAM. Details in [Quick start](#quick-start).
-An installation without a licence admits up to five people; see [Licensing](LICENSING.md).
+
+**Free for up to five people.** The official build admits up to five people without a
+licence; a licence lifts that. Team is $15 per seat a month, Business is $29, both
+billed yearly, from six seats. Every plan is the same self-hosted installation, and the
+licence is an offline key.
+[Pricing](https://celmis-labs.github.io/pricing/) ·
+[how it compares](https://celmis-labs.github.io/compare/) ·
+[what is licensed](LICENSING.md)
 
 ## What's new in v3
 
