@@ -72,7 +72,7 @@ Qdrant are bundled; about 4 GB of RAM. Details in [Quick start](#quick-start).
 
 **Free for up to five people.** The official build admits up to five people without a
 licence; a licence lifts that. Team is $15 per seat a month, Business is $29, both
-billed yearly, from ten seats. Every plan is the same self-hosted installation, and the
+billed yearly, from six seats. Every plan is the same self-hosted installation, and the
 licence is an offline key.
 [Pricing](https://celmis-labs.github.io/pricing/) ·
 [how it compares](https://celmis-labs.github.io/compare/) ·
