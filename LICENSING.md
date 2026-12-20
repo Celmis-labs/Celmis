@@ -4,6 +4,8 @@ Celmis is **AGPL-3.0-or-later**, with one exception drawn by path.
 
 The official build, run without a licence, admits up to five people (see
 "Seats" below); a licence lifts that.
+Prices for a licence are published at
+<https://celmis-labs.github.io/pricing/>.
 
 The full, unmodified licence text is in [`LICENSE`](LICENSE). The terms for
 the excepted files are in [`LICENSE_EE`](LICENSE_EE). This file explains the
