@@ -80,7 +80,7 @@ licence is an offline key.
 
 ## What's new in v3
 
-- **Review that earns its comments.** Findings below your comment level never reach the pull request; a review with nothing to say approves. Comments are the problem, the reason and the fix, in the repository's language (3.1).
+- **Review that earns its comments.** Findings below your comment level never reach the pull request; a review with nothing to say stays quiet, and approves the pull request only when the repository turns on `approve_when_clean`. Comments are the problem, the reason and the fix, in the repository's language (3.1).
 - **A reviewer you can talk to.** `@celmis` commands and questions in the thread, `remember` rules, learning from what the team dismisses, incremental review of each push, Jira acceptance criteria checked in the summary (2.3).
 - **Knowledge packs.** Versioned skills, API examples and checklists per workspace, readable in the app and by coding assistants through `brief` and `skills`; `celmis-pack` publishes them (3.0).
 - **Access closed by default.** A repository nobody has a rule for is invisible; MCP tokens belong to a person; every call is audited (2.3.7). Stricter secret hiding in 3.0.2.
