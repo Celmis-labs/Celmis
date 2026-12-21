@@ -4455,6 +4455,7 @@
   "codebase.brief.connectHint": "Pentru a primi asta în editorul tău,",
   "codebase.brief.connectLink": "conectează un agent.",
   "codebase.join.crumb": "Alătură-te unui pachet",
+  "uiKit.crumb": "Kit de interfață",
   "codebase.join.title": "Ai primit o invitație la un pachet",
   "codebase.join.subtitle": "Alăturarea îți dă acces de citire doar la acest pachet.",
   "codebase.join.workspace": "Workspace: {workspace}",

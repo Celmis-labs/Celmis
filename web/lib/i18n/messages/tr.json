@@ -4455,6 +4455,7 @@
   "codebase.brief.connectHint": "Bunu düzenleyicinizde almak için",
   "codebase.brief.connectLink": "bir ajan bağlayın.",
   "codebase.join.crumb": "Bir pakete katıl",
+  "uiKit.crumb": "Arayüz kiti",
   "codebase.join.title": "Bir pakete davet edildiniz",
   "codebase.join.subtitle": "Katılmak, yalnızca bu tek pakete okuma erişimi verir.",
   "codebase.join.workspace": "Çalışma alanı: {workspace}",

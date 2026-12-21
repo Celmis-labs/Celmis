@@ -4455,6 +4455,7 @@
   "codebase.brief.connectHint": "Para receber isso no seu editor,",
   "codebase.brief.connectLink": "conecte um agente.",
   "codebase.join.crumb": "Entrar em um pacote",
+  "uiKit.crumb": "Kit de interface",
   "codebase.join.title": "Você recebeu um convite para um pacote",
   "codebase.join.subtitle": "Entrar dá acesso de leitura somente a este pacote.",
   "codebase.join.workspace": "Espaço de trabalho: {workspace}",

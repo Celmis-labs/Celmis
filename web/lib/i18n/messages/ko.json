@@ -4455,6 +4455,7 @@
   "codebase.brief.connectHint": "이 내용을 편집기에서 받으려면",
   "codebase.brief.connectLink": "에이전트를 연결하세요.",
   "codebase.join.crumb": "팩에 참여",
+  "uiKit.crumb": "UI 키트",
   "codebase.join.title": "팩에 초대되었습니다",
   "codebase.join.subtitle": "참여하면 이 팩 하나에 대한 읽기 권한을 받습니다.",
   "codebase.join.workspace": "워크스페이스: {workspace}",

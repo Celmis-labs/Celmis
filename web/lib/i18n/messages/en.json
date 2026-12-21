@@ -1316,6 +1316,7 @@
   "uiKit.frame.calloutSuccess": "The token was copied. It is not shown again.",
   "uiKit.frame.calloutAction": "Open settings",
   "uiKit.note": "A page for the screenshot tests: every shared component in each of its states, with sample data.",
+  "uiKit.crumb": "UI kit",
   "invite.accept": "Join workspace",
   "invite.addedDirectly": "{email} already had an account — added to the workspace",
   "invite.byEmail": "Invite by email",

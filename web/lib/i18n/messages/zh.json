@@ -4455,6 +4455,7 @@
   "codebase.brief.connectHint": "要在你的编辑器中获得这些内容，",
   "codebase.brief.connectLink": "请连接智能体。",
   "codebase.join.crumb": "加入知识包",
+  "uiKit.crumb": "界面组件",
   "codebase.join.title": "你被邀请加入一个知识包",
   "codebase.join.subtitle": "加入后你将获得仅此一个知识包的读取权限。",
   "codebase.join.workspace": "工作区：{workspace}",

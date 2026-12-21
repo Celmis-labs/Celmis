@@ -4455,6 +4455,7 @@
   "codebase.brief.connectHint": "Aby ste to dostávali vo svojom editore,",
   "codebase.brief.connectLink": "pripojte agenta.",
   "codebase.join.crumb": "Pripojiť sa k balíku",
+  "uiKit.crumb": "Súprava komponentov",
   "codebase.join.title": "Dostali ste pozvánku k balíku",
   "codebase.join.subtitle": "Pripojením získate prístup na čítanie len tohto jedného balíka.",
   "codebase.join.workspace": "Pracovný priestor: {workspace}",
