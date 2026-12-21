@@ -10,6 +10,7 @@
  *   /review-settings                               Global › General
  *   /review-settings?section=categories            Global › Review categories
  *   /review-settings?repo=acme-api&section=prompts&agent=security
+ *   /review-settings?section=delivery              Global › Delivery (data sources)
  *
  * The three pages this replaced (/admin/review-defaults, /admin/review-policies
  * and its per-repo page, /admin/agents and its per-agent page) are redirects
@@ -32,12 +33,25 @@ export const SECTION_IDS = [
   "commands",
   "learning",
   "advanced",
+  "delivery",
 ] as const;
 export type SectionId = (typeof SECTION_IDS)[number];
 
 /** Sections that exist only for a repository. The Global scope has no MCP
  *  sources and no legacy folder rules — both are per-repository rows. */
 export const REPO_ONLY_SECTIONS: readonly SectionId[] = ["advanced"];
+
+/** Sections that exist only for the workspace: the data sources of the
+ *  delivery metrics are read per repository, but switched on and tuned once,
+ *  for the workspace. A repository scope has no such page. */
+export const WORKSPACE_ONLY_SECTIONS: readonly SectionId[] = ["delivery"];
+
+/** The sections a scope lists, in order. */
+export function sectionsFor(isRepo: boolean): SectionId[] {
+  return SECTION_IDS.filter((s) => (isRepo
+    ? !WORKSPACE_ONLY_SECTIONS.includes(s)
+    : !REPO_ONLY_SECTIONS.includes(s)));
+}
 
 export function isSectionId(value: unknown): value is SectionId {
   return typeof value === "string" && (SECTION_IDS as readonly string[]).includes(value);
@@ -48,6 +62,7 @@ export function isSectionId(value: unknown): value is SectionId {
 export function sectionFromParam(value: unknown, isRepo: boolean): SectionId {
   if (!isSectionId(value)) return "general";
   if (!isRepo && REPO_ONLY_SECTIONS.includes(value)) return "general";
+  if (isRepo && WORKSPACE_ONLY_SECTIONS.includes(value)) return "general";
   return value;
 }
 

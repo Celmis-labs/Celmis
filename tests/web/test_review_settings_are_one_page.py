@@ -72,6 +72,8 @@ SECTION_FILE = {
     "commands": "section-commands.tsx",
     "learning": "section-learning.tsx",
     "advanced": "section-advanced.tsx",
+    # Arrived from Insights › Delivery ("Data sources"); workspace scope only.
+    "delivery": "section-delivery.tsx",
 }
 
 
@@ -179,8 +181,10 @@ def test_the_api_client_names_the_routes():
 def test_a_field_says_where_its_value_comes_from():
     field = _code(FIELD)
     assert "inh.sources[field]" in field
-    for key in ("reviewSettings.origin.overridden", "reviewSettings.origin.inheritedWorkspace",
-                "reviewSettings.origin.workspaceIs", "reviewSettings.reset.toInherited"):
+    # An inherited value shows nothing (S2a); a value set here says what it
+    # would be without it, and where that would come from.
+    for key in ("reviewSettings.origin.overridden", "ui.forms.inherit.source.",
+                "ui.forms.inherit.changed", "reviewSettings.reset.toInherited"):
         assert key in field, key
     assert "inherited_sources" in _code(MODEL)
 
