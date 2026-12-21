@@ -61,7 +61,6 @@ export function InvitationsTab({ active }: { active: ReturnType<typeof useActive
       qc.invalidateQueries({ queryKey: ["invites", ws?.id] });
       if (r.emailed) {
         toast.success(t("admin.workspaces.inviteSentAgain", { email: i.email ?? "" }));
-        toast.success(t("invite.emailSent", { email: r.email ?? "" }));
       } else if (r.invite_url) {
         // No mail server: the new link exists only in this response.
         const url = `${window.location.origin}${r.invite_url}`;
