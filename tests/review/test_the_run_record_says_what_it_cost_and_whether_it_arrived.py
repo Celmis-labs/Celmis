@@ -194,7 +194,7 @@ def review(monkeypatch):
     def _run(*agents, provider=None, post_comments=True, dry_run=False):
         orch = ReviewOrchestrator(agents=list(agents),
                                   verifier=_PassThroughVerifier())
-        monkeypatch.setattr(orch, "_load_policy", lambda slug: None)
+        monkeypatch.setattr(orch, "_load_policy", lambda slug, _ws: None)
         monkeypatch.setattr(orch, "_build_context",
                             lambda pr, **kw: AgentContext(pull_request=pr))
         return orch.review(

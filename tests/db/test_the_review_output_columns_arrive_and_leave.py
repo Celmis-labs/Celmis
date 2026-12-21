@@ -102,7 +102,7 @@ def test_an_existing_policy_keeps_its_summary_and_started_comment(engine):
     _run(engine, "upgrade")
     assert _columns(engine) >= COLUMNS
     with Session(engine) as session:
-        row = session.get(RepoReviewPolicy, "acme/api")
+        row = session.get(RepoReviewPolicy, RepoReviewPolicy.key("default", "acme/api"))
         assert row.summary_enabled is True
         assert row.started_comment_enabled is True
         assert row.summary_instructions is None

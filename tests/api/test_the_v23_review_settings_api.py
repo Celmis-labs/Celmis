@@ -289,7 +289,8 @@ async def test_a_write_stays_in_the_active_workspace(tmp_path, monkeypatch):
         r = await _put(w, f"/api/review-policies/{B_REPO}", "admin_a",
                        {"run_on_drafts": True}, ws="ws-b")
         assert r.status_code in (403, 404), r.text
-        assert (await w.scalar(RepoReviewPolicy, B_REPO)).run_on_drafts is None
+        assert (await w.scalar(
+            RepoReviewPolicy, RepoReviewPolicy.key(w.ws["ws-b"], B_REPO))).run_on_drafts is None
         body = await _get(w, DEFAULTS, "admin_b", "ws-b")
         assert body["base_instruction"] is None
 

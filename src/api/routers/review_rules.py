@@ -246,8 +246,8 @@ async def list_review_rules(
     legacy: list[dict] = []
     workspace_active = 0
     if repo_slug:
-        row = await session.get(RepoReviewPolicy, repo_slug)
-        if row is not None and row.workspace_id == ws_id:
+        row = await session.get(RepoReviewPolicy, RepoReviewPolicy.key(ws_id, repo_slug))
+        if row is not None:
             legacy = _legacy_folder_rules(row)
         workspace_active = len(await store.list_rules(
             ws_id, None, "active", scope="workspace", session=session))

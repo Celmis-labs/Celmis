@@ -113,7 +113,7 @@ def run(monkeypatch):
 
     def _run(context_of) -> ReviewBatch:
         orch = ReviewOrchestrator(agents=[], verifier=_PassThroughVerifier())
-        monkeypatch.setattr(orch, "_load_policy", lambda slug: None)
+        monkeypatch.setattr(orch, "_load_policy", lambda slug, _ws: None)
         monkeypatch.setattr(orch, "_build_context", lambda pr, **kw: context_of(pr))
         return orch.review(
             "github", "acme/api", 7, dry_run=True, post_comments=False,

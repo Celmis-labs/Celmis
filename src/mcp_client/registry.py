@@ -41,8 +41,9 @@ class MCPSourceSpec:
     trigger_patterns: list[str] | None = None  # regexes matched against PR text
 
 
-def load_sources_for_repo(repo_slug: str) -> list[MCPSourceSpec]:
-    """Read mcp_sources from the repo policy (sync — called from thread pool)."""
+def load_sources_for_repo(repo_slug: str, workspace_id: str) -> list[MCPSourceSpec]:
+    """Read mcp_sources from this workspace's policy for the repo (sync —
+    called from thread pool). Another workspace's row is never read."""
     try:
         from sqlalchemy import create_engine, select
         from sqlalchemy.orm import Session
@@ -59,6 +60,7 @@ def load_sources_for_repo(repo_slug: str) -> list[MCPSourceSpec]:
                 row = s.execute(
                     select(RepoReviewPolicy).where(
                         RepoReviewPolicy.repo_slug == repo_slug,
+                        RepoReviewPolicy.workspace_id == workspace_id,
                     )
                 ).scalar_one_or_none()
                 if row is None:
@@ -100,7 +102,7 @@ def build_evidence_block(
 
     A source's credential is read from the slot of ``workspace_id``, the
     workspace the review runs for, never from a person's own slot."""
-    sources = load_sources_for_repo(repo_slug)
+    sources = load_sources_for_repo(repo_slug, workspace_id)
     if not sources:
         return ""
 

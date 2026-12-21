@@ -86,7 +86,7 @@ def world(monkeypatch, site):
         provider = _Provider(title, commits)
         orch = ReviewOrchestrator(agents=[_Agent("defect"), logic],
                                   verifier=_PassThroughVerifier())
-        monkeypatch.setattr(orch, "_load_policy", lambda slug: policy)
+        monkeypatch.setattr(orch, "_load_policy", lambda slug, _ws: policy)
         monkeypatch.setattr(orch, "_load_workspace_defaults", lambda ws: None)
         batch = orch.review("github", "acme/api", 31, dry_run=True, post_comments=False,
                             provider=provider, workspace_id="ws-a").batch

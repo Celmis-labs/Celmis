@@ -2880,25 +2880,22 @@ class ReviewOrchestrator:
         return self._resolved_policy(pr.local_slug, workspace_id)
 
     def _resolved_policy(self, repo_slug: str, workspace_id: str) -> dict | None:
-        """The repo policy merged over the workspace review defaults.
-
-        The defaults are those of the workspace that OWNS the policy row when
-        there is one (the row is keyed by slug alone), else of the workspace
-        the review runs for.
+        """The repo policy merged over the workspace review defaults, both of
+        the workspace the review runs for: a policy row of any other
+        workspace is never read, whatever slug it carries.
         """
         from src.review.review_defaults import blank_policy, merge_policy
 
-        policy = self._load_policy(repo_slug)
-        owner = policy.get("workspace_id") if isinstance(policy, dict) else None
+        policy = self._load_policy(repo_slug, workspace_id)
         merged = merge_policy(
-            policy, self._load_workspace_defaults(owner or workspace_id),
+            policy, self._load_workspace_defaults(workspace_id),
         )
         # The review rules in force (/admin/review-rules): the workspace's
         # active rules plus this repository's, a repository rule replacing a
         # workspace rule of the same title. They ride on the policy so the
         # one renderer (`src.review.policy_rules`) and the citation check
         # read them from the same place; no rules → the policy is untouched.
-        rules = self._load_review_rules(owner or workspace_id, repo_slug)
+        rules = self._load_review_rules(workspace_id, repo_slug)
         if rules:
             if merged is None:
                 merged = blank_policy()
@@ -2909,7 +2906,7 @@ class ReviewOrchestrator:
         # off. The renderer keeps a directory memory only when a changed file
         # is under it and cuts the whole to the prompt budget.
         if _policy_setting(merged, "memories_enabled"):
-            memories = self._load_memories(owner or workspace_id, repo_slug)
+            memories = self._load_memories(workspace_id, repo_slug)
             if memories:
                 if merged is None:
                     merged = blank_policy()
@@ -2935,10 +2932,10 @@ class ReviewOrchestrator:
 
         return load_workspace_defaults_sync(workspace_id)
 
-    def _load_policy(self, repo_slug: str) -> dict | None:
+    def _load_policy(self, repo_slug: str, workspace_id: str) -> dict | None:
         """Synchronous policy fetch — runs from a sync context inside the
         review orchestrator (which is itself called from a thread pool by
-        FastAPI). Returns None if no row exists (= use defaults)."""
+        FastAPI). Returns None if this workspace has no row (= use defaults)."""
         import os
 
         try:
@@ -2961,6 +2958,7 @@ class ReviewOrchestrator:
                     row = s.execute(
                         select(RepoReviewPolicy).where(
                             RepoReviewPolicy.repo_slug == repo_slug,
+                            RepoReviewPolicy.workspace_id == workspace_id,
                         )
                     ).scalar_one_or_none()
                     if row is None:
@@ -3096,9 +3094,8 @@ class ReviewOrchestrator:
         try:
             from src.review.learning import signals
 
-            owner = policy.get("workspace_id") if isinstance(policy, dict) else None
             signals.record_posted(
-                owner or workspace_id,
+                workspace_id,
                 signals.PRRef(provider_name, pr.repo, int(pr.number)),
                 batch.findings, response.get("inline_comments"),
                 sha=pr.head_sha, repo_slug=pr.local_slug)
@@ -3119,14 +3116,13 @@ class ReviewOrchestrator:
         try:
             from src.review.learning import reactions, signals, suppress
 
-            owner = policy.get("workspace_id") if isinstance(policy, dict) else None
             if provider is not None and provider_name:
                 # Thumbs given since the last review of this pull request.
                 reactions.poll_pr_reactions(
-                    owner or workspace_id,
+                    workspace_id,
                     signals.PRRef(provider_name, pr.repo, int(pr.number)), provider)
             result = suppress.apply(
-                list(findings), workspace_id=owner or workspace_id,
+                list(findings), workspace_id=workspace_id,
                 repo_slug=pr.local_slug, mode=mode, settings=self.settings)
         except Exception as exc:  # noqa: BLE001 — learning never fails a review
             logger.warning("learned_filter_failed err_type=%s", type(exc).__name__)

@@ -117,7 +117,7 @@ def run(monkeypatch):
         orch = ReviewOrchestrator(
             settings=ReviewSettings(), agents=list(agents), verifier=VerifierAgent(),
         )
-        monkeypatch.setattr(orch, "_load_policy", lambda slug: policy)
+        monkeypatch.setattr(orch, "_load_policy", lambda slug, _ws: policy)
         monkeypatch.setattr(
             orch, "_build_context",
             lambda pr, **kw: AgentContext(pull_request=pr, llm_client=llm),

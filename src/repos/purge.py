@@ -285,7 +285,9 @@ async def _purge_postgres(
             # workspaces that registered the same slug must not lose each
             # other's, and neither must the feedback signals and the posted
             # comment map. (The other tables are rebuilt from the repository.)
-            if model in (ReviewMemory, FindingSignal, PostedFindingComment) and workspace_id:
+            # A review policy is one workspace's too (keyed by workspace and slug).
+            if model in (ReviewMemory, FindingSignal, PostedFindingComment,
+                         RepoReviewPolicy) and workspace_id:
                 stmt = stmt.where(model.workspace_id == workspace_id)
             res = await session.execute(stmt)
             report.orphan_rows_removed += res.rowcount or 0

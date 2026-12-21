@@ -1053,7 +1053,8 @@ async def _update_guidelines(actor: Actor, session: Any, user: Any, scope: str,
 
         slug = resolve_repo(actor, repo_slug)
         await _require_repo_review(actor, user, slug)
-        row = await session.get(RepoReviewPolicy, slug)
+        row = await session.get(RepoReviewPolicy,
+                                RepoReviewPolicy.key(actor.workspace_id, slug))
         merged = dict(getattr(row, "agent_prompt_guidelines", None) or {}) if row else {}
         for agent, text in changes.items():
             if text:
@@ -1190,9 +1191,7 @@ async def _upsert_policy_fields(actor: Actor, session: Any, user: Any,
     from src.api.schemas import ReviewPolicyIn
     from src.db.models import RepoReviewPolicy
 
-    row = await session.get(RepoReviewPolicy, slug)
-    if row is not None and row.workspace_id != actor.workspace_id:
-        raise ActionError("Policy not found in this workspace")
+    row = await session.get(RepoReviewPolicy, RepoReviewPolicy.key(actor.workspace_id, slug))
     body: dict[str, Any] = {}
     if row is not None:
         for name in ReviewPolicyIn.model_fields:
@@ -1304,8 +1303,8 @@ async def propose_review_rules(
     from src.api.routers.review_policies import _stored_folder_rules
     from src.db.models import RepoReviewPolicy
 
-    row = await session.get(RepoReviewPolicy, slug)
-    existing = ([] if row is None or row.workspace_id != actor.workspace_id
+    row = await session.get(RepoReviewPolicy, RepoReviewPolicy.key(actor.workspace_id, slug))
+    existing = ([] if row is None
                 else [r.model_dump(exclude_none=True)
                       for r in _stored_folder_rules(row.folder_rules)])
     added = [{k: v for k, v in {
@@ -1521,9 +1520,7 @@ async def read_review_settings(
     ws_defaults = await _load_workspace_defaults(session, ws)
     row = None
     if slug:
-        row = await session.get(RepoReviewPolicy, slug)
-        if row is not None and row.workspace_id != ws:
-            row = None   # another tenant's row under the same slug: not ours
+        row = await session.get(RepoReviewPolicy, RepoReviewPolicy.key(ws, slug))
     values, sources = resolve(row, ws_defaults, install_defaults())
 
     language, language_source = await asyncio.to_thread(

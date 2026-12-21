@@ -2447,12 +2447,17 @@ def _get_review_policy_impl(repo_slug: str) -> dict[str, Any]:
 
     from src.db.models import RepoReviewPolicy
     with Session(_sync_engine()) as s:
-        row = s.get(RepoReviewPolicy, repo_slug)
         from src.mcp_server import tenancy
-        if row is not None and tenancy.enforced():
+        if tenancy.enforced():
+            # The caller's own workspace's row only, as the REST twin reads it.
             from src.mcp_server.identity import resolve_caller
-            if row.workspace_id != resolve_caller().workspace_id:
-                row = None  # another tenant's policy — the REST twin hides it too
+            row = s.get(RepoReviewPolicy, RepoReviewPolicy.key(
+                resolve_caller().workspace_id or "", repo_slug))
+        else:
+            from sqlalchemy import select
+            row = s.scalars(select(RepoReviewPolicy)
+                            .where(RepoReviewPolicy.repo_slug == repo_slug)
+                            .order_by(RepoReviewPolicy.workspace_id)).first()
         if row is None:
             return {
                 "repo_slug": repo_slug,

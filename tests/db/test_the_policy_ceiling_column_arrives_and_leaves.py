@@ -137,7 +137,7 @@ def test_the_column_arrives_and_the_rows_that_predate_it_read_as_inherit(engine)
 
     assert COLUMN in _columns(engine)
     with Session(engine) as session:
-        row = session.get(RepoReviewPolicy, "acme/api")
+        row = session.get(RepoReviewPolicy, RepoReviewPolicy.key("default", "acme/api"))
         assert row is not None, (
             "the model can no longer read the migrated table — the two "
             "disagree about some other column"
@@ -157,14 +157,14 @@ def test_a_value_written_after_the_migration_round_trips_as_a_map(engine):
     _run(engine, "upgrade")
 
     with Session(engine) as session:
-        row = session.get(RepoReviewPolicy, "acme/api")
+        row = session.get(RepoReviewPolicy, RepoReviewPolicy.key("default", "acme/api"))
         row.agent_llm_overrides = {
             "architect": {"max_output_tokens": 40000, "reasoning": "high"},
         }
         session.commit()
 
     with Session(engine) as session:
-        stored = session.get(RepoReviewPolicy, "acme/api").agent_llm_overrides
+        stored = session.get(RepoReviewPolicy, RepoReviewPolicy.key("default", "acme/api")).agent_llm_overrides
         assert stored == {
             "architect": {"max_output_tokens": 40000, "reasoning": "high"},
         }
@@ -174,7 +174,7 @@ def test_the_migration_reverses(engine):
     """The rollback path for a deploy that has to go back."""
     _run(engine, "upgrade")
     with Session(engine) as session:
-        row = session.get(RepoReviewPolicy, "acme/api")
+        row = session.get(RepoReviewPolicy, RepoReviewPolicy.key("default", "acme/api"))
         row.agent_llm_overrides = {"architect": {"max_output_tokens": 40000}}
         session.commit()
 

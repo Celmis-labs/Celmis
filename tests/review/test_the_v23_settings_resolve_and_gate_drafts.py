@@ -155,7 +155,7 @@ def test_the_review_reads_every_key_through_the_resolved_policy(monkeypatch, nam
     orch = ReviewOrchestrator(settings=ReviewSettings(), agents=[], verifier=VerifierAgent())
 
     def resolved(repo, ws):
-        monkeypatch.setattr(orch, "_load_policy", lambda slug: repo)
+        monkeypatch.setattr(orch, "_load_policy", lambda slug, _ws: repo)
         monkeypatch.setattr(orch, "_load_workspace_defaults", lambda ws_id: ws)
         return orch._resolved_policy("acme/api", "ws-1")
 
@@ -194,7 +194,7 @@ def test_load_policy_carries_every_new_key(monkeypatch, tmp_path):
     monkeypatch.setenv("DATABASE_URL", url)
     policy = ReviewOrchestrator(
         settings=ReviewSettings(), agents=[], verifier=VerifierAgent(),
-    )._load_policy("github_acme-api")
+    )._load_policy("github_acme-api", "ws-1")
     assert set(V23_FIELDS) <= set(policy)
     assert policy["run_on_drafts"] is True
     assert policy["summary_target"] == "description"
@@ -314,7 +314,7 @@ def run(monkeypatch):
             settings=ReviewSettings(), agents=[_Canned(a) for a in agents],
             verifier=VerifierAgent(),
         )
-        monkeypatch.setattr(orch, "_load_policy", lambda slug: policy)
+        monkeypatch.setattr(orch, "_load_policy", lambda slug, _ws: policy)
         monkeypatch.setattr(orch, "_load_workspace_defaults", lambda ws_id: workspace)
         monkeypatch.setattr(
             orch, "_build_context",

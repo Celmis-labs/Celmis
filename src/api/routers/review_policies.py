@@ -1259,9 +1259,7 @@ async def prompt_preview(
         await session.rollback()
         review_rules = []
 
-    row = await session.get(RepoReviewPolicy, repo_slug)
-    if row is not None and row.workspace_id != ws_id:
-        row = None  # another tenant's policy — never disclose; preview defaults
+    row = await session.get(RepoReviewPolicy, RepoReviewPolicy.key(ws_id, repo_slug))
     memories_ok = await _may_preview_memories(user, ws_id, repo_slug)
     return await asyncio.to_thread(
         _compose_preview, agent, ws_id, repo_slug, row, ws_defaults, review_rules,
@@ -1603,9 +1601,9 @@ async def get_policy(
     exists (or it belongs to another tenant) — synthesize defaults so the UI can
     render the form without disclosing another workspace's config."""
     ws_defaults = await _load_workspace_defaults(session, ws_id)
-    row = await session.get(RepoReviewPolicy, repo_slug)
+    row = await session.get(RepoReviewPolicy, RepoReviewPolicy.key(ws_id, repo_slug))
     ws_language = await asyncio.to_thread(_workspace_review_language_layer, ws_id)
-    if row is None or row.workspace_id != ws_id:
+    if row is None:
         # No policy of its own — but every agent still runs with SOMETHING,
         # and this page is where an operator comes to find out what.
         return _default_out(
@@ -1643,11 +1641,8 @@ async def upsert_policy(
     """
     await asyncio.to_thread(_require_repo_in_workspace, repo_slug, ws_id)
     ws_defaults = await _load_workspace_defaults(session, ws_id)
-    row = await session.get(RepoReviewPolicy, repo_slug)
-    if row is not None and row.workspace_id != ws_id:
-        # Policy rows are PK'd by repo_slug alone; refuse to overwrite one owned
-        # by another workspace (cross-tenant policy/mcp_sources tampering).
-        raise HTTPException(status_code=404, detail="Policy not found in this workspace")
+    # Keyed by (workspace, slug): another workspace's row is not this one.
+    row = await session.get(RepoReviewPolicy, RepoReviewPolicy.key(ws_id, repo_slug))
 
     # Shaped and checked BEFORE the row is touched, so a refusal leaves no
     # half-written policy and no empty row behind for a repo that had none.
@@ -1828,8 +1823,8 @@ async def reset_policy(
 ) -> None:
     """Reset to default (delete the row) — only within the caller's workspace."""
     await asyncio.to_thread(_require_repo_in_workspace, repo_slug, ws_id)
-    row = await session.get(RepoReviewPolicy, repo_slug)
-    if row is None or row.workspace_id != ws_id:
+    row = await session.get(RepoReviewPolicy, RepoReviewPolicy.key(ws_id, repo_slug))
+    if row is None:
         return
     await session.delete(row)
     await session.commit()

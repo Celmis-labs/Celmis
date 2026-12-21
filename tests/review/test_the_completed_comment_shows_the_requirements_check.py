@@ -102,7 +102,7 @@ def world(monkeypatch, tmp_path):
                                   verifier=_PassThroughVerifier())
         full = {"enabled": True, "target_branches": None,
                 "enabled_agents": ["business_logic"], **(policy or {})}
-        monkeypatch.setattr(orch, "_load_policy", lambda slug: full)
+        monkeypatch.setattr(orch, "_load_policy", lambda slug, _ws: full)
         monkeypatch.setattr(orch, "_load_workspace_defaults", lambda ws: None)
         rec = StageRecorder()
         batch = orch.review("github", "acme/shop", 31, dry_run=True, post_comments=False,
