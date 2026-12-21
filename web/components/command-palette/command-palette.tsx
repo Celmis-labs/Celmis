@@ -38,7 +38,7 @@ import { cn } from "@/lib/utils";
 
 import { pageEntries, pageEntriesV2, paletteHint, type PaletteAccess } from "./pages";
 import {
-  buildGroups, flattenGroups, GROUP_LIMIT, isComposingKey, paletteShortcutAction, paletteStep,
+  buildGroups, flattenGroups, GROUP_LIMIT, isComposingKey, paletteShortcutAction, paletteStep, repoHref,
   type PaletteGroupId, type PaletteItem,
 } from "./search";
 import {
@@ -175,7 +175,7 @@ function usePaletteSources(query: string) {
       label: r.full_name || r.slug,
       hint: r.provider,
       keywords: [r.slug],
-      href: "/repositories",
+      href: repoHref(r.slug),
     })),
     [repos.data],
   );
