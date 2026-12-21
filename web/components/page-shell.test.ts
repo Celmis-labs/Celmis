@@ -52,9 +52,10 @@ describe("PageHeader, current look", () => {
     expect(out.indexOf("billing")).toBeLessThan(out.indexOf("STATUS"));
   });
 
-  it("hides the one-line description below 768px", () => {
+  it("hides the description below 768px, allows two lines to 1279px, one from 1280px", () => {
     const out = current({ description: "One line" });
-    expect(out).toMatch(/class="hidden [^"]*md:block[^"]*"[^>]*>One line/);
+    expect(out).toMatch(/class="hidden [^"]*md:line-clamp-2 xl:block xl:truncate[^"]*"[^>]*>One line/);
+    expect(out).toContain('title="One line"');
   });
 
   it("shows at most two secondary actions, then the primary", () => {
