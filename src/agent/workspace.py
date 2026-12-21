@@ -621,6 +621,47 @@ def _described(target: Path, rel: str, ws: AgentWorkspace) -> str:
                                     f"{Path(report).name}" if report else None)
 
 
+ATTACHMENTS = "_attachments"
+
+
+def _attachments_dir_fd(root: Path) -> int:
+    """An open descriptor of ``root/_attachments``, a real directory.
+
+    The directory sits inside a clone of somebody's repository, which may have
+    committed ``_attachments`` as a symlink, or files under it as symlinks. The
+    API writes here as the user that owns its own code, so a write that
+    followed one would create or replace any file the API can reach. A
+    committed link or file in its place is removed (it is the session's own
+    clone); the directory is then opened with O_NOFOLLOW, so a link put back in
+    between is refused rather than followed."""
+    path = root / ATTACHMENTS
+    if path.is_symlink() or (path.exists() and not path.is_dir()):
+        path.unlink()
+    with contextlib.suppress(FileExistsError):
+        os.mkdir(path, 0o700)
+    return os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+
+
+def store_attachment(root: Path, name: str, data: bytes) -> Path:
+    """Write ``data`` as ``_attachments/<name>`` under ``root`` without following
+    any link the repository put there (see :func:`_attachments_dir_fd`).
+    ``name`` is a bare file name. Returns the path written."""
+    if not name or name in (".", "..") or "/" in name or "\\" in name or "\x00" in name:
+        raise ValueError("an attachment name is a bare file name")
+    dir_fd = _attachments_dir_fd(root)
+    try:
+        with contextlib.suppress(FileNotFoundError):
+            if os.stat(name, dir_fd=dir_fd, follow_symlinks=False).st_mode & 0o170000 == 0o120000:
+                os.unlink(name, dir_fd=dir_fd)
+        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600,
+                     dir_fd=dir_fd)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+    finally:
+        os.close(dir_fd)
+    return root / ATTACHMENTS / name
+
+
 def adopt_staged(session_id: str, ws: AgentWorkspace) -> list[str]:
     """Move anything staged before the session started into its workspace.
 
@@ -631,16 +672,18 @@ def adopt_staged(session_id: str, ws: AgentWorkspace) -> list[str]:
     src = staging_root(session_id)
     if not src.exists():
         return []
-    dest = (ws.root_dir or ws.repo_dir) / "_attachments"
-    dest.mkdir(parents=True, exist_ok=True)
+    root = ws.root_dir or ws.repo_dir
     moved: list[str] = []
     for item in sorted(src.iterdir()):
-        if not item.is_file():
+        if item.is_symlink() or not item.is_file():
             continue
         try:
-            target = dest / item.name
-            item.replace(target)
-            moved.append(_described(target, f"_attachments/{item.name}", ws))
+            # Copied through store_attachment, never renamed into place: a
+            # rename into a directory the repository made a link would land
+            # wherever the link points.
+            target = store_attachment(root, item.name, item.read_bytes())
+            item.unlink()
+            moved.append(_described(target, f"{ATTACHMENTS}/{item.name}", ws))
         except Exception as exc:  # noqa: BLE001
             logger.warning("staged_attachment_move_failed session=%s file=%s err=%s",
                            session_id, item.name, exc)
