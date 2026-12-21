@@ -29,7 +29,8 @@ COMBOBOX = WEB / "components" / "branch-combobox.tsx"
 
 PICKER_FILES = [
     WEB / "app" / "(app)" / "repositories" / "page.tsx",
-    WEB / "app" / "(app)" / "dependencies" / "page.tsx",
+    # The run dialog of the dependencies page (page-local component).
+    WEB / "app" / "(app)" / "dependencies" / "_components" / "run-audit-dialog.tsx",
     # A repository's target branches on /review-settings (General).
     WEB / "components" / "review-settings" / "section-general.tsx",
     WEB / "components" / "repo-branch-table.tsx",
@@ -105,7 +106,7 @@ def test_free_text_is_offered_only_where_it_was_before() -> None:
              for p in PICKER_FILES}
     assert allow == {
         "repositories": False,
-        "dependencies": True,
+        "run-audit-dialog.tsx": True,
         "section-general.tsx": True,
         "repo-branch-table.tsx": False,
     }
