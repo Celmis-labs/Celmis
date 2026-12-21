@@ -259,6 +259,7 @@ EN: Final[dict[str, str]] = {
     "business_logic.reason.pages_off": "reading a page by its link is switched off for this repository (the task_urls_enabled setting)",
     "business_logic.reason.task_off": "reading the Jira task is switched off for this repository",
     "business_logic.reason.project_not_allowed": "the task's project is not on this repository's list of Jira projects (task_project_keys)",
+    "business_logic.reason.needs_project_list": "only people with access to this repository may read Jira tasks here, unless an admin lists the allowed projects (task_project_keys)",
     "business_logic.reason.pages_restricted": "this repository limits Jira tasks to a list of projects (task_project_keys), and a page belongs to none of them",
     "business_logic.failed": "The check could not be finished: {reason}.",
     "business_logic.footer": (
@@ -561,6 +562,7 @@ UK: Final[dict[str, str]] = {
     "business_logic.reason.pages_off": "читання сторінки за посиланням вимкнено для цього репозиторію (налаштування task_urls_enabled)",
     "business_logic.reason.task_off": "читання задачі Jira вимкнено для цього репозиторію",
     "business_logic.reason.project_not_allowed": "проєкту задачі немає в списку проєктів Jira цього репозиторію (task_project_keys)",
+    "business_logic.reason.needs_project_list": "задачі Jira тут можуть читати лише люди з доступом до цього репозиторію, якщо адміністратор не вказав дозволені проєкти (task_project_keys)",
     "business_logic.reason.pages_restricted": "цей репозиторій обмежує задачі Jira списком проєктів (task_project_keys), а сторінка не належить жодному з них",
     "business_logic.failed": "Перевірку не вдалося завершити: {reason}.",
     "business_logic.footer": (

@@ -99,7 +99,7 @@ def check(monkeypatch, site):
         orch = ReviewOrchestrator(agents=[other, logic])
         out = on_demand.run_business_logic_check(
             pr or _pr(), spec, workspace_id="ws-a", policy=policy or {"enabled": True},
-            orchestrator=orch, language="en")
+            orchestrator=orch, language="en", commenter_has_access=True)
         return out, logic, other
 
     return run
@@ -176,7 +176,8 @@ def test_a_page_is_refused_while_the_repository_limits_tasks_to_projects(check, 
 def test_the_reason_a_check_did_not_run_is_in_the_review_language(check, site):
     out = on_demand.run_business_logic_check(
         _pr(), "the thing we discussed", workspace_id="ws-a", policy={"enabled": True},
-        orchestrator=ReviewOrchestrator(agents=[_Logic()]), language="uk")
+        orchestrator=ReviewOrchestrator(agents=[_Logic()]), language="uk",
+        commenter_has_access=True)
     assert "Перевірка не запускалася: з наданого тексту" in out.markdown
 
 
@@ -235,7 +236,8 @@ def test_the_answer_speaks_the_repository_language(monkeypatch, site):
     monkeypatch.setattr(ReviewOrchestrator, "_build_llm_client", lambda self, *a, **k: (None, {}))
     out = on_demand.run_business_logic_check(
         _pr(), "PROJ-6066", workspace_id="ws-a", policy={"enabled": True},
-        orchestrator=ReviewOrchestrator(agents=[_Logic()]), language="uk")
+        orchestrator=ReviewOrchestrator(agents=[_Logic()]), language="uk",
+        commenter_has_access=True)
     assert out.markdown.startswith("## Перевірка бізнес-логіки — ")
 
 
@@ -283,7 +285,8 @@ def test_an_exception_while_building_the_context_is_a_sentence(monkeypatch, site
     monkeypatch.setattr(ReviewOrchestrator, "_build_context", boom)
     out = on_demand.run_business_logic_check(
         _pr(), "PROJ-6066", workspace_id="ws-a", policy={"enabled": True},
-        orchestrator=ReviewOrchestrator(agents=[_Logic()]), language="en")
+        orchestrator=ReviewOrchestrator(agents=[_Logic()]), language="en",
+        commenter_has_access=True)
     assert "hunter2" not in out.markdown and out.error.startswith("internal error")
 
 

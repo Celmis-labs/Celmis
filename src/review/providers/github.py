@@ -143,6 +143,12 @@ GITHUB_GRAPHQL_URL = f"{GITHUB_API_BASE}/graphql"
 _MINIMIZE_CLASSIFIER = "OUTDATED"
 
 
+def _private_of(repo: object) -> bool | None:
+    """`repository.private` of the API's answer, when it says."""
+    value = repo.get("private") if isinstance(repo, dict) else None
+    return value if isinstance(value, bool) else None
+
+
 def _json_id(resp: httpx.Response) -> object:
     """The `id` of a JSON object response, or None for anything else."""
     try:
@@ -270,6 +276,7 @@ class GitHubPRProvider(PullRequestProvider):
             raw_diff=raw_diff,
             skipped_files=skipped_files,
             reported_files=_count(meta.get("changed_files")),
+            repo_private=_private_of((meta.get("base") or {}).get("repo")),
         )
 
     # ─── Post review ─────────────────────────────────────────────
