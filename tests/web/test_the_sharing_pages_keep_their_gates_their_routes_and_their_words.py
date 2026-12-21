@@ -120,6 +120,11 @@ def test_only_the_sharing_page_imports_the_licensed_dialogs() -> None:
     for path in WEB.rglob("*.ts*"):
         if "node_modules" in path.parts or ".next" in path.parts:
             continue
+        # Source files only. Playwright names the folder of a failed test after
+        # its file (`test-results/auth.setup.ts-.../`), and that matches the
+        # pattern without being something that can import anything.
+        if not path.is_file() or "test-results" in path.parts:
+            continue
         if path.relative_to(WEB).parts[0] == "ee":
             continue
         if re.search(r"""from\s+["']@/ee/sharing/""", _code(path)):

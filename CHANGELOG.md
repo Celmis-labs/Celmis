@@ -20,6 +20,19 @@ derives it from there.
 
 ## [Unreleased]
 
+### Added
+
+- **Browser screenshot tests for the web app (`web/e2e/`), as a tool to run locally.** Playwright
+  opens every authenticated page of the route map and the two public ones against a running
+  instance, in dark and light at 1440x900 and ten pages also at 390x844, and compares a full-page
+  picture of each with a baseline taken earlier (`pnpm run e2e:capture`, `pnpm run e2e:compare`).
+  On the same visit each page is checked for console errors and failed same-origin requests, and
+  scanned with axe-core; the accessibility scan records and never fails. The run only reads: every
+  request that is not a GET is refused in the browser, API calls are paced under the rate limit,
+  and a page the instance answered with 429 is opened again and never photographed in that state.
+  Baselines are pictures of a real instance and stay outside the repository. Not part of CI: CI
+  has no running backend. `web/e2e/README.md` says how to run it and what CI would need.
+
 ### Changed for reviews on the Claude Code engine — read before updating
 
 - **Reviews and documentation builds no longer run on a Claude subscription token.** A review runs
