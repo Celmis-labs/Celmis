@@ -37,7 +37,7 @@ import { cn } from "@/lib/utils";
 
 import { pageEntries, type PaletteAccess } from "./pages";
 import {
-  buildGroups, flattenGroups, GROUP_LIMIT, isPaletteShortcut, paletteStep,
+  buildGroups, flattenGroups, GROUP_LIMIT, isComposingKey, paletteShortcutAction, paletteStep,
   type PaletteGroupId, type PaletteItem,
 } from "./search";
 import {
@@ -71,9 +71,12 @@ export function CommandPalette() {
       const el = e.target instanceof HTMLElement ? e.target : null;
       const textField = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
       const apple = /Mac|iPhone|iPad/.test(navigator.platform);
-      if (!isPaletteShortcut(e, { apple, textField, richText: Boolean(el?.isContentEditable) })) return;
+      const action = paletteShortcutAction(
+        e, { apple, textField, richText: Boolean(el?.isContentEditable) },
+      );
+      if (!action) return;
       e.preventDefault();
-      toggleCommandPalette();
+      if (action === "toggle") toggleCommandPalette();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -256,8 +259,9 @@ function PaletteBody() {
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    // An IME composing a word uses Enter and the arrows for itself.
-    if (e.nativeEvent.isComposing) return;
+    // An IME composing a word uses Enter and the arrows for itself, including
+    // the Enter that Safari sends after the composition has ended.
+    if (isComposingKey(e.nativeEvent)) return;
     // Home and End alone move the caret in the field; with Ctrl or Cmd they
     // jump to the first and the last result.
     const jump = e.key === "Home" || e.key === "End";

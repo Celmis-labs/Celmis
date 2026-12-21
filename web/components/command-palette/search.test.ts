@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  buildGroups, flattenGroups, GROUP_LIMIT, isPaletteShortcut, paletteStep, rankItems, scoreItem,
-  type PaletteItem,
+  buildGroups, flattenGroups, GROUP_LIMIT, isComposingKey, isPaletteShortcut, paletteShortcutAction,
+  paletteStep, rankItems, scoreItem, type PaletteItem,
 } from "./search";
 
 const page = (label: string, hint?: string, href = `/${label.toLowerCase().replace(/\W+/g, "-")}`): PaletteItem =>
@@ -206,5 +206,41 @@ describe("isPaletteShortcut", () => {
     const where = { apple: false, textField: false, richText: true };
     expect(isPaletteShortcut(key({ ctrlKey: true }), where)).toBe(false);
     expect(isPaletteShortcut(key({ metaKey: true }), where)).toBe(false);
+  });
+});
+
+describe("paletteShortcutAction", () => {
+  const key = { key: "k", code: "KeyK", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false };
+  const page = { apple: true, textField: false, richText: false };
+
+  it("toggles on the first press", () => {
+    expect(paletteShortcutAction({ ...key, repeat: false }, page)).toBe("toggle");
+    expect(paletteShortcutAction(key, page)).toBe("toggle");
+  });
+
+  it("swallows the auto-repeat of a held Cmd+K instead of toggling again", () => {
+    // Still ours, so the browser's own Ctrl+K (its search bar) stays off.
+    expect(paletteShortcutAction({ ...key, repeat: true }, page)).toBe("swallow");
+  });
+
+  it("is nothing for a key that is not the shortcut, repeated or not", () => {
+    expect(paletteShortcutAction({ ...key, metaKey: false }, page)).toBeNull();
+    expect(paletteShortcutAction({ ...key, metaKey: false, repeat: true }, page)).toBeNull();
+  });
+});
+
+describe("isComposingKey", () => {
+  it("is a key of an IME composition while it is composing", () => {
+    expect(isComposingKey({ isComposing: true, keyCode: 13 })).toBe(true);
+  });
+
+  it("is the Enter that commits a composition in Safari, which says it is not composing", () => {
+    // WebKit sends that Enter after compositionend: isComposing false, keyCode 229.
+    expect(isComposingKey({ isComposing: false, keyCode: 229 })).toBe(true);
+  });
+
+  it("is not a plain Enter or arrow", () => {
+    expect(isComposingKey({ isComposing: false, keyCode: 13 })).toBe(false);
+    expect(isComposingKey({ isComposing: false, keyCode: 40 })).toBe(false);
   });
 });

@@ -182,3 +182,29 @@ export function isPaletteShortcut(
   if (e.ctrlKey && where.apple && where.textField) return false;
   return true;
 }
+
+/**
+ * What the window does with a key press: open or close the palette, swallow
+ * it, or leave it alone. A held Cmd/Ctrl+K auto-repeats; only the first press
+ * toggles, or the palette would flicker open and shut for as long as the keys
+ * are down. The repeats are still the shortcut's, so they are swallowed and
+ * the browser's own Ctrl+K (its search bar) does not take over.
+ */
+export function paletteShortcutAction(
+  e: Parameters<typeof isPaletteShortcut>[0] & { repeat?: boolean },
+  where: Parameters<typeof isPaletteShortcut>[1],
+): "toggle" | "swallow" | null {
+  if (!isPaletteShortcut(e, where)) return null;
+  return e.repeat ? "swallow" : "toggle";
+}
+
+/**
+ * Does this key press belong to an input method (IME) composing text? Then
+ * Enter and the arrows are the IME's, not the list's. `isComposing` alone is
+ * not enough: WebKit sends the Enter that commits a conversion after
+ * `compositionend`, with `isComposing` false and the legacy `keyCode` 229
+ * ("processed by the IME"), and that Enter would open the highlighted row.
+ */
+export function isComposingKey(e: { isComposing: boolean; keyCode: number }): boolean {
+  return e.isComposing || e.keyCode === 229;
+}
