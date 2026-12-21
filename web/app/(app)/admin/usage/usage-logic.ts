@@ -219,12 +219,63 @@ export function activeFilterKeys(filters: Filters): FilterKey[] {
 
 // ─── numbers ────────────────────────────────────────────────────────────
 
-export const fmtInt = (n: number) => new Intl.NumberFormat().format(Math.round(n));
-export const fmtUsd = (n: number) => `$${n.toFixed(n < 1 ? 4 : 2)}`;
-/** Bars carry a label per bucket; full thousands separators would not fit. */
-export const fmtCompact = (n: number) =>
-  new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 })
-    .format(Math.round(n));
+export type UsageFormat = {
+  /** 1,234 */
+  int: (n: number) => string;
+  /** A cost figure: four decimals under one dollar, so $0.0001 of a cheap
+   *  model does not read as $0.00. */
+  usd: (n: number) => string;
+  /** Money against a budget: always cents ("$61.20"). */
+  money: (n: number) => string;
+  /** 1.2K: bars carry a label per bucket, full figures would not fit. */
+  compact: (n: number) => string;
+  /** A share in percent, given as 0–100 ("4.3%", "42%"). */
+  share: (pct: number) => string;
+  /** An instant, short date and time. */
+  dateTime: (iso: string | null | undefined) => string;
+  /** A series bucket at the granularity it has. */
+  bucket: (raw: string, bucket: SpendBucket) => string;
+};
+
+/**
+ * Every number and date on the page in the app's language (not the
+ * browser's): the locale comes from the i18n provider.
+ */
+export function formatters(locale: string): UsageFormat {
+  const nf = (o: Intl.NumberFormatOptions) => new Intl.NumberFormat(locale, o);
+  const int = nf({ maximumFractionDigits: 0 });
+  const usd2 = nf({ style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const usd4 = nf({ style: "currency", currency: "USD", minimumFractionDigits: 4, maximumFractionDigits: 4 });
+  const compact = nf({ notation: "compact", maximumFractionDigits: 1 });
+  const pct1 = nf({ style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const pct0 = nf({ style: "percent", maximumFractionDigits: 0 });
+  const dt = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" });
+  const day = new Intl.DateTimeFormat(locale, { day: "2-digit", month: "short" });
+  const month = new Intl.DateTimeFormat(locale, { year: "numeric", month: "short" });
+  const dateTime = (iso: string | null | undefined) => {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? iso : dt.format(d);
+  };
+  return {
+    int: (n) => int.format(Math.round(n)),
+    usd: (n) => (Math.abs(n) < 1 && n !== 0 ? usd4 : usd2).format(n),
+    money: (n) => usd2.format(n),
+    compact: (n) => compact.format(Math.round(n)),
+    share: (p) => (p < 10 ? pct1 : pct0).format(p / 100),
+    dateTime,
+    // The hour bucket is a full ISO timestamp; the rest are plain dates, and
+    // a plain date must NOT go through `new Date(iso)`, which reads it as UTC
+    // midnight and shows the previous day west of Greenwich.
+    bucket: (raw, bucket) => {
+      if (bucket === "hour") return dateTime(raw);
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);
+      if (!m) return raw;
+      const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+      return (bucket === "month" ? month : day).format(d);
+    },
+  };
+}
 
 export function metricValue(p: SpendDaily, metric: Metric): number {
   if (metric === "cost") return p.cost_usd;
@@ -262,10 +313,6 @@ export function shareOf(
   if (denom <= 0) return 0;
   const v = basis === "cost" ? row.cost_usd : basis === "tokens" ? row.tokens_in + row.tokens_out : row.calls;
   return (v / denom) * 100;
-}
-
-export function fmtShare(pct: number): string {
-  return `${pct < 10 ? pct.toFixed(1) : pct.toFixed(0)}%`;
 }
 
 // ─── the budget ─────────────────────────────────────────────────────────

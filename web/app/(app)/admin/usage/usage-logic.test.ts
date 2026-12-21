@@ -4,7 +4,7 @@ import type { Budget, SpendGroupRow } from "@/lib/api";
 
 import {
   DEFAULT_VIEW, NULL_KEY, activeFilterKeys, budgetChip, bucketForPreset, callsBlocked,
-  draftBody, draftFrom, fmtShare, isEmptyWindow, parseView, queryFor, removeFilter,
+  draftBody, draftFrom, formatters, isEmptyWindow, parseView, queryFor, removeFilter,
   serializeView, seriesHasData, shareBasis, shareOf, toggleFilter, validateDraft, windowFor,
   withRange, type UsageView,
 } from "./usage-logic";
@@ -133,8 +133,30 @@ describe("numbers", () => {
     const s = { cost_usd: 0, tokens_in: 60, tokens_out: 40, calls: 4 };
     expect(shareOf(row({ tokens_in: 20, tokens_out: 5 }), s)).toBe(25);
     expect(shareOf(row(), { cost_usd: 0, tokens_in: 0, tokens_out: 0, calls: 0 })).toBe(0);
-    expect(fmtShare(4.25)).toBe("4.3%");
-    expect(fmtShare(42.4)).toBe("42%");
+  });
+
+  it("formats in the app's locale: money with cents, small costs with four places", () => {
+    const en = formatters("en");
+    expect(en.money(61.2)).toBe("$61.20");
+    expect(en.money(50)).toBe("$50.00");
+    expect(en.usd(0.0001)).toBe("$0.0001");
+    expect(en.usd(12.345)).toBe("$12.35");
+    expect(en.usd(0)).toBe("$0.00");
+    expect(en.int(1234.4)).toBe("1,234");
+    expect(en.share(4.25)).toBe("4.3%");
+    expect(en.share(42.4)).toBe("42%");
+    const de = formatters("de");
+    expect(de.int(1234)).toBe("1.234");
+    expect(de.money(61.2)).toMatch(/^61,20\s\$$/);
+  });
+
+  it("a plain-date bucket stays on its own day, in the locale's words", () => {
+    const en = formatters("en");
+    expect(en.bucket("2026-12-01", "day")).toBe("Dec 01");
+    expect(en.bucket("2026-12-01", "month")).toBe("Dec 2026");
+    expect(formatters("uk").bucket("2026-12-01", "month")).toMatch(/2026/);
+    expect(en.dateTime(null)).toBe("—");
+    expect(en.dateTime("not a date")).toBe("not a date");
   });
 });
 

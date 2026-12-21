@@ -12,7 +12,9 @@
 
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 
-import { parseView, serializeView, type UsageView } from "./usage-logic";
+import { useI18n } from "@/lib/i18n";
+
+import { formatters, parseView, serializeView, type UsageFormat, type UsageView } from "./usage-logic";
 
 const CHANGED = "celmis:usage-view";
 
@@ -49,4 +51,10 @@ const noop = () => () => {};
  *  view and then for the one in its URL. */
 export function useHydrated(): boolean {
   return useSyncExternalStore(noop, () => true, () => false);
+}
+
+/** Numbers and dates in the app's language, not the browser's. */
+export function useUsageFormat(): UsageFormat {
+  const { locale } = useI18n();
+  return useMemo(() => formatters(locale), [locale]);
 }

@@ -8,21 +8,30 @@
  * form (monthly cap, alert threshold, hard stop) with its own SaveBar, so
  * the page itself has no Save button. When the Budget page exists the panel
  * goes and the chip links there instead.
+ *
+ * The budget is read by the page (which gates the read on the role) and
+ * passed in. The draft outlives the panel (`useBudgetDraft` lives in the
+ * page): closing the panel keeps what was typed, the chip then says there
+ * are unsaved changes, and leaving the page asks first.
  */
 
 import { useState } from "react";
-import { ChevronRightIcon, WalletIcon } from "lucide-react";
+import { ChevronRightIcon, CircleAlertIcon, OctagonAlertIcon, WalletIcon } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { spendApi, type Budget } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
+import { cn } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { NumberField, SwitchRow } from "@/components/ui/field";
 import { Meter } from "@/components/ui/progress";
-import { SaveBar } from "@/components/ui/save-bar";
+import { meterLevel } from "@/components/ui/progress-logic";
+import { SaveBar, useLeaveGuard } from "@/components/ui/save-bar";
 import { countChanges } from "@/components/ui/save-bar-logic";
 import { SidePanel } from "@/components/ui/side-panel";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -30,21 +39,130 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   budgetChip, draftBody, draftFrom, validateDraft, type BudgetDraft,
 } from "./usage-logic";
+import { useUsageFormat } from "./use-usage-view";
 
-/** Read-only in the header; pressing it opens the panel. */
-export function BudgetChip({ budget, loading, onOpen }: {
+export type BudgetDraftState = {
+  /** What the form shows: the draft, or the saved budget when there is none. */
+  current: BudgetDraft;
+  /** Fields that differ from the saved budget. */
+  dirty: number;
+  edit: (patch: Partial<BudgetDraft>) => void;
+  reset: () => void;
+};
+
+export function useBudgetDraft(budget: Budget | undefined): BudgetDraftState {
+  const saved = draftFrom(budget);
+  const [draft, setDraft] = useState<BudgetDraft | null>(null);
+  const current = draft ?? saved;
+  return {
+    current,
+    dirty: countChanges(saved, current),
+    edit: (patch) => setDraft({ ...current, ...patch }),
+    reset: () => setDraft(null),
+  };
+}
+
+/** Asks before the page is left while a draft sits in the closed panel.
+ *  While the panel is open its SaveBar asks instead, so only one of the two
+ *  guards is ever armed. */
+export function BudgetLeaveGuard({ active }: { active: boolean }) {
+  const t = useT();
+  const guard = useLeaveGuard(active);
+  return (
+    <ConfirmDialog
+      open={guard.pending !== null}
+      options={{
+        title: t("ui.forms.saveBar.leaveTitle"),
+        description: t("ui.forms.saveBar.leaveBody"),
+        confirmLabel: t("ui.forms.saveBar.leave"),
+        danger: true,
+      }}
+      onConfirm={guard.leave}
+      onCancel={guard.stay}
+    />
+  );
+}
+
+const LEVEL_TEXT = {
+  ok: "text-[var(--color-muted-foreground)]",
+  warning: "text-[var(--color-warning)]",
+  danger: "text-[var(--color-destructive)]",
+} as const;
+
+/**
+ * Spent of cap in money ("$61.20 of $50.00", "Over the limit by $11.20").
+ * The words are drawn here because Meter formats plain numbers; Meter draws
+ * the bar, and its own text rows are hidden so nothing is said twice.
+ */
+function BudgetMeter({ label, spent, cap, threshold, compact = false, className }: {
+  label: string;
+  spent: number;
+  cap: number;
+  threshold: number;
+  compact?: boolean;
+  className?: string;
+}) {
+  const t = useT();
+  const f = useUsageFormat();
+  const level = meterLevel(spent, cap, threshold);
+  const status = level === "danger"
+    ? (spent > cap ? t("ui.forms.meter.over", { n: f.money(spent - cap) }) : t("ui.forms.meter.reached"))
+    : level === "warning" ? t("ui.forms.meter.near") : null;
+  const Icon = level === "danger" ? OctagonAlertIcon : CircleAlertIcon;
+  return (
+    <div className={cn("space-y-1.5", className)}>
+      <div className={cn("flex flex-wrap items-baseline justify-between gap-x-3", compact ? "text-xs" : "text-sm")}>
+        <span className="font-medium text-[var(--color-foreground)]">{label}</span>
+        <span className={cn("tabular-nums", LEVEL_TEXT[level])}>
+          {t("ui.forms.meter.of", { value: f.money(spent), limit: f.money(cap) })}
+        </span>
+      </div>
+      <Meter
+        label={label}
+        value={spent}
+        limit={cap}
+        unit="USD"
+        threshold={threshold}
+        className="space-y-0 [&>div:first-child]:hidden [&>p]:hidden"
+      />
+      {status && (
+        <p className={cn("flex items-center gap-1.5 text-xs font-medium", LEVEL_TEXT[level])}>
+          <Icon aria-hidden className="size-3.5 shrink-0" />
+          {status}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Read-only in the header; pressing it opens the panel. Marked while the
+ *  closed panel holds unsaved changes. */
+export function BudgetChip({ budget, loading, unsaved, onOpen }: {
   budget: Budget | undefined;
   loading: boolean;
+  unsaved: boolean;
   onOpen: () => void;
 }) {
   const t = useT();
   if (loading) return <Skeleton className="h-9 w-44" />;
   const chip = budgetChip(budget);
+  const marker = unsaved && (
+    <>
+      <span className="sr-only">{t("ui.forms.saveBar.label")}</span>
+      <Badge aria-hidden variant="warning" className="max-lg:hidden">{t("ui.forms.saveBar.label")}</Badge>
+      <span
+        aria-hidden
+        title={t("ui.forms.saveBar.label")}
+        className="size-2 shrink-0 rounded-full bg-[var(--color-warning)] lg:hidden"
+      />
+    </>
+  );
   if (chip.kind === "none") {
     return (
       <Button variant="outline" onClick={onOpen} aria-haspopup="dialog">
         <WalletIcon aria-hidden />
         {t("admin.usage.noBudget")}
+        {marker}
         <ChevronRightIcon aria-hidden className="text-[var(--color-muted-foreground)]" />
       </Button>
     );
@@ -56,41 +174,39 @@ export function BudgetChip({ budget, loading, onOpen }: {
       aria-haspopup="dialog"
       className="h-auto min-h-11 py-1.5 text-left sm:h-auto sm:min-h-9"
     >
-      <Meter
-        className="w-52"
+      <BudgetMeter
+        compact
+        className="w-40 lg:w-48"
         label={t("admin.usage.budgetChip")}
-        value={chip.spent}
-        limit={chip.cap}
-        unit="USD"
+        spent={chip.spent}
+        cap={chip.cap}
         threshold={chip.threshold}
       />
+      {marker}
       <ChevronRightIcon aria-hidden className="text-[var(--color-muted-foreground)]" />
     </Button>
   );
 }
 
-/** The form in a side panel. The draft lives here, so closing the panel and
- *  opening it again keeps what was typed until it is saved or discarded. */
-export function BudgetPanel({ open, onClose, budget }: {
+/** The form in a side panel; the budget and the draft come from the page. */
+export function BudgetPanel({ open, onClose, budget, draft }: {
   open: boolean;
   onClose: () => void;
   budget: Budget | undefined;
+  draft: BudgetDraftState;
 }) {
   const t = useT();
   const token = useToken();
   const qc = useQueryClient();
-  const saved = draftFrom(budget);
-  const [draft, setDraft] = useState<BudgetDraft | null>(null);
-  const current = draft ?? saved;
+  const { current, dirty, edit, reset } = draft;
   const errors = validateDraft(current);
   const [showErrors, setShowErrors] = useState(false);
-  const dirty = countChanges(saved, current);
 
   const save = useMutation({
     mutationFn: () => spendApi.saveBudget(token!, draftBody(current)),
     onSuccess: (next) => {
       qc.setQueryData(["spend", "budget"], next);
-      setDraft(null);
+      reset();
       setShowErrors(false);
       toast.success(t("admin.usage.budgetSaved"));
       void qc.invalidateQueries({ queryKey: ["spend"] });
@@ -105,11 +221,10 @@ export function BudgetPanel({ open, onClose, budget }: {
     save.mutate();
   };
   const onDiscard = () => {
-    setDraft(null);
+    reset();
     setShowErrors(false);
     save.reset();
   };
-  const edit = (patch: Partial<BudgetDraft>) => setDraft({ ...current, ...patch });
   const chip = budgetChip(budget);
 
   return (
@@ -118,11 +233,10 @@ export function BudgetPanel({ open, onClose, budget }: {
         <p className="text-sm text-[var(--color-muted-foreground)]">{t("admin.usage.budgetDesc")}</p>
 
         {chip.kind === "meter" && (
-          <Meter
+          <BudgetMeter
             label={t("admin.usage.monthToDate")}
-            value={chip.spent}
-            limit={chip.cap}
-            unit="USD"
+            spent={chip.spent}
+            cap={chip.cap}
             threshold={chip.threshold}
           />
         )}

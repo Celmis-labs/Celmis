@@ -4,33 +4,20 @@
  * "Over time": the series of the window and filters above, one bar per
  * bucket, in a ChartCard whose own control picks the measure. The bars are
  * drawn by hand (there is no chart library); every bar carries its exact
- * figures as a tooltip and the card says the series in words for assistive
- * technology.
+ * figures as a tooltip, the card says the series in words for assistive
+ * technology, and "Show as table" under it lists every bucket with all four
+ * figures, so the bars are never the only place a value is.
  */
 
 import type { SpendBucket, SpendDaily } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { ChartCard } from "@/components/chart-card";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 
 import { METRIC_LABEL } from "./usage-labels";
-import {
-  METRICS, fmtCompact, fmtInt, fmtUsd, metricValue, seriesHasData, type Metric,
-} from "./usage-logic";
-
-/** A bucket's timestamp at the granularity it has: the hour bucket is a full
- *  ISO timestamp, the rest are plain dates, and a plain date must NOT go
- *  through `new Date(iso)`, which reads it as UTC midnight and shows the
- *  previous day west of Greenwich. */
-function bucketLabel(raw: string, bucket: SpendBucket): string {
-  if (bucket === "hour") return formatDateTime(raw);
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);
-  if (!m) return raw;
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  if (bucket === "month") return d.toLocaleDateString(undefined, { year: "numeric", month: "short" });
-  return d.toLocaleDateString(undefined, { day: "2-digit", month: "short" });
-}
+import { METRICS, metricValue, seriesHasData, type Metric } from "./usage-logic";
+import { useUsageFormat } from "./use-usage-view";
 
 export function UsageChart({
   points, bucket, metric, onMetric, loading, error, onRetry, empty, emptyMessage, windowText,
@@ -49,7 +36,9 @@ export function UsageChart({
   windowText?: string;
 }) {
   const t = useT();
-  const fmt = (p: SpendDaily) => (metric === "cost" ? fmtUsd(p.cost_usd) : fmtCompact(metricValue(p, metric)));
+  const f = useUsageFormat();
+  const bucketLabel = f.bucket;
+  const fmt = (p: SpendDaily) => (metric === "cost" ? f.usd(p.cost_usd) : f.compact(metricValue(p, metric)));
   const hasData = seriesHasData(points, metric);
   const peak = hasData
     ? points.reduce((a, b) => (metricValue(b, metric) > metricValue(a, metric) ? b : a))
@@ -93,9 +82,9 @@ export function UsageChart({
                   title={t("admin.usage.pointTooltip", {
                     date: bucketLabel(p.date, bucket),
                     value: fmt(p),
-                    calls: fmtInt(p.calls),
-                    tin: fmtInt(p.tokens_in),
-                    tout: fmtInt(p.tokens_out),
+                    calls: f.int(p.calls),
+                    tin: f.int(p.tokens_in),
+                    tout: f.int(p.tokens_out),
                   })}
                 >
                   <div
@@ -114,7 +103,49 @@ export function UsageChart({
             <span>{bucketLabel(points[points.length - 1].date, bucket)}</span>
           </div>
         )}
+        <SeriesTable points={points} bucket={bucket} />
       </div>
     </ChartCard>
+  );
+}
+
+/** The series as rows: every bucket that recorded anything, with cost,
+ *  calls and tokens at full precision. Collapsed by default; a native
+ *  disclosure, so it works by keyboard and is announced as one. */
+function SeriesTable({ points, bucket }: { points: SpendDaily[]; bucket: SpendBucket }) {
+  const t = useT();
+  const f = useUsageFormat();
+  const rows = points.filter((p) => p.calls > 0 || p.cost_usd > 0 || p.tokens_in + p.tokens_out > 0);
+  if (rows.length === 0) return null;
+  return (
+    <details className="pt-2 text-xs">
+      <summary className="w-fit cursor-pointer rounded-sm text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]">
+        {t("analytics.tableView")}
+      </summary>
+      <div className="mt-2 max-h-72 overflow-auto">
+        <Table className="text-xs">
+          <THead>
+            <TR>
+              <TH scope="col">{t("admin.usage.period")}</TH>
+              <TH scope="col" className="text-right">{t("admin.usage.colCost")}</TH>
+              <TH scope="col" className="text-right">{t("admin.usage.colCalls")}</TH>
+              <TH scope="col" className="text-right">{t("admin.usage.colTokensIn")}</TH>
+              <TH scope="col" className="text-right">{t("admin.usage.colTokensOut")}</TH>
+            </TR>
+          </THead>
+          <TBody>
+            {rows.map((p) => (
+              <TR key={p.date}>
+                <TD className="py-1">{f.bucket(p.date, bucket)}</TD>
+                <TD className="py-1 text-right tabular-nums">{f.usd(p.cost_usd)}</TD>
+                <TD className="py-1 text-right tabular-nums">{f.int(p.calls)}</TD>
+                <TD className="py-1 text-right tabular-nums">{f.int(p.tokens_in)}</TD>
+                <TD className="py-1 text-right tabular-nums">{f.int(p.tokens_out)}</TD>
+              </TR>
+            ))}
+          </TBody>
+        </Table>
+      </div>
+    </details>
   );
 }

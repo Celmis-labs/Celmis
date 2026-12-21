@@ -18,9 +18,8 @@ import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 
 import type { RowMeta } from "./usage-labels";
-import {
-  NULL_KEY, fmtInt, fmtShare, fmtUsd, shareBasis, shareOf, type FilterKey,
-} from "./usage-logic";
+import { NULL_KEY, shareBasis, shareOf, type FilterKey } from "./usage-logic";
+import { useUsageFormat } from "./use-usage-view";
 
 export function BreakdownTable({
   label, rows, summary, loading, filterKey, active, onPick, labelFor, nullHintKey, error,
@@ -38,6 +37,7 @@ export function BreakdownTable({
   error?: React.ReactNode;
 }) {
   const t = useT();
+  const f = useUsageFormat();
   // A label the server resolved wins over the raw key: a uuid in a column
   // headed "Who asked" answers nobody's question.
   const meta = (r: SpendGroupRow): RowMeta => labelFor?.(r.key) ?? { label: r.label || r.key };
@@ -59,27 +59,27 @@ export function BreakdownTable({
               <span className="truncate font-medium">{m.label}</span>
               {active === r.key && <Badge variant="brand">{t("admin.usage.filterActive")}</Badge>}
               {/* The phone layout's first line is the name and the cost. */}
-              <span className="ml-auto shrink-0 font-medium tabular-nums md:hidden">{fmtUsd(r.cost_usd)}</span>
+              <span className="ml-auto shrink-0 font-medium tabular-nums md:hidden">{f.usd(r.cost_usd)}</span>
             </div>
             {m.hint && <div className="mt-0.5 truncate text-xs text-[var(--color-muted-foreground)]">{m.hint}</div>}
           </div>
         );
       },
     },
-    { id: "calls", header: t("admin.usage.colCalls"), numeric: true, cards: "hide", cell: (r) => fmtInt(r.calls) },
-    { id: "in", header: t("admin.usage.colTokensIn"), numeric: true, cards: "hide", cell: (r) => fmtInt(r.tokens_in) },
-    { id: "out", header: t("admin.usage.colTokensOut"), numeric: true, cards: "hide", cell: (r) => fmtInt(r.tokens_out) },
+    { id: "calls", header: t("admin.usage.colCalls"), numeric: true, cards: "hide", cell: (r) => f.int(r.calls) },
+    { id: "in", header: t("admin.usage.colTokensIn"), numeric: true, cards: "hide", cell: (r) => f.int(r.tokens_in) },
+    { id: "out", header: t("admin.usage.colTokensOut"), numeric: true, cards: "hide", cell: (r) => f.int(r.tokens_out) },
     {
       id: "cached", header: t("admin.usage.colCached"), numeric: true, cards: "hide",
       cell: (r) => (
         <span className="text-[var(--color-muted-foreground)]">
-          {r.cached_tokens_in > 0 ? fmtInt(r.cached_tokens_in) : "—"}
+          {r.cached_tokens_in > 0 ? f.int(r.cached_tokens_in) : "—"}
         </span>
       ),
     },
     {
       id: "cost", header: t("admin.usage.colCost"), numeric: true, cards: "hide",
-      cell: (r) => <span className="font-medium">{fmtUsd(r.cost_usd)}</span>,
+      cell: (r) => <span className="font-medium">{f.usd(r.cost_usd)}</span>,
     },
     {
       id: "share",
@@ -103,7 +103,7 @@ export function BreakdownTable({
                 style={{ width: `${Math.min(Math.max(p, 1), 100)}%` }}
               />
             </span>
-            <span className="w-12 font-medium">{fmtShare(p)}</span>
+            <span className="w-12 font-medium">{f.share(p)}</span>
           </span>
         );
       },
@@ -128,7 +128,7 @@ export function BreakdownTable({
         cardMeta={(r) => (
           <span className="tabular-nums">
             {t("admin.usage.cardLine", {
-              calls: fmtInt(r.calls), tin: fmtInt(r.tokens_in), tout: fmtInt(r.tokens_out),
+              calls: f.int(r.calls), tin: f.int(r.tokens_in), tout: f.int(r.tokens_out),
             })}
           </span>
         )}

@@ -9,14 +9,16 @@
 import { XIcon } from "lucide-react";
 
 import { useT } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 import { Tag } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 import { FILTER_LABEL, surfaceLabel } from "./usage-labels";
 import { activeFilterKeys, type FilterKey, type Filters } from "./usage-logic";
 
-export function FilterChips({ filters, onRemove, onClear }: {
+export function FilterChips({ filters, onRemove, onClear, className }: {
   filters: Filters;
+  className?: string;
   onRemove: (key: FilterKey) => void;
   onClear: () => void;
 }) {
@@ -24,7 +26,7 @@ export function FilterChips({ filters, onRemove, onClear }: {
   const keys = activeFilterKeys(filters);
   if (keys.length === 0) return null;
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+    <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1.5", className)}>
       <span className="text-sm text-[var(--color-muted-foreground)]">{t("admin.usage.filteredBy")}</span>
       <ul role="list" aria-label={t("ui.data.filter.chips")} className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
         {keys.map((k) => {

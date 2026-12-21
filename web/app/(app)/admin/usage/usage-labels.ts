@@ -5,7 +5,7 @@
 
 import type { SpendBucket } from "@/lib/api";
 
-import type { Dimension, FilterKey, Metric, RangePreset } from "./usage-logic";
+import type { FilterKey, Metric, RangePreset } from "./usage-logic";
 
 export type Translate = (k: string, v?: Record<string, string | number>) => string;
 
@@ -76,30 +76,13 @@ export function surfaceLabel(key: string, t: Translate): string {
 
 export type RowMeta = { label: string; hint?: string };
 
-/** The eight cuts of the same window. `nullHint` says what "—" means in
- *  THIS cut; the repository explanation is the default. */
-export const DIMENSION_TEXT: Record<Dimension, {
-  title: string;
-  description: string;
-  nullHint?: string;
-  labelFor?: (key: string, t: Translate) => RowMeta;
-}> = {
-  surface: {
-    title: "admin.usage.bySurface", description: "admin.usage.bySurfaceDesc",
-    nullHint: "admin.usage.nullSurface",
-    labelFor: (k, t) => {
-      const known = SURFACE_LABEL[k];
-      return known ? { label: t(known.label), hint: t(known.hint) } : { label: k };
-    },
-  },
-  repo: { title: "admin.usage.byRepo", description: "admin.usage.byRepoDesc" },
-  agent: { title: "admin.usage.byAgent", description: "admin.usage.byAgentDesc" },
-  operation: { title: "admin.usage.byOperation", description: "admin.usage.byOperationDesc" },
-  model: { title: "admin.usage.byModel", description: "admin.usage.byModelDesc" },
-  provider: { title: "admin.usage.byProvider", description: "admin.usage.byProviderDesc" },
-  user: { title: "admin.usage.byUser", description: "admin.usage.byUserDesc", nullHint: "admin.usage.nullUser" },
-  billing: {
-    title: "admin.usage.byBilling", description: "admin.usage.byBillingDesc",
-    labelFor: (k, t) => ({ label: BILLING_LABEL[k] ? t(BILLING_LABEL[k]) : k }),
-  },
-};
+/** Label and one line of what the surface is. An unknown key keeps its raw
+ *  string and has nothing to explain. */
+export function surfaceRow(key: string, t: Translate): RowMeta {
+  const known = SURFACE_LABEL[key];
+  return known ? { label: t(known.label), hint: t(known.hint) } : { label: key };
+}
+
+export function billingRow(key: string, t: Translate): RowMeta {
+  return { label: BILLING_LABEL[key] ? t(BILLING_LABEL[key]) : key };
+}
