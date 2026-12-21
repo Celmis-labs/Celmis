@@ -16,23 +16,28 @@
  * accepts here.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { getProviders, signIn, signOut, useSession } from "next-auth/react";
 import { toast } from "sonner";
-import { BuildingIcon, CheckIcon, LogInIcon, UserPlusIcon, XCircleIcon } from "lucide-react";
+import { CheckIcon, LogInIcon } from "lucide-react";
 
 import { invitesApi } from "@/lib/api";
 import { forgetAgentSession } from "@/lib/agent-session";
 import { useToken } from "@/lib/use-token";
 import { useT } from "@/lib/i18n";
 import { roleLabel } from "@/lib/roles";
+import { SEAT_LIMIT_MESSAGE_KEY, isSeatLimitCode, type SeatLimitCode } from "@/lib/seats";
 import { SsoButton } from "@/ee/sso/sso-button";
+import { AuthCard, AuthDivider, AuthHeading, AuthLayout, GoogleMark } from "@/components/auth-layout";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { publicErrorKey } from "../../reset-password/reset-logic";
+import { CredentialsForm, type Credentials } from "../../login/_components/credentials-form";
 
 const REASON_KEYS: Record<string, string> = {
   not_found: "invite.reason.not_found",
@@ -53,11 +58,17 @@ export function InviteView({
   ssoName: string | null;
 }) {
   const t = useT();
+  const router = useRouter();
   const jwt = useToken();
   const { data: session, status } = useSession();
   const [busy, setBusy] = useState(false);
   const [acceptError, setAcceptError] = useState<string | null>(null);
   const [googleEnabled, setGoogleEnabled] = useState(false);
+  // The sign-in inside the card: one mode at a time, the way /login does it.
+  const [credMode, setCredMode] = useState<"login" | "signup">("login");
+  const [credError, setCredError] = useState<string | null>(null);
+  const [refused, setRefused] = useState<SeatLimitCode | null>(null);
+  const [signing, startSigning] = useTransition();
 
   useEffect(() => {
     getProviders()
@@ -97,137 +108,188 @@ export function InviteView({
     }
   };
 
+  // Sign in, or create the account, without leaving the card: the session
+  // arrives here (the invitation is still in the address) and the button
+  // below turns into "Join workspace".
+  const onCredentials = ({ email, password, name }: Credentials) => {
+    setCredError(null);
+    startSigning(async () => {
+      const res = await signIn("credentials", { email, password, name, mode: credMode, redirect: false });
+      if (res?.error) {
+        if (isSeatLimitCode(res.code)) {
+          setRefused(res.code);
+          return;
+        }
+        setCredError(credMode === "signup" ? t("login.signupFailed") : t("login.invalidCredentials"));
+        return;
+      }
+      toast.success(credMode === "signup" ? t("login.accountCreated") : t("login.welcomeToast"));
+      router.refresh();
+    });
+  };
+
+  const differentAccount = () => {
+    forgetAgentSession();
+    void signOut({ callbackUrl: `/login?next=${encodeURIComponent(back)}` });
+  };
+
   const p = preview.data;
   const reasonText = p && !p.valid
     ? t(REASON_KEYS[p.reason || "not_found"] ?? "invite.reason.not_found")
     : "";
+  const signedIn = status === "authenticated";
 
-  const signedOutChoices = (
-    <div className="space-y-2">
-      <p className="text-xs text-[var(--color-muted-foreground)]">
-        {p?.email_bound ? t("invite.signInEmailBound") : t("invite.signInFirst")}
-      </p>
-      <Link href={`/login?next=${encodeURIComponent(back)}`} className="block">
-        <Button className="w-full">
-          <LogInIcon className="mr-1 h-4 w-4" /> {t("invite.signIn")}
+  let card: React.ReactNode;
+  if (preview.isLoading || (!p && !preview.isError)) {
+    // The frame of the card with a skeleton title, so nothing jumps.
+    card = (
+      <div role="status" aria-busy="true" className="flex flex-col gap-4">
+        <span className="sr-only">{t("common.loading")}</span>
+        <Skeleton className="h-6 w-2/3" />
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-9 w-full" />
+      </div>
+    );
+  } else if (preview.isError || !p) {
+    card = (
+      <div className="flex flex-col gap-5">
+        <AuthHeading title={t("invite.title")} description={t("invite.invalid")} />
+        <Callout tone="danger" variant="soft">{t(publicErrorKey(preview.error))}</Callout>
+        <Button variant="outline" className="w-full" onClick={() => void preview.refetch()}>
+          {t("ui.frame.error.retry")}
         </Button>
-      </Link>
-      {passwordLogin && (
-        <Link href={`/login?next=${encodeURIComponent(back)}&mode=signup`} className="block">
-          <Button variant="outline" className="w-full">
-            <UserPlusIcon className="mr-1 h-4 w-4" /> {t("invite.signUp")}
-          </Button>
-        </Link>
-      )}
-      {googleEnabled && (
-        <Button
-          type="button" variant="outline" className="w-full"
-          onClick={() => void signIn("google", { callbackUrl: back })}
-        >
-          {t("login.continueWithGoogle")}
-        </Button>
-      )}
-      {ssoName && (
-        <div className="grid">
-          <SsoButton name={ssoName} callbackUrl={back} primary={false} />
+      </div>
+    );
+  } else if (!p.valid) {
+    // Not found, revoked, expired, used: one sentence (the reason) and the one
+    // thing that can still be done.
+    card = (
+      <div className="flex flex-col gap-5" role="alert">
+        <AuthHeading title={t("invite.invalid")} description={reasonText} />
+        {signedIn ? (
+          // A used email-bound link, opened again by the person it was for
+          // (or by a Google/SSO newcomer who was joined at sign-in): the API
+          // answers with the workspace, so offer to open it.
+          p.reason === "used" ? (
+            <Button className="w-full" onClick={accept} loading={busy}>
+              {t("invite.openJoined")}
+            </Button>
+          ) : (
+            <Link href="/access-request" className={buttonVariants({ variant: "outline" }) + " w-full"}>
+              {t("invite.askForAccessInstead")}
+            </Link>
+          )
+        ) : status === "loading" ? null : (
+          <Link href="/login" className={buttonVariants({ variant: "default" }) + " w-full"}>
+            <LogInIcon aria-hidden />
+            {t("login.signIn")}
+          </Link>
+        )}
+        {acceptError && <Callout tone="danger" variant="soft">{acceptError}</Callout>}
+      </div>
+    );
+  } else {
+    const hasExternal = googleEnabled || Boolean(ssoName);
+    card = (
+      <div className="flex flex-col gap-5">
+        <AuthHeading
+          title={t("invite.joinTitle", { workspace: p.workspace_name })}
+          description={t("invite.grants", { workspace: p.workspace_name, role: roleLabel(t, p.role) })}
+        />
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Badge variant="outline">{roleLabel(t, p.role)}</Badge>
+          {p.invited_by ? (
+            <span className="text-xs text-[var(--color-muted-foreground)]">
+              {t("invite.invitedBy", { name: p.invited_by })}
+            </span>
+          ) : null}
+          {p.email_bound && (
+            <span className="text-xs text-[var(--color-muted-foreground)]">{t("invite.emailBound")}</span>
+          )}
         </div>
-      )}
-      {(googleEnabled || ssoName) && p?.email_bound && (
-        <p className="text-2xs text-[var(--color-muted-foreground)]">
-          {t("invite.verifiedJoinsAutomatically")}
-        </p>
-      )}
-    </div>
-  );
 
-  return (
-    <div className="flex min-h-screen items-center justify-center p-4 sm:p-6">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <BuildingIcon className="h-5 w-5" /> {t("invite.title")}
-          </CardTitle>
-          <CardDescription>
-            {preview.isLoading ? t("common.loading") : p?.valid
-              ? t("invite.grants", { workspace: p.workspace_name, role: roleLabel(t, p.role) })
-              : t("invite.invalid")}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {preview.isError && (
-            <Callout tone="danger">{(preview.error as Error).message}</Callout>
-          )}
-
-          {p && !p.valid && (
-            <>
-              <div className="flex items-start gap-2 rounded-md border border-[var(--color-destructive)]/40 bg-[var(--color-destructive-soft)] px-3 py-2 text-xs text-[var(--color-destructive)]">
-                <XCircleIcon className="mt-0.5 h-4 w-4 shrink-0" />
-                {reasonText}
+        {signedIn ? (
+          <div className="flex flex-col gap-3">
+            <p className="text-sm text-[var(--color-muted-foreground)]">
+              {t("invite.signedInAs", { email: session?.user?.email ?? "" })}
+            </p>
+            {acceptError && <Callout tone="danger" variant="soft">{acceptError}</Callout>}
+            <Button className="w-full" onClick={accept} loading={busy}>
+              <CheckIcon aria-hidden />
+              {busy ? t("common.saving") : t("invite.accept")}
+            </Button>
+            <Button variant="ghost" className="w-full" onClick={differentAccount}>
+              {t("invite.switchAccount")}
+            </Button>
+          </div>
+        ) : status === "loading" ? null : (
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-[var(--color-muted-foreground)]">
+              {p.email_bound ? t("invite.signInEmailBound") : t("invite.signInFirst")}
+            </p>
+            {refused && (
+              <div role="alert">
+                <Callout tone="warning">{t(SEAT_LIMIT_MESSAGE_KEY[refused])}</Callout>
               </div>
-              {/* A used email-bound link, opened again by the person it was for
-                  (or by a Google/SSO newcomer who was joined at sign-in): the
-                  API answers with the workspace, so offer to open it. */}
-              {p.reason === "used" && status === "authenticated" && (
-                <Button variant="outline" className="w-full" onClick={accept} disabled={busy}>
-                  {t("invite.openJoined")}
-                </Button>
-              )}
-              {status === "authenticated" && (
-                <Link href="/access-request" className="block text-center text-xs underline">
-                  {t("invite.askForAccessInstead")}
-                </Link>
-              )}
-            </>
-          )}
-
-          {p?.valid && (
-            <>
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <Badge variant="outline">{roleLabel(t, p.role)}</Badge>
-                {p.email_bound && (
-                  <span className="text-2xs text-[var(--color-muted-foreground)]">
-                    {t("invite.emailBound")}
-                  </span>
-                )}
-              </div>
-              {p.invited_by ? (
-                <p className="text-xs text-[var(--color-muted-foreground)]">
-                  {t("invite.invitedBy", { name: p.invited_by })}
-                </p>
-              ) : null}
-
-              {status === "authenticated" ? (
-                <div className="space-y-2">
-                  <p className="text-xs text-[var(--color-muted-foreground)]">
-                    {t("invite.signedInAs", { email: session?.user?.email ?? "" })}
-                  </p>
-                  <Button className="w-full" onClick={accept} disabled={busy}>
-                    <CheckIcon className="mr-1 h-4 w-4" />
-                    {busy ? t("common.saving") : t("invite.accept")}
-                  </Button>
-                  {acceptError && (
-                    <Callout tone="danger" className="space-y-2">
-                      <p>{acceptError}</p>
-                      {p.email_bound && (
-                        <button
-                          type="button"
-                          className="underline"
-                          onClick={() => {
-                            forgetAgentSession();
-                            void signOut({ callbackUrl: `/login?next=${encodeURIComponent(back)}` });
-                          }}
-                        >
-                          {t("invite.switchAccount")}
-                        </button>
-                      )}
-                    </Callout>
+            )}
+            {hasExternal && (
+              <>
+                <div className="flex flex-col gap-2">
+                  {ssoName && <SsoButton name={ssoName} callbackUrl={back} primary={!passwordLogin} />}
+                  {googleEnabled && (
+                    <Button type="button" variant="outline" onClick={() => void signIn("google", { callbackUrl: back })}>
+                      <GoogleMark />
+                      {t("login.continueWithGoogle")}
+                    </Button>
                   )}
                 </div>
-              ) : status === "loading" ? null : signedOutChoices}
-            </>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+                {p.email_bound && (
+                  <p className="text-xs text-[var(--color-muted-foreground)]">
+                    {t("invite.verifiedJoinsAutomatically")}
+                  </p>
+                )}
+                {passwordLogin && <AuthDivider label={t("login.or")} />}
+              </>
+            )}
+            {passwordLogin ? (
+              <>
+                <CredentialsForm
+                  key={credMode}
+                  mode={credMode}
+                  pending={signing}
+                  error={credError}
+                  onSubmit={onCredentials}
+                  autoFocus={!hasExternal}
+                />
+                <p className="text-center text-sm text-[var(--color-muted-foreground)]">
+                  {credMode === "login" ? t("login.noAccount") : t("login.haveAccount")}{" "}
+                  <button
+                    type="button"
+                    onClick={() => { setCredError(null); setCredMode(credMode === "login" ? "signup" : "login"); }}
+                    className="inline-flex min-h-11 items-center rounded font-medium text-[var(--color-foreground)] underline underline-offset-2 hover:text-[var(--color-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] sm:min-h-0"
+                  >
+                    {credMode === "login" ? t("login.createOne") : t("login.signIn")}
+                  </button>
+                </p>
+              </>
+            ) : (
+              <Link
+                href={`/login?next=${encodeURIComponent(back)}`}
+                className={buttonVariants({ variant: hasExternal ? "outline" : "default" }) + " w-full"}
+              >
+                <LogInIcon aria-hidden />
+                {t("invite.signIn")}
+              </Link>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <AuthLayout>
+      <AuthCard>{card}</AuthCard>
+    </AuthLayout>
   );
 }
