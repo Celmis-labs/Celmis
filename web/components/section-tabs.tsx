@@ -280,7 +280,8 @@ export function SectionTabs({
   // to, filtered by the same answers as above. A destination with one tab
   // draws no row, and neither does Settings, whose sidebar lists its pages.
   const { v2 } = useUiVersion();
-  const hasFactoryAccess = useFactoryAccess();
+  // The classic row has no grant-only tab, so only the new one asks.
+  const hasFactoryAccess = useFactoryAccess(v2 && !items);
   const v2Tabs: SectionTab[] | undefined = v2 && !items
     ? tabsFor(pathname, {
         isAdmin,

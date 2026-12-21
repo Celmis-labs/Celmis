@@ -2,10 +2,11 @@
 
 - **Software Factory: the task list and the task and run pages (`/factory`, `/factory/[id]`,
   `/factory/runs/[runId]`).** Wherever the server has the factory, the new
-  navigation's Factory gains a Tasks tab before Sessions, and the classic Agent section a
+  navigation's Factory gains a Tasks tab after Sessions (Factory still opens on Sessions), and the classic Agent section a
   "Software Factory" tab beside Sessions; the classic sidebar keeps its eleven sections. The
   navigation's Factory grant (`useFactoryAccess`, for the grant-only tabs still to come) is now
-  the status document's `has_access`. The list filters by
+  the status document's `has_access`, asked only once such a tab exists, in the new navigation,
+  on a server that reports the factory available. The list filters by
   status and repository; a task page has Plan (the newest plan and the brief, read-only), Evidence
   (the newest run's checks, with what the agent only claims kept apart and never shown as passed),
   and honest "arrives with the pipeline" states for Changes and Log, beside a panel with tracker,

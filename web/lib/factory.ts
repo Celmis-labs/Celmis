@@ -161,12 +161,14 @@ export const STAGES = ["clarify", "spec", "plan", "implement", "verify"] as cons
  *  page and the sidebar. */
 export const FACTORY_STATUS_KEY = ["factory-status"] as const;
 
-export function useFactoryStatus() {
+/** `enabled: false` asks nothing, for a caller that needs the answer only
+ *  sometimes (the navigation's grant). */
+export function useFactoryStatus({ enabled = true }: { enabled?: boolean } = {}) {
   const token = useToken();
   return useQuery({
     queryKey: FACTORY_STATUS_KEY,
     queryFn: () => factoryApi.status(token!),
-    enabled: !!token,
+    enabled: !!token && enabled,
     retry: false,
   });
 }

@@ -82,7 +82,7 @@ function v2VisibleRoutes(access: NavAccess): string[] {
   ];
 }
 
-const FEATURES = ["codebase", "productivity", "repo_sharing"] as const;
+const FEATURES = ["codebase", "productivity", "repo_sharing", "software_factory"] as const;
 
 function access(flags: Partial<Omit<NavAccess, "featureOff">> = {}, off: readonly string[] = []): NavAccess {
   return {
@@ -114,7 +114,7 @@ const ROLES: Record<string, NavAccess> = {
 function everyAccess(): { name: string; access: NavAccess }[] {
   const out: { name: string; access: NavAccess }[] = [];
   for (let bits = 0; bits < 32; bits += 1) {
-    for (let offBits = 0; offBits < 8; offBits += 1) {
+    for (let offBits = 0; offBits < 16; offBits += 1) {
       const off = FEATURES.filter((_, i) => offBits & (1 << i));
       const flags = {
         isAdmin: Boolean(bits & 1),
@@ -245,7 +245,7 @@ describe("nobody sees more or less than in the classic navigation", () => {
 
   it("holds for every combination of roles and switched-off features", () => {
     const people = everyAccess();
-    expect(people).toHaveLength(256);
+    expect(people).toHaveLength(512);
     for (const { name, access: who } of people) {
       expect(sorted(v2VisibleRoutes(who)), name).toEqual(sorted(classicVisibleRoutes(who)));
     }
@@ -320,8 +320,8 @@ describe("the shape of the model", () => {
   it("keeps the agent sessions page in Factory, as Sessions", () => {
     const factory = DESTINATIONS.find((d) => d.id === "factory");
     expect(factory?.tabs).toEqual([
-      { href: "/factory", labelKey: "nav2.tasks", requiresFeature: "software_factory" },
       { href: "/claude", labelKey: "nav.sessions" },
+      { href: "/factory", labelKey: "nav2.tasks", requiresFeature: "software_factory" },
     ]);
   });
 

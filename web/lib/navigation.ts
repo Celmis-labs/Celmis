@@ -152,9 +152,11 @@ export const DESTINATIONS: readonly Destination[] = [
     // says what the factory is and whom to ask (design §7.2a). Inbox, for
     // holders of the grant only, is added through `factoryTab`. Sessions is
     // the page every member opens today and keeps exactly that rule.
+    // Sessions stays first, so Factory still opens on the page every member
+    // had there (the classic Agent section opens on it too); Tasks follows.
     tabs: [
-      { href: "/factory", labelKey: "nav2.tasks", requiresFeature: "software_factory" },
       { href: "/claude", labelKey: "nav.sessions" },
+      { href: "/factory", labelKey: "nav2.tasks", requiresFeature: "software_factory" },
     ],
   },
   {
