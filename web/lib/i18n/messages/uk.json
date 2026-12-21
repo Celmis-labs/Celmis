@@ -2194,7 +2194,7 @@
   "repoWebhook.stepSecret": "Секрет: секрет webhook цього робочого простору — згенерувати чи змінити його можна на",
   "repoWebhook.secretLink": "сторінці Reviews",
   "repoWebhook.lastDelivery": "Остання доставка: {value}",
-  "repoWebhook.emptyHint": "Ще нічого не переглянуто. Рев'ю починаються, коли webhook провайдера доставляє подію pull request, або коли ви запускаєте його вручну.",
+  "repoWebhook.emptyHint": "Ще нічого не переглянуто. Рев'ю починаються, коли webhook провайдера доставляє подію про пул-реквест, або коли ви запускаєте його вручну.",
   "repoWebhook.emptyInstall": "Встановити webhook",
   "repoWebhook.emptyRun": "Запустити рев'ю",
   "repoWebhook.outdated": "потрібне виправлення",
