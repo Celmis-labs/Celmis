@@ -169,6 +169,13 @@ export const ROUTES: Route[] = [
   // Unlisted, reachable by address or from the agent widget.
   { slug: "automation", path: "/automation", auth: "session" },
   { slug: "access-request", path: "/access-request", auth: "session" },
+
+  // The shared components, each in all of its states (stage 0 of the
+  // redesign). Unlisted pages with fixed sample data, so a change to a
+  // component shows here before it shows on the pages that use it.
+  { slug: "ui-kit-frame", path: "/ui-kit/frame", auth: "session", mobile: true },
+  { slug: "ui-kit-data", path: "/ui-kit/data", auth: "session", mobile: true },
+  { slug: "ui-kit-forms", path: "/ui-kit/forms", auth: "session", mobile: true },
 ];
 
 /** Routes of the route map that are deliberately not photographed. */
