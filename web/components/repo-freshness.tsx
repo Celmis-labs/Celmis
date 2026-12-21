@@ -65,16 +65,16 @@ export function RepoFreshness({ repo, token }: { repo: RepoOut; token: string | 
   let Icon = RefreshCwIcon;
   if (repo.last_check_error) {
     label = t("freshness.couldNotCheck");
-    tone = "text-amber-600 dark:text-amber-500";
+    tone = "text-[var(--color-warning)]";
     Icon = TriangleAlertIcon;
   } else if (repo.up_to_date === true) {
     label = checked ? t("freshness.noChangesAt", { when: checked })
                     : t("freshness.noChanges");
-    tone = "text-emerald-700 dark:text-emerald-500";
+    tone = "text-[var(--color-success)]";
     Icon = CheckIcon;
   } else if (repo.up_to_date === false) {
     label = t("freshness.behind");
-    tone = "text-amber-600 dark:text-amber-500";
+    tone = "text-[var(--color-warning)]";
     Icon = TriangleAlertIcon;
   } else {
     // null — never checked, or nothing recorded to compare against. Says so

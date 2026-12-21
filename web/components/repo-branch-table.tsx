@@ -126,7 +126,7 @@ export function RepoBranchTable({
                     whole point of the table. */}
                 {overrideBranch && (
                   <span
-                    className="shrink-0 text-[10px] text-[var(--color-brand)]"
+                    className="shrink-0 text-2xs text-[var(--color-primary)]"
                     title={t("deps.branchTableOverridden")}
                   >
                     <GitBranchIcon className="inline h-3 w-3" /> {overrideBranch}
@@ -139,7 +139,7 @@ export function RepoBranchTable({
       </div>
 
       {overrideBranch && (
-        <p className="text-xs text-[var(--color-brand)]">
+        <p className="text-xs text-[var(--color-primary)]">
           {t("deps.branchTableOverrideNote", { branch: overrideBranch })}
         </p>
       )}

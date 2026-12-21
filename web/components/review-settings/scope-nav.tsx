@@ -141,7 +141,7 @@ export function fullNameTip(m: TipMeasure): TipBox | null {
 function CountPill({ count, label }: { count: number; label: string }) {
   if (count <= 0) return null;
   return (
-    <span className="min-w-5 shrink-0 rounded-full bg-[var(--color-attention-soft)] px-1.5 text-center text-[10px] font-semibold tabular-nums text-[var(--color-attention)]">
+    <span className="min-w-5 shrink-0 rounded-full bg-[var(--color-attention-soft)] px-1.5 text-center text-2xs font-semibold tabular-nums text-[var(--color-attention)]">
       <span aria-hidden>{count}</span>
       <span className="sr-only">{label}</span>
     </span>
@@ -377,7 +377,7 @@ export function ScopeNav({
               aria-current={current ? "page" : undefined}
               onClick={(e) => onNavigate(e, href, active)}
               className={cn(
-                "group flex min-h-9 items-center gap-2 rounded-md px-2 py-1.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-ring)] lg:min-h-8",
+                "group flex min-h-9 items-center gap-2 rounded-md px-2 py-1.5 text-dense transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-ring)] lg:min-h-8",
                 current
                   ? "bg-[var(--color-selected)] font-medium text-[var(--color-selected-foreground)]"
                   : "text-[var(--color-muted-foreground)] hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)]",
@@ -560,12 +560,12 @@ export function ScopeNav({
                         >
                           <span
                             data-label=""
-                            className={cn("min-w-0 flex-1 truncate font-mono text-[12.5px]", active && "font-medium")}
+                            className={cn("min-w-0 flex-1 truncate font-mono text-dense", active && "font-medium")}
                           >
                             {r.repo_slug}
                           </span>
                           {!r.review_enabled && (
-                            <span className="shrink-0 text-[10px] text-[var(--color-muted-foreground)]">
+                            <span className="shrink-0 text-2xs text-[var(--color-muted-foreground)]">
                               {t("reviewSettings.nav.reviewOff")}
                             </span>
                           )}

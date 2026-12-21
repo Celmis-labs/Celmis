@@ -263,7 +263,7 @@ export default function AuditPage() {
               ? t("admin.audit.recordsCount", { count: q.data.count, offset })
               : q.isError
                 ? (
-                  <span className="text-red-600">
+                  <span className="text-[var(--color-destructive)]">
                     {t("admin.audit.error")}: {(q.error as Error).message}
                   </span>
                 )
@@ -296,13 +296,13 @@ export default function AuditPage() {
                   <TD><Badge variant="outline">{r.mode}</Badge></TD>
                   <TD>
                     {r.operation}
-                    {r.error && <div className="mt-0.5 text-red-600">{r.error}</div>}
+                    {r.error && <div className="mt-0.5 text-[var(--color-destructive)]">{r.error}</div>}
                   </TD>
                   <TD className="text-[var(--color-muted-foreground)]">{r.model}</TD>
                   <TD>{r.repo ? <code>{r.repo}</code> : "—"}</TD>
                   {isGlobalAdmin && (
                     <TD>
-                      <Badge variant="outline" className="font-mono text-[9px]"
+                      <Badge variant="outline" className="font-mono text-2xs"
                              title={t("admin.audit.workspaceTitle")}>
                         {r.workspace_id || t("admin.audit.noWorkspace")}
                       </Badge>
@@ -339,7 +339,7 @@ function Stat({ label, value, accent }: { label: string; value: string; accent?:
   return (
     <div className="rounded-lg border border-[var(--color-border)] p-3">
       <div className="text-xs text-[var(--color-muted-foreground)]">{label}</div>
-      <div className={`text-2xl font-semibold ${accent ? "text-red-500" : ""}`}>{value}</div>
+      <div className={`text-2xl font-semibold ${accent ? "text-[var(--color-destructive)]" : ""}`}>{value}</div>
     </div>
   );
 }

@@ -130,11 +130,11 @@ export default function DashboardPage() {
       <AccessRequestBanner />
 
       {!dismissed && (connectedCount === 0 || repoCount === 0) && (
-        <Card className="border-[var(--color-brand)]/40 bg-[var(--color-brand-muted)]">
+        <Card className="border-[var(--color-primary)]/40 bg-[var(--color-primary-soft)]">
           <CardContent className="space-y-3 pt-6">
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-center gap-2 font-medium">
-                <RocketIcon className="h-4 w-4 text-[var(--color-brand)]" /> {t("dash.tips.title")}
+                <RocketIcon className="h-4 w-4 text-[var(--color-primary)]" /> {t("dash.tips.title")}
               </div>
               <button onClick={dismissTips} aria-label="dismiss"
                 className="text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]">
@@ -159,9 +159,9 @@ export default function DashboardPage() {
                   >
                     <span
                       className={
-                        "flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-medium " +
+                        "flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-2xs font-medium " +
                         (s.done
-                          ? "bg-[var(--color-brand)] text-white"
+                          ? "bg-[var(--color-primary)] text-[var(--color-primary-foreground)]"
                           : "border border-[var(--color-border)] text-[var(--color-muted-foreground)]")
                       }
                     >

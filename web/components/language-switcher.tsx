@@ -42,7 +42,7 @@ export function LanguageSwitcher({ direction = "up" }: { direction?: "up" | "dow
             type="button"
             title={t("shell.language")}
             aria-label={`${t("shell.language")}: ${LOCALE_NAMES[locale]}`}
-            className="flex items-center gap-1.5 min-h-11 rounded px-2 py-0.5 text-xs text-[var(--color-muted-foreground)] sm:min-h-0 sm:px-1.5 sm:text-[11px] transition-colors hover:bg-[var(--color-accent)]"
+            className="flex items-center gap-1.5 min-h-11 rounded px-2 py-0.5 text-xs text-[var(--color-muted-foreground)] sm:min-h-0 sm:px-1.5 sm:text-2xs transition-colors hover:bg-[var(--color-accent)]"
           >
             <GlobeIcon aria-hidden className="h-3.5 w-3.5" />
             {LOCALE_NAMES[locale]}
@@ -56,7 +56,7 @@ export function LanguageSwitcher({ direction = "up" }: { direction?: "up" | "dow
           // press also reaches the account menu around it, which listens on
           // the document, and both would close at once.
           onEscapeKeyDown={(e) => e.stopPropagation()}
-          className="max-h-72 w-40 overflow-y-auto border-[var(--color-border)] bg-[var(--color-card)] py-1 shadow-lg"
+          className="max-h-72 w-40 overflow-y-auto border-[var(--color-border)] bg-[var(--color-card)] py-1 shadow-[var(--shadow-lg)]"
         >
           <DropdownMenuRadioGroup value={locale} onValueChange={(l) => setLocale(l as Locale)}>
             {LOCALES.map((l) => (
@@ -64,7 +64,7 @@ export function LanguageSwitcher({ direction = "up" }: { direction?: "up" | "dow
                 key={l}
                 value={l}
                 lang={l}
-                className="px-2.5 text-xs data-[state=checked]:font-medium data-[state=checked]:text-[var(--color-brand)]"
+                className="px-2.5 text-xs data-[state=checked]:font-medium data-[state=checked]:text-[var(--color-primary)]"
               >
                 {LOCALE_NAMES[l]}
               </DropdownMenuRadioItem>

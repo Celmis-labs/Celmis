@@ -67,7 +67,7 @@ export function AlertSetupGuide() {
       <CardContent className="space-y-4">
         {/* Stated before either recipe, because it is what makes a correct
             setup look broken: two halves, wired to different things. */}
-        <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+        <p className="rounded-md border border-[var(--color-warning)]/40 bg-[var(--color-warning-soft)] px-3 py-2 text-xs text-[var(--color-warning)]">
           {t("alertGuide.twoHalves")}
         </p>
 

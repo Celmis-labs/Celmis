@@ -91,7 +91,7 @@ export function LiteLLMModelPrices({ fingerprint }: { fingerprint: string }) {
       <div className="space-y-1 pt-2">
         <div className="text-sm font-medium">{t("llm.litellm.prices.title")}</div>
         {prices.isError ? (
-          <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--color-destructive)]">
+          <div className="flex flex-wrap items-center gap-2 text-2xs text-[var(--color-destructive)]">
             <span>
               {t("llm.litellm.prices.loadError", { message: (prices.error as Error)?.message ?? "" })}
             </span>
@@ -100,7 +100,7 @@ export function LiteLLMModelPrices({ fingerprint }: { fingerprint: string }) {
             </Button>
           </div>
         ) : (
-          <p className="text-[11px] text-[var(--color-muted-foreground)]">
+          <p className="text-2xs text-[var(--color-muted-foreground)]">
             {t("llm.litellm.prices.loading")}
           </p>
         )}
@@ -124,7 +124,7 @@ export function LiteLLMModelPrices({ fingerprint }: { fingerprint: string }) {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div className="text-sm font-medium">{t("llm.litellm.prices.title")}</div>
         <div className="flex items-center gap-2">
-          <div className="text-[11px] text-[var(--color-muted-foreground)]">
+          <div className="text-2xs text-[var(--color-muted-foreground)]">
             {t("llm.litellm.prices.unit")}
           </div>
           <Button
@@ -137,12 +137,12 @@ export function LiteLLMModelPrices({ fingerprint }: { fingerprint: string }) {
           </Button>
         </div>
       </div>
-      <p className="text-[11px] text-[var(--color-muted-foreground)]">
+      <p className="text-2xs text-[var(--color-muted-foreground)]">
         {t("llm.litellm.prices.intro")}
       </p>
-      {data.detail && <p className="text-[11px] text-amber-600">{data.detail}</p>}
+      {data.detail && <p className="text-2xs text-[var(--color-warning)]">{data.detail}</p>}
       {data.prices.length === 0 ? (
-        <p className="text-[11px] text-[var(--color-muted-foreground)]">
+        <p className="text-2xs text-[var(--color-muted-foreground)]">
           {t("llm.litellm.prices.empty")}
         </p>
       ) : (
@@ -171,12 +171,12 @@ export function LiteLLMModelPrices({ fingerprint }: { fingerprint: string }) {
                   <TD className="font-mono break-all">
                     {r.alias}
                     {r.stale && (
-                      <div className="text-[10px] text-[var(--color-muted-foreground)]">
+                      <div className="text-2xs text-[var(--color-muted-foreground)]">
                         {t("llm.litellm.prices.stale")}
                       </div>
                     )}
                     {unknown && !r.stale && (
-                      <div className="text-[10px] text-[var(--color-warning)]">
+                      <div className="text-2xs text-[var(--color-warning)]">
                         {t("llm.litellm.prices.unknownHint")}
                       </div>
                     )}
@@ -186,7 +186,7 @@ export function LiteLLMModelPrices({ fingerprint }: { fingerprint: string }) {
                   <TD>{fmt(r.input_per_mtok)}</TD>
                   <TD>{fmt(r.output_per_mtok)}</TD>
                   <TD>
-                    <Badge variant={SOURCE_VARIANT[r.price_source]} className="text-[10px]">
+                    <Badge variant={SOURCE_VARIANT[r.price_source]} className="text-2xs">
                       {sourceLabel(r.price_source)}
                     </Badge>
                   </TD>
@@ -226,7 +226,7 @@ export function LiteLLMModelPrices({ fingerprint }: { fingerprint: string }) {
                         </Button>
                       </div>
                       {dirty && !valid && (
-                        <div className="text-[10px] text-[var(--color-destructive)] pt-1">
+                        <div className="text-2xs text-[var(--color-destructive)] pt-1">
                           {t("llm.litellm.prices.invalid", { max: MAX_PER_MTOK })}
                         </div>
                       )}
@@ -238,7 +238,7 @@ export function LiteLLMModelPrices({ fingerprint }: { fingerprint: string }) {
           </TBody>
         </Table>
       )}
-      <p className="text-[11px] text-[var(--color-muted-foreground)]">
+      <p className="text-2xs text-[var(--color-muted-foreground)]">
         {canEdit ? t("llm.litellm.prices.appliesForward") : t("llm.litellm.prices.readOnly")}
       </p>
     </div>

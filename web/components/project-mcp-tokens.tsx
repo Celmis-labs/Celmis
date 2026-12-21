@@ -151,7 +151,7 @@ export function ProjectMcpTokens({ projectId }: { projectId: string }) {
                 </div>
                 <div className="flex items-center gap-1">
                   <Badge variant={status === "active" ? "success" : "outline"}
-                    className="text-[10px]">
+                    className="text-2xs">
                     {t(`projects.mcp.status.${status}`)}
                   </Badge>
                   {status === "active" && (

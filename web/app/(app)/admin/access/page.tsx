@@ -46,9 +46,9 @@ const DENY_PRESETS: Record<string, string[]> = {
 };
 
 const VIS_BADGE: Record<AccessVisibility, string> = {
-  none: "bg-red-500/15 text-red-600 dark:text-red-400",
-  metadata: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
-  code: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
+  none: "bg-[var(--color-destructive-soft)] text-[var(--color-destructive)]",
+  metadata: "bg-[var(--color-warning-soft)] text-[var(--color-warning)]",
+  code: "bg-[var(--color-success-soft)] text-[var(--color-success)]",
 };
 
 const PRESET_LABEL_KEYS: Record<string, string> = {
@@ -177,7 +177,7 @@ export default function AccessPage() {
               ) : !repos.isLoading && (repos.data ?? []).length === 0 ? (
                 <p className="text-xs text-[var(--color-muted-foreground)] py-2">
                   {t("admin.access.noRepos")}{" "}
-                  <Link href="/repositories" className="underline text-[var(--color-brand)]">
+                  <Link href="/repositories" className="underline text-[var(--color-primary)]">
                     {t("admin.access.noReposLink")}
                   </Link>
                 </p>
@@ -235,7 +235,7 @@ export default function AccessPage() {
                     key={label}
                     type="button"
                     onClick={() => addPreset(globs)}
-                    className="rounded border border-[var(--color-border)] px-2 py-0.5 text-[11px] hover:bg-[var(--color-accent)]"
+                    className="rounded border border-[var(--color-border)] px-2 py-0.5 text-2xs hover:bg-[var(--color-accent)]"
                   >
                     + {t(PRESET_LABEL_KEYS[label])}
                   </button>
@@ -307,7 +307,7 @@ export default function AccessPage() {
                     <span className="font-medium">{r.team_name ?? r.team_id}</span>
                   </div>
                   {r.deny_globs.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1 text-[11px] text-[var(--color-muted-foreground)]">
+                    <div className="flex flex-wrap items-center gap-1 text-2xs text-[var(--color-muted-foreground)]">
                       <EyeOffIcon className="h-3 w-3" /> {t("admin.access.denyInline")}
                       {r.deny_globs.map((g) => (
                         <code key={g} className="rounded bg-[var(--color-muted)] px-1">{g}</code>
@@ -315,7 +315,7 @@ export default function AccessPage() {
                     </div>
                   )}
                   {r.allow_globs.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1 text-[11px] text-[var(--color-muted-foreground)]">
+                    <div className="flex flex-wrap items-center gap-1 text-2xs text-[var(--color-muted-foreground)]">
                       {t("admin.access.allowInline")}
                       {r.allow_globs.map((g) => (
                         <code key={g} className="rounded bg-[var(--color-muted)] px-1">{g}</code>
@@ -323,7 +323,7 @@ export default function AccessPage() {
                     </div>
                   )}
                   {r.note && (
-                    <p className="text-[11px] text-[var(--color-muted-foreground)]">{r.note}</p>
+                    <p className="text-2xs text-[var(--color-muted-foreground)]">{r.note}</p>
                   )}
                 </div>
                 <Button
@@ -338,7 +338,7 @@ export default function AccessPage() {
                   }}
                   aria-label={t("admin.access.deleteRuleAria")}
                 >
-                  <Trash2Icon className="h-4 w-4 text-red-600" />
+                  <Trash2Icon className="h-4 w-4 text-[var(--color-destructive)]" />
                 </Button>
               </div>
             ))}

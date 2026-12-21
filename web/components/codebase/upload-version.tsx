@@ -157,7 +157,7 @@ function UploadForm({ packId, onClose }: { packId: string; onClose: () => void }
             <summary className="cursor-pointer text-[var(--color-muted-foreground)]">
               {t("codebase.upload.ignored", { count: ignoredTotal })}
             </summary>
-            <ul className="mt-1 max-h-40 space-y-0.5 overflow-y-auto font-mono text-[11px]">
+            <ul className="mt-1 max-h-40 space-y-0.5 overflow-y-auto font-mono text-2xs">
               {done.ignored.slice(0, IGNORED_SHOWN).map((path) => <li key={path} className="break-all">{path}</li>)}
             </ul>
             {ignoredTotal > IGNORED_SHOWN && (
@@ -170,7 +170,7 @@ function UploadForm({ packId, onClose }: { packId: string; onClose: () => void }
             <summary className="cursor-pointer text-[var(--color-muted-foreground)]">
               {t("codebase.upload.allowed", { count: done.allowed?.length ?? 0 })}
             </summary>
-            <ul className="mt-1 max-h-40 space-y-0.5 overflow-y-auto font-mono text-[11px]">
+            <ul className="mt-1 max-h-40 space-y-0.5 overflow-y-auto font-mono text-2xs">
               {done.allowed?.slice(0, IGNORED_SHOWN).map((hit, i) => (
                 <li key={`${hit.path}:${hit.line}:${i}`} className="break-all">{hitLabel({ path: hit.path, line: hit.line, label: hit.rule })}</li>
               ))}

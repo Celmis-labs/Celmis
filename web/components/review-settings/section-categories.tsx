@@ -207,10 +207,10 @@ function AgentCard({
               </span>
             )}
             {optIn && (
-              <Badge variant="outline" className="text-[10px] font-normal">{t("reviewSettings.agents.optIn")}</Badge>
+              <Badge variant="outline" className="text-2xs font-normal">{t("reviewSettings.agents.optIn")}</Badge>
             )}
             {fixed && (
-              <Badge variant="outline" className="text-[10px] font-normal">{t("reviewSettings.agents.always")}</Badge>
+              <Badge variant="outline" className="text-2xs font-normal">{t("reviewSettings.agents.always")}</Badge>
             )}
             {field && <OriginBadge field="verifier_enabled" />}
             {!field && !fixed && overridden && (
@@ -301,9 +301,9 @@ function AgentModelSummary({ agent }: { agent: string }) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       <span>{t("reviewSettings.agents.modelAndLimits")}</span>
-      {model && <span className="font-mono text-[11px]">{model}</span>}
+      {model && <span className="font-mono text-2xs">{model}</span>}
       {own && (
-        <OverriddenPill label={t("reviewSettings.agents.modelSet")} className="px-1.5 text-[10px]" />
+        <OverriddenPill label={t("reviewSettings.agents.modelSet")} className="px-1.5 text-2xs" />
       )}
       {changed && <span className="sr-only">{t("reviewSettings.save.unsavedShort")}</span>}
     </span>

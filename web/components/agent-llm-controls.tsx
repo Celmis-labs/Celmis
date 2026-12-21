@@ -607,7 +607,7 @@ export function AgentLLMRow({
     <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)]/20 px-3 py-3 space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-medium capitalize">{agentLabel(agent)}</span>
-        <Badge variant={overridden ? "brand" : "outline"} className="text-[10px]">
+        <Badge variant={overridden ? "brand" : "outline"} className="text-2xs">
           {overridden
             ? t("settings.llm.agents.overriddenBadge")
             : t("settings.llm.agents.inheritedBadge")}
@@ -627,7 +627,7 @@ export function AgentLLMRow({
           onlyAvailable
           onChange={(v) => onChange({ model: v })}
         />
-        <p className="mt-1 text-[11px] text-[var(--color-muted-foreground)]">
+        <p className="mt-1 text-2xs text-[var(--color-muted-foreground)]">
           {!draft.model.trim() && model
             ? t(
                 fromWorkspace
@@ -639,7 +639,7 @@ export function AgentLLMRow({
           {capsLine()}
         </p>
         {caps?.supports_function_calling === false && (
-          <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
+          <p className="mt-1 text-2xs text-[var(--color-warning)]">
             {t("settings.llm.agents.noToolsWarning")}
           </p>
         )}
@@ -649,7 +649,7 @@ export function AgentLLMRow({
             the operator met only as a dropped call on a run. Learned from
             the provider, said on the model it is about, with the date. */}
         {temperatureFixed && (
-          <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
+          <p className="mt-1 text-2xs text-[var(--color-warning)]">
             {temperatureFixed.seen_at
               ? t("settings.llm.agents.temperatureFixed", {
                   value: String(temperatureFixed.value ?? "—"),
@@ -680,8 +680,8 @@ export function AgentLLMRow({
             onChange={(e) => onChange({ maxOut: e.target.value })}
           />
           <p className={cn(
-            "mt-1 text-[11px]",
-            error ? "text-red-600 dark:text-red-400" : "text-[var(--color-muted-foreground)]",
+            "mt-1 text-2xs",
+            error ? "text-[var(--color-destructive)]" : "text-[var(--color-muted-foreground)]",
           )}>
             {error === "over"
               ? t("settings.llm.agents.maxOutTooBig", { max: ceiling ?? limit })
@@ -709,7 +709,7 @@ export function AgentLLMRow({
             placeholder={t("settings.llm.agents.inheritPlaceholder")}
             onChange={(e) => onChange({ temperature: e.target.value })}
           />
-          <p className="mt-1 text-[11px] text-[var(--color-muted-foreground)]">
+          <p className="mt-1 text-2xs text-[var(--color-muted-foreground)]">
             {(draft.temperature ?? "").trim()
               ? t("settings.llm.agents.temperatureHelp")
               : t("settings.llm.agents.temperatureInherits", {
@@ -720,7 +720,7 @@ export function AgentLLMRow({
         <div data-tour={`review-agent-reasoning:${agent}`}>
           <Label>{t("settings.llm.agents.reasoningLabel")}</Label>
           {reasoningControl()}
-          <p className="mt-1 text-[11px] text-[var(--color-muted-foreground)]">
+          <p className="mt-1 text-2xs text-[var(--color-muted-foreground)]">
             {reasoningHint()}
           </p>
           <AgentTest
@@ -742,7 +742,7 @@ export function AgentLLMRow({
               struck options above are pointing at. */}
           {reasoningRefusals.map((r, i) => (
             <p key={`${String(r.value)}-${i}`}
-              className="mt-1 text-[11px] text-amber-600 dark:text-amber-400 wrap-anywhere">
+              className="mt-1 text-2xs text-[var(--color-warning)] wrap-anywhere">
               {refusalSentence(r)}
             </p>
           ))}
@@ -755,7 +755,7 @@ export function AgentLLMRow({
               red, with the two fixes: another level here, or a fallback model
               that will answer in its place. */}
           {boxRefusal && (
-            <p className="mt-1 text-[11px] text-red-600 dark:text-red-400 wrap-anywhere">
+            <p className="mt-1 text-2xs text-[var(--color-destructive)] wrap-anywhere">
               {t("settings.llm.agents.savedReasoningRefused", {
                 value: String(boxRefusal.value ?? ""),
               })}{" "}
@@ -767,7 +767,7 @@ export function AgentLLMRow({
           {/* The operator has already picked a level the provider takes; the
               saved one is still the refused word until Save is pressed. */}
           {!boxRefusal && storedRefusal && reasoningAllowed && (
-            <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400 wrap-anywhere">
+            <p className="mt-1 text-2xs text-[var(--color-warning)] wrap-anywhere">
               {t("settings.llm.agents.savedReasoningRefusedReplaced", {
                 value: String(storedRefusal.value ?? ""),
               })}
@@ -779,7 +779,7 @@ export function AgentLLMRow({
           over the workspace entry, so the operator with the most authority is
           the one who most needs to know the other screen exists. */}
       {fromWorkspace && (
-        <p className="text-[11px] text-[var(--color-muted-foreground)]">
+        <p className="text-2xs text-[var(--color-muted-foreground)]">
           {t("settings.llm.agents.workspaceDefaultsNote")}{" "}
           <Link className="underline" href="/settings/llm#review-agents">
             {t("settings.llm.agents.workspaceDefaultsLink")}
@@ -847,16 +847,16 @@ export function AgentTest({
         {test.isPending ? t("settings.llm.agents.test.running") : t("settings.llm.agents.test.button")}
       </Button>
       {test.isError && (
-        <p className="text-[11px] text-red-600 dark:text-red-400 wrap-anywhere">
+        <p className="text-2xs text-[var(--color-destructive)] wrap-anywhere">
           {t("settings.llm.agents.test.error", { message: (test.error as Error).message })}
         </p>
       )}
       {r && (
         <div role="status" className={cn(
-          "text-[11px] wrap-anywhere space-y-0.5",
-          bad ? "text-red-600 dark:text-red-400"
-            : warn ? "text-amber-600 dark:text-amber-400"
-              : "text-emerald-700 dark:text-emerald-400",
+          "text-2xs wrap-anywhere space-y-0.5",
+          bad ? "text-[var(--color-destructive)]"
+            : warn ? "text-[var(--color-warning)]"
+              : "text-[var(--color-success)]",
         )}>
           <p>{headline(r)}</p>
           {r.status === "honoured" && (

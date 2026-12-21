@@ -160,12 +160,12 @@ export default function ProjectDetailPage({
                     <div className="truncate text-sm font-medium">{r.repo_slug}</div>
                     <div className="mt-1 flex flex-wrap gap-1">
                       {r.role && (
-                        <Badge variant="outline" className="text-[10px]">
+                        <Badge variant="outline" className="text-2xs">
                           {r.role}
                         </Badge>
                       )}
                       {vaultBySlug.get(r.repo_slug) === false && (
-                        <Badge variant="outline" className="text-[10px]">
+                        <Badge variant="outline" className="text-2xs">
                           {t("projects.repoNoVault")}
                         </Badge>
                       )}

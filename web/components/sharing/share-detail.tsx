@@ -275,7 +275,7 @@ export function ShareDetailPanel({
               ) : (
                 <div className="flex flex-wrap gap-1">
                   {share.deny_globs.map((g) => (
-                    <code key={g} className="rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-[11px]">{g}</code>
+                    <code key={g} className="rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-2xs">{g}</code>
                   ))}
                 </div>
               )}

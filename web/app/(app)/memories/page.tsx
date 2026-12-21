@@ -486,7 +486,7 @@ function MemoryRow({
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <Badge variant="outline">{t(`memories.scope.${memory.scope}`)}</Badge>
             {memory.path_glob && (
-              <code className="rounded bg-[var(--color-neutral-soft)] px-1.5 py-0.5 font-mono text-[11px]">
+              <code className="rounded bg-[var(--color-neutral-soft)] px-1.5 py-0.5 font-mono text-2xs">
                 {memory.path_glob}
               </code>
             )}

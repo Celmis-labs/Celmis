@@ -173,9 +173,9 @@ export function FirstProofStep({ hasRepo }: { hasRepo: boolean }) {
       )}
 
       {proven && (
-        <div className="rounded-lg border border-[var(--color-brand)]/40 bg-[var(--color-brand-muted)]/30 p-3">
+        <div className="rounded-lg border border-[var(--color-primary)]/40 bg-[var(--color-primary-soft)]/30 p-3">
           <div className="mb-1.5 flex flex-wrap items-center gap-2">
-            <Badge variant="success" className="text-[10px]">
+            <Badge variant="success" className="text-2xs">
               {t("onboarding.proof.provenBadge")}
             </Badge>
             <span className="text-sm font-medium">
@@ -191,11 +191,11 @@ export function FirstProofStep({ hasRepo }: { hasRepo: boolean }) {
           <p className="text-sm">{proven.detail}</p>
           {/* The file, the line, and the line's text. This is the whole
               point: nothing here has to be taken on trust. */}
-          <p className="mt-1.5 font-mono text-[11px] text-[var(--color-muted-foreground)]">
+          <p className="mt-1.5 font-mono text-2xs text-[var(--color-muted-foreground)]">
             {proven.location}{proven.line ? `:${proven.line}` : ""}
           </p>
           {proven.excerpt && (
-            <code className="mt-1 block overflow-x-auto whitespace-pre rounded bg-[var(--color-muted)]/40 p-2 text-[11px]">
+            <code className="mt-1 block overflow-x-auto whitespace-pre rounded bg-[var(--color-muted)]/40 p-2 text-2xs">
               {proven.excerpt}
             </code>
           )}
@@ -226,7 +226,7 @@ export function FirstProofStep({ hasRepo }: { hasRepo: boolean }) {
             {t("onboarding.proof.nothingScannedHint")}
           </p>
           {skipped.length > 0 && (
-            <p className="mt-1 font-mono text-[11px] text-[var(--color-muted-foreground)]">
+            <p className="mt-1 font-mono text-2xs text-[var(--color-muted-foreground)]">
               {skipped.slice(0, 5).join(", ")}
               {skipped.length > 5 ? ` +${skipped.length - 5}` : ""}
             </p>

@@ -162,7 +162,7 @@ export default function ModelsPage() {
                     <h3 className="font-semibold uppercase text-xs tracking-wide">
                       {provider}
                     </h3>
-                    <Badge variant="outline" className="text-[10px]">
+                    <Badge variant="outline" className="text-2xs">
                       {models.length}
                     </Badge>
                   </div>
@@ -186,12 +186,12 @@ export default function ModelsPage() {
                           </span>
                         )}
                         {m.recommended_for && (
-                          <Badge variant="outline" className="text-[9px]">
+                          <Badge variant="outline" className="text-2xs">
                             {m.recommended_for}
                           </Badge>
                         )}
                         {!m.available && (
-                          <Badge variant="outline" className="text-[9px]">{t("settings.models.noKey")}</Badge>
+                          <Badge variant="outline" className="text-2xs">{t("settings.models.noKey")}</Badge>
                         )}
                       </div>
                     ))}

@@ -48,13 +48,13 @@ export function AccessRequestBanner() {
   if (!data || !data.eligible) return null;
   const pending = data.request?.status === "pending";
   return (
-    <Card className="border-[var(--color-brand)]/40 bg-[var(--color-brand-muted)]">
+    <Card className="border-[var(--color-primary)]/40 bg-[var(--color-primary-soft)]">
       <CardContent className="flex flex-col gap-3 pt-6 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-2 text-sm">
           {pending ? (
-            <HourglassIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-brand)]" />
+            <HourglassIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-primary)]" />
           ) : (
-            <DoorOpenIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-brand)]" />
+            <DoorOpenIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-primary)]" />
           )}
           <span>{pending ? t("accessRequest.banner.pending") : t("accessRequest.banner.none")}</span>
         </div>

@@ -119,7 +119,7 @@ export function JiraConnectionCard({
   return (
     <Card>
       <CardHeader className="flex-row items-start gap-4">
-        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-600 font-bold text-white">
+        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--color-provider-jira)] font-bold text-[var(--color-provider-foreground)]">
           J
         </div>
         <div className="flex-1">
@@ -181,7 +181,7 @@ export function JiraConnectionCard({
             href="https://id.atlassian.com/manage-profile/security/api-tokens"
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1 text-sm text-[var(--color-brand)] hover:underline"
+            className="inline-flex items-center gap-1 text-sm text-[var(--color-primary)] hover:underline"
           >
             {t("connections.openTokenPage")} <ExternalLinkIcon className="h-3 w-3" />
           </a>
@@ -326,7 +326,7 @@ function TaskPreviewPanel() {
       {data && (
         <div className="space-y-3 text-sm">
           <div>
-            <a href={data.url} target="_blank" rel="noreferrer" className="font-mono text-[var(--color-brand)] hover:underline">
+            <a href={data.url} target="_blank" rel="noreferrer" className="font-mono text-[var(--color-primary)] hover:underline">
               {data.key}
             </a>{" "}
             <span className="font-medium">{data.summary}</span>

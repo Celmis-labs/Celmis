@@ -86,7 +86,7 @@ export default function DeprecationsPage() {
                   ["reason", "helpFieldReason"],
                 ] as const).map(([field, key]) => (
                   <div key={field}>
-                    <code className="text-[11px]">{field}</code>
+                    <code className="text-2xs">{field}</code>
                     <span className="block text-[var(--color-muted-foreground)]">
                       {t(`admin.deprecations.${key}`)}
                     </span>
@@ -205,7 +205,7 @@ function DepRow({ d, onChanged }: { d: Deprecation; onChanged: () => void }) {
               <code>{d.symbol}</code>
               <Badge variant="outline">{d.repo_slug}</Badge>
               {d.target_removal_at && (
-                <Badge variant="outline" className="font-mono text-[10px]">
+                <Badge variant="outline" className="font-mono text-2xs">
                   {t("admin.deprecations.removesBadge", { date: d.target_removal_at.slice(0, 10) })}
                 </Badge>
               )}
@@ -233,7 +233,7 @@ function DepRow({ d, onChanged }: { d: Deprecation; onChanged: () => void }) {
               });
               if (ok) del.mutate();
             }}>
-              <Trash2Icon className="h-4 w-4 text-red-600" />
+              <Trash2Icon className="h-4 w-4 text-[var(--color-destructive)]" />
             </Button>
           </div>
         </div>

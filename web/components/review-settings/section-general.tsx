@@ -303,7 +303,7 @@ function TargetBranchesRow() {
           {shown.length > 0 && (
             <div className="grid gap-2 @md:grid-cols-2">
               <div>
-                <p className="mb-1 text-[11px] font-medium text-[var(--color-muted-foreground)]">
+                <p className="mb-1 text-2xs font-medium text-[var(--color-muted-foreground)]">
                   {t("reviewSettings.branches.includes")}
                 </p>
                 {includes.length ? (
@@ -313,7 +313,7 @@ function TargetBranchesRow() {
                 )}
               </div>
               <div>
-                <p className="mb-1 text-[11px] font-medium text-[var(--color-muted-foreground)]">
+                <p className="mb-1 text-2xs font-medium text-[var(--color-muted-foreground)]">
                   {t("reviewSettings.branches.excludes")}
                 </p>
                 {excludes.length ? (

@@ -188,7 +188,7 @@ export function AgentWidget() {
         whileHover={{ scale: 1.06 }}
         whileTap={{ scale: 0.94 }}
         transition={{ type: "spring", stiffness: 500, damping: 30 }}
-        className="print:hidden fixed bottom-[max(1rem,calc(env(safe-area-inset-bottom)+0.75rem))] right-[max(1rem,calc(env(safe-area-inset-right)+0.75rem))] z-[25] grid size-12 place-items-center rounded-full bg-[var(--color-brand)] text-[var(--color-brand-foreground)] shadow-[var(--shadow-lg)] ring-1 ring-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)]"
+        className="print:hidden fixed bottom-[max(1rem,calc(env(safe-area-inset-bottom)+0.75rem))] right-[max(1rem,calc(env(safe-area-inset-right)+0.75rem))] z-[25] grid size-12 place-items-center rounded-full bg-[var(--color-primary)] text-[var(--color-primary-foreground)] shadow-[var(--shadow-lg)] ring-1 ring-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)]"
       >
         <AnimatePresence mode="wait" initial={false}>
           <m.span
@@ -254,12 +254,12 @@ function AgentPanel({ onClose }: { onClose: () => void }) {
       className="print:hidden fixed inset-x-2 bottom-[calc(max(1rem,calc(env(safe-area-inset-bottom)+0.75rem))+3.75rem)] z-[25] flex h-[min(40rem,calc(100dvh-env(safe-area-inset-top)-9rem))] flex-col overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-card)] shadow-[var(--shadow-lg)] sm:left-auto sm:right-[max(1rem,calc(env(safe-area-inset-right)+0.75rem))] sm:w-[26rem]"
     >
       <header className="flex shrink-0 items-center gap-2.5 border-b border-[var(--color-border)] bg-[var(--color-muted)]/40 px-3 py-2.5">
-        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--color-brand)] text-[var(--color-brand-foreground)]">
+        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--color-primary)] text-[var(--color-primary-foreground)]">
           <SparklesIcon className="h-4 w-4" />
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold leading-tight">{t("agentWidget.title")}</p>
-          <p className="truncate text-[11px] text-[var(--color-muted-foreground)]">
+          <p className="truncate text-2xs text-[var(--color-muted-foreground)]">
             {t("agentWidget.subtitle")}
           </p>
         </div>
@@ -318,7 +318,7 @@ function AgentPanel({ onClose }: { onClose: () => void }) {
                     initial={{ opacity: 0, y: 4 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: 0.05 + i * 0.03, duration: 0.18 }}
-                    className="rounded-full border border-[var(--color-border)] bg-[var(--color-background)] px-3 py-1.5 text-left text-xs transition-colors hover:border-[var(--color-brand)]/40 hover:bg-[var(--color-accent)] hover:text-[var(--color-brand)]"
+                    className="rounded-full border border-[var(--color-border)] bg-[var(--color-background)] px-3 py-1.5 text-left text-xs transition-colors hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-accent)] hover:text-[var(--color-primary)]"
                   >
                     {t(key)}
                   </m.button>
@@ -330,7 +330,7 @@ function AgentPanel({ onClose }: { onClose: () => void }) {
           recent.map((h) => (
             <div key={h.id} className="space-y-2">
               <div className="flex justify-end">
-                <div className="max-w-[85%] whitespace-pre-wrap wrap-anywhere rounded-2xl rounded-br-md bg-[var(--color-brand)] px-3 py-2 text-sm text-[var(--color-brand-foreground)]">
+                <div className="max-w-[85%] whitespace-pre-wrap wrap-anywhere rounded-2xl rounded-br-md bg-[var(--color-primary)] px-3 py-2 text-sm text-[var(--color-primary-foreground)]">
                   {h.message}
                 </div>
               </div>

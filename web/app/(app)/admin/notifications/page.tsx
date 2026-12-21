@@ -217,7 +217,7 @@ function ChannelRow({ c, onChanged }: { c: NotificationChannel; onChanged: () =>
           });
           if (ok) del.mutate();
         }}>
-          <Trash2Icon className="h-4 w-4 text-red-600" />
+          <Trash2Icon className="h-4 w-4 text-[var(--color-destructive)]" />
         </Button>
       </div>
       {dialog}
@@ -330,7 +330,7 @@ function BindingRow({
           if (ok) del.mutate();
         }}
       >
-        <Trash2Icon className="h-4 w-4 text-red-600" />
+        <Trash2Icon className="h-4 w-4 text-[var(--color-destructive)]" />
       </Button>
       {dialog}
     </div>

@@ -267,7 +267,7 @@ export function StageTimeline({ stages }: { stages: ReviewStage[] }) {
                 </span>
                 {s.status && (
                   <StatusPill status={STAGE_PILL[word]} label={t(`prs.stageStatus.${word}`)}
-                    className="px-1.5 text-[11px]" />
+                    className="px-1.5 text-2xs" />
                 )}
                 <span className="ml-auto flex items-center gap-2 text-xs tabular-nums text-[var(--color-subtle-foreground)]">
                   <span>{formatDuration(s.duration_ms)}</span>
@@ -281,7 +281,7 @@ export function StageTimeline({ stages }: { stages: ReviewStage[] }) {
                 <div className="mt-1.5 flex flex-wrap gap-1">
                   {meta.map(([k, v]) => (
                     <span key={k}
-                      className="inline-flex items-baseline gap-1 rounded-md border border-[var(--color-border)] bg-[var(--color-card)] px-1.5 py-0.5 font-mono text-[11px] leading-4 text-[var(--color-muted-foreground)]">
+                      className="inline-flex items-baseline gap-1 rounded-md border border-[var(--color-border)] bg-[var(--color-card)] px-1.5 py-0.5 font-mono text-2xs leading-4 text-[var(--color-muted-foreground)]">
                       <span>{metaLabel(k)}</span>
                       <span className="text-[var(--color-foreground)]">{v}</span>
                     </span>

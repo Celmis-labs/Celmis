@@ -109,7 +109,7 @@ export default function CodebasePage() {
 function PackCard({ pack }: { pack: PackOut }) {
   const t = useT();
   return (
-    <Card className="relative flex flex-col transition-shadow hover:shadow-md">
+    <Card className="relative flex flex-col transition-shadow hover:shadow-[var(--shadow-md)]">
       <CardHeader className="gap-1.5 pb-2">
         <CardTitle className="flex items-start justify-between gap-2 text-base">
           {/* The link stretches over the whole card, so the card is the target. */}

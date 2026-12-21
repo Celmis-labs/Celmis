@@ -13,7 +13,7 @@ export function Table({
 }: React.TableHTMLAttributes<HTMLTableElement>) {
   return (
     <div className="w-full overflow-x-auto">
-      <table className={cn("w-full border-collapse text-[13px] leading-5", className)} {...props} />
+      <table className={cn("w-full border-collapse text-dense leading-5", className)} {...props} />
     </div>
   );
 }
@@ -54,7 +54,7 @@ export function TH({
   return (
     <th
       className={cn(
-        "h-9 px-2.5 text-left align-middle text-[11px] font-semibold uppercase tracking-wide text-[var(--color-muted-foreground)]",
+        "h-9 px-2.5 text-left align-middle text-2xs font-semibold uppercase tracking-wide text-[var(--color-muted-foreground)]",
         className,
       )}
       {...props}
