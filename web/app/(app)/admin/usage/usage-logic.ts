@@ -217,6 +217,15 @@ export function activeFilterKeys(filters: Filters): FilterKey[] {
   return FILTER_KEYS.filter((k) => Boolean(filters[k]));
 }
 
+/** Where focus goes when the chip of `removed` is taken off: the next
+ *  chip's remove button, else the previous one, else nothing (the caller
+ *  then focuses the control after the chips). */
+export function focusAfterRemove(keys: readonly FilterKey[], removed: FilterKey): FilterKey | null {
+  const i = keys.indexOf(removed);
+  if (i < 0) return null;
+  return keys[i + 1] ?? keys[i - 1] ?? null;
+}
+
 // ─── numbers ────────────────────────────────────────────────────────────
 
 export type UsageFormat = {

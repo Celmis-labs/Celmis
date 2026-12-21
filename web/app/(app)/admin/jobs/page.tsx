@@ -25,7 +25,7 @@
  * open job live in the URL. The list polls every five seconds.
  */
 
-import { Suspense } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { toast } from "sonner";
@@ -59,6 +59,7 @@ import {
   canRetry,
   canStop,
   errorLine,
+  neighborAfterRemoval,
   formatWhen,
   hasNarrowing,
   isRedacted,
@@ -205,6 +206,26 @@ function JobsView() {
     return matchesSearch(searchFields(r.job, r.name, r.repoLabel, redacted), query);
   });
   const paged = paginate(rows, page);
+  const pagedIds = paged.rows.map((r) => r.job.id);
+
+  // ─── focus after a removal ─────────────────────────────────────────
+  const listRef = useRef<HTMLDivElement>(null);
+  const panelReturn = useRef<HTMLElement | null>(null);
+  const afterRemoval = useRef<{ removed: string; neighbor: string | null } | null>(null);
+  const pagedKey = pagedIds.join(",");
+  useEffect(() => {
+    const p = afterRemoval.current;
+    const list = listRef.current;
+    if (!p || !list || pagedKey.split(",").includes(p.removed)) return;
+    afterRemoval.current = null;
+    panelReturn.current = null;
+    // Only when focus has nowhere better to be: on the page itself, or still
+    // inside the list. Someone who has moved on keeps their place.
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== list && !list.contains(active)) return;
+    const row = p.neighbor ? list.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(p.neighbor)}"]`) : null;
+    (row ?? list).focus({ preventScroll: true });
+  }, [pagedKey]);
 
   // ─── actions ───────────────────────────────────────────────────────
   const invalidate = () => qc.invalidateQueries({ queryKey: ["jobs"] });
@@ -218,7 +239,14 @@ function JobsView() {
     mutationFn: (id: string) => jobsApi.remove(token!, id),
     onSuccess: (_d, id) => {
       toast.success(t("admin.jobs.toastDeleted"));
-      if (openId === id) setOpenId(null);
+      // Focus must not fall to the page when the row (and its menu button,
+      // or the panel showing it) goes: it lands on the list now and on the
+      // neighbouring row once the refetch has taken the removed one away.
+      afterRemoval.current = { removed: id, neighbor: neighborAfterRemoval(pagedIds, id) };
+      if (openId === id) {
+        panelReturn.current = listRef.current;
+        setOpenId(null);
+      }
       invalidate();
     },
     onError: (e: Error) => toast.error(e.message),
@@ -400,6 +428,8 @@ function JobsView() {
         />
       </div>
 
+      {/* Focusable only from script: where focus waits after a removal. */}
+      <div ref={listRef} tabIndex={-1} aria-label={t("admin.jobs.tableLabel")} role="group" className="outline-none">
       <DataTable
           label={t("admin.jobs.tableLabel")}
           columns={columns}
@@ -436,6 +466,7 @@ function JobsView() {
             onNext: () => set({ page: String(paged.page + 1) }),
           } : undefined}
         />
+      </div>
 
       <div className="space-y-1 text-xs text-[var(--color-muted-foreground)]">
         {!isGlobalAdmin && <p>{t("admin.jobs.scopeNotice")}</p>}
@@ -444,6 +475,7 @@ function JobsView() {
 
       <SidePanel
         open={Boolean(openId)}
+        returnFocusRef={panelReturn}
         onClose={() => setOpenId(null)}
         title={openRow ? openRow.name : t("admin.jobs.panelTitle")}
         status={openRow ? pill(openRow.job) : undefined}

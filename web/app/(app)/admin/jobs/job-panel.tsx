@@ -7,6 +7,7 @@
  * people allowed to use them.
  */
 
+import { useEffect, useRef } from "react";
 import { RotateCwIcon, SquareIcon, Trash2Icon } from "lucide-react";
 
 import type { SyncJob } from "@/lib/api";
@@ -15,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/ui/code-block";
 import { KeyValueList, type KeyValueItem } from "@/components/ui/key-value";
 
-import { canRetry, canStop, formatWhen } from "./jobs-logic";
+import { canRetry, canStop, focusTargetAfter, formatWhen, panelActions, type PanelAction } from "./jobs-logic";
 
 export type ScopedJob = SyncJob & { workspace_id?: string | null };
 
@@ -125,7 +126,14 @@ export function JobPanelBody({
 }
 
 /** Stop, Retry and Remove for one job. Remove is the quiet one: it opens a
- *  confirmation, and it is never the loud button in the row. */
+ *  confirmation, and it is never the loud button in the row.
+ *
+ *  Stop and Retry exist only in some states, so the button just pressed can
+ *  disappear (and every button is disabled while a request runs). Focus is
+ *  kept in the footer: after Stop or Retry, if focus is lost, it goes to the
+ *  same action if it is still offered, else the next one, else Remove. The
+ *  watch ends once the job's state has moved on. Removal is the page's: the
+ *  panel closes and focus goes to the neighbouring row. */
 export function JobPanelActions({
   job,
   onStop,
@@ -140,17 +148,46 @@ export function JobPanelActions({
   busy: boolean;
 }) {
   const t = useT();
+  const boxRef = useRef<HTMLDivElement>(null);
+  const pressed = useRef<{ action: PanelAction; state: string; id: string } | null>(null);
+
+  const arm = (action: PanelAction) => {
+    pressed.current = { action, state: job.status, id: job.id };
+  };
+
+  useEffect(() => {
+    const p = pressed.current;
+    const box = boxRef.current;
+    if (!p || !box) return;
+    if (p.id !== job.id) {
+      pressed.current = null;
+      return;
+    }
+    if (busy) return;
+    // Only when focus was lost (the button went away or was disabled): a
+    // person who has moved on elsewhere keeps their place.
+    const active = document.activeElement as HTMLButtonElement | null;
+    const lost = !active || active === document.body || !active.isConnected
+      || (box.contains(active) && active.disabled);
+    if (lost) {
+      const target = focusTargetAfter(p.action, panelActions(job.status));
+      box.querySelector<HTMLElement>(`[data-action="${target}"]`)?.focus({ preventScroll: true });
+    }
+    if (job.status !== p.state) pressed.current = null;
+  }, [busy, job.id, job.status]);
+
   return (
-    <>
-      <Button variant="ghost" size="sm" className="mr-auto" onClick={onRemove} disabled={busy}>
+    <div ref={boxRef} className="contents">
+      <Button data-action="remove" variant="ghost" size="sm" className="mr-auto" onClick={onRemove} disabled={busy}>
         <Trash2Icon aria-hidden />
         {t("admin.jobs.remove")}
       </Button>
       {canStop(job.status) && (
         <Button
+          data-action="stop"
           variant="outline"
           size="sm"
-          onClick={onStop}
+          onClick={() => { arm("stop"); onStop(); }}
           disabled={busy}
           title={t(job.status === "deferred" ? "admin.jobs.cancelDeferredTitle" : "admin.jobs.cancelTitle")}
         >
@@ -159,11 +196,11 @@ export function JobPanelActions({
         </Button>
       )}
       {canRetry(job.status) && (
-        <Button variant="outline" size="sm" onClick={onRetry} disabled={busy}>
+        <Button data-action="retry" variant="outline" size="sm" onClick={() => { arm("retry"); onRetry(); }} disabled={busy}>
           <RotateCwIcon aria-hidden />
           {t("admin.jobs.retry")}
         </Button>
       )}
-    </>
+    </div>
   );
 }

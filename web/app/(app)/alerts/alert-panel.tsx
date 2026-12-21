@@ -8,6 +8,7 @@
  * (SidePanel does both).
  */
 
+import * as React from "react";
 import Link from "next/link";
 import { BotIcon, CheckIcon } from "lucide-react";
 
@@ -20,7 +21,7 @@ import { KeyValueList, type KeyValueItem } from "@/components/ui/key-value";
 import { SidePanel, type SidePanelState } from "@/components/ui/side-panel";
 import { SeverityBadge, StatusPill } from "@/components/ui/status";
 
-import { STATE_PILL, alertSeverity, fixFromHereHref, formatWhen } from "./alerts-logic";
+import { STATE_PILL, alertSeverity, fixFromHereHref, focusAfterAction, formatWhen } from "./alerts-logic";
 
 export const STATE_LABEL_KEY: Record<IncomingAlert["status"], string> = {
   new: "alerts.state.new",
@@ -72,6 +73,30 @@ export function AlertPanel({
 }) {
   const { t, locale } = useI18n();
 
+  // Acknowledge and Mark fixed take themselves off the footer when they work,
+  // which would drop focus to the page: put it somewhere in the panel instead.
+  const titleRef = React.useRef<HTMLParagraphElement>(null);
+  const fixedRef = React.useRef<HTMLButtonElement>(null);
+  const ackRef = React.useRef<HTMLButtonElement>(null);
+  const pressed = React.useRef<{ id: string; from: IncomingAlert["status"]; action: "acked" | "fixed" } | null>(null);
+  const press = (a: IncomingAlert, action: "acked" | "fixed") => {
+    pressed.current = { id: a.id, from: a.status, action };
+    onSetStatus(a, action);
+  };
+  const status = alert?.status;
+  const alertId = alert?.id;
+  React.useEffect(() => {
+    const p = pressed.current;
+    if (!p || !status || p.id !== alertId) return;
+    const target = focusAfterAction(p.from, status, !!pendingStatus);
+    if (!target) return;
+    pressed.current = null;
+    const el = target === "markFixed" ? fixedRef.current
+      : target === "title" ? titleRef.current
+        : p.action === "fixed" ? fixedRef.current : ackRef.current;
+    (el ?? titleRef.current)?.focus();
+  }, [status, alertId, pendingStatus]);
+
   const facts: KeyValueItem[] = alert
     ? [
         { key: t("alerts.col.severity"), value: <AlertSeverityBadge severity={alert.severity} /> },
@@ -96,21 +121,23 @@ export function AlertPanel({
   const footer = alert && alert.status !== "fixed" ? (
     <>
       <Button
+        ref={fixedRef}
         variant="outline"
         size="sm"
         loading={pendingStatus === "fixed"}
         disabled={!!pendingStatus}
-        onClick={() => onSetStatus(alert, "fixed")}
+        onClick={() => press(alert, "fixed")}
       >
         <CheckIcon aria-hidden /> {t("alerts.markFixed")}
       </Button>
       {alert.status === "new" && (
         <Button
+          ref={ackRef}
           variant="outline"
           size="sm"
           loading={pendingStatus === "acked"}
           disabled={!!pendingStatus}
-          onClick={() => onSetStatus(alert, "acked")}
+          onClick={() => press(alert, "acked")}
         >
           {t("alerts.ack")}
         </Button>
@@ -140,7 +167,7 @@ export function AlertPanel({
         // A flex column, not space-y: KeyValueList's own `m-0` cancels the
         // margin space-y would put on the line after it.
         <div className="flex flex-col gap-4">
-          <p className="break-words text-base font-semibold leading-snug text-[var(--color-foreground)]">{alert.title}</p>
+          <p ref={titleRef} tabIndex={-1} className="break-words text-base font-semibold leading-snug text-[var(--color-foreground)] outline-none">{alert.title}</p>
           <section className="space-y-1.5">
             <h3 className="text-xs font-medium text-[var(--color-muted-foreground)]">{t("alerts.panel.body")}</h3>
             {alert.body ? (

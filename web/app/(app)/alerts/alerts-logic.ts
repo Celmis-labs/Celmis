@@ -148,3 +148,18 @@ export function formatWhen(iso: string | null | undefined, locale: string): stri
     return new Intl.DateTimeFormat("en", { dateStyle: "short", timeStyle: "short" }).format(d);
   }
 }
+
+/** Where focus goes after Acknowledge or Mark fixed, whose buttons leave the
+ *  footer when they succeed. `null` while the write is in flight.
+ *    acknowledged  → "Mark fixed", the action that is left
+ *    fixed         → the title at the top of the panel (no actions remain)
+ *    unchanged     → back on the button that was pressed (the write failed) */
+export function focusAfterAction(
+  from: IncomingAlert["status"],
+  now: IncomingAlert["status"],
+  pending: boolean,
+): "markFixed" | "title" | "pressed" | null {
+  if (pending) return null;
+  if (now === from) return "pressed";
+  return now === "acked" ? "markFixed" : "title";
+}

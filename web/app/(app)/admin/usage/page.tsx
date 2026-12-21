@@ -119,6 +119,8 @@ export default function UsagePage() {
   // The draft outlives the panel; the chip and the leave guard read it.
   const draft = useBudgetDraft(budget.data);
   const unsaved = draft.dirty > 0;
+  // Where focus goes when the last filter chip is removed.
+  const breakdownId = useId();
 
   const pick = useCallback(
     (key: FilterKey, value: string) => update((v) => ({ ...v, filters: toggleFilter(v.filters, key, value) })),
@@ -203,6 +205,7 @@ export default function UsagePage() {
           filters={view.filters}
           onRemove={(k) => update((v) => ({ ...v, filters: removeFilter(v.filters, k) }))}
           onClear={() => update((v) => ({ ...v, filters: {} }))}
+          fallbackFocusId={breakdownId}
         />
       </div>
 
@@ -264,6 +267,7 @@ export default function UsagePage() {
 
           <section aria-label={t("admin.usage.dimension")} className="space-y-3">
             <BreakdownPicker
+              id={breakdownId}
               value={view.by}
               onChange={(d) => update((v) => ({ ...v, by: d }))}
               hint={(d) => {
@@ -373,8 +377,10 @@ function PeriodControls({
 /** "Breakdown [By surface ▾]", the eight cuts as one Select, with the row
  *  count and the way past the server's top 50. */
 function BreakdownPicker({
-  value, onChange, hint, rowCount, showAll, onShowAll,
+  id, value, onChange, hint, rowCount, showAll, onShowAll,
 }: {
+  /** Lands on the Select's trigger. */
+  id: string;
   value: Dimension;
   onChange: (d: Dimension) => void;
   hint: (d: Dimension) => string | undefined;
@@ -384,7 +390,6 @@ function BreakdownPicker({
 }) {
   const t = useT();
   const f = useUsageFormat();
-  const id = useId();
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -404,7 +409,7 @@ function BreakdownPicker({
         {/* The table shows the server's top 50: right for reading, wrong
             for hunting, since a repository ranked 51st could not be
             clicked into existence at all. */}
-        <Button variant="link" size="xs" onClick={onShowAll}>
+        <Button variant="link" size="xs" className="min-h-6" onClick={onShowAll}>
           {showAll ? t("admin.usage.showTop") : t("admin.usage.showAll")}
         </Button>
       </div>

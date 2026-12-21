@@ -4,7 +4,7 @@ import type { Budget, SpendGroupRow } from "@/lib/api";
 
 import {
   DEFAULT_VIEW, NULL_KEY, activeFilterKeys, budgetChip, bucketForPreset, callsBlocked,
-  draftBody, draftFrom, formatters, isEmptyWindow, parseView, queryFor, removeFilter,
+  draftBody, draftFrom, focusAfterRemove, formatters, isEmptyWindow, parseView, queryFor, removeFilter,
   serializeView, seriesHasData, shareBasis, shareOf, toggleFilter, validateDraft, windowFor,
   withRange, type UsageView,
 } from "./usage-logic";
@@ -103,6 +103,15 @@ describe("filters", () => {
 
   it("the NULL row is not a value to filter by", () => {
     expect(toggleFilter({}, "repo", NULL_KEY)).toEqual({});
+  });
+
+  it("removing a chip moves focus to the next chip, else the previous one", () => {
+    const keys = ["surface", "repo", "agent"] as const;
+    expect(focusAfterRemove(keys, "surface")).toBe("repo");
+    expect(focusAfterRemove(keys, "agent")).toBe("repo");
+    expect(focusAfterRemove(keys, "repo")).toBe("agent");
+    expect(focusAfterRemove(["model"], "model")).toBeNull();
+    expect(focusAfterRemove(["model"], "repo")).toBeNull();
   });
 
   it("chips come in a fixed order and each can be removed", () => {

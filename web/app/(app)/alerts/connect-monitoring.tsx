@@ -81,6 +81,11 @@ export function ConnectMonitoringDialog({
   const [revealed, setRevealed] = React.useState(false);
   const headingId = React.useId();
   const titleRef = React.useRef<HTMLHeadingElement>(null);
+  const ingestHeadingRef = React.useRef<HTMLHeadingElement>(null);
+  const urlRef = React.useRef<HTMLDivElement>(null);
+  // Set by "Show ingest URL" and "Create": their button is replaced by a
+  // skeleton and then by the URL, so focus is moved onto what replaced it.
+  const focusResult = React.useRef(false);
   const { confirm, dialog: confirmDialog } = useConfirm();
 
   const ingest = useQuery({
@@ -100,7 +105,10 @@ export function ConnectMonitoringDialog({
 
   // Hide the URL again whenever the dialog closes: a secret is shown on request.
   const changeOpen = (next: boolean) => {
-    if (!next) setRevealed(false);
+    if (!next) {
+      setRevealed(false);
+      focusResult.current = false;
+    }
     onOpenChange(next);
   };
 
@@ -122,6 +130,16 @@ export function ConnectMonitoringDialog({
     ? ingestUrl(window.location.origin, ingest.data?.ingest_path)
     : null;
 
+  // Once the URL (or the reason it is missing) is drawn, focus it: the URL
+  // block itself, or the section heading for an error.
+  const settled = !!url || ingest.isError;
+  React.useEffect(() => {
+    if (!focusResult.current || !settled) return;
+    focusResult.current = false;
+    const block = urlRef.current?.querySelector<HTMLElement>("pre");
+    (block ?? ingestHeadingRef.current)?.focus();
+  }, [settled]);
+
   let ingestBody: React.ReactNode;
   if (canManage === false) {
     ingestBody = (
@@ -129,17 +147,22 @@ export function ConnectMonitoringDialog({
     );
   } else if (!revealed && !knownMissing) {
     ingestBody = (
-      <Button size="sm" variant="outline" onClick={() => setRevealed(true)}>
+      <Button size="sm" variant="outline" onClick={() => { focusResult.current = true; setRevealed(true); }}>
         {t("alerts.showIngest")}
       </Button>
     );
   } else if (ingest.isPending && !knownMissing) {
-    ingestBody = <Skeleton className="h-11 w-full" />;
+    ingestBody = (
+      <div role="status">
+        <span className="sr-only">{t("common.loading")}</span>
+        <Skeleton className="h-11 w-full" />
+      </div>
+    );
   } else if (ingest.isError) {
     ingestBody = <ErrorState error={ingest.error} onRetry={() => void ingest.refetch()} retrying={ingest.isFetching} />;
   } else if (url) {
     ingestBody = (
-      <div className="space-y-2">
+      <div ref={urlRef} className="space-y-2">
         <CodeBlock code={url} label={t("alerts.connect.urlLabel")} />
         <Button size="sm" variant="outline" loading={create.isPending} onClick={() => void rotate()}>
           <RefreshCwIcon aria-hidden /> {t("alerts.rotate")}
@@ -149,7 +172,7 @@ export function ConnectMonitoringDialog({
     );
   } else {
     ingestBody = (
-      <Button size="sm" loading={create.isPending} onClick={() => create.mutate()}>
+      <Button size="sm" loading={create.isPending} onClick={() => { focusResult.current = true; create.mutate(); }}>
         {t("alerts.createIngest")}
       </Button>
     );
@@ -177,7 +200,7 @@ export function ConnectMonitoringDialog({
         </DialogHeader>
 
         <section data-tour="alerts-webhook" aria-labelledby={headingId} className="shrink-0 space-y-2">
-          <h3 id={headingId} className="text-sm font-semibold">{t("alerts.connect.ingestTitle")}</h3>
+          <h3 ref={ingestHeadingRef} id={headingId} tabIndex={-1} className="text-sm font-semibold outline-none">{t("alerts.connect.ingestTitle")}</h3>
           <p className="text-sm text-[var(--color-muted-foreground)]">{t("alerts.connect.ingestSecret")}</p>
           {ingestBody}
         </section>

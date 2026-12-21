@@ -7,6 +7,9 @@ import {
   canRetry,
   canStop,
   errorLine,
+  focusTargetAfter,
+  neighborAfterRemoval,
+  panelActions,
   formatWhen,
   hasNarrowing,
   isRedacted,
@@ -230,5 +233,27 @@ describe("formatWhen", () => {
     expect(formatWhen(iso, "uk")).toBe(new Date(iso).toLocaleString("uk", { dateStyle: "short", timeStyle: "short" }));
     expect(formatWhen(null, "en")).toBe("—");
     expect(formatWhen("nope", "en")).toBe("nope");
+  });
+});
+
+describe("focus after an action", () => {
+  it("lists the panel actions per state", () => {
+    expect(panelActions("running")).toEqual(["remove", "stop"]);
+    expect(panelActions("deferred")).toEqual(["remove", "stop", "retry"]);
+    expect(panelActions("failed")).toEqual(["remove", "retry"]);
+    expect(panelActions("completed")).toEqual(["remove"]);
+  });
+
+  it("keeps the pressed action, else the next one, else Remove", () => {
+    expect(focusTargetAfter("retry", ["remove", "retry"])).toBe("retry");
+    expect(focusTargetAfter("retry", ["remove", "stop"])).toBe("stop");
+    expect(focusTargetAfter("stop", ["remove"])).toBe("remove");
+  });
+
+  it("picks the next row, else the previous, else none", () => {
+    expect(neighborAfterRemoval(["a", "b", "c"], "b")).toBe("c");
+    expect(neighborAfterRemoval(["a", "b", "c"], "c")).toBe("b");
+    expect(neighborAfterRemoval(["a"], "a")).toBeNull();
+    expect(neighborAfterRemoval(["a"], "x")).toBeNull();
   });
 });

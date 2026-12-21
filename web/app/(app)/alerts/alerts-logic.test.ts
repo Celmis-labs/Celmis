@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { IncomingAlert } from "@/lib/api";
 import {
-  NO_REPO, alertSeverity, curlExample, fixFromHereHref, formatWhen, ingestUrl, isNarrowed, neighbours,
+  NO_REPO, alertSeverity, curlExample, fixFromHereHref, focusAfterAction, formatWhen, ingestUrl, isNarrowed, neighbours,
   repoChoices, toView, viewCounts, visibleAlerts,
 } from "./alerts-logic";
 
@@ -143,5 +143,19 @@ describe("formatWhen", () => {
   it("says nothing for nothing and keeps text it cannot read", () => {
     expect(formatWhen(null, "en")).toBe("—");
     expect(formatWhen("soon", "en")).toBe("soon");
+  });
+});
+
+describe("focusAfterAction", () => {
+  it("waits while the write is in flight", () => {
+    expect(focusAfterAction("new", "new", true)).toBeNull();
+  });
+  it("lands on Mark fixed after Acknowledge, on the title after Mark fixed", () => {
+    expect(focusAfterAction("new", "acked", false)).toBe("markFixed");
+    expect(focusAfterAction("new", "fixed", false)).toBe("title");
+    expect(focusAfterAction("acked", "fixed", false)).toBe("title");
+  });
+  it("goes back to the pressed button when nothing changed", () => {
+    expect(focusAfterAction("new", "new", false)).toBe("pressed");
   });
 });

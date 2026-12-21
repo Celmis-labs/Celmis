@@ -350,3 +350,32 @@ export function formatWhen(iso: string | null | undefined, locale: string): stri
     return d.toLocaleString();
   }
 }
+
+// ─── focus after an action ──────────────────────────────────────────────
+
+export type PanelAction = "stop" | "retry" | "remove";
+
+/** The panel actions a job offers, in the order the footer draws them. */
+export function panelActions(state: JobState): PanelAction[] {
+  const out: PanelAction[] = ["remove"];
+  if (canStop(state)) out.push("stop");
+  if (canRetry(state)) out.push("retry");
+  return out;
+}
+
+/** Where focus goes once the pressed button may be gone: the same action if
+ *  the job still offers it, else the next one it offers, else Remove (always
+ *  there for someone who may act). */
+export function focusTargetAfter(pressed: PanelAction, available: readonly PanelAction[]): PanelAction {
+  if (available.includes(pressed)) return pressed;
+  const other = available.find((a) => a !== "remove");
+  return other ?? "remove";
+}
+
+/** The row to focus when one is removed: the next one, else the one before,
+ *  else none (focus goes to the list itself). */
+export function neighborAfterRemoval(ids: readonly string[], removed: string): string | null {
+  const i = ids.indexOf(removed);
+  if (i < 0) return null;
+  return ids[i + 1] ?? ids[i - 1] ?? null;
+}

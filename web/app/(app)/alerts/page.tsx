@@ -310,7 +310,14 @@ function NothingYet({
   onConnect: () => void;
 }) {
   const { t } = useI18n();
-  if (checking) return <Skeleton className="h-64 w-full" />;
+  if (checking) {
+    return (
+      <div role="status">
+        <span className="sr-only">{t("common.loading")}</span>
+        <Skeleton className="h-64 w-full" />
+      </div>
+    );
+  }
 
   if (connected) {
     return (
