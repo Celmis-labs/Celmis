@@ -108,6 +108,7 @@ the harness addresses that origin.
 | `CELMIS_E2E_REPORT_DIR` | no | `<baseline>/reports` when capturing, `<output>/reports` when comparing | Console, network and accessibility reports. |
 | `CELMIS_E2E_MAX_DIFF_RATIO` | no | `0.0001` | Share of pixels that may differ before a page fails. |
 | `CELMIS_E2E_API_RPM` | no | `120` | API requests per minute the run allows itself (see "Pacing"). |
+| `CELMIS_E2E_AUTH_DIR` | no | `web/e2e/.auth` | Where the saved session and the run's resolved routes live. Two runs at the same time (two checkouts of one worktree, or a capture and a compare) need one each, or they overwrite each other's session. |
 | `CELMIS_E2E_WORKERS` | no | `1` | Parallel browsers. They share the request budget, so more is not faster. |
 
 A missing required variable fails the sign-in step with the variable's name.

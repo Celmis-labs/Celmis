@@ -48,7 +48,8 @@ export function reportDir(): string {
 /** The signed-in browser state and this run's resolved routes. It holds a
  *  session cookie, so it is ignored by git and never leaves the machine. */
 export function authDir(): string {
-  return path.join(WEB_ROOT, "e2e", ".auth");
+  // Two runs that share this folder overwrite each other's session. Give each its own with the variable.
+  return process.env.CELMIS_E2E_AUTH_DIR || path.join(WEB_ROOT, "e2e", ".auth");
 }
 
 export const STORAGE_STATE = () => path.join(authDir(), "state.json");
