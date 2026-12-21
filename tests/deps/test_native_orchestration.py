@@ -45,7 +45,9 @@ def _tree(tmp_path):
     у корені без встановленого інструмента."""
     api = tmp_path / "api"
     api.mkdir()
-    (api / "requirements.txt").write_text("urllib3>=1.26\n")
+    # Pinned: no uv answers here, and without uv only pinned lines are audited
+    # (resolving a range with pip would run the repository's build code).
+    (api / "requirements.txt").write_text("urllib3==1.26\n")
 
     web = tmp_path / "web"
     web.mkdir()

@@ -51,9 +51,9 @@ DEFAULT_TIMEOUT = 300          # per tool invocation, seconds
 MAX_SUBPROJECTS_PER_ECOSYSTEM = 8
 
 # `pip-audit .` audits a *project*, which means pip-audit builds it — i.e. the
-# cloned repo's build backend executes. That is more than reading files, so it
-# gets its own switch: turning it off keeps requirements.txt auditing (which
-# only resolves metadata) and falls back to poetry.lock + OSV for the rest.
+# cloned repo's build backend executes. No path runs it any more (without uv a
+# project is not checked); the switch is kept so a deployment that sets it
+# still parses.
 PROJECT_BUILD_AUDIT = os.getenv("DEPS_PIP_AUDIT_PROJECT", "1").lower() not in (
     "0", "false", "no")
 
@@ -67,6 +67,13 @@ PROJECT_BUILD_AUDIT = os.getenv("DEPS_PIP_AUDIT_PROJECT", "1").lower() not in (
 # fewer transitives, no execution.
 PIP_AUDIT_NO_EXEC = os.getenv("DEPS_PIP_AUDIT_NO_EXEC", "0").lower() in (
     "1", "true", "yes")
+
+#: Why a Python manifest without a lock got only its pinned lines audited: the
+#: one resolver that never builds (`uv pip compile --no-build`) is not here,
+#: and pip's resolution runs the repository's build code.
+UV_MISSING_NOTE = ("uv is not installed, and resolving with pip would run the "
+                   "repository's build code, so only exactly pinned requirements "
+                   "were audited")
 
 _SKIP_DIRS = {"node_modules", ".git", "vendor", "dist", "build", ".venv",
               "venv", "__pycache__", ".next", "target", "site-packages"}
@@ -1066,8 +1073,7 @@ def _pip_audit_targets(directory: Path) -> list[tuple[list[str], bool]]:
     if (directory / "pyproject.toml").is_file():
         # `.` is the legacy pip-audit target (it BUILDS the project). The uv
         # path in `audit_repo` reads pyproject.toml's metadata instead and never
-        # builds; the build only happens when uv is missing AND
-        # DEPS_PIP_AUDIT_PROJECT allows it.
+        # builds; without uv the project is not checked, never built.
         return [(["."], False)]
     return []
 
@@ -1205,7 +1211,7 @@ def _uv_resolve(directory: Path, source: str, py: str, runner,
     wrong (anyio 4.9.0 where the real resolution is 4.15.1)."""
     result = runner(
         ["uv", "pip", "compile", source, "--python-version", py,
-         "--no-header", "--no-annotate", "--quiet", "--no-build"],
+         "--no-header", "--no-annotate", "--quiet", "--no-build", "--no-config"],
         directory, timeout)
     if not result.ok:
         # A runner that says "did not run" without a code is a missing binary.
@@ -1458,34 +1464,22 @@ def audit_repo(
                     checks.append(EcosystemCheck(
                         "PyPI", "uv", tag, "failed", uv_note, reason_code="uv_failed"))
                 continue
-            # uv is not in this image: the original pip-audit resolution.
-            if target == ["."] and not PROJECT_BUILD_AUDIT:
+            # uv is not in this image. The original fallback, `pip-audit -r`
+            # or `pip-audit .`, resolves with pip, and pip builds a source
+            # distribution to read its metadata: the repository's own
+            # setup.py or build backend (or one it points at by URL) ran in
+            # this process. Never again: the pinned requirements are audited
+            # without pip, and the rest is said to be unchecked.
+            payload, note = _pip_audit_pinned_only(
+                directory, target, runner, timeout, UV_MISSING_NOTE)
+            if payload is None:
                 checks.append(EcosystemCheck(
                     "PyPI", "pip-audit", tag, "not_checked",
-                    "uv is not installed and project-build auditing is off "
-                    "(DEPS_PIP_AUDIT_PROJECT=0) — falling back to lock files + OSV"))
+                    f"{UV_MISSING_NOTE} — falling back to lock files + OSV",
+                    reason_code="uv_missing"))
                 continue
-            cmd = ["pip-audit", "-s", "osv", "-f", "json",
-                   "--progress-spinner", "off", *target]
-            result = runner(cmd, directory, timeout)
-            if not result.ok:
-                checks.append(EcosystemCheck("PyPI", "pip-audit", sub,
-                                             "not_checked", result.error))
-                break   # the binary is missing/timing out — retrying per file is pointless
-            payload = _loads(result.stdout)
-            degraded = ""
-            if payload is None:
-                payload, degraded = _pip_audit_pinned_only(
-                    directory, target, runner, timeout, _stderr_tail(result.stderr))
-            if payload is None:
-                checks.append(EcosystemCheck(
-                    "PyPI", "pip-audit", tag, "failed",
-                    degraded or _stderr_tail(result.stderr) or "no JSON on stdout"))
-                continue
-            _add(EcosystemCheck(
-                    "PyPI", "pip-audit", tag,
-                    "partial" if degraded else "checked", degraded,
-                    reason_code="pip_resolution_failed" if degraded else ""),
+            _add(EcosystemCheck("PyPI", "pip-audit", tag, "partial", note,
+                                reason_code="uv_missing"),
                  parse_pip_audit(payload, **parse_kw))
 
     # ── npm family: the lock file decides which tool owns the project ─
