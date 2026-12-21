@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
+import { useEffect, useId, useRef, useState } from "react";
 import { CircleAlertIcon } from "lucide-react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -9,8 +10,14 @@ import {
   MAX_AUTO_RETRIES,
   autoRetrySeconds,
   classifyError,
+  rateLimitedSentenceKey,
+  retryDelay,
+  retryRestart,
+  retryStep,
+  retryWaiting,
   sentenceKey,
-  tickCountdown,
+  signInHrefFor,
+  type RetryState,
 } from "@/components/ui/error-sentence";
 import { LockedState } from "@/components/ui/locked-state";
 import { NotFoundState } from "@/components/ui/not-found-state";
@@ -43,7 +50,7 @@ export function ErrorState({
   onRetry,
   retrying = false,
   autoRetry = true,
-  signInHref = "/login",
+  signInHref,
   locked,
   notFound,
   retryInSeconds,
@@ -58,6 +65,8 @@ export function ErrorState({
   retrying?: boolean;
   /** Retry a 429 by itself. Default on. */
   autoRetry?: boolean;
+  /** Where "Sign in" leads. Default: the sign-in page, asked to return to
+   *  the current path afterwards. */
   signInHref?: string;
   locked?: Partial<LockedProps>;
   notFound?: Partial<NotFoundProps>;
@@ -76,18 +85,17 @@ export function ErrorState({
 
   const planned = retryInSeconds ?? autoRetrySeconds(info);
   const counting = info.kind === "rateLimited" && autoRetry && !!onRetry && planned !== null;
-  const [remaining, setRemaining] = useState<number>(planned ?? 0);
-  const [fired, setFired] = useState(false);
-  const [tries, setTries] = useState(0);
+  const [retry, setRetry] = useState<RetryState>({ remaining: planned ?? 0, fired: false, tries: 0 });
   const [open, setOpen] = useState(defaultDetailsOpen);
+  const pathname = usePathname();
+  const detailsId = useId();
 
   // A new error restarts the countdown (adjusting state while rendering is the
   // pattern React documents for "state that follows a prop").
   const [seen, setSeen] = useState<unknown>(error);
   if (seen !== error) {
     setSeen(error);
-    setRemaining(planned ?? 0);
-    setFired(false);
+    setRetry((r) => retryRestart(r, planned));
   }
 
   const onRetryRef = useRef(onRetry);
@@ -95,20 +103,16 @@ export function ErrorState({
     onRetryRef.current = onRetry;
   }, [onRetry]);
 
-  const waiting = counting && !freezeCountdown && !retrying && !fired && tries < MAX_AUTO_RETRIES;
+  const waiting = retryWaiting(retry, { counting, frozen: freezeCountdown, retrying });
   useEffect(() => {
     if (!waiting) return;
     const id = window.setTimeout(() => {
-      if (remaining <= 0) {
-        setFired(true);
-        setTries((n) => n + 1);
-        onRetryRef.current?.();
-      } else {
-        setRemaining((r) => tickCountdown(r));
-      }
-    }, remaining <= 0 ? 0 : 1000);
+      const next = retryStep(retry);
+      setRetry(next.state);
+      if (next.fire) onRetryRef.current?.();
+    }, retryDelay(retry));
     return () => window.clearTimeout(id);
-  }, [waiting, remaining]);
+  }, [waiting, retry]);
 
   if (info.kind === "forbidden") {
     return <LockedState className={className} {...locked} />;
@@ -117,17 +121,14 @@ export function ErrorState({
     return <NotFoundState className={className} {...notFound} />;
   }
 
-  const gaveUp = tries >= MAX_AUTO_RETRIES;
+  const gaveUp = retry.tries >= MAX_AUTO_RETRIES;
   let sentence: string;
   if (info.kind === "rateLimited" && counting && !gaveUp) {
-    sentence = t(remaining === 1 ? "ui.frame.error.rateLimitedOne" : "ui.frame.error.rateLimited", {
-      seconds: remaining,
-    });
+    sentence = t(rateLimitedSentenceKey(retry.remaining, retrying), { seconds: retry.remaining });
   } else {
     sentence = t(sentenceKey(info.kind));
   }
 
-  const detailsId = "error-state-details";
   return (
     <section
       role="alert"
@@ -145,7 +146,7 @@ export function ErrorState({
       </p>
       <div className="flex flex-wrap justify-center gap-2">
         {info.kind === "unauthorized" && (
-          <Link href={signInHref} className={buttonVariants({ variant: "default" })}>
+          <Link href={signInHref ?? signInHrefFor(pathname)} className={buttonVariants({ variant: "default" })}>
             {t("ui.frame.error.signIn")}
           </Link>
         )}

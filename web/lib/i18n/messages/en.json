@@ -1233,6 +1233,7 @@
   "ui.frame.error.unauthorized": "Your session has ended. Sign in again to continue.",
   "ui.frame.error.signIn": "Sign in again",
   "ui.frame.error.rateLimited": "Too many requests, trying again in {seconds} seconds.",
+  "ui.frame.error.rateLimitedRetrying": "Too many requests. Trying again now.",
   "ui.frame.error.rateLimitedOne": "Too many requests, trying again in 1 second.",
   "ui.frame.error.rateLimitedPaused": "Too many requests. Wait a moment, then try again.",
   "ui.frame.error.network": "Cannot reach the server. Check your connection and try again.",

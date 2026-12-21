@@ -120,8 +120,10 @@ export function classifyError(err: unknown, now: number = Date.now()): ErrorInfo
   else if (status === 429) kind = "rateLimited";
   else if (status !== null && status >= 500) kind = "server";
   else if (status === null || status === 0) {
-    const name = err instanceof Error ? err.name : "";
-    if (name === "TypeError" || NETWORK_MESSAGE.test(message)) kind = "network";
+    // A message that looks like a failed fetch. A bare TypeError is not
+    // enough: a null dereference in a queryFn is a TypeError too, and it is
+    // not a connectivity problem.
+    if (NETWORK_MESSAGE.test(message)) kind = "network";
   }
 
   return {
@@ -158,4 +160,52 @@ export function sentenceKey(kind: ErrorKind): string {
     case "notFound": return "ui.frame.error.notFound";
     default: return "ui.frame.error.generic";
   }
+}
+
+/** State of the 429 auto-retry: seconds left, whether the retry has been
+ *  fired for the current error, and how many automatic retries were made. */
+export interface RetryState {
+  remaining: number;
+  fired: boolean;
+  tries: number;
+}
+
+/** A new error (re)starts the countdown; the number of tries is kept, so a
+ *  server that keeps answering 429 is given up on after MAX_AUTO_RETRIES. */
+export function retryRestart(state: RetryState, planned: number | null): RetryState {
+  return { remaining: planned ?? 0, fired: false, tries: state.tries };
+}
+
+/** Is a timer wanted? Not while frozen, while a retry is in flight, after
+ *  the retry fired, or once the tries are used up. */
+export function retryWaiting(state: RetryState, opts: { counting: boolean; frozen: boolean; retrying: boolean }): boolean {
+  return opts.counting && !opts.frozen && !opts.retrying && !state.fired && state.tries < MAX_AUTO_RETRIES;
+}
+
+/** Milliseconds until the next step: a second per tick, none to fire. */
+export function retryDelay(state: RetryState): number {
+  return state.remaining <= 0 ? 0 : 1000;
+}
+
+/** One step of the timer: tick down, or at zero fire the retry. */
+export function retryStep(state: RetryState): { state: RetryState; fire: boolean } {
+  if (state.remaining <= 0) {
+    return { state: { ...state, fired: true, tries: state.tries + 1 }, fire: true };
+  }
+  return { state: { ...state, remaining: tickCountdown(state.remaining) }, fire: false };
+}
+
+/** The sentence says "in N seconds" only while there is a countdown to show:
+ *  at zero, or while the retry runs, it says the retry is happening. */
+export function rateLimitedSentenceKey(remaining: number, retrying: boolean): string {
+  if (retrying || remaining <= 0) return "ui.frame.error.rateLimitedRetrying";
+  return remaining === 1 ? "ui.frame.error.rateLimitedOne" : "ui.frame.error.rateLimited";
+}
+
+/** Where "Sign in" leads: the sign-in page, told to bring the person back to
+ *  `path`. Only an in-app path is passed on (see lib/in-app-href.ts). */
+export function signInHrefFor(path: string | null | undefined, loginPath = "/login"): string {
+  if (!path || !path.startsWith("/") || path.startsWith("//") || path.startsWith("/\\")) return loginPath;
+  if (path === loginPath || path.startsWith(`${loginPath}?`)) return loginPath;
+  return `${loginPath}?next=${encodeURIComponent(path)}`;
 }

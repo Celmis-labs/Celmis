@@ -1,7 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   DEFAULT_BACKOFF_SECONDS,
+  MAX_AUTO_RETRIES,
+  type RetryState,
+  rateLimitedSentenceKey,
+  retryDelay,
+  retryRestart,
+  retryStep,
+  retryWaiting,
+  signInHrefFor,
   MAX_AUTO_RETRY_SECONDS,
   autoRetrySeconds,
   classifyError,
@@ -114,5 +122,110 @@ describe("sentenceKey", () => {
     for (const kind of ["unauthorized", "forbidden", "notFound", "rateLimited", "network", "server", "other"] as const) {
       expect(sentenceKey(kind)).toMatch(/^ui\.frame\.error\./);
     }
+  });
+});
+
+describe("a TypeError that is not a failed fetch", () => {
+  it("is not told as a connectivity problem", () => {
+    expect(classifyError(new TypeError("Cannot read properties of null (reading 'x')")).kind).toBe("other");
+  });
+});
+
+describe("the 429 auto-retry loop", () => {
+  /** Drives the steps the way ErrorState's effect does: one timer per step. */
+  function run(start: RetryState, onFire: () => void, opts = { counting: true, frozen: false, retrying: false }) {
+    let state = start;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const schedule = () => {
+      if (!retryWaiting(state, opts)) return;
+      timer = setTimeout(() => {
+        const next = retryStep(state);
+        state = next.state;
+        if (next.fire) onFire();
+        schedule();
+      }, retryDelay(state));
+    };
+    schedule();
+    return {
+      get state() { return state; },
+      stop: () => { if (timer) clearTimeout(timer); },
+      restart: (planned: number | null) => {
+        if (timer) clearTimeout(timer);
+        state = retryRestart(state, planned);
+        schedule();
+      },
+    };
+  }
+
+  it("fires the retry once the countdown reaches zero, not before", () => {
+    vi.useFakeTimers();
+    const fire = vi.fn();
+    const loop = run({ remaining: 3, fired: false, tries: 0 }, fire);
+    vi.advanceTimersByTime(3000);
+    expect(fire).not.toHaveBeenCalled();
+    expect(loop.state.remaining).toBe(0);
+    vi.advanceTimersByTime(1);
+    expect(fire).toHaveBeenCalledTimes(1);
+    expect(loop.state.tries).toBe(1);
+    vi.advanceTimersByTime(60_000);
+    expect(fire).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it("stops after the allowed number of tries", () => {
+    const state: RetryState = { remaining: 0, fired: false, tries: MAX_AUTO_RETRIES - 1 };
+    const fired = retryStep(state).state;
+    expect(fired.tries).toBe(MAX_AUTO_RETRIES);
+    expect(retryWaiting(retryRestart(fired, 5), { counting: true, frozen: false, retrying: false })).toBe(false);
+  });
+
+  it("does not run while frozen or while a retry is in flight", () => {
+    const s: RetryState = { remaining: 4, fired: false, tries: 0 };
+    expect(retryWaiting(s, { counting: true, frozen: true, retrying: false })).toBe(false);
+    expect(retryWaiting(s, { counting: true, frozen: false, retrying: true })).toBe(false);
+    expect(retryWaiting(s, { counting: false, frozen: false, retrying: false })).toBe(false);
+  });
+
+  it("a cleared timer never fires (unmount)", () => {
+    vi.useFakeTimers();
+    const fire = vi.fn();
+    const loop = run({ remaining: 1, fired: false, tries: 0 }, fire);
+    loop.stop();
+    vi.advanceTimersByTime(10_000);
+    expect(fire).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("a new error restarts the countdown and keeps the tries", () => {
+    vi.useFakeTimers();
+    const fire = vi.fn();
+    const loop = run({ remaining: 1, fired: false, tries: 0 }, fire);
+    vi.advanceTimersByTime(1001);
+    expect(fire).toHaveBeenCalledTimes(1);
+    loop.restart(2);
+    expect(loop.state).toEqual({ remaining: 2, fired: false, tries: 1 });
+    vi.advanceTimersByTime(2001);
+    expect(fire).toHaveBeenCalledTimes(2);
+    loop.stop();
+    vi.useRealTimers();
+  });
+
+  it("says the retry is happening at zero and while in flight", () => {
+    expect(rateLimitedSentenceKey(5, false)).toBe("ui.frame.error.rateLimited");
+    expect(rateLimitedSentenceKey(1, false)).toBe("ui.frame.error.rateLimitedOne");
+    expect(rateLimitedSentenceKey(0, false)).toBe("ui.frame.error.rateLimitedRetrying");
+    expect(rateLimitedSentenceKey(3, true)).toBe("ui.frame.error.rateLimitedRetrying");
+  });
+});
+
+describe("signInHrefFor", () => {
+  it("brings the person back to the page", () => {
+    expect(signInHrefFor("/projects/7")).toBe("/login?next=%2Fprojects%2F7");
+  });
+  it("falls back to the bare sign-in page for no path, a foreign one, or the login page itself", () => {
+    expect(signInHrefFor(null)).toBe("/login");
+    expect(signInHrefFor("//evil.example")).toBe("/login");
+    expect(signInHrefFor("https://evil.example")).toBe("/login");
+    expect(signInHrefFor("/login")).toBe("/login");
   });
 });

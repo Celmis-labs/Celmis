@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useId } from "react";
 import { LockIcon } from "lucide-react";
 
 import { buttonVariants } from "@/components/ui/button";
@@ -52,6 +53,7 @@ export function LockedState({
   className?: string;
 }) {
   const t = useT();
+  const titleId = useId();
   const isModule = variant === "module";
 
   const heading = isModule
@@ -65,7 +67,7 @@ export function LockedState({
 
   return (
     <section
-      aria-labelledby="locked-state-title"
+      aria-labelledby={titleId}
       data-state="locked"
       data-variant={variant}
       className={cn("mx-auto flex w-full max-w-[420px] flex-col items-center gap-3 px-4 py-12 text-center", className)}
@@ -74,7 +76,7 @@ export function LockedState({
         <LockIcon aria-hidden className="size-5" />
       </span>
       <div className="space-y-1.5">
-        <h2 id="locked-state-title" className="text-base font-semibold tracking-tight text-[var(--color-foreground)]">
+        <h2 id={titleId} className="text-base font-semibold tracking-tight text-[var(--color-foreground)]">
           {heading}
         </h2>
         {description && (

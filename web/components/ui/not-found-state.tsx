@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useId } from "react";
 import { SearchXIcon } from "lucide-react";
 
 import { buttonVariants } from "@/components/ui/button";
@@ -29,9 +30,10 @@ export function NotFoundState({
   className?: string;
 }) {
   const t = useT();
+  const titleId = useId();
   return (
     <section
-      aria-labelledby="not-found-state-title"
+      aria-labelledby={titleId}
       data-state="not-found"
       className={cn("mx-auto flex w-full max-w-[420px] flex-col items-center gap-3 px-4 py-12 text-center", className)}
     >
@@ -39,7 +41,7 @@ export function NotFoundState({
         <SearchXIcon aria-hidden className="size-5" />
       </span>
       <div className="space-y-1.5">
-        <h2 id="not-found-state-title" className="text-base font-semibold tracking-tight text-[var(--color-foreground)]">
+        <h2 id={titleId} className="text-base font-semibold tracking-tight text-[var(--color-foreground)]">
           {t("ui.frame.notFound.title")}
         </h2>
         <p className="text-sm leading-relaxed text-[var(--color-muted-foreground)]">

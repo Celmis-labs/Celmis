@@ -1233,6 +1233,7 @@
   "ui.frame.error.unauthorized": "Сеанс завершився. Увійдіть знову, щоб продовжити.",
   "ui.frame.error.signIn": "Увійти знову",
   "ui.frame.error.rateLimited": "Забагато запитів. Повторимо спробу через {seconds} с.",
+  "ui.frame.error.rateLimitedRetrying": "Забагато запитів. Повторюємо спробу.",
   "ui.frame.error.rateLimitedOne": "Забагато запитів. Повторимо спробу через 1 с.",
   "ui.frame.error.rateLimitedPaused": "Забагато запитів. Зачекайте трохи й повторіть.",
   "ui.frame.error.network": "Не вдається зв’язатися із сервером. Перевірте з’єднання й повторіть.",
