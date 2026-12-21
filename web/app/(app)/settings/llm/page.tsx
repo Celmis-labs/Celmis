@@ -282,7 +282,7 @@ export default function LLMConfigPage() {
         <TabFromUrl onTab={(next) => setTabState(next)} />
       </Suspense>
       <PageHeader
-        icon={<ZapIcon className="h-6 w-6" />}
+        variant="current"
         title={t("settings.llm.hub.title")}
         description={t("settings.llm.hub.description")}
         tabs={<SectionTabs set="settings" />}
