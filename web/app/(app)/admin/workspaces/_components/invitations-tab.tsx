@@ -87,6 +87,15 @@ export function InvitationsTab({ active }: { active: ReturnType<typeof useActive
 
   const rows = openInvites(invites.data ?? []);
 
+  const statePill = (i: Invite) => {
+    const p = PILL[inviteState(i)];
+    return <StatusPill status={p.status} label={t(p.key)} />;
+  };
+  const usedText = (i: Invite) => `${i.used_count}/${i.max_uses}`;
+  const expiresText = (i: Invite) => neverExpires(i.expires_at)
+    ? t("admin.workspaces.neverExpires")
+    : formatDay(i.expires_at, locale);
+
   const columns: DataTableColumn<Invite>[] = [
     {
       id: "who", header: t("admin.workspaces.colInvitation"), priority: 1,
@@ -95,20 +104,15 @@ export function InvitationsTab({ active }: { active: ReturnType<typeof useActive
     { id: "role", header: t("admin.workspaces.colRole"), priority: 2, cell: (i) => roleLabel(t, i.role) },
     {
       id: "state", header: t("admin.workspaces.colStatus"), priority: 3,
-      cell: (i) => {
-        const p = PILL[inviteState(i)];
-        return <StatusPill status={p.status} label={t(p.key)} />;
-      },
+      cell: statePill,
     },
     {
       id: "used", header: t("admin.workspaces.colUsed"), priority: 4, numeric: true,
-      cell: (i) => `${i.used_count}/${i.max_uses}`,
+      cell: usedText,
     },
     {
       id: "expires", header: t("admin.workspaces.colExpires"), priority: 5,
-      cell: (i) => neverExpires(i.expires_at)
-        ? t("admin.workspaces.neverExpires")
-        : formatDay(i.expires_at, locale),
+      cell: expiresText,
     },
   ];
 
@@ -129,7 +133,7 @@ export function InvitationsTab({ active }: { active: ReturnType<typeof useActive
         const ok = await confirm({
           title: t("admin.workspaces.revokeInviteConfirm"),
           description: i.email ?? undefined,
-          confirmLabel: t("common.remove"),
+          confirmLabel: t("admin.workspaces.revokeInvite"),
           danger: true,
         });
         if (ok) revoke.mutate(i.id);
@@ -146,6 +150,9 @@ export function InvitationsTab({ active }: { active: ReturnType<typeof useActive
         rowId={(i) => i.id}
         rowLabel={(i) => i.email ?? t("invite.openLink")}
         rowMenu={menu}
+        // A phone card has room for two columns; the state, the uses and the
+        // end go on its meta line, or an expired invitation looks pending.
+        cardMeta={(i) => [statePill(i), usedText(i), expiresText(i)]}
         loading={invites.isLoading || loading}
         error={invites.isError ? <ErrorState error={invites.error} onRetry={() => invites.refetch()} /> : undefined}
         empty={(

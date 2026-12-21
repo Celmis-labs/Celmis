@@ -1373,6 +1373,7 @@
   "invite.copyLink": "Copier le lien d'invitation",
   "invite.emailBound": "émis pour un email spécifique",
   "invite.emailPlaceholder": "collegue@entreprise.com",
+  "invite.emailRejected": "Cette adresse ne peut pas recevoir d'invitation. Vérifiez-la, ou créez plutôt un lien.",
   "invite.grants": "Vous avez été invité à rejoindre {workspace} en tant que {role}.",
   "invite.invalid": "Cette invitation ne peut pas être utilisée.",
   "invite.joined": "A rejoint {workspace} en tant que {role}",

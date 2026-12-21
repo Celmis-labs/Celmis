@@ -1373,6 +1373,7 @@
   "invite.copyLink": "Davet bağlantısını kopyala",
   "invite.emailBound": "belirli bir e-posta için oluşturuldu",
   "invite.emailPlaceholder": "ekipdasi@sirket.com",
+  "invite.emailRejected": "Bu adres davet alamaz. Adresi kontrol edin veya bunun yerine bir bağlantı oluşturun.",
   "invite.grants": "{workspace} çalışma alanına {role} olarak davet edildiniz.",
   "invite.invalid": "Bu davet kullanılamıyor.",
   "invite.joined": "{workspace} çalışma alanına {role} olarak katıldınız",

@@ -2,11 +2,13 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
+import { toast } from "sonner";
 import { ArrowRightIcon, CheckIcon, GitPullRequestIcon, FolderGit2Icon, HelpCircleIcon, KeyIcon, RocketIcon, XIcon } from "lucide-react";
 import { api, isGitConnection, type ConnectionStatus, type RepoOut, type ReviewRunOut } from "@/lib/api";
 import { useToken } from "@/lib/use-token";
 import { useT } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/format";
+import { takeFlash } from "@/lib/flash-toast";
 import { startMainTour } from "@/lib/tour";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -87,7 +89,14 @@ export default function DashboardPage() {
     enabled: !!token,
   });
 
+  // "Joined Acme as Member": kept by the invitation page across its full load.
+  useEffect(() => {
+    const message = takeFlash(window.sessionStorage);
+    if (message) toast.success(message);
+  }, []);
+
   const [dismissed, setDismissed] = useState(true);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- a one-shot read of a value only the browser has
   useEffect(() => setDismissed(localStorage.getItem("celmis:tips") === "off"), []);
   const dismissTips = () => { setDismissed(true); localStorage.setItem("celmis:tips", "off"); };
 

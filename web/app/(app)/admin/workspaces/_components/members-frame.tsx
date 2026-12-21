@@ -12,7 +12,7 @@ import { PageHeader, PageShell } from "@/components/page-shell";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SectionTabs } from "@/components/section-tabs";
 import { useUiVersion } from "@/components/ui-version";
-import { openInvites } from "./members-model";
+import { pendingInvites } from "./members-model";
 import { useActiveWorkspace } from "./use-active-workspace";
 
 export type MembersTab = "members" | "teams" | "invitations";
@@ -56,12 +56,14 @@ export function MembersFrame({
     { id: "members", href: "/admin/workspaces", label: t("admin.workspaces.tabMembers"), count: members.data?.length },
     { id: "teams", href: "/admin/teams", label: t("admin.workspaces.tabTeams"), count: teams.data?.length },
     // Always listed: a role that is still loading or failed to load must not
-    // make the row jump. The tab's content is locked for non-admins.
+    // make the row jump. The tab's content is locked for non-admins. The count
+    // is of the invitations still waiting: accepted and expired ones stay in
+    // the list, but there is nothing left to do about them.
     {
       id: "invitations",
       href: "/admin/workspaces?tab=invitations",
       label: t("admin.workspaces.tabInvitations"),
-      count: canManage && invites.data ? openInvites(invites.data).length : undefined,
+      count: canManage && invites.data ? pendingInvites(invites.data).length : undefined,
     },
   ];
 

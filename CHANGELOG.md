@@ -316,6 +316,20 @@ derives it from there.
 - **The installation administrator is told where to add the sharing licence.** In a build without
   it, a global administrator was told to ask an administrator; Sharing now says to add a licence
   key that grants sharing on System status, with a button that goes there.
+- **Closing the invitation link puts focus back on Invite people.** The link replaced the form in
+  a second dialog, so focus fell to the page when it closed. It now shows in the same dialog.
+- **An email address the server refuses is said under the field.** A test or reserved domain
+  (such as `example.test`) used to give a toast with the server's validation text; the dialog now
+  says the address cannot receive an invitation and suggests creating a link instead.
+- **The Invitations tab counts the invitations still waiting.** Accepted and expired ones stay in
+  the list but no longer make the count, so two accepted invitations no longer read as two open.
+- **Revoking an invitation says Revoke.** The confirmation is titled "Revoke this invitation?" and
+  its button says "Revoke invitation", as the menu does, instead of "Remove".
+- **On a phone an invitation card shows its state, its uses and when it ends**, so an expired
+  invitation no longer looks like a pending one.
+- **"Joined … as …" is shown after accepting an invitation.** The toast fired just before the full
+  page load that opens the dashboard and was thrown away with it. It is now kept for the tab and
+  shown once by the dashboard, with the workspace's name rather than its slug.
 
 ### Removed
 

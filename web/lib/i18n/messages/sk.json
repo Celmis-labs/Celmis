@@ -1373,6 +1373,7 @@
   "invite.copyLink": "Skopírovať odkaz na pozvánku",
   "invite.emailBound": "vystavená pre konkrétny e-mail",
   "invite.emailPlaceholder": "kolega@firma.com",
+  "invite.emailRejected": "Na túto adresu nemožno poslať pozvánku. Skontrolujte ju alebo namiesto toho vytvorte odkaz.",
   "invite.grants": "Boli ste pozvaní do {workspace} v role {role}.",
   "invite.invalid": "Túto pozvánku nie je možné použiť.",
   "invite.joined": "Pripojili ste sa k {workspace} v role {role}",

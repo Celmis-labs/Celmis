@@ -1373,6 +1373,7 @@
   "invite.copyLink": "Einladungslink kopieren",
   "invite.emailBound": "für eine bestimmte E-Mail-Adresse ausgestellt",
   "invite.emailPlaceholder": "teammate@company.com",
+  "invite.emailRejected": "An diese Adresse kann keine Einladung gehen. Prüfen Sie sie oder erstellen Sie stattdessen einen Link.",
   "invite.grants": "Sie wurden eingeladen, {workspace} als {role} beizutreten.",
   "invite.invalid": "Diese Einladung kann nicht verwendet werden.",
   "invite.joined": "{workspace} als {role} beigetreten",

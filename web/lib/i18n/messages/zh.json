@@ -1373,6 +1373,7 @@
   "invite.copyLink": "复制邀请链接",
   "invite.emailBound": "面向特定邮箱签发",
   "invite.emailPlaceholder": "teammate@company.com",
+  "invite.emailRejected": "此地址无法接收邀请。请检查地址，或改为创建链接。",
   "invite.grants": "你被邀请以 {role} 身份加入 {workspace}。",
   "invite.invalid": "该邀请无法使用。",
   "invite.joined": "已以 {role} 身份加入 {workspace}",

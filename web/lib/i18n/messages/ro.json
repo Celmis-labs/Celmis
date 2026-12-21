@@ -1373,6 +1373,7 @@
   "invite.copyLink": "Copiază linkul de invitație",
   "invite.emailBound": "emisă pentru o adresă anume",
   "invite.emailPlaceholder": "coleg@companie.com",
+  "invite.emailRejected": "Această adresă nu poate primi o invitație. Verific-o sau creează un link.",
   "invite.grants": "Ai fost invitat să te alături workspace-ului {workspace} ca {role}.",
   "invite.invalid": "Această invitație nu poate fi folosită.",
   "invite.joined": "Te-ai alăturat workspace-ului {workspace} ca {role}",

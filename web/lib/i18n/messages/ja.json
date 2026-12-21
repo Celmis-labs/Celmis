@@ -1373,6 +1373,7 @@
   "invite.copyLink": "招待リンクをコピー",
   "invite.emailBound": "特定のメールアドレス向けに発行",
   "invite.emailPlaceholder": "teammate@company.com",
+  "invite.emailRejected": "このアドレスには招待を送れません。アドレスを確認するか、代わりにリンクを作成してください。",
   "invite.grants": "{workspace} に {role} として招待されています。",
   "invite.invalid": "この招待は使用できません。",
   "invite.joined": "{workspace} に {role} として参加しました",

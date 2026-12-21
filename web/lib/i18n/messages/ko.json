@@ -1373,6 +1373,7 @@
   "invite.copyLink": "초대 링크 복사",
   "invite.emailBound": "특정 이메일로 발급됨",
   "invite.emailPlaceholder": "teammate@company.com",
+  "invite.emailRejected": "이 주소로는 초대를 보낼 수 없습니다. 주소를 확인하거나 대신 링크를 만드세요.",
   "invite.grants": "{workspace}에 {role}(으)로 초대되었습니다.",
   "invite.invalid": "이 초대는 사용할 수 없습니다.",
   "invite.joined": "{workspace}에 {role}(으)로 참여했습니다",

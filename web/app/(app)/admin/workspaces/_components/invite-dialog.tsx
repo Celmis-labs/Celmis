@@ -19,6 +19,7 @@ import { FormDialog } from "@/components/ui/form-dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { rejectedEmail } from "./members-model";
 
 type Mode = "email" | "link" | "existing";
 
@@ -41,26 +42,33 @@ export function InviteLinkDialog({
       onSubmit={() => onOpenChange(false)}
       oneTimeSecret
     >
-      <div className="flex items-start gap-2">
-        <p className="min-w-0 flex-1 break-all rounded-md border border-[var(--color-border)] bg-[var(--color-muted)] px-3 py-2 font-mono text-xs">
-          {link}
-        </p>
-        <Button
-          type="button" variant="outline" size="icon"
-          aria-label={t("invite.copyLink")} title={t("invite.copyLink")}
-          onClick={() => {
-            void copyText(link).then((ok) => {
-              // Never claim success blind: on a non-secure origin both paths
-              // can refuse, and the link above stays selectable.
-              if (ok) toast.success(t("invite.linkCopied"));
-              else toast.error(t("common.copyFailed"));
-            });
-          }}
-        >
-          <CopyIcon aria-hidden />
-        </Button>
-      </div>
+      <InviteLinkBody link={link} />
     </FormDialog>
+  );
+}
+
+function InviteLinkBody({ link }: { link: string }) {
+  const t = useT();
+  return (
+    <div className="flex items-start gap-2">
+      <p className="min-w-0 flex-1 break-all rounded-md border border-[var(--color-border)] bg-[var(--color-muted)] px-3 py-2 font-mono text-xs">
+        {link}
+      </p>
+      <Button
+        type="button" variant="outline" size="icon"
+        aria-label={t("invite.copyLink")} title={t("invite.copyLink")}
+        onClick={() => {
+          void copyText(link).then((ok) => {
+            // Never claim success blind: on a non-secure origin both paths
+            // can refuse, and the link above stays selectable.
+            if (ok) toast.success(t("invite.linkCopied"));
+            else toast.error(t("common.copyFailed"));
+          });
+        }}
+      >
+        <CopyIcon aria-hidden />
+      </Button>
+    </div>
   );
 }
 
@@ -93,10 +101,12 @@ export function InviteDialog({
   // reading a link out loud on a call.
   const [expiry, setExpiry] = useState<"5m" | "never">("5m");
   const [link, setLink] = useState<string | null>(null);
+  // The address the API refused, said under the field (not pydantic's text).
+  const [emailError, setEmailError] = useState<string | null>(null);
 
   const reset = () => {
     setMode("email"); setEmail(""); setRole(firstRole); setPickUser("");
-    setExpiry("5m"); setLink(null);
+    setExpiry("5m"); setLink(null); setEmailError(null);
   };
   const change = (next: boolean) => {
     if (!next) reset();
@@ -164,7 +174,10 @@ export function InviteDialog({
       }
       change(false);
     },
-    onError: (e) => toast.error((e as Error).message),
+    onError: (e, kind) => {
+      if (kind === "email" && rejectedEmail(e)) setEmailError(t("invite.emailRejected"));
+      else toast.error((e as Error).message);
+    },
   });
 
   const addExisting = useMutation({
@@ -179,7 +192,24 @@ export function InviteDialog({
 
   const pending = invite.isPending || addExisting.isPending;
 
-  if (link) return <InviteLinkDialog open={open} onOpenChange={change} link={link} />;
+  // The link replaces the form inside the same dialog. A second dialog would
+  // mount while the form's submit button has focus, take that button for its
+  // opener and, once the button is gone, drop focus to the page on close.
+  if (link) {
+    return (
+      <FormDialog
+        open={open}
+        onOpenChange={change}
+        title={t("admin.workspaces.linkReadyTitle")}
+        description={t("admin.workspaces.linkReadyHint")}
+        submitLabel={t("ui.forms.dialog.close")}
+        onSubmit={() => change(false)}
+        oneTimeSecret
+      >
+        <InviteLinkBody link={link} />
+      </FormDialog>
+    );
+  }
 
   const submitLabel = mode === "email" ? t("admin.workspaces.sendInvite")
     : mode === "link" ? t("invite.byLink") : t("admin.workspaces.addButtonLong");
@@ -211,11 +241,11 @@ export function InviteDialog({
         ]}
       />
       {mode === "email" && (
-        <Field label={t("admin.workspaces.emailLabel")}>
+        <Field label={t("admin.workspaces.emailLabel")} error={emailError ?? undefined}>
           <Input
             type="email" autoComplete="off" autoFocus value={email}
             placeholder={t("invite.emailPlaceholder")}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => { setEmail(e.target.value); setEmailError(null); }}
           />
         </Field>
       )}

@@ -1373,6 +1373,7 @@
   "invite.copyLink": "Uitnodigingslink kopiëren",
   "invite.emailBound": "uitgegeven voor een specifiek e-mailadres",
   "invite.emailPlaceholder": "teammate@company.com",
+  "invite.emailRejected": "Dit adres kan geen uitnodiging ontvangen. Controleer het, of maak in plaats daarvan een link aan.",
   "invite.grants": "Je bent uitgenodigd om deel te nemen aan {workspace} als {role}.",
   "invite.invalid": "Deze uitnodiging kan niet worden gebruikt.",
   "invite.joined": "Deelgenomen aan {workspace} als {role}",

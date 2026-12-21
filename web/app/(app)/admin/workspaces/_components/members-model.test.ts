@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   canSendAgain, filterMembers, formatDay, inviteState, memberTitle, neverExpires, openInvites,
-  type InviteLike,
+  pendingInvites, rejectedEmail, type InviteLike,
 } from "./members-model";
 
 const NOW = new Date("2026-12-21T10:00:00Z");
@@ -72,5 +72,37 @@ describe("memberTitle and formatDay", () => {
     expect(formatDay("2026-10-12T12:00:00Z", "en")).toContain("2026");
     expect(formatDay("2026-10-12T12:00:00Z", "uk")).not.toBe(formatDay("2026-10-12T12:00:00Z", "en"));
     expect(formatDay(null, "en")).toBe("");
+  });
+});
+
+describe("pendingInvites", () => {
+  it("counts only the invitations somebody can still accept", () => {
+    const rows = [
+      invite(),
+      invite({ used_count: 1 }),
+      invite({ expires_at: "2026-12-01T00:00:00Z" }),
+      invite({ revoked: true }),
+    ];
+    expect(pendingInvites(rows, NOW)).toHaveLength(1);
+  });
+  it("is zero when every invitation was accepted", () => {
+    expect(pendingInvites([invite({ used_count: 1 }), invite({ used_count: 1 })], NOW)).toHaveLength(0);
+  });
+});
+
+describe("rejectedEmail", () => {
+  const refusal = (loc: unknown[]) => ({
+    status: 422,
+    body: { detail: [{ loc, msg: "value is not a valid email address: The part after the @-sign is a special-use or reserved name" }] },
+  });
+  it("is true when the API refused the address", () => {
+    expect(rejectedEmail(refusal(["body", "email"]))).toBe(true);
+  });
+  it("is false for another field, another status or no body", () => {
+    expect(rejectedEmail(refusal(["body", "role"]))).toBe(false);
+    expect(rejectedEmail({ status: 400, body: { detail: "Bad role" } })).toBe(false);
+    expect(rejectedEmail({ ...refusal(["body", "email"]), status: 500 })).toBe(false);
+    expect(rejectedEmail(new Error("Failed to fetch"))).toBe(false);
+    expect(rejectedEmail(null)).toBe(false);
   });
 });

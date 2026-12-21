@@ -35,6 +35,27 @@ export function openInvites<T extends InviteLike>(invites: readonly T[]): T[] {
   return invites.filter((i) => !i.revoked);
 }
 
+/** Invitations still waiting for somebody: what the tab's count says. An
+ *  accepted or expired one stays in the list, but nobody is waiting on it. */
+export function pendingInvites<T extends InviteLike>(invites: readonly T[], now: Date = new Date()): T[] {
+  return openInvites(invites).filter((i) => inviteState(i, now) === "pending");
+}
+
+/** Did the API refuse the address itself? FastAPI answers 422 with a list of
+ *  `{loc, msg}`, and `loc` ends in "email" when the address is the problem
+ *  (a reserved or test domain such as example.test, or no address at all).
+ *  The page then says so under the field instead of showing pydantic's text. */
+export function rejectedEmail(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { status?: unknown; body?: unknown };
+  if (e.status !== 422 || !e.body || typeof e.body !== "object") return false;
+  const detail = (e.body as { detail?: unknown }).detail;
+  return Array.isArray(detail) && detail.some((d) => {
+    const loc = d && typeof d === "object" ? (d as { loc?: unknown }).loc : null;
+    return Array.isArray(loc) && loc[loc.length - 1] === "email";
+  });
+}
+
 /** "Send again" needs somebody to send it to. */
 export function canSendAgain(invite: InviteLike, now: Date = new Date()): boolean {
   return invite.email !== null && inviteState(invite, now) === "expired";
