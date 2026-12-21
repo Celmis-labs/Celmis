@@ -20,6 +20,7 @@ import { Label } from "@/components/ui/label";
 import { FloatingTooltip } from "@/components/ui/tooltip";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { UiVersionToggle } from "@/components/ui-version";
 import { API_BASE, WORKSPACES_CHANGED_EVENT } from "@/lib/api";
 import { forgetAgentSession } from "@/lib/agent-session";
 import { LEGACY_SIDEBAR_KEY, writeSidebarCookie } from "@/lib/sidebar";
@@ -101,7 +102,24 @@ const NAV_TOUR: Record<string, string> = {
   "/claude": "nav-agent",
 };
 
-function WorkspaceSwitcher() {
+/** The active workspace, as the API reads it from the request. A function of
+ *  the module, like `writeSidebarCookie`: an assignment to `document` written
+ *  inside a component is one the React Compiler refuses to compile around. */
+function writeWorkspaceCookie(slug: string): void {
+  document.cookie = `x-workspace=${slug}; path=/; max-age=31536000; SameSite=Lax`;
+}
+
+/** Where the switcher is drawn. "bar" is the classic top bar, with the menu
+ *  hanging from the button's right edge. The new sidebar puts it at the top of
+ *  the column: "sidebar" is a full-width row whose menu opens below it from
+ *  the left edge, and "rail" is the icon alone with the menu beside it. */
+export type WorkspaceSwitcherPlacement = "bar" | "sidebar" | "rail";
+
+export function WorkspaceSwitcher({
+  placement = "bar",
+}: {
+  placement?: WorkspaceSwitcherPlacement;
+} = {}) {
   const { data } = useSession();
   const t = useT();
   const [me, setMe] = useState<any>(null);
@@ -160,10 +178,13 @@ function WorkspaceSwitcher() {
 
   // Where to paint the panel. It is rendered into document.body rather than
   // beside the button, so the coordinates have to be measured.
-  const [anchor, setAnchor] = useState<{ top: number; right: number } | null>(null);
+  const [anchor, setAnchor] = useState<{ top: number; right?: number; left?: number } | null>(null);
   const measure = () => {
     const r = boxRef.current?.getBoundingClientRect();
-    if (r) setAnchor({ top: r.bottom + 4, right: window.innerWidth - r.right });
+    if (!r) return;
+    if (placement === "rail") setAnchor({ top: r.top, left: r.right + 8 });
+    else if (placement === "sidebar") setAnchor({ top: r.bottom + 4, left: r.left });
+    else setAnchor({ top: r.bottom + 4, right: window.innerWidth - r.right });
   };
   useEffect(() => {
     if (!open) return;
@@ -199,7 +220,7 @@ function WorkspaceSwitcher() {
   if (!jwt) return null;
 
   const switchWs = (slug: string, wsName: string) => {
-    document.cookie = `x-workspace=${slug}; path=/; max-age=31536000; SameSite=Lax`;
+    writeWorkspaceCookie(slug);
     // The agent's sitting belongs to the workspace it was started in.
     forgetAgentSession();
     // Picked up by AppShell after the reload — confirms the switch worked.
@@ -236,7 +257,7 @@ function WorkspaceSwitcher() {
   };
 
   return (
-    <div className="relative" ref={boxRef}>
+    <div className={cn("relative", placement === "sidebar" && "w-full")} ref={boxRef}>
       <button
         onClick={() => {
           // Opening re-reads the list, so a workspace granted meanwhile is there.
@@ -247,18 +268,33 @@ function WorkspaceSwitcher() {
         aria-expanded={open}
         data-tour="workspace"
         title={t("shell.workspace")}
-        className="flex min-h-9 max-w-[45vw] items-center gap-1.5 rounded-md border border-[var(--color-border)] px-2 py-1 text-xs font-medium transition-colors hover:bg-[var(--color-accent)] sm:min-h-0 sm:max-w-none"
-      >
-        <BuildingIcon className="h-3.5 w-3.5 shrink-0 text-[var(--color-muted-foreground)]" />
-        <span className="max-w-40 truncate">{active?.name || "default"}</span>
-        {active?.role && (
-          <span className="font-normal text-2xs text-[var(--color-muted-foreground)]">
-            ({active.role})
-          </span>
+        className={cn(
+          "flex items-center transition-colors hover:bg-[var(--color-accent)]",
+          placement === "bar" && "min-h-9 max-w-[45vw] gap-1.5 rounded-md border border-[var(--color-border)] px-2 py-1 text-xs font-medium sm:min-h-0 sm:max-w-none",
+          placement === "sidebar" && "min-h-11 w-full gap-2 rounded-md px-2 text-left text-dense font-semibold sm:h-8 sm:min-h-0",
+          placement === "rail" && "size-9 justify-center rounded-md",
         )}
-        <ChevronDownIcon
-          className={cn("h-3 w-3 shrink-0 text-[var(--color-muted-foreground)] transition-transform", open ? "rotate-180" : "")}
-        />
+      >
+        <BuildingIcon className={cn("shrink-0 text-[var(--color-muted-foreground)]", placement === "bar" ? "h-3.5 w-3.5" : "h-4 w-4")} />
+        {placement === "rail" ? (
+          <span className="sr-only">{active?.name || "default"}</span>
+        ) : (
+          <>
+            <span className={cn("truncate", placement === "bar" && "max-w-40")}>{active?.name || "default"}</span>
+            {active?.role && (
+              <span className="font-normal text-2xs text-[var(--color-muted-foreground)]">
+                ({active.role})
+              </span>
+            )}
+            <ChevronDownIcon
+              className={cn(
+                "h-3 w-3 shrink-0 text-[var(--color-muted-foreground)] transition-transform",
+                placement === "sidebar" && "ml-auto",
+                open ? "rotate-180" : "",
+              )}
+            />
+          </>
+        )}
       </button>
 
       {/* Rendered into <body>, not next to the button.
@@ -284,7 +320,7 @@ function WorkspaceSwitcher() {
       {open && anchor && typeof document !== "undefined" && createPortal(
         <div
           ref={menuRef}
-          style={{ position: "fixed", top: anchor.top, right: anchor.right }}
+          style={{ position: "fixed", top: anchor.top, right: anchor.right, left: anchor.left }}
           className="z-50 max-h-[60dvh] w-64 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-lg border border-[var(--color-border)] bg-[var(--color-popover)] shadow-[var(--shadow-lg)]"
         >
             <div className="max-h-64 overflow-y-auto p-1">
@@ -364,12 +400,12 @@ function WorkspaceSwitcher() {
   );
 }
 
-const RAIL_WIDTH = 48;
-const SIDEBAR_WIDTH = 240;
+export const RAIL_WIDTH = 48;
+export const SIDEBAR_WIDTH = 240;
 
 /** Fast out, soft landing — the curve the width and the labels share, so the
  *  column and its contents arrive together. */
-const SIDEBAR_EASE = [0.32, 0.72, 0, 1] as const;
+export const SIDEBAR_EASE = [0.32, 0.72, 0, 1] as const;
 
 function noSubscribe(): () => void {
   return () => {};
@@ -378,7 +414,7 @@ function noSubscribe(): () => void {
 /** ⌘ on a Mac, Ctrl everywhere else — for the tooltip only. The binding
  *  itself answers to both, because a Mac with an external PC keyboard is a
  *  real thing and the cost of accepting either is nothing. */
-function useShortcutLabel(): string {
+export function useShortcutLabel(): string {
   const mac = useSyncExternalStore(
     noSubscribe,
     () => /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent),
@@ -448,7 +484,12 @@ function NavLink({
  *  at once; 48px cannot, and the rail used to offer Sign out and nothing else,
  *  so switching language meant expanding the sidebar first. The menu is a
  *  portal for the reason the workspace menu is: the column clips. */
-function RailAccount() {
+export function RailAccount({ expanded = false }: {
+  /** Draw the trigger as a full row (name and email beside the initial) and
+   *  open the menu above it. The new sidebar's footer is this one row at
+   *  either width; the classic shell only uses the round button. */
+  expanded?: boolean;
+} = {}) {
   const { data } = useSession();
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -475,7 +516,11 @@ function RailAccount() {
 
   const toggle = () => {
     const r = boxRef.current?.getBoundingClientRect();
-    if (r) setAnchor({ bottom: window.innerHeight - r.bottom, left: r.right + 8 });
+    if (r) {
+      setAnchor(expanded
+        ? { bottom: window.innerHeight - r.top + 4, left: r.left }
+        : { bottom: window.innerHeight - r.bottom, left: r.right + 8 });
+    }
     setOpen((v) => !v);
   };
   const name = data?.user?.name || data?.user?.email || t("shell.signedIn");
@@ -483,7 +528,7 @@ function RailAccount() {
 
   return (
     <>
-      <FloatingTooltip label={t("shell.account")} disabled={open}>
+      <FloatingTooltip label={t("shell.account")} disabled={open || expanded}>
         <button
           ref={boxRef}
           type="button"
@@ -491,9 +536,24 @@ function RailAccount() {
           aria-haspopup="menu"
           aria-expanded={open}
           aria-label={t("shell.account")}
-          className="grid size-8 place-items-center rounded-full bg-[var(--color-primary-soft)] text-xs font-semibold text-[var(--color-primary)] ring-offset-2 ring-offset-[var(--color-card)] transition-shadow hover:ring-2 hover:ring-[var(--color-ring)]/40"
+          className={expanded
+            ? "flex min-h-11 w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-xs transition-colors hover:bg-[var(--color-accent)]"
+            : "grid size-8 place-items-center rounded-full bg-[var(--color-primary-soft)] text-xs font-semibold text-[var(--color-primary)] ring-offset-2 ring-offset-[var(--color-card)] transition-shadow hover:ring-2 hover:ring-[var(--color-ring)]/40"}
         >
-          {initial}
+          {expanded ? (
+            <>
+              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[var(--color-primary-soft)] text-xs font-semibold text-[var(--color-primary)]">
+                {initial}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium text-[var(--color-foreground)]">
+                  {data?.user?.name || t("shell.signedIn")}
+                </span>
+                <span className="block truncate text-[var(--color-muted-foreground)]">{data?.user?.email}</span>
+              </span>
+              <ChevronDownIcon className={cn("h-3 w-3 shrink-0 text-[var(--color-muted-foreground)] transition-transform", !open && "rotate-180")} />
+            </>
+          ) : initial}
         </button>
       </FloatingTooltip>
       {open && anchor && createPortal(
@@ -518,11 +578,12 @@ function RailAccount() {
             <LanguageSwitcher />
             <ThemeToggle />
           </div>
+          <UiVersionToggle className="mt-1" />
           <button
             type="button"
             role="menuitem"
             onClick={() => { forgetAgentSession(); void endSession(); }}
-            className="mt-1 flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--color-accent)]"
+            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--color-accent)]"
           >
             <LogOutIcon className="h-3.5 w-3.5" />
             {t("shell.signOut")}
@@ -537,7 +598,7 @@ function RailAccount() {
 /** Sign out of Celmis and, when the person came in through the company
  *  identity provider, of the provider as well. The provider's address is
  *  fetched BEFORE the local session is cleared, because it is read from it. */
-async function endSession(): Promise<void> {
+export async function endSession(): Promise<void> {
   let providerUrl: string | null = null;
   try {
     const resp = await fetch("/api/auth/federated-logout", { method: "POST" });
@@ -593,37 +654,19 @@ function breadcrumbFor(pathname: string) {
   return loose ? { groupKey: null, itemKey: loose.labelKey } : null;
 }
 
-export function AppShell({
-  children,
-  initialSidebarOpen = true,
-  sidebarRemembered = true,
+/** What both shells do around their sidebar, whatever the sidebar holds: its
+ *  remembered open state, the drawer below md, the ⌘B binding, the toast after
+ *  a workspace switch and the first-visit tour. Lifted out of AppShell
+ *  unchanged when the second shell arrived, so the two cannot drift apart on
+ *  the parts a person does not expect to differ. */
+export function useShellChrome({
+  pathname, initialSidebarOpen, sidebarRemembered,
 }: {
-  children: React.ReactNode;
-  /** From the sidebar cookie, read by the server — see SIDEBAR_COOKIE. */
-  initialSidebarOpen?: boolean;
-  /** Whether that cookie exists at all. When it does not, the pre-cookie
-   *  localStorage value is migrated once — see LEGACY_SIDEBAR_KEY. */
-  sidebarRemembered?: boolean;
+  pathname: string;
+  initialSidebarOpen: boolean;
+  sidebarRemembered: boolean;
 }) {
-  const pathname = usePathname();
-  const { data } = useSession();
   const t = useT();
-  const crumb = breadcrumbFor(pathname);
-  const shortcut = useShortcutLabel();
-  const reduceMotion = useReducedMotion();
-
-  // Global-admin-only sections stay out of sight for regular members.
-  const isAdmin = Boolean(data?.isAdmin);
-  const canManageWorkspace = useCanManageWorkspace() === true;
-  const capabilities = useCapabilities().data;
-  const navSections = useMemo(
-    () =>
-      NAV_SECTIONS.filter(
-        (s) => (!s.adminOnly || isAdmin) && (!s.workspaceAdminOnly || canManageWorkspace)
-          && (!s.requiresFeature || !featureOff(capabilities, s.requiresFeature)),
-      ),
-    [isAdmin, canManageWorkspace, capabilities],
-  );
 
   // Sidebar collapse — persisted so it survives navigation and reloads, and
   // known to the server so the first paint is already the right width.
@@ -724,6 +767,45 @@ export function AppShell({
     // mid-tour would be more disruptive than showing the original language.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname]);
+
+  return { sidebarOpen, mobileOpen, setMobileOpen, expanded, toggleSidebar };
+}
+
+export function AppShell({
+  children,
+  initialSidebarOpen = true,
+  sidebarRemembered = true,
+}: {
+  children: React.ReactNode;
+  /** From the sidebar cookie, read by the server — see SIDEBAR_COOKIE. */
+  initialSidebarOpen?: boolean;
+  /** Whether that cookie exists at all. When it does not, the pre-cookie
+   *  localStorage value is migrated once — see LEGACY_SIDEBAR_KEY. */
+  sidebarRemembered?: boolean;
+}) {
+  const pathname = usePathname();
+  const { data } = useSession();
+  const t = useT();
+  const crumb = breadcrumbFor(pathname);
+  const shortcut = useShortcutLabel();
+  const reduceMotion = useReducedMotion();
+
+  // Global-admin-only sections stay out of sight for regular members.
+  const isAdmin = Boolean(data?.isAdmin);
+  const canManageWorkspace = useCanManageWorkspace() === true;
+  const capabilities = useCapabilities().data;
+  const navSections = useMemo(
+    () =>
+      NAV_SECTIONS.filter(
+        (s) => (!s.adminOnly || isAdmin) && (!s.workspaceAdminOnly || canManageWorkspace)
+          && (!s.requiresFeature || !featureOff(capabilities, s.requiresFeature)),
+      ),
+    [isAdmin, canManageWorkspace, capabilities],
+  );
+
+  const { sidebarOpen, mobileOpen, setMobileOpen, expanded, toggleSidebar } = useShellChrome({
+    pathname, initialSidebarOpen, sidebarRemembered,
+  });
 
   const toggleLabel = sidebarOpen ? t("shell.collapseSidebar") : t("shell.expandSidebar");
 
@@ -853,6 +935,7 @@ export function AppShell({
                   </div>
                   <div className="truncate">{data?.user?.email}</div>
                 </div>
+                <UiVersionToggle />
                 <Button
                   variant="ghost"
                   size="sm"
