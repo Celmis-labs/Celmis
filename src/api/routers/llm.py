@@ -444,6 +444,12 @@ def _validated_base_url(raw: object) -> str:
             detail="base_url must start with http:// or https:// "
                    "(e.g. http://127.0.0.1:11434/v1)",
         )
+    from src.llm.self_hosted_url import UnsafeSelfHostedURL, check
+
+    try:
+        check(url)
+    except UnsafeSelfHostedURL as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return url
 
 

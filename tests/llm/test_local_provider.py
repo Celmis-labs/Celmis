@@ -27,6 +27,10 @@ import pytest
 
 from src.llm.keys import LOCAL_NO_KEY, resolve_api_key
 from src.llm.profiles import Profile
+from tests.llm.lan_llm import lan_llm  # noqa: F401 — the operator listed the LAN model host
+
+pytestmark = pytest.mark.usefixtures("lan_llm")
+
 
 BASE_URL = "http://vllm.internal:8000/v1"
 MODEL = "qwen3-32b"

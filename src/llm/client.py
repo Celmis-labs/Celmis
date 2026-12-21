@@ -1201,7 +1201,8 @@ def build_llm_client(
                         "self-hosted LLM profile has no base URL — set it in "
                         "/settings/llm; refusing to default to api.openai.com"
                     )
-                return p.api_base
+                from src.llm.self_hosted_url import ensure_call_target
+                return ensure_call_target(p.api_base)
         return None
 
     def _billing_model(resolved: str) -> str:

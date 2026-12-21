@@ -399,6 +399,13 @@ class Settings(BaseSettings):
     # CGNAT / ULA — never link-local, multicast or unspecified. Empty = strict.
     # Deliberately NOT implied by egress_allow_private_network.
     litellm_proxy_allowed_hosts: list[str] = Field(default_factory=list)
+    # A workspace's self-hosted (OpenAI-compatible) LLM base URL
+    # (src/llm/self_hosted_url.py) is typed by a workspace admin and called
+    # from the API process. It may resolve to a private / loopback / CGNAT
+    # address only when its host is listed here (exact host or subdomain), or
+    # on a single-tenant install with egress_allow_private_network on. Never
+    # link-local (cloud metadata), multicast or unspecified. Empty = strict.
+    local_llm_allowed_hosts: list[str] = Field(default_factory=list)
     # A workspace's self-hosted GitLab (src/sync/gitlab_instance.py) is set per
     # workspace on the Connections page and must resolve to public addresses.
     # Same escape hatch as above for an instance on the LAN / VPN: list its

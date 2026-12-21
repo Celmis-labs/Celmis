@@ -446,6 +446,10 @@ services:
       # `[]`, not empty — pydantic cannot parse "" as a list and the API
       # would not start.
       LITELLM_PROXY_ALLOWED_HOSTS: '${LITELLM_PROXY_ALLOWED_HOSTS:-[]}'
+      # A workspace's self-hosted LLM base URL (src/llm/self_hosted_url.py)
+      # may resolve to a private address only for a host listed here, or on a
+      # single-tenant install with EGRESS_ALLOW_PRIVATE_NETWORK on.
+      LOCAL_LLM_ALLOWED_HOSTS: '${LOCAL_LLM_ALLOWED_HOSTS:-[]}'
       # A workspace's self-hosted GitLab (src/sync/gitlab_instance.py): hosts
       # that may resolve to private addresses / be reached over http, and a
       # PEM bundle for a private CA (path inside this container — mount it).
