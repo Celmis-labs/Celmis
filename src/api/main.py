@@ -251,6 +251,12 @@ def _install_validation_redaction(app) -> None:
         errors = []
         for err in exc.errors():
             e = dict(err)
+            if e.get("type") in _UNSTORABLE_TEXT_ERRORS:
+                # The value is text that cannot be stored or encoded (a NUL, a
+                # lone surrogate). Naming the field is enough; echoing it would
+                # put it back in every log that saw the response.
+                e.pop("input", None)
+                e.pop("ctx", None)
             if "input" in e:
                 loc = e.get("loc") or ()
                 last = loc[-1] if loc else None
@@ -277,7 +283,11 @@ def _install_validation_redaction(app) -> None:
                     k: _jsonable(_redact(v, key=k)) for k, v in ctx.items()
                 }
             errors.append(e)
-        return JSONResponse(status_code=422, content={"detail": errors})
+        # A lone surrogate anywhere else in the body (a key in `loc`, a field
+        # of a missing-field error's `input`) cannot be encoded as UTF-8, and
+        # `JSONResponse` raised UnicodeEncodeError here: the 422 became a bare
+        # 500. Each one is replaced with U+FFFD on the way out.
+        return JSONResponse(status_code=422, content={"detail": _encodable(errors)})
 
     # A repo slug that is not one safe path segment (src/config.py) is refused
     # by the path helpers themselves, deep inside whatever handler took it.
@@ -289,6 +299,31 @@ def _install_validation_redaction(app) -> None:
     async def _invalid_repo_slug(request, exc):  # noqa: ANN001, ARG001
         return JSONResponse(status_code=404, content={"detail": "Repo not found"})
 
+
+
+#: Validation errors whose `input` is text that cannot be stored or encoded:
+#: ours (src/api/validators.py) and pydantic's own for a lone surrogate.
+_UNSTORABLE_TEXT_ERRORS = frozenset({"text_not_storable", "string_unicode"})
+
+
+def _encodable(value):
+    """`value` with every surrogate code point in its strings, keys included,
+    replaced by U+FFFD, so that it encodes as UTF-8."""
+    if isinstance(value, str):
+        return value.encode("utf-8", "replace").decode("utf-8") if _has_surrogate(value) else value
+    if isinstance(value, (list, tuple)):
+        return [_encodable(v) for v in value]
+    if isinstance(value, dict):
+        return {_encodable(k): _encodable(v) for k, v in value.items()}
+    return value
+
+
+def _has_surrogate(value: str) -> bool:
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return True
+    return False
 
 
 def _jsonable(value):
@@ -505,6 +540,12 @@ def build_app() -> FastAPI:
                 "execution sandbox can still reach this API")
     except Exception as exc:  # noqa: BLE001
         logger.warning("sandbox_guard_failed err=%s", exc)
+
+    # Outermost of all: an exception nothing handled becomes a JSON 500 on a
+    # connection that stays usable. Without it uvicorn closed the connection
+    # after Starlette's 500, and the next POST through the proxy got a 502.
+    from src.api.server_errors import UnhandledErrorMiddleware
+    app.add_middleware(UnhandledErrorMiddleware)
 
     # Routers
     # Said, or refused, before a single request is served. These checks

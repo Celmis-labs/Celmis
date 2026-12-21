@@ -245,6 +245,15 @@ async def test_filtering_by_a_hidden_repository_answers_as_for_an_unknown_one(fw
     assert hidden.json() == unknown.json() == {"tasks": [], "next_cursor": None}
 
 
+async def test_a_repository_filter_with_a_nul_is_a_422_that_does_not_echo_it(fw):
+    with nul_refused_like_postgres():
+        r = await get(fw, f"{API}/tasks?repo=x%00secret")
+    assert r.status_code == 422
+    [err] = r.json()["detail"]
+    assert err["type"] == "text_not_storable" and err["loc"] == ["query", "repo"]
+    assert "input" not in err and "secret" not in r.text
+
+
 async def test_a_task_or_run_on_a_hidden_repository_is_not_found(fw):
     assert (await get(fw, f"{API}/tasks/{A_TASK_OLD}", "editor_a")).status_code == 404
     assert (await get(fw, f"{API}/runs/{A_RUN_OLD}", "editor_a")).status_code == 404

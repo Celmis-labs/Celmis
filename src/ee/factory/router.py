@@ -42,6 +42,7 @@ from src.api.routers.factory import (
     task_out,
     user_id_or_404,
 )
+from src.api.validators import StorableText
 from src.ee import installation
 from src.ee.factory import entitlement
 from src.ee.license import LicenseError
@@ -58,9 +59,11 @@ MAX_REPOS = 20
 class TaskIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    title: str = Field(min_length=1, max_length=300)
-    description: str = Field(default="", max_length=20000)
-    repo_slugs: list[str] = Field(min_length=1, max_length=MAX_REPOS)
+    # StorableText: no NUL and no lone surrogate, which PostgreSQL cannot store
+    # and the 422 body could not encode (src/api/validators.py).
+    title: StorableText = Field(min_length=1, max_length=300)
+    description: StorableText = Field(default="", max_length=20000)
+    repo_slugs: list[StorableText] = Field(min_length=1, max_length=MAX_REPOS)
 
     @field_validator("title")
     @classmethod
@@ -74,7 +77,7 @@ class TaskIn(BaseModel):
     @classmethod
     def _repos(cls, v: list[str]) -> list[str]:
         slugs = list(dict.fromkeys(s.strip() for s in v))
-        if any(not s or len(s) > 300 or "\x00" in s for s in slugs):
+        if any(not s or len(s) > 300 for s in slugs):
             raise ValueError("a repository slug is empty or too long")
         return slugs
 

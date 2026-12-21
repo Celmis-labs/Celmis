@@ -117,9 +117,14 @@ def seed(w) -> None:
 
 @contextlib.asynccontextmanager
 async def factory_world(tmp_path, monkeypatch):
+    from src.api.main import _install_validation_redaction
     from src.api.routers import factory
 
     async with shared_world(tmp_path, monkeypatch, extra_routers=(factory.router,)) as w:
+        # The app's own 422 handler, so a test reads the body production sends
+        # (and meets the bugs that handler can have: a lone surrogate in the
+        # value it echoes used to make it raise, a bare 500).
+        _install_validation_redaction(w.app)
         seed(w)
         yield w
 

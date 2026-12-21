@@ -11,6 +11,7 @@ tests/factory/factory_world.py with the licence applied by ``mount_enterprise``.
 from __future__ import annotations
 
 import dataclasses
+import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -218,6 +219,52 @@ async def test_a_granted_member_may_create_a_task_and_an_ungranted_one_may_not(p
 async def test_a_malformed_task_is_refused(paid, body):
     assert (await post(paid, body)).status_code == 422
     assert tasks_in_db(paid) == []
+
+
+def post_raw(w, body: dict, who="owner_a", ws="ws-a"):
+    """The body as JSON with ASCII escapes, so a lone surrogate travels as the
+    client wrote it (``"\\ud800"``); httpx's own ``json=`` cannot encode one."""
+    return w.client.post(f"{API}/tasks", content=json.dumps(body).encode(),
+                         headers={**w.h(who, ws), "Content-Type": "application/json"})
+
+
+@pytest.mark.parametrize(("field", "body"), [
+    ("title", {"title": "Add a retry\x00secret", "description": "d"}),
+    ("description", {"title": "Add a retry", "description": "\x00"}),
+    ("title", {"title": "Add a \ud800 retry", "description": "d"}),
+    ("description", {"title": "Add a retry", "description": "Retry \udc00 twice"}),
+])
+async def test_text_that_postgres_or_utf8_cannot_hold_is_a_422_that_writes_nothing(
+        paid, field, body):
+    # SQLite stores a NUL; PostgreSQL refused the INSERT, a bare 500. A lone
+    # surrogate made the 422 handler itself raise while encoding the value.
+    with nul_refused_like_postgres():
+        r = await post_raw(paid, {**body, "repo_slugs": [A_REPO]})
+    assert r.status_code == 422, r.text
+    [err] = r.json()["detail"]
+    assert err["type"] == "text_not_storable" and err["loc"] == ["body", field]
+    assert "input" not in err
+    for raw in (b"secret", b"twice", b"\\u0000", b"\\ud800", b"\\udc00"):
+        assert raw not in r.content
+    assert tasks_in_db(paid) == []
+    with Session(paid.engine) as s:
+        assert list(s.scalars(select(FactoryArtifact).where(FactoryArtifact.kind == "brief"))) == []
+    assert not [a for a in paid.audit if a["action"] == "factory.task_created"]
+
+
+async def test_a_repository_slug_with_a_nul_or_a_lone_surrogate_is_a_422(paid):
+    for slug in ("github_aco\x00-app", "github_aco\ud800-app"):
+        r = await post_raw(paid, {"title": "x", "repo_slugs": [A_REPO, slug]})
+        assert r.status_code == 422
+        assert r.json()["detail"][0]["type"] == "text_not_storable"
+    assert tasks_in_db(paid) == []
+
+
+async def test_a_refused_text_uses_no_trial_task(trial):
+    with nul_refused_like_postgres():
+        assert (await post_raw(trial, {"title": "x\x00", "repo_slugs": [A_REPO]})
+                ).status_code == 422
+    assert installation.tasks_used() == 0
 
 
 async def test_a_repository_of_another_workspace_or_none_is_refused(paid):

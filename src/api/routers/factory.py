@@ -37,6 +37,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from src.api.deps import current_workspace_id, get_current_user, get_users
+from src.api.validators import StorableText
 from src.factory import access
 from src.factory.states import Attention, RunStatus, TaskStatus, attention
 from src.users import User, UserStore
@@ -356,7 +357,7 @@ def _decode_cursor(cursor: str) -> tuple[datetime, str]:
 @router.get("/tasks")
 def list_tasks(
     status: str | None = Query(default=None),
-    repo: str | None = Query(default=None, max_length=300),
+    repo: StorableText | None = Query(default=None, max_length=300),
     limit: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
     cursor: str | None = Query(default=None, max_length=300),
     caller: Caller = Depends(require_factory_access),
