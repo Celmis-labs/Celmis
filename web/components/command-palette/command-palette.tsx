@@ -29,13 +29,14 @@ import {
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { api, pullRequestsApi, type RepoOut } from "@/lib/api";
 import { useT } from "@/lib/i18n";
+import { useUiVersion } from "@/components/ui-version";
 import { useCanEditPrompts, useCanViewAnalytics } from "@/lib/use-analytics-access";
 import { featureOff, useCapabilities } from "@/lib/use-capabilities";
 import { useToken } from "@/lib/use-token";
 import { useCanManageWorkspace } from "@/lib/use-workspace-role";
 import { cn } from "@/lib/utils";
 
-import { pageEntries, type PaletteAccess } from "./pages";
+import { pageEntries, pageEntriesV2, paletteHint, type PaletteAccess } from "./pages";
 import {
   buildGroups, flattenGroups, GROUP_LIMIT, isComposingKey, paletteShortcutAction, paletteStep, repoHref,
   type PaletteGroupId, type PaletteItem,
@@ -122,6 +123,8 @@ function usePaletteSources(query: string) {
   const canManage = useCanManageWorkspace() === true;
   const isAdmin = Boolean(session?.isAdmin);
   const isSuperadmin = Boolean(session?.isSuperadmin);
+  // Pages are listed under the names of the navigation that is on.
+  const { v2 } = useUiVersion();
 
   const pages = useMemo<{ all: PaletteItem[]; landing: PaletteItem[] }>(() => {
     const access: PaletteAccess = {
@@ -132,7 +135,7 @@ function usePaletteSources(query: string) {
       canManage,
       featureOff: (feature) => featureOff(capabilities, feature),
     };
-    const entries = pageEntries(access);
+    const entries = v2 ? pageEntriesV2(access) : pageEntries(access);
     const toItem = (e: (typeof entries)[number]): PaletteItem => {
       const label = t(e.labelKey);
       const section = t(e.sectionLabelKey);
@@ -140,7 +143,7 @@ function usePaletteSources(query: string) {
         id: `page:${e.href}`,
         group: "pages",
         label,
-        hint: section === label ? undefined : section,
+        hint: paletteHint(section, e.groupLabelKey ? t(e.groupLabelKey) : undefined, label),
         // Typing "settings" has to find the page the Settings entry opens,
         // which is called Account.
         aliases: e.landing ? [section] : undefined,
@@ -156,7 +159,7 @@ function usePaletteSources(query: string) {
         ...toItem(e), label: t(e.sectionLabelKey), hint: undefined,
       })),
     };
-  }, [t, isAdmin, isSuperadmin, canAnalyticsRole, canEditor, canManage, capabilities]);
+  }, [t, v2, isAdmin, isSuperadmin, canAnalyticsRole, canEditor, canManage, capabilities]);
 
   // The key and the call the Q&A pickers use, so an open palette costs no
   // second request for the list.

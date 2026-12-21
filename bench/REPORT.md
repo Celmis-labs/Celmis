@@ -1,3 +1,7 @@
+> **Superseded.** A working draft from 20 August 2026, kept for history. Its model, gold-set size and
+> commit differ from the final run. The published result and the files behind it are in the main
+> README (section Results) and in [`martian-offline/`](martian-offline/).
+
 # Celmis на Martian Code Review Bench — звіт
 
 **Статус:** у процесі

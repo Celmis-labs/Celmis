@@ -50,7 +50,6 @@ SOURCES = sorted([*APP.rglob("*.tsx"), *COMPONENTS.rglob("*.tsx"), SHELL, TABS, 
 #: Keys whose uk text is legitimately the same as en: the section's own name,
 #: and example values that show the shape of what to type.
 SAME_IN_UK = {
-    "nav.codebase",
     "codebase.title",
     "codebase.create.slugPlaceholder",
     "codebase.sharing.personPlaceholder",
