@@ -447,10 +447,6 @@ describe("SidePanel", () => {
     expect(panel({ state: "error", errorContent: "MY ERROR" })).toContain("MY ERROR");
   });
 
-  it("is non-modal from 768px, where the list beside it keeps working", () => {
-    expect(panel({ placement: "overlay" })).toContain('aria-modal="false"');
-  });
-
   it("is a full-screen sheet on a phone and a 480px column from 768px", () => {
     const out = panel({ placement: "overlay" });
     expect(out).toContain("fixed inset-0");

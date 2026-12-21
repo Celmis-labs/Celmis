@@ -28,7 +28,10 @@ import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n";
 import { Skeleton } from "./skeleton";
 import { useIsDesktop } from "@/lib/use-media-query";
-import { ARROW_WIDGETS, inertTargets, panelKeyAction, pickReturnTarget, trapTabTarget } from "./side-panel-logic";
+import { useReportOpenPanel } from "@/lib/toast-placement";
+import {
+  ARROW_WIDGETS, inertTargets, panelKeyAction, pickReturnTarget, scrollsMore, shiftTabWraps, tabStops,
+} from "./side-panel-logic";
 
 /** The toaster's live region: it stays usable over a modal panel, so a
  *  "Saved" is still read out and can still be dismissed. */
@@ -37,11 +40,56 @@ const STAYS_LIVE = "[data-react-aria-top-layer],[data-sonner-toaster]";
 const CONTROLS =
   'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"]),[contenteditable="true"]';
 
-/** The panel's own controls that Tab can reach, in order. */
-function tabbable(panel: HTMLElement): HTMLElement[] {
-  return Array.from(panel.querySelectorAll<HTMLElement>(CONTROLS)).filter(
-    (el) => !el.closest("[inert]") && el.getClientRects().length > 0,
-  );
+/** The marker after the footer: Tab past the panel's last stop lands on it. */
+const END_MARKER = "data-panel-end";
+
+/** The panel's own Tab stops, in order (see `tabStops`). */
+function panelStops(panel: HTMLElement): HTMLElement[] {
+  const nodes = Array.from(panel.querySelectorAll<HTMLElement>("*"))
+    .filter((el) => !el.hasAttribute(END_MARKER) && !el.closest("[inert]") && el.getClientRects().length > 0)
+    .map((el) => {
+      const control = el.matches(CONTROLS);
+      let scroller = false;
+      if (!control && !el.hasAttribute("tabindex")) {
+        const cs = getComputedStyle(el);
+        scroller = scrollsMore({
+          overflowX: cs.overflowX,
+          overflowY: cs.overflowY,
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+          scrollHeight: el.scrollHeight,
+          clientHeight: el.clientHeight,
+        });
+      }
+      return { node: el, control, tabIndex: el.tabIndex, scroller };
+    });
+  return tabStops(nodes, (outer, inner) => outer !== inner && outer.contains(inner));
+}
+
+/** Focus the first of `stops` the browser accepts; the panel when none does. */
+function focusFirstOf(stops: readonly HTMLElement[], panel: HTMLElement) {
+  for (const el of stops) {
+    el.focus();
+    if (document.activeElement === el) return;
+  }
+  panel.focus();
+}
+
+/** Mark the page around a modal panel `inert`; returns what was marked. */
+function markInert(panel: HTMLElement): Element[] {
+  const marked: Element[] = [];
+  const keep = [panel, ...Array.from(document.querySelectorAll(STAYS_LIVE))];
+  for (const el of inertTargets<Element>(document.body, keep)) {
+    if (el.hasAttribute("inert")) continue;
+    el.setAttribute("inert", "");
+    marked.push(el);
+  }
+  return marked;
+}
+
+function releaseInert(marks: React.RefObject<Element[]>) {
+  for (const el of marks.current) el.removeAttribute("inert");
+  marks.current = [];
 }
 
 export type SidePanelState = "ready" | "loading" | "error" | "notFound";
@@ -95,30 +143,37 @@ export function SidePanel({
   const inline = placement === "inline";
   // Below 768px the sheet covers the whole page, so it is modal there.
   const modal = !useIsDesktop(true) && !inline;
+  const modalNow = React.useRef(modal);
+  React.useEffect(() => {
+    modalNow.current = modal;
+  });
+  const inertMarks = React.useRef<Element[]>([]);
+  const footerRef = React.useRef<HTMLElement>(null);
+  const hasFooter = Boolean(footer) && state === "ready";
+  // The toasts move off the header and above this footer while it is open.
+  useReportOpenPanel(open && !inline, hasFooter ? footerRef : null);
 
+  // Focus in on open, back out on close, and the keys. Not re-run when the
+  // viewport crosses 768px (an iPad turned, a page zoomed): the person keeps
+  // their place in the panel, and the Tab wrap reads `modalNow` per key.
   React.useEffect(() => {
     if (!open || inline) return;
+    // Read before the page goes inert (the effect below): an inert element
+    // loses focus.
     const opener = document.activeElement as HTMLElement | null;
     const panel = panelRef.current;
-    // Read the opener before the page goes inert: an inert element loses focus.
-    const madeInert: Element[] = [];
-    if (modal && panel) {
-      const keep = [panel, ...Array.from(document.querySelectorAll(STAYS_LIVE))];
-      for (const el of inertTargets<Element>(document.body, keep)) {
-        if (el.hasAttribute("inert")) continue;
-        el.setAttribute("inert", "");
-        madeInert.push(el);
-      }
-    }
     panel?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (modal && panel && e.key === "Tab" && !e.defaultPrevented && (target === panel || panel.contains(target))) {
-        const to = trapTabTarget(tabbable(panel), document.activeElement as HTMLElement | null, e.shiftKey, panel);
-        if (to) {
-          e.preventDefault();
-          to.focus();
-        }
+      if (e.key === "Tab") {
+        // Tab past the last stop lands on the end marker, which wraps to the
+        // first; Shift+Tab off the first stop wraps to the last here.
+        if (!modalNow.current || !panel || e.defaultPrevented || !e.shiftKey) return;
+        if (target !== panel && !panel.contains(target)) return;
+        const stops = panelStops(panel);
+        if (!shiftTabWraps(stops, document.activeElement as HTMLElement | null, panel)) return;
+        e.preventDefault();
+        focusFirstOf([...stops].reverse(), panel);
         return;
       }
       const action = panelKeyAction({
@@ -146,12 +201,21 @@ export function SidePanel({
     return () => {
       document.removeEventListener("keydown", onKey);
       // Give the page back before focus returns to it.
-      for (const el of madeInert) el.removeAttribute("inert");
+      releaseInert(inertMarks);
       // Read the named element now, not at open: its row may have re-rendered.
       // eslint-disable-next-line react-hooks/exhaustive-deps
       pickReturnTarget(returnFocusRef?.current, opener, document.body)?.focus({ preventScroll: true });
     };
-  }, [open, inline, modal, returnFocusRef]);
+  }, [open, inline, returnFocusRef]);
+
+  // The page under a phone's sheet is inert. Crossing 768px only adds or
+  // removes these marks; focus stays where it is.
+  React.useEffect(() => {
+    const panel = panelRef.current;
+    if (!open || !modal || !panel) return;
+    inertMarks.current = markInert(panel);
+    return () => releaseInert(inertMarks);
+  }, [open, modal]);
 
   if (!open) return null;
 
@@ -224,10 +288,24 @@ export function SidePanel({
         )}
       </div>
 
-      {footer && state === "ready" && (
-        <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-[var(--color-border)] bg-[var(--color-popover)] px-4 py-3">
+      {hasFooter && (
+        <footer ref={footerRef} className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-[var(--color-border)] bg-[var(--color-popover)] px-4 py-3">
           {footer}
         </footer>
+      )}
+      {modal && (
+        // Tab from the panel's last stop, whatever the browser takes that to
+        // be (a scrolling body included), lands here and goes round to the
+        // first stop instead of leaving the page.
+        <span
+          {...{ [END_MARKER]: "" }}
+          tabIndex={0}
+          className="sr-only"
+          onFocus={() => {
+            const panel = panelRef.current;
+            if (panel) focusFirstOf(panelStops(panel), panel);
+          }}
+        />
       )}
     </aside>
   );

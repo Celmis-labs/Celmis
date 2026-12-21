@@ -146,12 +146,16 @@ derives it from there.
 - **On a phone, Tab stays inside the side panel.** Below 768px the panel covers the whole screen,
   so it is now a modal dialog there: the page under it is inert and Tab and Shift+Tab cycle
   through the panel's own controls instead of reaching footer links and the agent button that
-  cannot be seen. Toasts stay readable and dismissable. From 768px the panel is non-modal as
-  before, and the list beside it keeps working.
-- **Toasts no longer cover a side panel's header.** They open at the bottom-left, 5rem up, on every
-  screen width. At the top-right a "Rule saved" sat on the panel's title, previous / next and
-  Close buttons until it timed out; the lift keeps a toast above the panel's footer buttons and the
-  agent button on a phone.
+  cannot be seen. The cycle takes every stop the browser does, a scrolling body with only text in
+  it included, and skips the tabs of a tab row that Tab passes over, so the footer actions stay
+  reachable with Tab. Toasts stay readable and dismissable. From 768px the panel is non-modal as
+  before, and the list beside it keeps working. Turning an iPad or zooming across 768px while the
+  panel is open keeps focus where it was, in a half-typed field too.
+- **Toasts no longer cover a side panel's header.** While a side panel is open they open at the
+  bottom-left, just above the panel's footer as it is measured, so footer buttons that wrap to a
+  second row stay clear too. At the top-right a "Rule saved" sat on the panel's title,
+  previous / next and Close buttons until it timed out. With no side panel open they stay at the
+  top-right, clear of the agent chat panel and its composer at the bottom.
 - **A key/value list keeps its gap to the next heading.** In a side panel the last row ("Added by")
   touched the heading after it ("Instructions") and read like another key; the list's own `m-0`
   overrode the spacing of the panel around it.

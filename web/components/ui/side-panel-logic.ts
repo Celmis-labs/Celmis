@@ -71,17 +71,57 @@ export function inertTargets<T extends TreeLike<T>>(root: T, keep: readonly T[])
   return out;
 }
 
+/** What `tabStops` needs to know of one element of the panel, in document
+ *  order. */
+export type StopCandidate<T> = {
+  node: T;
+  /** A control (a link, an enabled button or field, a `tabindex`), visible
+   *  and not inert. */
+  control: boolean;
+  /** Its `tabIndex`: -1 for the roving items of a tab list, radio group or
+   *  toggle group that are not the current one, which Tab skips. */
+  tabIndex: number;
+  /** A box that scrolls (overflow auto or scroll, with more to show) and has
+   *  no `tabindex` of its own. Chrome puts one in the Tab order when nothing
+   *  inside it can take focus. */
+  scroller: boolean;
+};
+
 /**
- * Tab while the panel is modal: from the last control back to the first,
- * Shift+Tab from the first (or from the panel itself) to the last. Null
- * leaves the move to the browser, which stays inside the panel.
+ * The panel's Tab stops, in order: its controls that Tab reaches, and each
+ * scrolling box with no such control inside it. Only used to find where a
+ * wrap lands, and the panel moves focus there only if the browser accepts it,
+ * so a scroller Safari skips is passed over rather than trapping focus.
  */
-export function trapTabTarget<T>(controls: readonly T[], active: T | null, shift: boolean, panel: T): T | null {
-  if (controls.length === 0) return panel;
-  const first = controls[0];
-  const last = controls[controls.length - 1];
-  const inside = active !== null && controls.includes(active);
-  if (shift) return !inside || active === first ? last : null;
-  if (active === last) return first;
-  return inside || active === panel ? null : first;
+export function tabStops<T>(nodes: readonly StopCandidate<T>[], contains: (outer: T, inner: T) => boolean): T[] {
+  const controls = nodes.filter((n) => n.control && n.tabIndex >= 0).map((n) => n.node);
+  return nodes
+    .filter((n) => (n.control ? n.tabIndex >= 0 : n.scroller && !controls.some((c) => contains(n.node, c))))
+    .map((n) => n.node);
+}
+
+/** Does a scrolling box hold more than it shows? */
+export function scrollsMore(box: {
+  overflowX: string;
+  overflowY: string;
+  scrollWidth: number;
+  clientWidth: number;
+  scrollHeight: number;
+  clientHeight: number;
+}): boolean {
+  const scrolls = (v: string) => v === "auto" || v === "scroll";
+  return (
+    (scrolls(box.overflowY) && box.scrollHeight > box.clientHeight) ||
+    (scrolls(box.overflowX) && box.scrollWidth > box.clientWidth)
+  );
+}
+
+/**
+ * Shift+Tab while the panel is modal: from its first stop, or from the panel
+ * itself, it goes round to the last stop instead of leaving the page. Every
+ * other Shift+Tab, and every Tab, is the browser's; a Tab past the last stop
+ * lands on the panel's end marker, which sends focus to the first.
+ */
+export function shiftTabWraps<T>(stops: readonly T[], active: T | null, panel: T): boolean {
+  return active === panel || stops.length === 0 || active === stops[0];
 }

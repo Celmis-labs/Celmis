@@ -6,9 +6,7 @@ import { useState } from "react";
 import { Toaster } from "sonner";
 
 import { I18nProvider, type Locale } from "@/lib/i18n";
-
-/** Clear of a panel footer (about 61px) and the agent launcher (64px). */
-const TOAST_OFFSET = { bottom: "calc(5rem + env(safe-area-inset-bottom))" };
+import { useToastPlacement } from "@/lib/toast-placement";
 
 export function Providers({
   children,
@@ -21,6 +19,7 @@ export function Providers({
   initialDict?: Record<string, string>;
   askBrowser?: boolean;
 }) {
+  const toasts = useToastPlacement();
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -57,12 +56,15 @@ export function Providers({
           {/* Toned by globals.css (Toasts): a card with a tinted icon in either
               theme, instead of sonner's saturated rich colours, which did
               not follow the theme toggle.
-              Bottom-left, lifted 5rem: at the top or on the right a toast sat
-              on a SidePanel's header (title, previous / next, close), which is
-              the right-hand column from 768px and the top of the full-screen
-              sheet below it. The lift keeps it above the sheet's footer and
-              the agent launcher on a phone, where sonner spans the width. */}
-          <Toaster position="bottom-left" offset={TOAST_OFFSET} mobileOffset={TOAST_OFFSET} closeButton />
+              Top-right, clear of the agent launcher and chat panel at the
+              bottom-right; bottom-left above the footer while a SidePanel is
+              open, whose header is at the top-right (lib/toast-placement). */}
+          <Toaster
+            position={toasts.position}
+            offset={toasts.offset}
+            mobileOffset={toasts.mobileOffset}
+            closeButton
+          />
         </QueryClientProvider>
       </I18nProvider>
     </SessionProvider>
