@@ -77,7 +77,7 @@ export function CatalogueTab({ isAdmin }: { isAdmin: boolean }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <h2 className="text-lg font-semibold tracking-tight">{t("settings.models.catalogTitle")}</h2>
+          <h2 className="text-lg font-semibold tracking-tight">{t("settings.llm.hub.catalogue.title")}</h2>
           <p className="text-sm text-[var(--color-muted-foreground)]">
             {catalog.data
               ? t("settings.llm.hub.catalogue.count", { shown: filtered.length, providers: providers.length })
@@ -101,7 +101,7 @@ export function CatalogueTab({ isAdmin }: { isAdmin: boolean }) {
           <Input
             className="pl-9" type="search"
             aria-label={t("settings.models.searchPlaceholder")}
-            placeholder={t("settings.models.searchPlaceholder")}
+            placeholder={t("settings.llm.hub.catalogue.searchPlaceholder")}
             value={search}
             onChange={(e) => { setSearch(e.target.value); setLimit(PAGE); }}
           />

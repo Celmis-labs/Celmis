@@ -15,7 +15,7 @@
 
 import Link from "next/link";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { toast } from "sonner";
@@ -45,6 +45,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -59,6 +60,7 @@ import {
 import {
   ChoicesFormProvider, useChoicesCard, useChoicesForm, useGoProviders, useSyncedState,
 } from "./_components/choices-form";
+import { useLeaveGuard } from "./_components/leave-guard";
 import { SaveBar } from "./_components/save-bar";
 import { PricesTab } from "./_components/prices-tab";
 import { LITELLM, PROVIDERS } from "./_components/providers";
@@ -228,12 +230,34 @@ export default function LLMConfigPage() {
   const goProviders = useCallback(() => setTab("providers"), []);
   const form = useChoicesForm(CHOICES_CARDS, goProviders);
   const choicesCount = form.count;
+  const unsaved = choicesCount + pricesCount;
   useEffect(() => {
-    if (choicesCount === 0) return;
+    if (unsaved === 0) return;
     const onLeave = (e: BeforeUnloadEvent) => { e.preventDefault(); };
     window.addEventListener("beforeunload", onLeave);
     return () => window.removeEventListener("beforeunload", onLeave);
-  }, [choicesCount]);
+  }, [unsaved]);
+  // A link inside the app does not unload the page, so beforeunload never
+  // fires for it: ask in the page's own dialog instead.
+  const router = useRouter();
+  const { confirm: confirmLeave, dialog: leaveDialog } = useConfirm();
+  useLeaveGuard(
+    unsaved > 0,
+    () => confirmLeave({
+      title: t("settings.llm.hub.leave.title"),
+      description: t("settings.llm.hub.leave.body"),
+      confirmLabel: t("settings.llm.hub.leave.confirm"),
+      danger: true,
+    }),
+    (to) => router.push(to),
+  );
+  // On a phone the tab row scrolls sideways; keep the selected tab in view.
+  const tabRowRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    tabRowRef.current
+      ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [tab, config.data]);
   // ⌘S / Ctrl+S saves Model choices while it is the open tab.
   const formSave = form.save;
   useEffect(() => {
@@ -291,8 +315,8 @@ export default function LLMConfigPage() {
 
       {config.data && (
         <Tabs value={tab} onValueChange={setTab} className="gap-6">
-          <div className="max-w-full overflow-x-auto">
-            <TabsList className="min-w-max">
+          <div ref={tabRowRef} className="max-w-full overflow-x-auto">
+            <TabsList className="min-w-max" aria-label={t("settings.llm.hub.tabsLabel")}>
               <TabsTrigger value="providers">{t("settings.llm.hub.tab.providers")}</TabsTrigger>
               <TabsTrigger value="choices">
                 {t("settings.llm.hub.tab.choices")}<UnsavedDot count={choicesCount} />
@@ -308,9 +332,9 @@ export default function LLMConfigPage() {
             <ProvidersTab config={config.data} isAdmin={isAdmin} onSaved={onKeysSaved} />
           </TabsContent>
 
-          {/* Not a TabsContent either: the drafts of every card live in this panel,
-              so it stays mounted (hidden) while Providers or Prices is open. */}
-          <div role="tabpanel" hidden={tab !== "choices"} className="space-y-4">
+          {/* Kept mounted: the drafts of every card live in this panel, so it
+              stays in the document (hidden) while Providers or Prices is open. */}
+          <TabsContent value="choices" keepMounted className="mt-0 space-y-4">
           <ChoicesFormProvider value={form.ctx}>
             <p className="max-w-2xl text-sm text-[var(--color-muted-foreground)]">
               {t("settings.llm.hub.choices.intro")}
@@ -351,20 +375,21 @@ export default function LLMConfigPage() {
               onSave={() => void form.save()}
               onDiscard={form.discard}
             />
-          </div>
+          </TabsContent>
 
-          {/* Not a TabsContent: it stays mounted while another tab is open, so
-              price edits that are not saved yet survive a tab switch. */}
-          <div role="tabpanel" hidden={tab !== "prices"}>
+          {/* Kept mounted while another tab is open, so price edits that are
+              not saved yet survive a tab switch. */}
+          <TabsContent value="prices" keepMounted className="mt-0">
             <PricesTab config={config.data} isAdmin={isAdmin} active={tab === "prices"}
               onGoProviders={() => setTab("providers")} onDirtyChange={setPricesCount} />
-          </div>
+          </TabsContent>
 
           <TabsContent value="catalogue" className="mt-0">
             <CatalogueTab isAdmin={isAdmin} />
           </TabsContent>
         </Tabs>
       )}
+      {leaveDialog}
     </PageShell>
   );
 }

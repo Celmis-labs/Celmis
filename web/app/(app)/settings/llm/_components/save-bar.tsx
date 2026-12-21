@@ -22,8 +22,15 @@ export function SaveBar({
   note?: React.ReactNode;
 }) {
   const t = useT();
+  // No wrapper around the bar: a sticky element only travels inside its
+  // parent, so the bar must be a child of the whole panel. A wrapper as tall
+  // as the bar left it nowhere to stick. The announcement lives in its own
+  // region, present before there is anything to say.
   return (
-    <div aria-live="polite">
+    <>
+      <p aria-live="polite" className="sr-only">
+        {dirty ? t("settings.llm.hub.saveBar.unsaved", { count }) : ""}
+      </p>
       {dirty && (
         // clear-agent-launcher: the floating assistant sits in the bottom-right
         // corner, where Save is.
@@ -42,6 +49,6 @@ export function SaveBar({
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 }
