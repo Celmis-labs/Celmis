@@ -319,6 +319,9 @@ function RouteStep({
         <Button
           type="button"
           variant="outline"
+          // The channel step's Save button is gone once this step replaces
+          // it; without this, focus would sit on the dialog itself.
+          autoFocus={justCreated}
           loading={sendTest.isPending}
           onClick={() => { setTest(null); sendTest.mutate(); }}
         >
@@ -363,7 +366,7 @@ function RouteStep({
             className="w-full"
             value={minSev}
             onChange={setMinSev}
-            options={SEVERITY_OPTIONS.map((s) => ({ value: s, label: s }))}
+            options={SEVERITY_OPTIONS.map((s) => ({ value: s, label: t(`admin.notifications.severity.${s}`) }))}
           />
         </Field>
         <Field id="route-repo" label={t("admin.notifications.repoLabel")} error={error}>
