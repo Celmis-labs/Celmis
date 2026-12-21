@@ -118,11 +118,10 @@ def test_a_port_published_on_the_host_is_covered_too() -> None:
         f"port published on the host stays reachable from the sandbox. "
         f"Functions called: {sorted(bodies)}"
     )
-    for name, body in covering.items():
-        assert "DNAT" in body.upper(), (
-            f"{name} filters forwarded traffic without matching the "
-            f"destination-NAT that identifies a published port"
-        )
+    assert any("DNAT" in body.upper() for body in covering.values()), (
+        f"{sorted(covering)} filter forwarded traffic and none matches the "
+        f"destination-NAT that identifies a published port"
+    )
 
 
 def test_the_wrapper_reports_a_partial_block_as_a_failure() -> None:
@@ -174,7 +173,12 @@ def test_the_sandbox_keeps_its_way_out_to_the_internet() -> None:
         for stripped in (line.strip() for line in body.splitlines()):
             if "-j DROP" not in stripped and " drop" not in f"{stripped} ":
                 continue
-            assert "dnat" in stripped.lower(), (
+            # Qualified by destination-NAT (a published port) or by a
+            # destination (the metadata and private ranges, which
+            # test_the_sandbox_cannot_reach_cloud_metadata_or_the_private_network
+            # walks packet by packet): either leaves the internet alone.
+            qualified = "dnat" in stripped.lower() or " -d " in stripped or "daddr" in stripped
+            assert qualified, (
                 f"{name} filters the forwarding path, and this rule matches "
                 f"nothing but the source subnet — which is also how the "
                 f"sandbox reaches the internet:\n    {stripped}"

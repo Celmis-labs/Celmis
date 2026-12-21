@@ -231,16 +231,89 @@ _block_published_ports() {
   return 1
 }
 
+# Addresses that are not the internet. A cloud VM answers 169.254.169.254
+# with its own credentials or its cloud-init user-data, and the private
+# ranges are the operator's LAN or VPC: an on-prem GitLab, an admin panel, the
+# next server on a private network. The two rules above leave all of them
+# routed, because forwarded, masqueraded traffic matches neither. The api's
+# own egress policy refuses these addresses (src/security/egress.py); this is
+# the same refusal for the container that runs a repository's code.
+#
+# The metadata range is dropped always. The private ranges are dropped unless
+# the operator says the sandbox needs them (a package mirror on the LAN) with
+# CELMIS_SANDBOX_REACHES_PRIVATE_NETWORK=1 in .env.
+SANDBOX_LINK_LOCAL="169.254.0.0/16"
+SANDBOX_PRIVATE_RANGES="10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10"
+SANDBOX_PRIVATE_OK="$(grep -E '^CELMIS_SANDBOX_REACHES_PRIVATE_NETWORK=' .env 2>/dev/null \
+                        | cut -d= -f2- | tr -d '[:space:]' || true)"
+: "${SANDBOX_PRIVATE_OK:=${CELMIS_SANDBOX_REACHES_PRIVATE_NETWORK:-}}"
+
+_inward_ranges() {
+  if [ "$SANDBOX_PRIVATE_OK" = "1" ]; then
+    echo "$SANDBOX_LINK_LOCAL"
+  else
+    echo "$SANDBOX_LINK_LOCAL $SANDBOX_PRIVATE_RANGES"
+  fi
+}
+
+# One chain, rebuilt whole on every deploy so a narrowed range list takes
+# effect. Its own subnet comes first (api ↔ sandbox is the same bridge and is
+# forwarded too), then DNS, which a VPC resolver serves from a private or
+# link-local address, then the drops. Everything else, the internet, falls
+# through untouched.
+_block_inward_destinations() {
+  local subnet="$1" range listed=""
+  if command -v iptables >/dev/null 2>&1; then
+    iptables -N DOCKER-USER 2>/dev/null || true
+    if { iptables -N CELMIS-SANDBOX-OUT 2>/dev/null \
+           || iptables -F CELMIS-SANDBOX-OUT 2>/dev/null; } \
+       && iptables -A CELMIS-SANDBOX-OUT -d "$subnet" -j RETURN 2>/dev/null \
+       && iptables -A CELMIS-SANDBOX-OUT -p udp --dport 53 -j RETURN 2>/dev/null \
+       && iptables -A CELMIS-SANDBOX-OUT -p tcp --dport 53 -j RETURN 2>/dev/null; then
+      local ok=1
+      for range in $(_inward_ranges); do
+        iptables -A CELMIS-SANDBOX-OUT -d "$range" -j DROP 2>/dev/null || ok=""
+      done
+      if [ -n "$ok" ] && { iptables -C DOCKER-USER -s "$subnet" -j CELMIS-SANDBOX-OUT \
+                             2>/dev/null \
+                           || iptables -I DOCKER-USER 1 -s "$subnet" -j CELMIS-SANDBOX-OUT \
+                             2>/dev/null; }; then
+        return 0
+      fi
+    fi
+  fi
+  if command -v nft >/dev/null 2>&1 && _nft_celmis_table; then
+    nft list chain inet celmis inward >/dev/null 2>&1 || \
+      nft "add chain inet celmis inward { type filter hook forward priority -150; }" \
+        2>/dev/null || true
+    for range in $(_inward_ranges); do
+      listed="${listed:+$listed, }$range"
+    done
+    if nft flush chain inet celmis inward 2>/dev/null \
+       && nft add rule inet celmis inward ip saddr "$subnet" ip daddr "$subnet" return \
+            2>/dev/null \
+       && nft add rule inet celmis inward ip saddr "$subnet" udp dport 53 return 2>/dev/null \
+       && nft add rule inet celmis inward ip saddr "$subnet" tcp dport 53 return 2>/dev/null \
+       && nft "add rule inet celmis inward ip saddr $subnet ip daddr { $listed } drop" \
+            2>/dev/null; then
+      return 0
+    fi
+  fi
+  return 1
+}
+
 block_sandbox_to_host() {
   local subnet="$1" missing=""
   _block_host_sockets "$subnet"   || missing="$missing host-sockets"
   _block_published_ports "$subnet" || missing="$missing published-ports"
+  _block_inward_destinations "$subnet" || missing="$missing metadata-and-private-network"
   if [ -n "$missing" ]; then
     log "could not block:$missing"
     return 1
   fi
-  log "sandbox→host blocked ($subnet): host sockets and published container \
-ports; internet egress and the api on the sandbox network untouched"
+  log "sandbox→host blocked ($subnet): host sockets, published container \
+ports, cloud metadata and $( [ "$SANDBOX_PRIVATE_OK" = "1" ] && echo "NOT the" || echo "the") \
+private network; internet egress and the api on the sandbox network untouched"
   return 0
 }
 
@@ -265,6 +338,17 @@ fi
 # that subnet. DOCKER-USER does not exist before docker does, so the unit
 # creates it — docker adds the FORWARD jump on start and leaves the chain's
 # contents alone, which is what that chain is for.
+# The metadata and private-network chain, spelled out with the ranges this
+# deploy chose, so a reboot reinstates the same list rather than a default.
+INWARD_UNIT="iptables -N CELMIS-SANDBOX-OUT 2>/dev/null || iptables -F CELMIS-SANDBOX-OUT; \
+iptables -A CELMIS-SANDBOX-OUT -d ${SANDBOX_SUBNET} -j RETURN; \
+iptables -A CELMIS-SANDBOX-OUT -p udp --dport 53 -j RETURN; \
+iptables -A CELMIS-SANDBOX-OUT -p tcp --dport 53 -j RETURN;"
+for range in $(_inward_ranges); do
+  INWARD_UNIT="$INWARD_UNIT iptables -A CELMIS-SANDBOX-OUT -d $range -j DROP;"
+done
+INWARD_UNIT="$INWARD_UNIT iptables -C DOCKER-USER -s ${SANDBOX_SUBNET} -j CELMIS-SANDBOX-OUT \
+2>/dev/null || iptables -I DOCKER-USER 1 -s ${SANDBOX_SUBNET} -j CELMIS-SANDBOX-OUT"
 if command -v systemctl >/dev/null 2>&1; then
   cat > /etc/systemd/system/celmis-sandbox-firewall.service <<UNIT
 [Unit]
@@ -278,6 +362,7 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=/bin/sh -c 'iptables -C INPUT -s ${SANDBOX_SUBNET} -j DROP 2>/dev/null || iptables -I INPUT 1 -s ${SANDBOX_SUBNET} -j DROP'
 ExecStart=/bin/sh -c 'iptables -N DOCKER-USER 2>/dev/null; iptables -C DOCKER-USER -s ${SANDBOX_SUBNET} -m conntrack --ctstate DNAT -j DROP 2>/dev/null || iptables -I DOCKER-USER 1 -s ${SANDBOX_SUBNET} -m conntrack --ctstate DNAT -j DROP'
+ExecStart=/bin/sh -c 'iptables -N DOCKER-USER 2>/dev/null; ${INWARD_UNIT}'
 
 [Install]
 WantedBy=multi-user.target
