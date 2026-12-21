@@ -315,7 +315,9 @@ function RouteStep({
           {t("admin.notifications.channelSaved", { name: channel.name })}
         </Callout>
       )}
-      <div className="space-y-2">
+      {/* A column with gaps, not space-y: the live region below is out of the
+          flow and must add no space while it is empty. */}
+      <div className="flex flex-col items-start gap-2">
         <Button
           type="button"
           variant="outline"
@@ -328,8 +330,13 @@ function RouteStep({
           <SendIcon />
           {sendTest.isPending ? t("admin.notifications.testing") : t("admin.notifications.sendTest")}
         </Button>
+        {/* On the page from the start, so the result is spoken when it
+            arrives; a failure is also an alert on the callout itself. */}
+        <p role="status" className="sr-only">
+          {test?.ok ? t("admin.notifications.testSent") : ""}
+        </p>
         {test && (
-          <div role="status">
+          <div role={test.ok ? undefined : "alert"} className="self-stretch">
             <Callout tone={test.ok ? "success" : "danger"}>
               {test.ok
                 ? t("admin.notifications.testSent")

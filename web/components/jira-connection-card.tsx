@@ -60,6 +60,8 @@ export function JiraConnectionCard({
   const [open, setOpen] = useState(false);
   const focus = useReturnFocus(open);
   const [previewOpen, setPreviewOpen] = useState(false);
+  // A failed Verify is shown on the row, not toasted; this says it aloud.
+  const [said, setSaid] = useState("");
   const siteUrl = String(current?.metadata?.jira_base_url ?? "");
 
   const remove = useMutation({
@@ -73,8 +75,10 @@ export function JiraConnectionCard({
   const verify = useMutation({
     mutationFn: async () =>
       api<ConnectionVerifyResult>("/api/connections/jira/verify", { method: "POST", token }),
+    onMutate: () => setSaid(""),
     onSuccess: (res) => {
       qc.setQueryData(["connection-check", "jira", current?.updated_at ?? null], res);
+      if (!res.ok) setSaid(verifyErrorSentence(t, "Jira", res.error));
       // A failure is not toasted: the row says it, once, next to the provider.
       if (res.ok) {
         toast.success(t("connections.tokenStillWorks", {
@@ -111,15 +115,24 @@ export function JiraConnectionCard({
         status={state.status}
         statusLabel={state.label}
         detail={detail}
+        announce={said}
         action={
           <>
             {!connected && (
-              <Button variant="outline" onClick={() => setOpen(true)}>
+              <Button
+                variant="outline"
+                aria-label={`${t("connections.connect")}: Jira`}
+                onClick={() => setOpen(true)}
+              >
                 {t("connections.connect")}
               </Button>
             )}
             {connected && state.failed && (
-              <Button variant="outline" onClick={() => setOpen(true)}>
+              <Button
+                variant="outline"
+                aria-label={`${t("connections.replaceToken")}: Jira`}
+                onClick={() => setOpen(true)}
+              >
                 {t("connections.replaceToken")}
               </Button>
             )}
@@ -293,7 +306,7 @@ function JiraDialog({
               placeholder="https://your-company.atlassian.net"
               defaultValue={siteUrl}
               autoComplete="off"
-              aria-describedby="jira-url-hint jira-url-error"
+              aria-describedby={siteError ? "jira-url-hint jira-url-error" : "jira-url-hint"}
               aria-invalid={siteError ? true : undefined}
               required
             />
@@ -338,8 +351,8 @@ function JiraDialog({
                   type="password"
                   placeholder={connected ? t("connections.replaceTokenPlaceholder") : "ATATT…"}
                   autoComplete="off"
-                  aria-describedby="jira-token-hint jira-token-error"
-                  aria-invalid={formError ? true : undefined}
+                  aria-describedby={formError === null ? "jira-token-hint" : "jira-token-hint jira-token-error"}
+                  aria-invalid={formError !== null ? true : undefined}
                   required
                 />
               </Field>
@@ -412,6 +425,8 @@ function TaskPreviewPanel() {
             className="max-w-xs font-mono uppercase"
             spellCheck={false}
             autoComplete="off"
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? "jira-preview-error" : undefined}
             onChange={(e) => setKey(e.target.value)}
           />
         </div>
@@ -419,7 +434,9 @@ function TaskPreviewPanel() {
           {preview.isPending ? t("connections.jira.previewing") : t("connections.jira.previewButton")}
         </Button>
       </form>
-      {error && <p role="alert" className="text-sm text-[var(--color-destructive)]">{error}</p>}
+      {error && <p id="jira-preview-error" role="alert" className="text-sm text-[var(--color-destructive)]">{error}</p>}
+      {/* The task arrives below the form without moving focus: say which. */}
+      <p role="status" className="sr-only">{data ? `${data.key} ${data.summary}` : ""}</p>
       {data && (
         <div className="space-y-3 text-sm">
           <div>
@@ -458,7 +475,13 @@ function TaskPreviewPanel() {
           )}
           <details>
             <summary className="cursor-pointer text-xs font-medium">{t("connections.jira.sentToModel")}</summary>
-            <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-md bg-[var(--color-secondary)] p-3 text-xs">
+            {/* Focusable, so a keyboard can scroll it. */}
+            <pre
+              tabIndex={0}
+              role="region"
+              aria-label={t("connections.jira.sentToModel")}
+              className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-md bg-[var(--color-secondary)] p-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
+            >
               {data.llm_text}
             </pre>
           </details>

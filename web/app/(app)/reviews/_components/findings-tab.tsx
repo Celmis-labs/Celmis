@@ -11,7 +11,7 @@
  * list.
  */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { XIcon } from "lucide-react";
 
 import type { FindingOut, FindingsPayload } from "@/lib/api";
@@ -74,6 +74,18 @@ export function FindingsTab({
   const select = (id: string | null, from?: HTMLElement | null) => {
     if (id && from) setOpener(from);
     onSelect(id);
+  };
+  // A finding opened from a mark in Changes arrives with the focus nowhere
+  // (the mark went away with its tab): put it on the panel that opened.
+  const panelRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!selectedId) return;
+    const a = document.activeElement;
+    if (!a || a === document.body) panelRef.current?.focus();
+  }, [selectedId]);
+  const closePanel = () => {
+    onSelect(null);
+    if (opener?.isConnected) opener.focus();
   };
   if (loading) return <SkeletonRows rows={4} />;
   if (error) return <ErrorState title={t("reviews.run.findingsFailed")} error={error} onRetry={onRetry} />;
@@ -145,12 +157,17 @@ export function FindingsTab({
         </div>
       </div>
       {selected && wide && (
+        // Sticky below the app's sticky top bar (2.75rem), not under it, and
+        // never taller than the space left, so no part of it is out of reach.
         <aside
+          ref={panelRef}
+          tabIndex={-1}
           aria-label={selected.title}
-          className="min-w-0 self-start rounded-lg border border-[var(--color-border)] bg-[var(--color-card)] p-4 lg:sticky lg:top-4"
+          onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) closePanel(); }}
+          className="min-w-0 self-start rounded-lg border border-[var(--color-border)] bg-[var(--color-card)] p-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] lg:sticky lg:top-[calc(2.75rem_+_env(safe-area-inset-top)_+_1rem)] lg:max-h-[calc(100dvh_-_2.75rem_-_env(safe-area-inset-top)_-_2rem)] lg:overflow-y-auto"
         >
           <div className="mb-2 flex justify-end">
-            <Button type="button" variant="ghost" size="icon-sm" onClick={() => onSelect(null)}
+            <Button type="button" variant="ghost" size="icon-sm" onClick={closePanel}
               aria-label={t("reviews.run.closePanel")}>
               <XIcon aria-hidden />
             </Button>
