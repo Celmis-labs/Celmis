@@ -1,0 +1,2439 @@
+{
+  "https://github.com/keycloak/keycloak/pull/37429": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [],
+      "false_positives": [
+        {
+          "candidate": "PropertyResourceBundle constructed from FileInputStream on line 66 and line 78 decodes properties files using ISO-8859-1 instead of UTF-8, causing UTF-8 continuation bytes in range 0x80-0x9F to be decoded as C1 control characters which OWASP policy.sanitize() strips, producing false Illegal HTML errors for valid non-ASCII translations"
+        },
+        {
+          "candidate": "StringIndexOutOfBoundsException on line 112 when value is a prefix of sanitized: start can equal value.length() on line 105 and end can equal value.length() on line 109, causing value.substring(start, value.length() - end) to throw exception instead of reporting the difference"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "The translation is in Italian instead of Lithuanian. This should be translated to Lithuanian to match the file's locale (messages_lt.properties).",
+          "severity": "Medium",
+          "category": "doc_defect"
+        },
+        {
+          "golden_comment": "The totpStep1 value uses Traditional Chinese terms in the Simplified Chinese file (zh_CN), which is likely incorrect for this locale. Please verify the locale\u2011appropriate translation.",
+          "severity": "Medium",
+          "category": "doc_defect"
+        },
+        {
+          "golden_comment": "The anchor sanitization logic has a potential issue where it consumes English matcher groups without proper validation. If the translated text has more anchor tags than the English text, this could lead to incorrect validation results.",
+          "severity": "Low",
+          "category": "security"
+        },
+        {
+          "golden_comment": "The method name 'santizeAnchors' should be 'sanitizeAnchors' (missing 'i').",
+          "severity": "Low",
+          "category": "style"
+        },
+        {
+          "golden_comment": "Field HTML_TAGS should be declared as 'private static final' following Java naming conventions for constants",
+          "severity": "Low",
+          "category": "style"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 2,
+      "total_golden": 5,
+      "tp": 0,
+      "fp": 2,
+      "fn": 5,
+      "errors_count": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/keycloak",
+      "pr_url": "https://github.com/keycloak/keycloak/pull/37429"
+    }
+  },
+  "https://github.com/keycloak/keycloak/pull/37634": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "In AccessTokenContext constructor, the fourth Objects.requireNonNull validates grantType twice instead of validating rawTokenId, allowing null rawTokenId values to pass validation.",
+          "severity": "Critical",
+          "category": "bug",
+          "matched_candidate": "grantType is checked for null on line 72 instead of rawTokenId, leaving rawTokenId unvalidated when creating an AccessTokenContext",
+          "confidence": 1.0,
+          "reasoning": "Both the golden comment and candidate issue identify the exact same bug: in the AccessTokenContext constructor, the fourth null check incorrectly validates grantType a second time instead of validating rawTokenId, which allows null rawTokenId values to pass through. The candidate specifically mentions line 72 and describes the same problem with slightly different wording but identical meaning."
+        },
+        {
+          "golden_comment": "In isAccessTokenId, the substring for the grant shortcut and the equality check look inverted: the grant shortcut occupies indices 4\u20135 (substring(4,6)), and a match should return true (combined with UUID check), not false.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "Inverted equality check on line 482 returns false when grant shortcut matches instead of when it doesn't match",
+          "confidence": 0.95,
+          "reasoning": "Both the golden comment and candidate issue identify the same bug: the inverted equality check on line 482. The golden comment explains that when the grant shortcut matches, the function should return true (not false), and the candidate states the same issue - that the function returns false when the grant shortcut matches instead of when it doesn't match. They are describing the same inverted logic bug from different angles."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "formParams can be null when Context is instantiated on line 102, causing NullPointerException when calling getFirst without null check"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "Javadoc mentions \"usually like 3-letters shortcut\" but some implementations use 2-letter shortcuts (\"ac\", \"cc\", \"rt\", \"te\", \"pc\", \"ci\", \"ro\"). Consider updating documentation to reflect actual usage pattern.",
+          "severity": "Low",
+          "category": "doc_defect"
+        },
+        {
+          "golden_comment": " Catching generic RuntimeException is too broad. The implementation throws IllegalArgumentException specifically - catch that instead for more precise testing.",
+          "severity": "Low",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 4,
+      "total_golden": 4,
+      "tp": 2,
+      "fp": 1,
+      "fn": 2,
+      "errors_count": 0,
+      "precision": 0.5,
+      "recall": 0.5,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/keycloak",
+      "pr_url": "https://github.com/keycloak/keycloak/pull/37634"
+    }
+  },
+  "https://github.com/keycloak/keycloak/pull/38446": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [],
+      "false_positives": [
+        {
+          "candidate": "myUser returned by getMyUser(user) on line 232 can be null when the user is not found in storage; dereferenced without a check on line 234, throwing a NullPointerException"
+        },
+        {
+          "candidate": "myUser.recoveryCodes.getCredentialData() holds a JSON array of strings, so JsonSerialization.readValue on line 237 returns a List of String objects, causing a ClassCastException when RecoveryAuthnCodesCredentialModel methods expect elements of type RecoveryAuthnCodeRepresentation"
+        },
+        {
+          "candidate": "When testRecoveryKeysSetupAndLogin runs on line 259 with expectedCode 0, getRecoveryAuthnCodeToEnterNumber on line 479 returns 1 for the 1-indexed recovery code, causing the assertion on line 480 to fail"
+        },
+        {
+          "candidate": "requestedCode on line 479 holds 1 for the first recovery code; used directly as a 0-based index into generatedRecoveryAuthnCodes on line 481, fetching index 1 (the second code) instead of index 0"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "Unsafe raw List deserialization without type safety. Calling Optional.get() directly on the Optional returned by RecoveryAuthnCodesUtils.getCredential(user) without checking isPresent() can lead to a NoSuchElementException if the Optional is empty.",
+          "severity": "Medium",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "After creating the RecoveryAuthnCodesCredentialModel, consider setting its id from the stored credential (e.g., myUser.recoveryCodes.getId()); otherwise getId() will be null and downstream removal by id (e.g., removeStoredCredentialById in the authenticator flow) may not work.",
+          "severity": "Low",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 4,
+      "total_golden": 2,
+      "tp": 0,
+      "fp": 4,
+      "fn": 2,
+      "errors_count": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/keycloak",
+      "pr_url": "https://github.com/keycloak/keycloak/pull/38446"
+    }
+  },
+  "https://github.com/keycloak/keycloak/pull/36882": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [],
+      "false_positives": [
+        {
+          "candidate": "Invalid syntax calling exit on package name `picocli` - picocli is imported as a package, not an object or class with an exit method, causing compilation error at quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/cli/command/UpdateCompatibilityCheck.java:47"
+        },
+        {
+          "candidate": "Invalid syntax calling exit on package name `picocli` - picocli is imported as a package, not an object or class with an exit method, causing compilation error at quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/cli/command/UpdateCompatibilityMetadata.java:47"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "Incorrect method call for exit codes. The picocli.exit() method calls System.exit() directly, which is problematic:",
+          "severity": "Medium",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "Need to add changelog/release notes documenting the exit code change and migration guidance",
+          "severity": "Low",
+          "category": "doc_defect"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 2,
+      "total_golden": 2,
+      "tp": 0,
+      "fp": 2,
+      "fn": 2,
+      "errors_count": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/keycloak",
+      "pr_url": "https://github.com/keycloak/keycloak/pull/36882"
+    }
+  },
+  "https://github.com/keycloak/keycloak/pull/36880": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "In ClientPermissionsV2.hasPermission, the method getResourceTypeResource could return null, leading to a NullPointerException in findByResource. Defensive null checks are needed to prevent this issue.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "resource can be null on line 214 when no resource type resource exists; dereferenced without a check on line 216",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same underlying issue: the getResourceTypeResource method can return null (line 214), and this null value is then dereferenced without a null check on line 216 in the findByResource call, leading to a potential NullPointerException. The golden comment mentions the method name 'hasPermission' as context, while the candidate is more specific about line numbers, but they describe the identical bug."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "When a ClientRemovedEvent runs on line 90 with fine-grained admin authz V2 enabled, calling setPermissionsEnabled throws UnsupportedOperationException instead of successfully handling the event"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "Inconsistent feature flag bug causing orphaned permissions. The AdminPermissions event listener, responsible for cleaning up permissions upon role, client, or group removal, is incorrectly guarded by the ADMIN_FINE_GRAINED_AUTHZ (V1) feature flag. This is inconsistent with other methods in the class that use ADMIN_FINE_GRAINED_AUTHZ_V2. Consequently, if ADMIN_FINE_GRAINED_AUTHZ_V2 is enabled but V1 is not, the permission cleanup logic will not execute, leading to orphaned permission data. Cleanup should occur regardless of which fine-grained authorization version is enabled.",
+          "severity": "High",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "In hasPermission(ClientModel client, String scope), the resource lookup uses findByName(server, client.getId(), server.getId()), but AdminPermissionsSchema.getOrCreateResource creates per-client resources with the owner set to resourceServer.getClientId(), so this lookup will never find those resources and will always fall back to the 'all-clients' resource, effectively ignoring client-specific permissions.",
+          "severity": "High",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "In getClientsWithPermission(String scope), iterating resourceStore.findByType(server, AdminPermissionsSchema.CLIENTS_RESOURCE_TYPE) and returning resource.getName() will only ever consider the type-level 'Clients' resource (per-client resources have no type) and return its name, while AvailableRoleMappingResource#getRoleIdsWithPermissions expects actual client IDs to pass to realm.getClientById, which can lead to incorrect behavior or a null client and subsequent failures.",
+          "severity": "High",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "Remove unused getEvaluationContext private method in ClientPermissionsV2 - it is defined but never called",
+          "severity": "Low",
+          "category": "style"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 2,
+      "total_golden": 5,
+      "tp": 1,
+      "fp": 1,
+      "fn": 4,
+      "errors_count": 0,
+      "precision": 0.5,
+      "recall": 0.2,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/keycloak",
+      "pr_url": "https://github.com/keycloak/keycloak/pull/36880"
+    }
+  },
+  "https://github.com/keycloak/keycloak/pull/37038": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "In GroupPermissionsV2.canManage(), the permission fallback checks for both VIEW and MANAGE scopes (hasPermission(null, AdminPermissionsSchema.VIEW, AdminPermissionsSchema.MANAGE)), but canManage() should only grant access for MANAGE scope, not VIEW. This means users with only VIEW permission on groups can pass the canManage() check, granting them write access they should not have. The canView() method correctly checks both VIEW and MANAGE, but canManage() should only check MANAGE.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "canManage checks VIEW scope (AdminPermissionsSchema.VIEW), granting group management access to view-only users",
+          "confidence": 0.95,
+          "reasoning": "Both the golden comment and candidate issue identify the same core security vulnerability: the canManage() method incorrectly checks for VIEW scope (AdminPermissionsSchema.VIEW) in addition to MANAGE scope, which allows users with only VIEW permissions to gain management/write access they shouldn't have. The golden comment provides more detailed explanation about the permission fallback and contrasts it with canView(), while the candidate is more concise, but they both point to the identical bug - VIEW scope being checked in canManage() when it should only check MANAGE scope."
+        },
+        {
+          "golden_comment": "In getGroupIdsWithViewPermission, hasPermission is called with groupResource.getId() and the same groupResource.getId() is added to granted, but hasPermission resolves resources by name (treating the argument as a group id) and the GroupPermissionEvaluator contract says this method returns group IDs that are later used as UserModel.GROUPS and in getUsersCount group filters. This mismatch means per-group VIEW_MEMBERS/MANAGE_MEMBERS permissions may not yield the expected group IDs for filtering and counts, and evaluation may effectively only look at the type-level 'all-groups' resource; consider revisiting whether this should operate on the underlying group ids (resource names) instead so it aligns with the JPA queries and the interface contract.",
+          "severity": "High",
+          "category": "api",
+          "matched_candidate": "groupResource.getId() used instead of groupResource.getName() in getGroupIdsWithViewPermission, causing hasPermission lookup to fail and returning resource IDs instead of group IDs",
+          "confidence": 0.95,
+          "reasoning": "Both the golden comment and candidate issue identify the same core problem: in getGroupIdsWithViewPermission, groupResource.getId() is being used when it should be groupResource.getName(). The golden comment provides more detailed explanation about why this is problematic (hasPermission resolves resources by name, the method should return group IDs for filtering, etc.), while the candidate is more concise. However, both point to the exact same bug - using getId() instead of getName() causes a mismatch between what hasPermission expects and what the method returns, leading to incorrect behavior in permission evaluation and group filtering."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "Removed user filtering in searchForUser exposes all realm users when caller lacks view permissions"
+        }
+      ],
+      "false_negatives": [],
+      "errors": [],
+      "total_candidates": 3,
+      "total_golden": 2,
+      "tp": 2,
+      "fp": 1,
+      "fn": 0,
+      "errors_count": 0,
+      "precision": 0.6666666666666666,
+      "recall": 1.0,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/keycloak",
+      "pr_url": "https://github.com/keycloak/keycloak/pull/37038"
+    }
+  },
+  "https://github.com/keycloak/keycloak/pull/33832": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [],
+      "false_positives": [],
+      "false_negatives": [
+        {
+          "golden_comment": "Returns wrong provider (default keystore instead of BouncyCastle)",
+          "severity": "High",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "Dead code exists where ASN1Encoder instances are created and written to, but their results are immediately discarded. The actual encoding is performed by new ASN1Encoder instances created in the subsequent return statement, rendering the earlier operations useless.",
+          "severity": "Low",
+          "category": "perf"
+        },
+        {
+          "golden_comment": "When length starts at -1 from indefinite-length encoding, the arithmetic 'length = length - bytes.length' will behave unexpectedly, potentially leading to incorrect processing of encoded data.",
+          "severity": "Medium",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "Abstract order() method on CryptoProvider may break backward compatibility with existing implementations",
+          "severity": "Low",
+          "category": "speculative"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 0,
+      "total_golden": 4,
+      "tp": 0,
+      "fp": 0,
+      "fn": 4,
+      "errors_count": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/keycloak",
+      "pr_url": "https://github.com/keycloak/keycloak/pull/33832"
+    }
+  },
+  "https://github.com/keycloak/keycloak/pull/40940": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The reader thread isn\u2019t waited for; flipping deletedAll to true and asserting immediately can race and miss exceptions added just after the flag change, making this test flaky.",
+          "severity": "Medium",
+          "category": "concurrency",
+          "matched_candidate": "Background thread spawned on line 138 is never joined before assertThat on line 156, causing the test to assert before the background thread completes",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same race condition issue: a background thread (the reader thread) is started on line 138 but never joined/waited for before the assertion on line 156. The golden comment explains this causes a race with the deletedAll flag that can miss exceptions, while the candidate describes it as asserting before thread completion. Both are describing the same underlying synchronization bug - the test doesn't wait for the background thread to finish before making assertions."
+        }
+      ],
+      "false_positives": [],
+      "false_negatives": [
+        {
+          "golden_comment": "Returning null from getSubGroupsCount() violates the GroupModel contract (Javadoc says it never returns null) and may lead to NPEs in callers that expect a non-null count.",
+          "severity": "Critical",
+          "category": "api"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 3,
+      "total_golden": 2,
+      "tp": 1,
+      "fp": 0,
+      "fn": 1,
+      "errors_count": 0,
+      "precision": 0.3333333333333333,
+      "recall": 0.5,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/keycloak",
+      "pr_url": "https://github.com/keycloak/keycloak/pull/40940"
+    }
+  },
+  "https://github.com/ai-code-review-evaluation/keycloak-greptile/pull/1": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "In UsernameForm.authenticate(), isConditionalPasskeysEnabled() is called without passing the required UserModel parameter.",
+          "severity": "Medium",
+          "category": "api",
+          "matched_candidate": "isConditionalPasskeysEnabled requires non-null user but context.getUser() returns null during initial login, causing the method to return false on lines 114 and 137",
+          "confidence": 0.95,
+          "reasoning": "Both issues identify the same underlying problem: isConditionalPasskeysEnabled() is being called without a proper UserModel parameter. The golden comment states the required parameter is not passed, while the candidate provides more detail explaining that context.getUser() returns null during initial login, which means the method is effectively being called without the required user parameter. These are describing the same bug from different levels of detail."
+        },
+        {
+          "golden_comment": "With isConditionalPasskeysEnabled(UserModel user) requiring user != null, authenticate(...) will not call webauthnAuth.fillContextForm(context) on the initial login page where context.getUser() is still null, so conditional passkey UI will not be set up for first-time passkey login. Consider whether this should also be enabled when no user has been selected yet so ID-less passkey authentication on the initial login form continues to work.",
+          "severity": "Medium",
+          "category": "speculative",
+          "matched_candidate": "isConditionalPasskeysEnabled requires non-null user but context.getUser() returns null during initial login, causing the method to return false on lines 114 and 137",
+          "confidence": 0.95,
+          "reasoning": "Both the golden comment and candidate issue identify the same underlying problem: the `isConditionalPasskeysEnabled()` method requires a non-null user, but `context.getUser()` returns null during initial login (before a user is selected). This causes the conditional passkey UI setup to fail for first-time/ID-less passkey authentication. The golden comment provides more context about the consequences and suggests a fix, while the candidate is more concise, but they both point to the exact same bug with the same root cause and affected code paths."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "webauthnAuth.fillContextForm(context) is skipped when isConditionalPasskeysEnabled returns false, breaking WebAuthn/Passkeys conditional UI autofill for unauthenticated users on the login form"
+        }
+      ],
+      "false_negatives": [],
+      "errors": [],
+      "total_candidates": 2,
+      "total_golden": 2,
+      "tp": 2,
+      "fp": 1,
+      "fn": 0,
+      "errors_count": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/fork-probe-keycloak",
+      "pr_url": "https://github.com/ai-code-review-evaluation/keycloak-greptile/pull/1"
+    }
+  },
+  "https://github.com/getsentry/sentry/pull/93824": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "Because flusher processes are created via multiprocessing.get_context('spawn').Process, they are instances of multiprocessing.context.SpawnProcess, which on POSIX is not a subclass of multiprocessing.Process, so this isinstance check will always be false and hung processes won't be killed here.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "isinstance(process, multiprocessing.Process) check fails for SpawnProcess instances (lines 254 and 346), preventing hung flusher processes from being killed because SpawnProcess inherits from BaseProcess not multiprocessing.Process",
+          "confidence": 1.0,
+          "reasoning": "Both the golden comment and candidate issue identify the exact same bug: the isinstance check for multiprocessing.Process fails because SpawnProcess (created via spawn context) is not a subclass of multiprocessing.Process on POSIX systems, preventing hung processes from being killed. The candidate provides additional detail about BaseProcess inheritance and specific line numbers, but describes the identical underlying issue."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "click.Option receives 'flusher_processes' in param_decls without a dash prefix, raising ValueError at startup because Click option declarations must start with '-' or '/'"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "In the SpanFlusher flush loop, metric tags inconsistently use 'shard' (e.g., in spans.buffer.flusher.produce and spans.buffer.segment_size_bytes) and 'shards' (in spans.buffer.flusher.wait_produce) for the same shard identifier value. This prevents correct metric aggregation across flush stages \u2014 dashboards and alerts filtering by tag 'shard' will miss data tagged as 'shards' and vice versa.",
+          "severity": "Medium",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "The test_basic function in test_consumer.py uses a monkeypatched time.sleep that returns immediately, but then calls time.sleep(0.1) expecting it to actually wait.",
+          "severity": "Low",
+          "category": "test_gap"
+        },
+        {
+          "golden_comment": "Sleep in test_consumer.py won\u2019t actually wait because time.sleep was monkeypatched above; consider restoring sleep or using a different sync to ensure the flusher has time to process.",
+          "severity": "Medium",
+          "category": "test_gap"
+        },
+        {
+          "golden_comment": "Breaking out of the loop when the deadline has elapsed can skip terminating remaining flusher processes, potentially leaving them running after shutdown; consider ensuring termination is attempted even if the deadline is exceeded.",
+          "severity": "Medium",
+          "category": "concurrency"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 2,
+      "total_golden": 5,
+      "tp": 1,
+      "fp": 1,
+      "fn": 4,
+      "errors_count": 0,
+      "precision": 0.5,
+      "recall": 0.2,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/sentry",
+      "pr_url": "https://github.com/getsentry/sentry/pull/93824"
+    }
+  },
+  "https://github.com/ai-code-review-evaluation/sentry-greptile/pull/5": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "In BaseDetectorTypeValidator.update(), the validator incorrectly updates instance.type using validated_data.get('detector_type') instead of validated_data.get('type').",
+          "severity": "Medium",
+          "category": "bug",
+          "matched_candidate": "BaseDetectorTypeValidator uses validated_data.get('detector_type') in update() but the serializer field is named 'type', causing detector type updates to be silently ignored",
+          "confidence": 1.0,
+          "reasoning": "Both comments identify the exact same bug: in the update() method of BaseDetectorTypeValidator, the code incorrectly uses validated_data.get('detector_type') when it should use validated_data.get('type') to match the serializer field name. The candidate provides slightly more detail about the consequence (updates being silently ignored), but the core issue is identical."
+        },
+        {
+          "golden_comment": "Using zip(error_ids, events.values()) assumes the get_multi result preserves the input order; dict value order is not guaranteed to match error_ids, so event data can be paired with the wrong ID (missing nodes also shift alignment).",
+          "severity": "Low",
+          "category": "bug",
+          "matched_candidate": "nodestore.backend.get_multi returns a dictionary, but zip(error_ids, events.values()) pairs error IDs positionally with event data, causing mismatched mappings when keys are missing or reordered",
+          "confidence": 0.98,
+          "reasoning": "Both comments identify the same core issue: using zip() with error_ids and events.values() from get_multi() creates incorrect pairings because dictionaries don't guarantee order matching the input error_ids list, and missing keys cause alignment problems. The candidate expresses this as 'mismatched mappings when keys are missing or reordered' while the golden says 'event data can be paired with the wrong ID (missing nodes also shift alignment)' - these describe the identical bug."
+        },
+        {
+          "golden_comment": "Validation logic incorrectly uses .get('timestamp'), which treats a timestamp of 0 as absent. It should directly check 'timestamp' in self.initial_data to ensure proper field presence detection, preventing both 'age=0' and 'timestamp' from passing mutual-exclusion validation.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "self.initial_data.get('age') uses falsy check which evaluates to False when age is 0, allowing both age and timestamp to be accepted simultaneously without raising validation error",
+          "confidence": 0.95,
+          "reasoning": "Both issues identify the same underlying problem with falsy value checking in validation logic. The golden comment focuses on the timestamp field using .get('timestamp') which treats 0 as absent, while the candidate focuses on age using .get('age') with the same falsy check problem. Both describe the identical bug pattern: using .get() with falsy checks allows 0 values to be treated as absent, breaking mutual-exclusion validation. They're describing the same validation flaw affecting different fields in what appears to be the same validation logic."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "CommitContextIntegration.get_merged_pr_single_issue_template calls PRCommentWorkflow._truncate_title, but _truncate_title is defined on CommitContextIntegration not PRCommentWorkflow, causing AttributeError at runtime"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "The BrowserReportingCollectorEndpoint returns HttpResponse objects but the endpoint inherits from Endpoint which expects rest_framework.response.Response objects.",
+          "severity": "Medium",
+          "category": "api"
+        },
+        {
+          "golden_comment": "Hardcoded empty data passed to TableWidgetVisualization causes it to always render an empty table instead of displaying actual results when the feature flag is enabled.",
+          "severity": "Medium",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "Analytics events are recorded before the feature flag check, resulting in analytics being logged for all requests, including those that return 404 due to the feature being disabled. This can lead to misleading analytics data.",
+          "severity": "Medium",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 4,
+      "total_golden": 6,
+      "tp": 3,
+      "fp": 1,
+      "fn": 3,
+      "errors_count": 0,
+      "precision": 0.75,
+      "recall": 0.5,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/sentry-greptile",
+      "pr_url": "https://github.com/ai-code-review-evaluation/sentry-greptile/pull/5"
+    }
+  },
+  "https://github.com/ai-code-review-evaluation/sentry-greptile/pull/1": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The OptimizedCursorPaginator in organization_auditlogs.py attempts to use negative slice offsets on Django querysets, but Django querysets do not support negative slicing and will raise an AssertionError.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "When start_offset is assigned a negative offset value on line 183 when cursor.is_prev is True, queryset[start_offset:stop] on line 185 raises AssertionError because Django QuerySets do not support negative slicing",
+          "confidence": 1.0,
+          "reasoning": "Both comments identify the exact same issue: the OptimizedCursorPaginator attempts to use negative slice offsets on Django querysets when cursor.is_prev is True, which causes an AssertionError because Django querysets don't support negative slicing. The candidate provides more specific line numbers (183, 185) but describes the identical underlying bug."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "organization_context is referenced on line 70 without being defined or imported, raising a NameError when evaluated for non-superusers"
+        },
+        {
+          "candidate": "organization_context is referenced on line 71 but is not defined in the endpoint scope, causing an unhandled NameError crash whenever a non-superuser passes optimized_pagination=true"
+        },
+        {
+          "candidate": "self.key is accessed without being initialized in OptimizedCursorPaginator or BasePaginator on line 839, raising an AttributeError"
+        },
+        {
+          "candidate": "Attacker-controlled negative cursor.offset is passed directly as a slice index to queryset on line 880, causing Django ORM to raise AssertionError and crash the endpoint"
+        },
+        {
+          "candidate": "When cursor.offset is negative and enable_advanced_features is True, start_offset is assigned a negative integer on line 880, causing queryset[start_offset:stop] on line 882 to raise an AssertionError because Django QuerySets do not support negative slicing"
+        },
+        {
+          "candidate": "Unreachable condition on line 891 prevents trimming trailing pagination result when offset is positive because len(results) cannot equal offset + limit + extra when offset is positive"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "When requests are authenticated with API keys or org auth tokens (which have user_id=None), organization_context.member is None. Line 71 attempts to access organization_context.member.has_global_access without checking if member is None, causing an AttributeError crash when optimized_pagination=true is used, even though the request passed all permission checks with valid org:write scope.",
+          "severity": "High",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "get_item_key assumes a numeric key, but the paginator is used with order_by=-datetime in the audit logs endpoint; calling math.floor/ceil on a datetime will raise a TypeError.",
+          "severity": "High",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "Importing non-existent OptimizedCursorPaginator",
+          "severity": "Low",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 8,
+      "total_golden": 4,
+      "tp": 1,
+      "fp": 6,
+      "fn": 3,
+      "errors_count": 0,
+      "precision": 0.125,
+      "recall": 0.25,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/sentry-greptile",
+      "pr_url": "https://github.com/ai-code-review-evaluation/sentry-greptile/pull/1"
+    }
+  },
+  "https://github.com/grafana/grafana/pull/97529": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "A race condition in BuildIndex allows multiple goroutines to concurrently build the same expensive index for the same key. This is caused by moving the b.cacheMu lock from protecting the entire function to only protecting the final cache assignment. ",
+          "severity": "High",
+          "category": "concurrency",
+          "matched_candidate": "Removing b.cacheMu lock from BuildIndex allows concurrent calls for the same key to execute bleve.New on line 98 using the same directory path, leading to concurrent file access errors or index corruption",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same core issue: removing the b.cacheMu lock protection from the BuildIndex function allows multiple goroutines to concurrently execute the index building logic for the same key. The golden comment describes this as a 'race condition' that allows 'multiple goroutines to concurrently build the same expensive index', while the candidate describes it as 'concurrent calls for the same key to execute bleve.New' leading to 'concurrent file access errors or index corruption'. Both are describing the same underlying bug - the lock was moved from protecting the entire function to only protecting the cache assignment, enabling concurrent execution of the expensive index building operation. The candidate provides more specific detail about the consequences (file access errors/corruption), but identifies the same root cause."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "ctx is not declared as a parameter or variable in NewResourceServer on line 255; calling s.Init(ctx) on line 258 results in a compile-time error undefined: ctx"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "Calling s.search.TotalDocs() here may race with concurrent index creation: TotalDocs iterates b.cache without synchronization, and the event watcher goroutine started just above could trigger BuildIndex writes concurrently, potentially causing a concurrent map read/write panic.",
+          "severity": "High",
+          "category": "concurrency"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 2,
+      "total_golden": 2,
+      "tp": 1,
+      "fp": 1,
+      "fn": 1,
+      "errors_count": 0,
+      "precision": 0.5,
+      "recall": 0.5,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/grafana",
+      "pr_url": "https://github.com/grafana/grafana/pull/97529"
+    }
+  },
+  "https://github.com/getsentry/sentry/pull/80168": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [],
+      "false_positives": [],
+      "false_negatives": [
+        {
+          "golden_comment": "MetricAlertDetectorHandler inherits from StatefulDetectorHandler but only contains pass, failing to implement its required abstract methods: counter_names (property), get_dedupe_value(), get_group_key_values(), and build_occurrence_and_event_data(). This will cause a TypeError at runtime when the class is instantiated.",
+          "severity": "High",
+          "category": "api"
+        },
+        {
+          "golden_comment": "Docstring says this returns a list of DetectorEvaluationResult, but the method now returns a dict keyed by DetectorGroupKey. Consider updating the docstring to match the new return type.",
+          "severity": "Low",
+          "category": "doc_defect"
+        },
+        {
+          "golden_comment": "Wrong value `6` passed for `group_2` occurrence \u2014 the data packet specifies `\"group_2\": 10`. Should be `10` to accurately reflect the test scenario, which will ensure the test produces the correct occurrence data.",
+          "severity": "Medium",
+          "category": "test_gap"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 0,
+      "total_golden": 3,
+      "tp": 0,
+      "fp": 0,
+      "fn": 3,
+      "errors_count": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/sentry",
+      "pr_url": "https://github.com/getsentry/sentry/pull/80168"
+    }
+  },
+  "https://github.com/getsentry/sentry/pull/80528": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The function modifies the config variable to include display values but then returns the original monitor.config instead of the modified version.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "get_monitor_environment_context creates a shallow copy of monitor_environment.monitor.config as 'config' and updates it with human-readable schedule_type display text, but line 167 returns the original monitor_environment.monitor.config instead of the updated 'config' variable, causing the schedule_type display update to be discarded",
+          "confidence": 1.0,
+          "reasoning": "Both comments identify the exact same bug: a function creates a modified copy of a config variable (adding display values/schedule_type display text) but then returns the original unmodified config instead of the modified version. The candidate provides more specific details (line 167, shallow copy, schedule_type) but describes the same fundamental issue."
+        }
+      ],
+      "false_positives": [],
+      "false_negatives": [
+        {
+          "golden_comment": "The code fetches MonitorCheckIn objects by ID when the required data already exists in previous_checkins. This creates an unnecessary database query.",
+          "severity": "Low",
+          "category": "perf"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 1,
+      "total_golden": 2,
+      "tp": 1,
+      "fp": 0,
+      "fn": 1,
+      "errors_count": 0,
+      "precision": 1.0,
+      "recall": 0.5,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/sentry",
+      "pr_url": "https://github.com/getsentry/sentry/pull/80528"
+    }
+  },
+  "https://github.com/getsentry/sentry/pull/77754": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The AssignmentSource dataclass uses queued: datetime = timezone.now() as a default field value, which evaluates timezone.now() once at class definition time and shares that single datetime instance across all objects.",
+          "severity": "Medium",
+          "category": "concurrency",
+          "matched_candidate": "Dataclass field default evaluates timezone.now() at module load time instead of instance creation time, causing all instances to share the same timestamp. Use field(default_factory=timezone.now) instead.",
+          "confidence": 1.0,
+          "reasoning": "Both comments identify the exact same issue: the AssignmentSource dataclass uses timezone.now() as a default field value, which evaluates at class/module definition time rather than instance creation time, causing all instances to share the same datetime object. The candidate even provides the correct solution (default_factory). This is a semantic match despite slightly different wording."
+        }
+      ],
+      "false_positives": [],
+      "false_negatives": [
+        {
+          "golden_comment": "The method name has a typo: test_from_dict_inalid_data should be test_from_dict_invalid_data.",
+          "severity": "Low",
+          "category": "style"
+        },
+        {
+          "golden_comment": "Method name says 'empty_array' but tests empty dict - consider renaming to 'test_from_dict_empty_dict' for clarity.",
+          "severity": "Low",
+          "category": "style"
+        },
+        {
+          "golden_comment": "to_dict() returns a datetime for queued; if this dict is passed in task kwargs (e.g., via apply_async), JSON serialization may fail depending on the serializer, which can cause enqueue errors.",
+          "severity": "Medium",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 1,
+      "total_golden": 4,
+      "tp": 1,
+      "fp": 0,
+      "fn": 3,
+      "errors_count": 0,
+      "precision": 1.0,
+      "recall": 0.25,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/sentry",
+      "pr_url": "https://github.com/getsentry/sentry/pull/77754"
+    }
+  },
+  "https://github.com/getsentry/sentry/pull/95633": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [],
+      "false_positives": [
+        {
+          "candidate": "OffsetTracker.get_committable_offsets skips missing intermediate offsets when min_offset exceeds last_committed + 1, causing premature commits of higher offsets while earlier messages are still in flight"
+        },
+        {
+          "candidate": "Usage of Python 3.13 queue.ShutDown and Queue.shutdown APIs causes AttributeError on Python 3.11/3.12"
+        },
+        {
+          "candidate": "Result processor object called directly as a function but ResultProcessor instances do not implement __call__, raising TypeError"
+        },
+        {
+          "candidate": "Signature mismatch: OrderedQueueWorker calls result_processor with two arguments but ResultProcessor.__call__ only accepts one argument"
+        },
+        {
+          "candidate": "Unsynchronized dictionary key iteration in get_committable_offsets can raise RuntimeError when add_offset inserts new partition key concurrently"
+        },
+        {
+          "candidate": "Bare except: catches everything including KeyboardInterrupt instead of using except Exception:"
+        },
+        {
+          "candidate": "Empty except clause with only pass silently swallows errors without logging"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "The magic number 50 for max_wait is used repeatedly throughout the tests. Consider extracting this as a named constant to improve maintainability.",
+          "severity": "Low",
+          "category": "style"
+        },
+        {
+          "golden_comment": "The test test_thread_queue_parallel_error_handling has a docstring that doesn't match the test implementation.",
+          "severity": "Low",
+          "category": "doc_defect"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 7,
+      "total_golden": 2,
+      "tp": 0,
+      "fp": 7,
+      "fn": 2,
+      "errors_count": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/sentry",
+      "pr_url": "https://github.com/getsentry/sentry/pull/95633"
+    }
+  },
+  "https://github.com/ai-code-review-evaluation/sentry-greptile/pull/2": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "OptimizedCursorPaginator's negative-offset branch in get_result() passes cursor.offset directly as start_offset to queryset slicing when enable_advanced_features is True and cursor.offset < 0.",
+          "severity": "Critical",
+          "category": "bug",
+          "matched_candidate": "Negative start_offset causes Django QuerySet negative slicing which raises AssertionError when cursor.is_prev is true and offset is negative on line 184",
+          "confidence": 0.95,
+          "reasoning": "Both issues identify the same underlying problem: when cursor.offset is negative and certain conditions are met (enable_advanced_features=True in golden, cursor.is_prev=true in candidate), the negative offset value is passed directly to queryset slicing as start_offset, which causes problems with Django's negative slicing (AssertionError mentioned in candidate). The candidate is more specific about the error type and line number, while the golden describes the code path, but they're pointing to the same bug."
+        },
+        {
+          "golden_comment": "In BasePaginator.get_result(), when cursor.is_prev is True, it sets start_offset = offset without clamping, allowing negative offset values to be passed to queryset slicing.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "Negative start_offset causes Django QuerySet negative slicing which raises AssertionError when cursor.is_prev is true and offset is negative on line 184",
+          "confidence": 0.95,
+          "reasoning": "Both issues identify the same underlying problem: when cursor.is_prev is True, the code allows negative offset values to be used in queryset slicing without proper validation/clamping. The golden comment describes the root cause (start_offset = offset without clamping), while the candidate describes the consequence (negative slicing raises AssertionError). They are describing the same bug from slightly different angles - the candidate is more specific about the error type and line number, but both point to the same issue in BasePaginator.get_result()."
+        },
+        {
+          "golden_comment": "OptimizedCursorPaginator.get_item_key uses floor/ceil on a datetime key (order_by='-datetime'), causing TypeError.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "math.floor and math.ceil called on datetime object raise TypeError when paginating by datetime fields on line 840",
+          "confidence": 1.0,
+          "reasoning": "Both comments identify the same issue: using math.floor/math.ceil on datetime objects in OptimizedCursorPaginator.get_item_key, which causes a TypeError. The candidate is more specific about the line number (840) and explicitly mentions the pagination context, while the golden comment mentions the order_by parameter. Both describe the identical underlying bug."
+        },
+        {
+          "golden_comment": "Accessing .has_global_access on organization_context.member can raise an AttributeError when organization_context is None, particularly for non-superuser non-member users.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "organization_context is not defined in OrganizationAuditLogEndpoint.get() scope, causing NameError when accessing organization_context.member.has_global_access for non-superusers on line 71",
+          "confidence": 0.75,
+          "reasoning": "Both issues identify a problem with accessing organization_context.member on line 71, but they describe different failure modes. The golden comment describes an AttributeError when organization_context is None (accessing .member on None), while the candidate describes a NameError claiming organization_context is not defined. These are different issues - one is about a None value, the other is about an undefined variable. However, they both point to the same problematic line of code and the same root cause of organization_context potentially being unavailable. The candidate's diagnosis of 'NameError' appears incorrect (it should be AttributeError), but it's identifying the same underlying problem."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "Off-by-one error in result size check: len(results) compared to offset + limit + extra instead of limit + extra, preventing extra boundary item from being trimmed when offset > 0 on line 889"
+        }
+      ],
+      "false_negatives": [],
+      "errors": [],
+      "total_candidates": 7,
+      "total_golden": 4,
+      "tp": 4,
+      "fp": 1,
+      "fn": 0,
+      "errors_count": 0,
+      "precision": 0.5714285714285714,
+      "recall": 1.0,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/sentry-greptile",
+      "pr_url": "https://github.com/ai-code-review-evaluation/sentry-greptile/pull/2"
+    }
+  },
+  "https://github.com/ai-code-review-evaluation/sentry-greptile/pull/3": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "Using Python\u2019s built-in hash() to build cache keys is non-deterministic across processes (hash randomization), so keys won\u2019t match across workers and invalidate_upsampling_cache may fail to delete them. Use a deterministic serialization of project_ids for the cache key.",
+          "severity": "Low",
+          "category": "data",
+          "matched_candidate": "Python's built-in hash() function uses per-process seed randomization, causing cache_key on line 27 in src/sentry/api/helpers/error_upsampling.py to evaluate to different values across worker processes for the same inputs and fail shared cache lookups and invalidations",
+          "confidence": 0.98,
+          "reasoning": "Both comments identify the same core issue: Python's hash() function uses process-specific randomization, causing cache keys to be non-deterministic across different processes. The golden comment explains this leads to cache key mismatches across workers and potential failures in invalidate_upsampling_cache. The candidate issue describes the same problem - hash() uses per-process seed randomization causing cache_key to have different values across worker processes for identical inputs, breaking shared cache lookups and invalidations. Both point to the same bug at the same location (cache key generation in error_upsampling.py) with the same root cause (hash randomization) and same consequences (cache operations failing across processes)."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "Empty except clause at line 356 silently swallows errors without logging or re-raising"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "In _set_sample_rate_from_error_sampling(), the check `if client_sample_rate:` treats 0.0 as falsy, so a sample_rate of 0.0 is silently skipped and never set on normalized_data.",
+          "severity": "Low",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "The upsampling eligibility check passes the outer dataset instead of the actual dataset used by scoped_dataset. In paths where the query ultimately runs against discover (e.g., dashboard split) while the original dataset is metrics, upsampling may be skipped even when all projects are allowlisted.",
+          "severity": "Medium",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 2,
+      "total_golden": 3,
+      "tp": 1,
+      "fp": 1,
+      "fn": 2,
+      "errors_count": 0,
+      "precision": 0.5,
+      "recall": 0.3333333333333333,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/sentry-greptile",
+      "pr_url": "https://github.com/ai-code-review-evaluation/sentry-greptile/pull/3"
+    }
+  },
+  "https://github.com/grafana/grafana/pull/103633": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The test comment says the cached permissions 'allow access', but the map stores false for dashboards:uid:dash1, so checkPermission will still treat this scope as not allowed.",
+          "severity": "Low",
+          "category": "doc_defect",
+          "matched_candidate": "On line 978, false is passed in the permCache map instead of true, causing checkPermission to evaluate to false and pass assert.False even if permDenialCache lookup on line 117 is removed or fails",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same underlying issue: the test stores 'false' in the permission cache map for 'dashboards:uid:dash1' (line 978), which contradicts the test comment claiming cached permissions 'allow access'. This causes checkPermission to treat the scope as not allowed. The candidate provides more technical detail about the consequence (assert.False passing), but both are pointing to the same bug - the incorrect boolean value in the cache."
+        },
+        {
+          "golden_comment": "The cache key construction in `userPermDenialCacheKey` uses simple string concatenation with underscores, which can lead to ambiguous keys and collision risks when any component contains underscores or is empty. This could result in incorrect denial cache hits, affecting user permissions.",
+          "severity": "Medium",
+          "category": "data",
+          "matched_candidate": "userPermDenialCacheKey on line 31 uses the '.perm_' prefix identical to userPermCacheKey on line 27, causing key collisions and type mismatches in the shared cache when actions contain underscores",
+          "confidence": 0.85,
+          "reasoning": "Both issues identify problems with the cache key construction in userPermDenialCacheKey, specifically related to the use of underscores and potential collisions. The golden comment focuses on ambiguous keys from string concatenation with underscores leading to collision risks. The candidate issue identifies that userPermDenialCacheKey uses the same '.perm_' prefix as userPermCacheKey, causing collisions when actions contain underscores. While the candidate is more specific about the collision being between two different functions using the same prefix, and the golden is more general about concatenation risks, they both identify the same fundamental problem: the cache key construction can lead to collisions due to underscore usage. The candidate's issue is actually a specific manifestation of the broader problem described in the golden comment."
+        }
+      ],
+      "false_positives": [],
+      "false_negatives": [
+        {
+          "golden_comment": "The Check operation exhibits asymmetric cache trust logic: cached permission grants are trusted and returned immediately, but cached denials from the same permission cache are ignored, leading to a fresh database lookup. This allows stale cached grants to provide access to revoked resources, posing a security risk. ",
+          "severity": "High",
+          "category": "security"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 2,
+      "total_golden": 3,
+      "tp": 2,
+      "fp": 0,
+      "fn": 1,
+      "errors_count": 0,
+      "precision": 1.0,
+      "recall": 0.6666666666666666,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/grafana",
+      "pr_url": "https://github.com/grafana/grafana/pull/103633"
+    }
+  },
+  "https://github.com/getsentry/sentry/pull/67876": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The code attempts to access integration.metadata[sender][login] without checking for the existence of the sender key. This causes a KeyError for integrations where the sender metadata was not set during creation",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "integration.metadata can be missing the \"sender\" key on line 503; accessing integration.metadata[\"sender\"][\"login\"] without a fallback check raises an unhandled KeyError or TypeError",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same underlying issue: accessing integration.metadata['sender']['login'] without verifying that the 'sender' key exists in the metadata dictionary, which causes a KeyError. The candidate mentions line 503 specifically and also notes a potential TypeError, but the core issue - missing validation before accessing the nested 'sender' key - is identical to the golden comment."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "safe_urlopen on line 422 is placed outside the try block on line 424; if it raises a network or HTTP exception, the error is not caught and results in an unhandled 500 error"
+        },
+        {
+          "candidate": "Bare except: catches everything including KeyboardInterrupt; should use except Exception: instead"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "Null reference if github_authenticated_user state is missing",
+          "severity": "Medium",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "OAuth state uses pipeline.signature (static) instead of a per-request random value",
+          "severity": "Medium",
+          "category": "security"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 3,
+      "total_golden": 3,
+      "tp": 1,
+      "fp": 2,
+      "fn": 2,
+      "errors_count": 0,
+      "precision": 0.3333333333333333,
+      "recall": 0.3333333333333333,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/sentry",
+      "pr_url": "https://github.com/getsentry/sentry/pull/67876"
+    }
+  },
+  "https://github.com/keycloak/keycloak/pull/32918": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "Cleanup reference uses incorrect alias - should be 'idp-alias-' + i instead of 'alias'.",
+          "severity": "Medium",
+          "category": "bug",
+          "matched_candidate": "Hardcoded literal 'alias' used in test cleanup instead of idpRep.getAlias() or actual alias value on line 380, causing cleanup to fail with 404 and leaving test data in environment",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same underlying issue: the cleanup code uses a hardcoded 'alias' literal instead of the correct alias value (which should be 'idp-alias-' + i or idpRep.getAlias()). The golden comment states the incorrect value is 'alias' when it should be 'idp-alias-' + i, while the candidate provides more context about the consequences (404 error, failed cleanup, leftover test data) but identifies the same root cause - using the wrong alias value in cleanup."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "Cached identity providers are not wrapped with organization-aware model - getForLogin returns unwrapped IdentityProviderModel instances on cache hits (line 250) but wrapped models on cache misses (lines 217 and 248)"
+        },
+        {
+          "candidate": "Potential NullPointerException when idp.getConfig() is null on line 254 - calling get() without null check when evaluating getLoginPredicate"
+        },
+        {
+          "candidate": "Potential NullPointerException when idp.getConfig() is null on line 255 - dereferencing with get() without null check during login predicate evaluation"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "InfinispanIdentityProviderStorageProvider.getForLogin() recursively calls session.identityProviders().getById() instead of idpDelegate.getById(), causing the cache lookup to re-enter the same caching layer.",
+          "severity": "Critical",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 5,
+      "total_golden": 2,
+      "tp": 1,
+      "fp": 3,
+      "fn": 1,
+      "errors_count": 0,
+      "precision": 0.2,
+      "recall": 0.5,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/keycloak",
+      "pr_url": "https://github.com/keycloak/keycloak/pull/32918"
+    }
+  },
+  "https://github.com/grafana/grafana/pull/94942": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The enableSqlExpressions function has flawed logic that always returns false, effectively disabling SQL expressions unconditionally:",
+          "severity": "Critical",
+          "category": "bug",
+          "matched_candidate": "enableSqlExpressions function unconditionally returns false due to inverted logic - when IsEnabledGlobally returns true, enabled is set to false causing line 197 to be skipped and line 199 to return false; when IsEnabledGlobally returns false, enabled is true but line 197 still returns false",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same bug: the enableSqlExpressions function has logic that always returns false regardless of the input. The golden comment states it 'always returns false, effectively disabling SQL expressions unconditionally.' The candidate provides more detailed analysis of the inverted logic flow (when IsEnabledGlobally is true, enabled becomes false; when false, enabled is true but still returns false), but ultimately describes the same issue - the function unconditionally returns false due to flawed/inverted logic."
+        }
+      ],
+      "false_positives": [],
+      "false_negatives": [
+        {
+          "golden_comment": "The DB methods NewInMemoryDB().RunCommands, DB.QueryFramesInto, and DB.TablesList in pkg/expr/sql/db.go return hardcoded 'not implemented' errors after removing the go-duck dependency.",
+          "severity": "High",
+          "category": "api"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 1,
+      "total_golden": 2,
+      "tp": 1,
+      "fp": 0,
+      "fn": 1,
+      "errors_count": 0,
+      "precision": 1.0,
+      "recall": 0.5,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/grafana",
+      "pr_url": "https://github.com/grafana/grafana/pull/94942"
+    }
+  },
+  "https://github.com/grafana/grafana/pull/90939": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The GetWebAssets function implements an incomplete double-checked locking pattern for caching web assets. The function first checks if the cache is populated using a read lock (RLock), and if the cache is empty, it acquires a write lock to populate it. However, it fails to re-check whether the cache was populated by another goroutine while waiting to acquire the write lock.",
+          "severity": "Medium",
+          "category": "concurrency",
+          "matched_candidate": "GetWebAssets function missing cache re-check after acquiring write lock in double-checked locking pattern - when entryPointAssetsCache is nil, multiple goroutines pass the initial check at line 45, and subsequent goroutines waiting at line 48 don't re-inspect entryPointAssetsCache after acquiring the lock, causing unnecessary re-computation of assets",
+          "confidence": 1.0,
+          "reasoning": "Both the golden comment and candidate issue identify the exact same problem: an incomplete double-checked locking pattern in the GetWebAssets function. Both describe that after acquiring the write lock (around line 48), the code fails to re-check if another goroutine has already populated the cache while waiting for the lock. The candidate provides more specific details (line numbers, variable name 'entryPointAssetsCache') but describes the identical underlying concurrency bug."
+        }
+      ],
+      "false_positives": [],
+      "false_negatives": [
+        {
+          "golden_comment": "In addition to the missing double-check, the function has a critical flaw in its error handling: it unconditionally assigns the fetch result to the cache (line 69: entryPointAssetsCache = result) regardless of whether the fetch succeeded or failed. When an error occurs during asset fetching, result is nil, and this nil value overwrites any previously valid cache entry.",
+          "severity": "High",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 1,
+      "total_golden": 2,
+      "tp": 1,
+      "fp": 0,
+      "fn": 1,
+      "errors_count": 0,
+      "precision": 1.0,
+      "recall": 0.5,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/grafana",
+      "pr_url": "https://github.com/grafana/grafana/pull/90939"
+    }
+  },
+  "https://github.com/grafana/grafana/pull/80329": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [],
+      "false_positives": [],
+      "false_negatives": [
+        {
+          "golden_comment": "The code uses Error log level for what appears to be debugging information. This will pollute error logs in production. Consider using Debug or Info level instead.",
+          "severity": "Low",
+          "category": "perf"
+        },
+        {
+          "golden_comment": "The cleanup job ticker was changed from 10 minutes to 1 minute, which can lead to increased database load and contention due to more frequent execution of cleanup tasks. This change should be reviewed to ensure it aligns with performance expectations.",
+          "severity": "Low",
+          "category": "perf"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 0,
+      "total_golden": 2,
+      "tp": 0,
+      "fp": 0,
+      "fn": 2,
+      "errors_count": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/grafana",
+      "pr_url": "https://github.com/grafana/grafana/pull/80329"
+    }
+  },
+  "https://github.com/grafana/grafana/pull/90045": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The context is being created with d.Log instead of the log variable that was initialized with additional context values (name, kind, method). This means those values won't be propagated to the logging context.",
+          "severity": "Medium",
+          "category": "bug",
+          "matched_candidate": "Line 96 passes d.Log to klog.NewContext instead of the contextual logger 'log' created on line 95, causing loss of method, kind, and name fields in Delete method",
+          "confidence": 1.0,
+          "reasoning": "Both comments identify the exact same issue: on line 96, d.Log is being passed to klog.NewContext instead of the 'log' variable that was created on line 95 with additional context fields (name, kind, method). This causes those contextual values to be lost. The candidate is more specific about the line numbers and method name, but describes the identical underlying bug."
+        },
+        {
+          "golden_comment": "In DualWriterMode3's DeleteCollection method, when a storage operation fails, recordStorageDuration is incorrectly called with recordLegacyDuration instead.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "Line 160 calls recordStorageDuration instead of recordLegacyDuration for d.Legacy.DeleteCollection operation, misattributing Legacy operations to Storage metrics",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same bug in DualWriterMode3's DeleteCollection method at line 160, where there is a mismatch between the operation being performed (Legacy) and the metric recording function being called (Storage). The golden comment describes it from the perspective of 'recordStorageDuration being called with recordLegacyDuration' while the candidate describes it as 'recordStorageDuration being called instead of recordLegacyDuration'. These are two ways of describing the same incorrect function call that causes metrics to be misattributed."
+        },
+        {
+          "golden_comment": "Inconsistency: using name instead of options.Kind for metrics recording differs from other methods.",
+          "severity": "Medium",
+          "category": "api",
+          "matched_candidate": "Line 105 passes object name instead of options.Kind to recordStorageDuration, causing high-cardinality metric labels with individual resource instance names",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same underlying issue: line 105 is passing the object name instead of options.Kind to recordStorageDuration. The golden comment frames it as an inconsistency with other methods, while the candidate provides more technical detail about the consequence (high-cardinality metric labels). They are pointing to the exact same bug - using the wrong parameter (name vs options.Kind) in the same location."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "Line 45 calls recordLegacyDuration instead of recordStorageDuration when d.Storage.Create returns an error, misattributing Storage operation failures to Legacy metrics"
+        },
+        {
+          "candidate": "Line 125 calls recordLegacyDuration instead of recordStorageDuration when d.Storage.Create returns an error, misattributing Storage operation failures to Legacy metrics"
+        }
+      ],
+      "false_negatives": [],
+      "errors": [],
+      "total_candidates": 5,
+      "total_golden": 3,
+      "tp": 3,
+      "fp": 2,
+      "fn": 0,
+      "errors_count": 0,
+      "precision": 0.6,
+      "recall": 1.0,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/grafana",
+      "pr_url": "https://github.com/grafana/grafana/pull/90045"
+    }
+  },
+  "https://github.com/grafana/grafana/pull/106778": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [],
+      "false_positives": [
+        {
+          "candidate": "ctx is not defined on line 369 of useAbilities.ts; referencing ctx.hasPermissionInMetadata when folder is loaded throws a ReferenceError at runtime"
+        },
+        {
+          "candidate": "Line 369 references an undeclared identifier ctx when evaluating folder permissions for Grafana alert rules, throwing an unhandled ReferenceError at runtime and causing component crashes"
+        },
+        {
+          "candidate": "promResponse.data.groups.at(0)?.rules evaluates to undefined when groups is empty on line 68 of GrafanaGroupLoader.tsx; calling .map on it throws a TypeError at runtime"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "The rendered GrafanaRuleListItem is missing the required key prop for React list items. This can cause rendering issues when the list order changes.",
+          "severity": "Medium",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "RuleActionsButtons is invoked with only promRule, but SilenceGrafanaRuleDrawer inside RuleActionsButtons still depends on a Grafana Ruler rule being present, so for Grafana rules coming from list views the 'Silence notifications' menu entry (now driven by Grafana Prom abilities) will toggle showSilenceDrawer without ever rendering the drawer. This means clicking 'Silence notifications' for these rules has no visible effect, even when abilities indicate silencing is allowed.",
+          "severity": "High",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 3,
+      "total_golden": 2,
+      "tp": 0,
+      "fp": 3,
+      "fn": 2,
+      "errors_count": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/grafana",
+      "pr_url": "https://github.com/grafana/grafana/pull/106778"
+    }
+  },
+  "https://github.com/grafana/grafana/pull/107534": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [],
+      "false_positives": [
+        {
+          "candidate": "Query expression filter runs before template variable interpolation, causing queries with template variables that evaluate to empty strings to pass the filter and be included with empty expr values instead of being filtered out (occurs in public/app/plugins/datasource/loki/querySplitting.ts:299 and public/app/plugins/datasource/loki/shardQuerySplitting.ts:50)"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "The applyTemplateVariables method is called with request.filters as the third parameter, but this parameter is not used in the corresponding test setup.",
+          "severity": "Low",
+          "category": "test_gap"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 1,
+      "total_golden": 1,
+      "tp": 0,
+      "fp": 1,
+      "fn": 1,
+      "errors_count": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/grafana",
+      "pr_url": "https://github.com/grafana/grafana/pull/107534"
+    }
+  },
+  "https://github.com/grafana/grafana/pull/79265": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "Race condition: Multiple concurrent requests could pass the device count check simultaneously and create devices beyond the limit. Consider using a database transaction or lock.",
+          "severity": "High",
+          "category": "concurrency",
+          "matched_candidate": "CountDevices on line 109 and device insertion on line 118 are not atomic, allowing concurrent requests to exceed device limit due to race condition",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same race condition issue: the non-atomic operation between checking the device count and inserting a new device allows concurrent requests to bypass the limit check. The golden comment mentions the check could pass simultaneously for multiple requests, while the candidate explicitly states CountDevices and device insertion are not atomic. Both describe the same underlying concurrency bug."
+        },
+        {
+          "golden_comment": "Anonymous authentication now fails entirely if anonDeviceService.TagDevice returns ErrDeviceLimitReached. Previously, device tagging was asynchronous and non-blocking. This change prevents anonymous users from authenticating when the device limit is reached.",
+          "severity": "Medium",
+          "category": "bug",
+          "matched_candidate": "Returning nil, err when TagDevice returns ErrDeviceLimitReached on line 45 allows unauthenticated attackers to trigger denial of service for all anonymous users by exhausting device limit",
+          "confidence": 0.95,
+          "reasoning": "Both issues identify the same core problem: when TagDevice returns ErrDeviceLimitReached, anonymous authentication fails (line 45 returns nil, err), blocking all anonymous users. The golden comment focuses on the behavioral change (from non-blocking to blocking), while the candidate frames it as a DoS vulnerability where attackers can exhaust the device limit. These are two perspectives on the same underlying issue - the synchronous error handling that prevents anonymous authentication when device limits are reached."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "args slice declared outside WithDbSession closure is mutated via append on line 84, causing duplicate query arguments on retry and SQL execution failure on line 85"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "The updateDevice function returns ErrDeviceLimitReached when rowsAffected == 0, but zero affected rows means the device doesn't exist or falls outside the time window, not that a limit was reached.",
+          "severity": "Low",
+          "category": "doc_defect"
+        },
+        {
+          "golden_comment": "Time window calculation inconsistency: Using device.UpdatedAt.UTC().Add(-anonymousDeviceExpiration) as the lower bound but device.UpdatedAt as the current time may not match the intended logic. Consider using time.Now().UTC() consistently.",
+          "severity": "Low",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "The `tagDeviceUI` function populates the local cache with the device ID before the `CreateOrUpdateDevice` call. If `ErrDeviceLimitReached` is returned, the cache entry remains set, allowing subsequent requests to bypass the device limit until the cache expires after 29 minutes.",
+          "severity": "High",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 3,
+      "total_golden": 5,
+      "tp": 2,
+      "fp": 1,
+      "fn": 3,
+      "errors_count": 0,
+      "precision": 0.6666666666666666,
+      "recall": 0.4,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/grafana",
+      "pr_url": "https://github.com/grafana/grafana/pull/79265"
+    }
+  },
+  "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/9": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [],
+      "false_positives": [],
+      "false_negatives": [
+        {
+          "golden_comment": "The @loaded_locales instance variable in translate_accelerator.rb is lazily initialized and accessed by multiple concurrent threads without synchronization.",
+          "severity": "Low",
+          "category": "concurrency"
+        },
+        {
+          "golden_comment": "Consider normalizing the input locale (e.g., to a symbol) when checking/loading here to avoid double-loading if the same locale is passed as a String vs Symbol (also applies to other locations in the PR).",
+          "severity": "Low",
+          "category": "perf"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 0,
+      "total_golden": 2,
+      "tp": 0,
+      "fp": 0,
+      "fn": 2,
+      "errors_count": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/discourse-graphite",
+      "pr_url": "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/9"
+    }
+  },
+  "https://github.com/grafana/grafana/pull/76186": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [],
+      "false_positives": [],
+      "false_negatives": [
+        {
+          "golden_comment": "The ContextualLoggerMiddleware methods (QueryData, CallResource, CheckHealth, CollectMetrics) panic when a nil request is received. This occurs because they directly access req.PluginContext (via the instrumentContext function) without first checking if req is nil. This is a regression, as previous middleware layers gracefully handled nil requests.",
+          "severity": "High",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "The traceID is no longer logged for plugin requests. During a refactoring, the tracing import and the logic to extract and add traceID from the context to log parameters were removed from the LoggerMiddleware. The newly introduced ContextualLoggerMiddleware does not add this information, resulting in missing traceID in plugin request logs and impacting debugging and request tracing capabilities.",
+          "severity": "Low",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "The `TestLogger.FromContext` method returns a new `TestLogger` instance via `NewTestLogger()` instead of returning the receiver (f). This causes logs to be recorded on an un-referenced instance, leading to broken test assertions that expect logs to be recorded on the original logger.",
+          "severity": "High",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 0,
+      "total_golden": 3,
+      "tp": 0,
+      "fp": 0,
+      "fn": 3,
+      "errors_count": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/grafana",
+      "pr_url": "https://github.com/grafana/grafana/pull/76186"
+    }
+  },
+  "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/10": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The EmbeddableHost model's before_validation callback calls self.host.sub! to strip http://, https://, and path segments, but if self.host is nil, this raises NoMethodError.",
+          "severity": "Critical",
+          "category": "bug",
+          "matched_candidate": "self.host.sub! is called on line 6 without checking if self.host is present, raising NoMethodError when host is nil",
+          "confidence": 1.0,
+          "reasoning": "Both comments identify the exact same issue: calling self.host.sub! without checking if self.host is nil first, which causes a NoMethodError. The golden comment provides more context about where this occurs (EmbeddableHost model's before_validation callback) and what the method does (strips http://, https://, and path segments), but the core bug is identical - a nil check is missing before calling sub! on self.host."
+        },
+        {
+          "golden_comment": "The update and destroy methods in Admin::EmbeddableHostsController do not validate the existence of the EmbeddableHost record retrieved by ID. If EmbeddableHost.where(id: params[:id]).first returns nil (i.e., the host does not exist), attempting to call methods on the nil object (e.g., save_host or destroy) will result in a NoMethodError.",
+          "severity": "Medium",
+          "category": "bug",
+          "matched_candidate": "host will be nil on line 10 if params[:id] does not match an existing record; dereferencing host.host on line 23 without a nil check raises a NoMethodError",
+          "confidence": 0.95,
+          "reasoning": "Both issues identify the same underlying problem: the code retrieves an EmbeddableHost record using `where(id: params[:id]).first` which can return nil, and then attempts to call methods on this potentially nil object without validation. The golden comment mentions methods like `save_host` or `destroy`, while the candidate specifically mentions dereferencing `host.host` on line 23. Both are describing the same root cause (no nil check after retrieval) leading to the same error type (NoMethodError). The candidate is more specific about one location (line 23), while the golden is more general about multiple methods, but they're identifying the same vulnerability."
+        },
+        {
+          "golden_comment": "The SQL query in the `app/controllers/admin/embeddable_hosts_controller.rb` file uses string interpolation (`'#{h}'`) to insert values, which is vulnerable to SQL injection. It should use parameter binding or proper quoting to prevent this security vulnerability.",
+          "severity": "Critical",
+          "category": "security",
+          "matched_candidate": "h is interpolated directly into an SQL string without sanitization on line 25, allowing SQL injection during database migration",
+          "confidence": 0.95,
+          "reasoning": "Both the golden comment and candidate issue identify the same SQL injection vulnerability caused by string interpolation of the variable 'h' in the embeddable_hosts_controller.rb file. The golden comment mentions line location in the controller file and describes the vulnerability using '#{h}' syntax, while the candidate specifies line 25 and mentions it occurs during database migration. Despite minor differences in context details (migration vs controller operation), they both identify the same core security issue: unsanitized string interpolation leading to SQL injection vulnerability."
+        },
+        {
+          "golden_comment": "The migration accesses execute(...)[0]['id'] without checking if the query returned any rows, which causes a crash when no embed_category setting exists. This can lead to a broken feature when attempting to edit category/host relationships.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "When no category matches the 'embed_category' site setting on line 11, execute(...)[0] evaluates to nil, raising a NoMethodError when dereferencing ['id']",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same underlying issue: accessing the result of execute(...)[0]['id'] without verifying that the query returned any rows. The golden comment describes it as 'without checking if the query returned any rows' causing a crash, while the candidate describes it as 'execute(...)[0] evaluates to nil, raising a NoMethodError'. These are semantically identical - both point to the same bug where attempting to access ['id'] on a nil value (when no rows are returned) causes a crash."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "obj[k] can be null or undefined on line 197; calling .map() on it without a check throws a TypeError when hydrating embedded array attributes"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "record_for_host compares lower(host) = ? but does not normalize the parameter\u2019s case, so mixed\u2011case referer hosts may fail to match even though comparison intends to be case\u2011insensitive.",
+          "severity": "Medium",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "Because this migration inserts embeddable_hosts rows with raw SQL, any existing embeddable_hosts values that include http:// or /https:// or path segments won\u2019t go through the EmbeddableHost model\u2019s normalization, so the new host lookup (which compares only the bare host) may fail for migrated data. Consider ensuring that migrated hosts are normalized to the same format as newly created EmbeddableHost records so existing embedding configurations keep working.",
+          "severity": "High",
+          "category": "data"
+        },
+        {
+          "golden_comment": "The contents of `category_fabricator.rb` and `embeddable_host_fabricator.rb` have been swapped, resulting in the loss of original category fabricators and potentially causing errors in fabricator usage.",
+          "severity": "High",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 6,
+      "total_golden": 7,
+      "tp": 4,
+      "fp": 1,
+      "fn": 3,
+      "errors_count": 0,
+      "precision": 0.6666666666666666,
+      "recall": 0.5714285714285714,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/discourse-graphite",
+      "pr_url": "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/10"
+    }
+  },
+  "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/7": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "In .topic-meta-data h5 a, the original code had color: scale-color($primary, $lightness: 30%) but was changed to dark-light-choose(scale-color($primary, $lightness: 70%), scale-color($secondary, $lightness: 30%)). The lightness for the light theme changed from 30% to 70%, which is a dramatic inversion",
+          "severity": "Low",
+          "category": "style",
+          "matched_candidate": "Line 291 of app/assets/stylesheets/desktop/topic-post.scss: lightness for primary is set to 70% instead of 30%, causing topic-post anchor text to render lighter in light theme than intended",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same issue: in the topic-post.scss file, the lightness value for the primary color in light theme was changed from 30% to 70%, which is a significant inversion that affects how the anchor text renders. The golden comment describes it as a 'dramatic inversion' while the candidate describes it as 'causing topic-post anchor text to render lighter in light theme than intended.' Both are pointing to the same problematic change in the same file and line, just with slightly different emphasis on the consequences."
+        },
+        {
+          "golden_comment": "This change for desktop/user.css changes $primary from 30% to 50% for the light theme; most other changes preserve the original $primary value and move the complement to $secondary for dark. Consider reviewing this (also applies to a similar .name change in the mobile variant).",
+          "severity": "Low",
+          "category": "speculative",
+          "matched_candidate": "Line 522 of app/assets/stylesheets/desktop/user.scss: lightness for primary is set to 50% instead of 30%, causing user name text to render with lightness 50% instead of 30% in light theme",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same underlying issue: the lightness value for $primary in desktop/user.css (or .scss) was changed from 30% to 50% for the light theme, which affects how user names are rendered. The golden comment provides broader context about how this differs from other changes and mentions the mobile variant, while the candidate is more specific about the exact line and rendering effect. However, they both point to the same problematic change in the same file."
+        },
+        {
+          "golden_comment": "In topic-post.css the original code used $lightness: 70% but the replacement uses $lightness: 30% for the light theme. This makes the text significantly darker than intended.",
+          "severity": "Low",
+          "category": "bug",
+          "matched_candidate": "Line 291 of app/assets/stylesheets/desktop/topic-post.scss: lightness for primary is set to 70% instead of 30%, causing topic-post anchor text to render lighter in light theme than intended",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same issue with the lightness value in topic-post styling, but they describe opposite problems. The golden comment states the replacement uses 30% instead of the original 70%, making text darker than intended. The candidate states lightness is set to 70% instead of 30%, making text lighter than intended. These are describing the same incorrect value (one being used when the other should be), just from inverse perspectives. They both identify the same bug: the wrong lightness percentage is being used, causing incorrect text rendering in the light theme."
+        },
+        {
+          "golden_comment": "The light theme color for `.topic-meta-data h5 a` was changed from `scale-color($primary, $lightness: 30%)` to `scale-color($primary, $lightness: 70%)`, which may unintentionally reduce contrast and affect readability. This change should be reviewed to ensure it aligns with design intentions.",
+          "severity": "Medium",
+          "category": "bug",
+          "matched_candidate": "Line 291 of app/assets/stylesheets/desktop/topic-post.scss: lightness for primary is set to 70% instead of 30%, causing topic-post anchor text to render lighter in light theme than intended",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same issue: the lightness value for the primary color in `.topic-meta-data h5 a` was changed from 30% to 70% in the light theme, resulting in lighter/reduced contrast text. The candidate specifies the exact line number (291) and file path, while the golden comment focuses more on the design/readability implications, but they are describing the same underlying code change and its effect."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "Line 497 of app/assets/stylesheets/mobile/user.scss: lightness for primary is set to 50% instead of 30%, causing user name text to render with lightness 50% instead of 30% in light theme"
+        },
+        {
+          "candidate": "Line 102 of app/assets/stylesheets/mobile/modal.scss: primary and secondary lightness values are swapped, causing .custom-message-length text to render at 30% lightness instead of 70% in light theme"
+        },
+        {
+          "candidate": "Line 182 of app/assets/stylesheets/mobile/topic-post.scss: lightness for primary is set to 50% instead of 20%, causing h3 headings to render lighter in light theme than intended"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "In mobile/user.scss line 497, the lightness value for dark themes should be inverted to 70% instead of being changed to 50%. This change may lead to unintended visual regressions in light themes.",
+          "severity": "Medium",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 5,
+      "total_golden": 5,
+      "tp": 4,
+      "fp": 3,
+      "fn": 1,
+      "errors_count": 0,
+      "precision": 0.8,
+      "recall": 0.8,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/discourse-graphite",
+      "pr_url": "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/7"
+    }
+  },
+  "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/8": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "In the next action, capping the next offset at user_count can produce an empty page (e.g., total equal to limit results in offset == total, showing 2/2 with no members). This can cause confusing UX on the last page.",
+          "severity": "Medium",
+          "category": "bug",
+          "matched_candidate": "Line 13 totalPages calculation has off-by-one error: Math.floor(user_count / limit) + 1 yields 2 when user_count is 50 and limit is 50, falsely reporting a second page when only 1 page exists",
+          "confidence": 0.95,
+          "reasoning": "Both issues identify the same off-by-one error in pagination logic. The golden comment describes the symptom (empty last page with confusing UX when offset equals total) while the candidate identifies the root cause (totalPages calculation error when user_count is evenly divisible by limit). Both point to the same bug: when user_count=50 and limit=50, the code incorrectly suggests 2 pages exist when only 1 should, leading to an empty second page."
+        },
+        {
+          "golden_comment": "The `totalPages` calculation using `Math.floor(user_count / limit) + 1` produces an extra page when `user_count` is an exact multiple of `limit`, leading to incorrect pagination. For example, with 100 users and a limit of 50, it reports 3 pages instead of 2, allowing navigation to an empty page.",
+          "severity": "Medium",
+          "category": "bug",
+          "matched_candidate": "Line 13 totalPages calculation has off-by-one error: Math.floor(user_count / limit) + 1 yields 2 when user_count is 50 and limit is 50, falsely reporting a second page when only 1 page exists",
+          "confidence": 1.0,
+          "reasoning": "Both comments identify the same off-by-one error in the totalPages calculation on line 13, where Math.floor(user_count / limit) + 1 incorrectly adds an extra page when user_count is an exact multiple of limit. The golden comment uses 100 users with limit 50 as an example (expecting 2 pages, getting 3), while the candidate uses 50 users with limit 50 (expecting 1 page, getting 2). Both describe the identical underlying bug with different numerical examples."
+        },
+        {
+          "golden_comment": "The route provides the group's ID in params[:id], but the code attempts to read it from params[:group_id], causing the action to fail. This results in a broken feature when trying to access group memberships.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "Line 66 (and line 84) uses params.require(:group_id) but the resource route defined on line 50 of config/routes.rb captures the group ID as params[:id], causing ActionController::ParameterMissing at runtime",
+          "confidence": 0.98,
+          "reasoning": "Both issues identify the exact same problem: the route captures the group ID as params[:id], but the code attempts to access it via params[:group_id] (or params.require(:group_id)). Both mention this causes runtime failures when accessing group memberships. The candidate is more specific about the error type (ActionController::ParameterMissing) and line numbers, but the underlying issue is identical."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "Line 21 uses {{each ...}} without the # prefix required for Handlebars/Ember block helpers, causing a template syntax error when Ember attempts to compile group.hbs"
+        },
+        {
+          "candidate": "Line 90 passes user_id (an integer) to group.users.delete, which expects User record instances for ActiveRecord associations and raises ActiveRecord::AssociationTypeMismatch when executed"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": " The findMembers() call is now asynchronous and unhandled. The controller may not have member data immediately available, creating a race condition.",
+          "severity": "High",
+          "category": "concurrency"
+        },
+        {
+          "golden_comment": "The remove_member test uses xhr :put to call the remove_member action, but the route defines delete 'members' => 'groups#remove_member' requiring DELETE method.",
+          "severity": "Medium",
+          "category": "api"
+        },
+        {
+          "golden_comment": "Expected to return a value at the end of function - code paths without explicit returns will return undefined",
+          "severity": "Medium",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 4,
+      "total_golden": 6,
+      "tp": 3,
+      "fp": 2,
+      "fn": 3,
+      "errors_count": 0,
+      "precision": 0.75,
+      "recall": 0.5,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/discourse-graphite",
+      "pr_url": "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/8"
+    }
+  },
+  "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/3": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [],
+      "false_positives": [
+        {
+          "candidate": "rejectedEmails.@each on line 96 does not observe Ember array membership changes; when a rejected email is added via pushObject on line 275, emailValidation is not recomputed because @each requires a property path (e.g., @each.property) and rejectedEmails.[] must be used instead"
+        },
+        {
+          "candidate": "value can be nil when validating a record with no email on line 3; passed to email_in_restriction_setting? on line 5 or 9 and dereferenced with =~ on line 21, raising a NoMethodError exception"
+        },
+        {
+          "candidate": "rejectedEmails is initialized as Em.A([]) on line 17 on the controller prototype; mutating it on line 275 shares rejected emails across all controller usages and modal re-openings"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "BlockedEmail.should_block_email? method has side effects during a read operation - it updates statistics even when just checking if an email should be blocked. This could cause race conditions in concurrent environments and makes the method name misleading.",
+          "severity": "Medium",
+          "category": "concurrency"
+        },
+        {
+          "golden_comment": "The regex pattern @(#{domains}) in email_in_restriction_setting? method only matches domain suffixes, not full domains with proper boundary anchoring. An attacker can register evil.example.com to bypass a whitelist entry for example.com.",
+          "severity": "Medium",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "The case-sensitive email lookup in `BlockedEmail.should_block?` creates a bypass risk, allowing 'User@Example.com' to bypass a block on 'user@example.com'. This can lead to unauthorized access to blocked users.",
+          "severity": "Critical",
+          "category": "security"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 3,
+      "total_golden": 3,
+      "tp": 0,
+      "fp": 3,
+      "fn": 3,
+      "errors_count": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/discourse-graphite",
+      "pr_url": "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/3"
+    }
+  },
+  "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/5": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [],
+      "false_positives": [],
+      "false_negatives": [
+        {
+          "golden_comment": "Mixing float: left with flexbox causes layout issues. Further this PR removes the float-based right alignment for .d-header .panel, which may cause the login panel in the non-Ember/noscript header (where .panel is nested inside .row and not a flex item) to stack under the title instead of remaining right-aligned.",
+          "severity": "Low",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "-ms-align-items never existed in any version of IE/Edge; the correct legacy property is -ms-flex-align.",
+          "severity": "Low",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "-webkit-box-ordinal-group and -moz-box-ordinal-group require values starting from 1, not 0. If $val is 0, this will cause incorrect rendering in older browsers, leading to layout issues.",
+          "severity": "Medium",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 0,
+      "total_golden": 3,
+      "tp": 0,
+      "fp": 0,
+      "fn": 3,
+      "errors_count": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/discourse-graphite",
+      "pr_url": "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/5"
+    }
+  },
+  "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/6": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The include_website_name method is missing the required ? suffix. Rails serializers expect include_ methods to end with ? for conditional attribute inclusion, a convention followed by other methods in this serializer. Without it, the website_name attribute may not be conditionally included as intended. Additionally, the '.' << website_host string concatenation should be replaced with '.' + website_host or '.#{website_host}' to avoid mutating string literals, which can lead to issues.",
+          "severity": "Medium",
+          "category": "api",
+          "matched_candidate": "include_website_name method is missing trailing question mark, causing ActiveModel::Serializer to ignore the conditional guard and serialize website_name even when website is blank",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same primary issue: the missing '?' suffix on the include_website_name method. The golden comment explains that Rails serializers expect include_ methods to end with '?' for conditional attribute inclusion, and without it the attribute may not be conditionally included as intended. The candidate issue states the same problem - that without the '?' the conditional guard is ignored and website_name gets serialized even when website is blank. While the golden comment also mentions a secondary issue about string concatenation that the candidate doesn't address, the core bug being identified is identical."
+        }
+      ],
+      "false_positives": [],
+      "false_negatives": [],
+      "errors": [],
+      "total_candidates": 1,
+      "total_golden": 1,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "errors_count": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/discourse-graphite",
+      "pr_url": "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/6"
+    }
+  },
+  "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/4": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The PollFeed job calls open(SiteSetting.feed_polling_url) without validating the URL, allowing an attacker who controls the feed_polling_url site setting to make the server fetch arbitrary internal or external URLs.",
+          "severity": "Critical",
+          "category": "security",
+          "matched_candidate": "Line 48 passes untrusted url parameter directly to Kernel.open, enabling arbitrary command execution if the URL starts with a pipe character",
+          "confidence": 0.85,
+          "reasoning": "Both issues identify the same vulnerability: passing an untrusted URL (SiteSetting.feed_polling_url) to open() without validation. The golden comment focuses on SSRF (Server-Side Request Forgery) allowing arbitrary internal/external URL fetching, while the candidate mentions command execution via pipe character. However, both stem from the same root cause - calling Kernel.open with an unvalidated URL parameter on line 48. The candidate's mention of pipe character exploitation is actually a specific attack vector for the same underlying vulnerability of passing untrusted input to Kernel.open. These represent the same security issue with slightly different emphasis on exploitation methods."
+        },
+        {
+          "golden_comment": "The code sets X-Frame-Options: ALLOWALL which completely disables clickjacking protection. The referer validation can be bypassed (referer headers are easily spoofed), and the fallback to empty string for nil referer masks validation failures.",
+          "severity": "Medium",
+          "category": "security",
+          "matched_candidate": "Line 28 sets X-Frame-Options header to ALLOWALL, disabling clickjacking protection and allowing any domain to embed the response in an iframe",
+          "confidence": 0.92,
+          "reasoning": "Both comments identify the same core security issue: setting X-Frame-Options to ALLOWALL disables clickjacking protection. The golden comment provides additional context about referer validation bypass, but the candidate correctly identifies the primary vulnerability at line 28. The fundamental issue being flagged is identical - the insecure X-Frame-Options configuration that allows clickjacking attacks."
+        },
+        {
+          "golden_comment": "The ERB block closes with end if, which is invalid Ruby/ERB and will raise at render; it should just be end to close the if block.",
+          "severity": "Medium",
+          "category": "bug",
+          "matched_candidate": "Line 6 contains `<%- end if %>` which generates invalid Ruby code (`end if`) that raises a SyntaxError when ActionView renders the template",
+          "confidence": 1.0,
+          "reasoning": "Both comments identify the exact same issue: line 6 contains `end if` which is invalid Ruby/ERB syntax and will cause a SyntaxError when rendered. The golden comment explains it should be just `end`, and the candidate identifies the same problem with the same root cause (invalid `end if` syntax). The wording differs slightly but they're describing the identical bug."
+        },
+        {
+          "golden_comment": "Calling `i.content.scrub` assumes that `i.content` is always populated. However, many RSS feeds do not provide a `content` field, leading to a potential nil pointer exception when `i.content` is nil. A fallback to `description` should be implemented to prevent crashes.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "Line 35 calls .scrub on i.content without checking for nil, raising NoMethodError when RSS feed items lack a <content> tag",
+          "confidence": 0.95,
+          "reasoning": "Both the golden comment and candidate issue identify the exact same problem: calling .scrub on i.content at line 35 without checking if it's nil first, which causes an error (NoMethodError/nil pointer exception) when RSS feeds don't include a content field. The golden comment additionally suggests a fallback to description, but the core issue being identified is identical."
+        },
+        {
+          "golden_comment": "An unescaped request header (request.referer) is interpolated into JavaScript without proper escaping, which can lead to XSS vulnerabilities if the referer contains malicious content. This issue can allow attackers to execute arbitrary scripts in the context of the application.",
+          "severity": "Critical",
+          "category": "security",
+          "matched_candidate": "Line 11 interpolates request.referer header directly into inline JavaScript without escaping, allowing reflected XSS via crafted Referer header",
+          "confidence": 1.0,
+          "reasoning": "Both comments identify the same XSS vulnerability: the request.referer header is interpolated into JavaScript on line 11 without proper escaping. The golden comment describes it as 'unescaped request header interpolated into JavaScript' leading to XSS, while the candidate specifies 'line 11 interpolates request.referer directly into inline JavaScript without escaping' causing reflected XSS. Both identify the same root cause (unescaped referer in JS), same location (line 11), same vulnerability type (XSS), and same attack vector (crafted referer header)."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "Line 133 bypasses Discourse's post cooking pipeline and HTML sanitization when cook_method is raw_html, allowing stored XSS from untrusted feed content"
+        },
+        {
+          "candidate": "Line 5 does not check if #discourse-comments element exists before calling appendChild on line 11, causing TypeError when element is missing"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "The current origin validation using indexOf is insufficient and can be bypassed. An attacker could use a malicious domain like evil-discourseUrl.com to pass this check.",
+          "severity": "Medium",
+          "category": "security"
+        },
+        {
+          "golden_comment": "postMessage targetOrigin should be the origin (scheme+host+port), not the full referrer URL; using the full URL will cause the message to be dropped and prevent resizing.",
+          "severity": "Medium",
+          "category": "security"
+        },
+        {
+          "golden_comment": "The TopicEmbed.import method is susceptible to a NoMethodError if the contents parameter is nil when attempting to append a string, and an XSS vulnerability due to unescaped url interpolation in the generated HTML.",
+          "severity": "Medium",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 8,
+      "total_golden": 8,
+      "tp": 5,
+      "fp": 2,
+      "fn": 3,
+      "errors_count": 0,
+      "precision": 0.625,
+      "recall": 0.625,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/discourse-graphite",
+      "pr_url": "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/4"
+    }
+  },
+  "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/1": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The downsize method is defined twice. The second definition, which expects a single dimensions string parameter, overrides the first, which expected separate max_width and max_height parameters. This makes the original method unreachable and breaks existing code that calls it with separate width and height arguments.",
+          "severity": "Medium",
+          "category": "bug",
+          "matched_candidate": "self.downsize defined on line 149 overwrites the definition at line 145, causing callers passing four arguments (from, to, max_width, max_height) to evaluate max_height as opts and raise a NoMethodError on line 155",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same core issue: the downsize method is defined twice, with the second definition (line 149) overwriting the first (line 145). Both explain that this makes the original method unreachable and breaks existing code that calls it with the original parameter signature (separate width and height arguments). The candidate provides more technical detail about the specific error that results (NoMethodError on line 155), but fundamentally describes the same duplicate method definition problem."
+        },
+        {
+          "golden_comment": "The loop checking `tempfile.size` may never terminate correctly due to stale cached size, leading to potential infinite loops or incorrect file handling after modifications.",
+          "severity": "Medium",
+          "category": "bug",
+          "matched_candidate": "tempfile.size on line 66 queries the open file handle stat which is not updated when OptimizedImage.downsize modifies the file on disk at tempfile.path, causing the while loop to execute all 5 attempts regardless of file size reduction",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same core issue: `tempfile.size` uses cached file metadata that doesn't reflect changes made to the file on disk by `OptimizedImage.downsize`. The golden comment describes this as 'stale cached size' leading to 'potential infinite loops or incorrect file handling', while the candidate is more specific about the mechanism (stat on file handle vs disk modifications) and the consequence (loop executing all 5 attempts). These are semantically identical - they both identify that the size check doesn't work because it reads stale cached data instead of the actual modified file size."
+        }
+      ],
+      "false_positives": [],
+      "false_negatives": [
+        {
+          "golden_comment": "Hardcoding maxSizeKB = 10 * 1024 ignores Discourse.SiteSettings['max_' + type + '_size_kb'], so the client-side limit can diverge from server-side and per-type settings (also applies to the 413 handler below).",
+          "severity": "Low",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "Passing 80% as the dimensions can fail for animated GIFs when allow_animated_thumbnails is true, since the animated path uses gifsicle --resize-fit which expects WxH geometry, not a percentage; downsizing would then silently fail.",
+          "severity": "Medium",
+          "category": "data"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 2,
+      "total_golden": 4,
+      "tp": 2,
+      "fp": 0,
+      "fn": 2,
+      "errors_count": 0,
+      "precision": 1.0,
+      "recall": 0.5,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/discourse-graphite",
+      "pr_url": "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/1"
+    }
+  },
+  "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/2": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "logic: Potential nil pointer exception - if no TopicUser record exists, tu will be nil and calling methods on it will crash",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "tu can be nil on line 105 if the user has no existing TopicUser record, causing an unhandled NoMethodError when tu.notification_level is dereferenced on line 107",
+          "confidence": 1.0,
+          "reasoning": "Both comments identify the same nil pointer issue: the TopicUser record (tu) can be nil when no record exists, and attempting to call methods on it (specifically tu.notification_level) will cause a crash/error. The golden comment describes it as a 'potential nil pointer exception' while the candidate specifies the exact line numbers and Ruby-specific error type (NoMethodError), but they are describing the identical underlying bug."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "title is retrieved from component properties on line 27 and concatenated directly into the HTML string buffer on line 29 without HTML escaping, resulting in cross-site scripting (XSS)"
+        },
+        {
+          "candidate": "stopNotificiationsText contains user-controlled topic title content and is rendered using triple curlies {{{...}}} on line 3, bypassing Handlebars HTML escaping and leading to stored XSS"
+        },
+        {
+          "candidate": "unsubscribe changes user notification state in the database on line 113 via an HTTP GET request, leaving the action vulnerable to Cross-Site Request Forgery (CSRF)"
+        },
+        {
+          "candidate": "When an email is generated with add_unsubscribe_link: true without providing an unsubscribe_url option (such as digest emails or system notifications), I18n.t('unsubscribe_link', ...) raises I18n::MissingInterpolationArgument because %{unsubscribe_url} on line 1855 is required in the translation template"
+        },
+        {
+          "candidate": "template_args on line 68 is referenced without the @ prefix, raising a NameError (undefined local variable or method 'template_args') when html_part renders the unsubscribe link"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "Typo in property name: 'stopNotificiationsText' should be 'stopNotificationsText' (missing 'n' in 'Notifications')",
+          "severity": "Low",
+          "category": "style"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 7,
+      "total_golden": 2,
+      "tp": 1,
+      "fp": 5,
+      "fn": 1,
+      "errors_count": 0,
+      "precision": 0.14285714285714285,
+      "recall": 0.5,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/discourse-graphite",
+      "pr_url": "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/2"
+    }
+  },
+  "https://github.com/calcom/cal.com/pull/22532": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "logic: macOS-specific sed syntax with empty string after -i flag will fail on Linux systems",
+          "severity": "Low",
+          "category": "bug",
+          "matched_candidate": "sed -i '' on line 68 uses BSD syntax that fails on GNU/Linux with 'can't read : No such file or directory' error",
+          "confidence": 0.98,
+          "reasoning": "Both comments identify the same issue: the use of macOS/BSD-specific sed syntax (specifically the empty string after -i flag on line 68) that is incompatible with GNU/Linux systems. The golden comment describes it as 'macOS-specific sed syntax with empty string after -i flag will fail on Linux' while the candidate describes it as 'BSD syntax that fails on GNU/Linux with can't read error'. These are semantically identical - both point to the same portability bug with the sed -i '' command."
+        },
+        {
+          "golden_comment": "Date is formatted with hardcoded 'en-US' locale instead of using the user's locale from useLocale, which can lead to incorrect date representation for users in different locales.",
+          "severity": "Medium",
+          "category": "bug",
+          "matched_candidate": "Intl.DateTimeFormat on line 87 hardcodes 'en-US' locale instead of using the active locale from useLocale() or browser preferences",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same underlying issue: the code hardcodes the 'en-US' locale in date formatting instead of using the user's locale (available via useLocale). The candidate is more specific about the line number (87) and mentions Intl.DateTimeFormat, while the golden comment is more general, but they both describe the same problem of hardcoded locale causing incorrect date representation for users in different locales."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "SelectedCalendarRepository.updateManyByCredentialId is called with an empty data object `{}` on line 1023, causing Prisma to throw a PrismaClientValidationError at runtime"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "The updateManyByCredentialId call uses an empty data object, which prevents Prisma's @updatedAt decorator from updating the updatedAt timestamp. This results in inaccurate cache status tracking, as the timestamp isn't updated when the cache is refreshed. To fix this, explicitly set the updatedAt field.",
+          "severity": "Medium",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "Throwing a generic Error for authentication failures results in a 500 response in tRPC. Instead, it should return a structured TRPCError with an appropriate code, such as FORBIDDEN, to accurately reflect the error type.",
+          "severity": "High",
+          "category": "api"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 3,
+      "total_golden": 4,
+      "tp": 2,
+      "fp": 1,
+      "fn": 2,
+      "errors_count": 0,
+      "precision": 0.6666666666666666,
+      "recall": 0.5,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/cal.diy",
+      "pr_url": "https://github.com/calcom/cal.com/pull/22532"
+    }
+  },
+  "https://github.com/calcom/cal.com/pull/8330": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "Incorrect end time calculation using slotStartTime instead of slotEndTime",
+          "severity": "Medium",
+          "category": "bug",
+          "matched_candidate": "Line 141 calculates end using slotStartTime instead of slotEndTime; when checkIfIsAvailable runs for a slot that starts before working hours end but finishes after working hours end, end > workingHour.endTime evaluates to false and the slot is incorrectly marked as available",
+          "confidence": 1.0,
+          "reasoning": "Both comments identify the exact same bug: line 141 incorrectly uses slotStartTime instead of slotEndTime when calculating the end time. The candidate issue provides more detailed explanation of the consequences (slots finishing after working hours being incorrectly marked as available), but the core issue - using the wrong variable in the calculation - is identical."
+        },
+        {
+          "golden_comment": "Using === for dayjs object comparison will always return false as it compares object references, not values. Use .isSame() method instead: dayjs(date.start).add(utcOffset, 'minutes').isSame(dayjs(date.end).add(utcOffset, minutes))",
+          "severity": "Medium",
+          "category": "bug",
+          "matched_candidate": "Line 114 compares two newly constructed Dayjs instances with strict reference equality (===), which always evaluates to false when checking if date.start equals date.end",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same core issue: using strict equality (===) to compare two Dayjs object instances on line 114, which compares object references rather than values and will always return false. The golden comment additionally provides a solution using .isSame() method, but both are flagging the identical bug."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "On line 106, utcOffset is calculated by multiplying utcOffset() by -1; when organizerTimeZone has a positive offset (e.g. +09:00), add(utcOffset, \"minutes\") on line 109 subtracts minutes instead of adding them, causing format(\"YYYY MM DD\") to produce the wrong calendar date and fail to match date overrides"
+        },
+        {
+          "candidate": "On line 138, workingHours.find returns true if a slot falls outside any individual workingHour entry, which causes valid slots in one working hour block (e.g., 09:00-12:00) to be rejected because they fall outside another block on the same day (e.g., 13:00-17:00)"
+        }
+      ],
+      "false_negatives": [],
+      "errors": [],
+      "total_candidates": 4,
+      "total_golden": 2,
+      "tp": 2,
+      "fp": 2,
+      "fn": 0,
+      "errors_count": 0,
+      "precision": 0.5,
+      "recall": 1.0,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/cal.diy",
+      "pr_url": "https://github.com/calcom/cal.com/pull/8330"
+    }
+  },
+  "https://github.com/calcom/cal.com/pull/14943": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The deletion logic in scheduleSMSReminders.ts incorrectly deletes non-SMS workflow reminders (e.g., Email, WhatsApp) that have retryCount > 1. This occurs because the retryCount condition within the OR clause for deletion lacks a method: WorkflowMethods.SMS filter, causing it to apply to all reminder types instead of only SMS reminders, which is the intended scope of this function.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "The second branch of the OR clause on line 39 lacks a `method: WorkflowMethods.SMS` condition, causing `prisma.workflowReminder.deleteMany` on line 30 to delete workflow reminders of any method (including EMAIL) whenever their `retryCount` exceeds 1",
+          "confidence": 0.98,
+          "reasoning": "Both the golden comment and candidate issue identify the exact same bug: the deletion logic on line 30/39 is missing a `method: WorkflowMethods.SMS` filter in the retryCount condition, which causes it to incorrectly delete non-SMS workflow reminders (like Email, WhatsApp) when retryCount > 1. The candidate is more specific about line numbers and mentions EMAIL explicitly as an example, while the golden comment mentions Email and WhatsApp, but both describe the identical underlying issue with the same root cause and impact."
+        }
+      ],
+      "false_positives": [],
+      "false_negatives": [
+        {
+          "golden_comment": "Using retryCount: reminder.retryCount + 1 reads a possibly stale value and can lose increments under concurrency; consider an atomic increment via Prisma (increment: 1) to avoid race conditions (also applies to the similar update in the catch block).",
+          "severity": "High",
+          "category": "concurrency"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 1,
+      "total_golden": 2,
+      "tp": 1,
+      "fp": 0,
+      "fn": 1,
+      "errors_count": 0,
+      "precision": 1.0,
+      "recall": 0.5,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/cal.diy",
+      "pr_url": "https://github.com/calcom/cal.com/pull/14943"
+    }
+  },
+  "https://github.com/calcom/cal.com/pull/22345": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "In getBaseConditions(), the else if (filterConditions) and final else branches are unreachable. This is because getAuthorizationConditions() always returns a non-null Prisma.Sql object, making authConditions always truthy, which means only the first two if/else if conditions are ever evaluated.",
+          "severity": "Low",
+          "category": "bug",
+          "matched_candidate": "authConditions returned by getAuthorizationConditions is always a truthy Prisma.Sql object, making the else if (filterConditions) branch on line 75 and the else branch on line 77 unreachable",
+          "confidence": 1.0,
+          "reasoning": "Both comments identify the exact same issue: getAuthorizationConditions() always returns a non-null/truthy Prisma.Sql object, which makes authConditions always truthy. This causes the else if (filterConditions) branch and the final else branch to be unreachable because only the first two conditions in the if/else chain can ever be evaluated. The candidate even specifies the exact line numbers (75 and 77) for the unreachable branches."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "When teamIds is empty, Prisma.sql`(\"teamId\" = ANY(${teamIds})) AND (\"isTeamBooking\" = true)` is unconditionally added to conditions without checking teamIds.length > 0, causing PostgreSQL to fail with type inference error on empty array in ANY() clause"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "Fetching userIdsFromOrg only when teamsFromOrg.length > 0 can exclude org-level members for orgs without child teams; consider deriving from teamIds (which includes orgId) or removing the guard so org-only orgs still include member user bookings.",
+          "severity": "Medium",
+          "category": "speculative"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 2,
+      "total_golden": 2,
+      "tp": 1,
+      "fp": 1,
+      "fn": 1,
+      "errors_count": 0,
+      "precision": 0.5,
+      "recall": 0.5,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/cal.diy",
+      "pr_url": "https://github.com/calcom/cal.com/pull/22345"
+    }
+  },
+  "https://github.com/calcom/cal.com/pull/11059": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The parseRefreshTokenResponse function incorrectly sets refresh_token to the hardcoded string 'refresh_token' when it's missing from the OAuth refresh token response. This invalidates the token, breaking subsequent token refreshes and causing authentication failures.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "When refresh_token is missing from the response object, refreshTokenResponse.data.refresh_token is assigned the literal string \"refresh_token\", overwriting the real refresh token stored in the database",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same core issue: the parseRefreshTokenResponse function assigns the literal string 'refresh_token' when the refresh_token field is missing from the response, which causes authentication problems. The golden comment emphasizes that this 'invalidates the token' and 'breaks subsequent token refreshes', while the candidate mentions it 'overwrites the real refresh token stored in the database'. Both describe the same bug with the hardcoded string assignment and its negative consequences on token refresh functionality."
+        },
+        {
+          "golden_comment": "The Zod schema in parseRefreshTokenResponse uses computed property keys [z.string().toString()] and [z.string().optional().toString()] in minimumTokenResponseSchema, which is invalid Zod syntax and will throw a runtime error.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "z.string().toString() on line 8 evaluates to the literal key string \"[object Object]\", causing minimumTokenResponseSchema to strip all token fields except access_token when safeParse runs on line 16",
+          "confidence": 0.95,
+          "reasoning": "Both issues identify the same underlying problem: using `.toString()` on Zod schema objects as computed property keys in the minimumTokenResponseSchema. The golden comment describes it as 'invalid Zod syntax' that will cause a runtime error, while the candidate is more specific about the mechanism - that `.toString()` evaluates to '[object Object]' causing fields to be stripped. Both are pointing to the exact same bug with the same root cause (misuse of computed property keys with Zod schemas), just with different levels of detail about the consequences."
+        },
+        {
+          "golden_comment": "parseRefreshTokenResponse returns a Zod safeParse result ({ success, data, error }), not the credential key object. Persisting that as key stores the wrapper instead of the token payload; we should store the parsed data or use schema parse.",
+          "severity": "High",
+          "category": "data",
+          "matched_candidate": "parseRefreshTokenResponse returns a Zod SafeParseReturnType object ({ success: true, data: ... }) instead of the unpacked credential object data, corrupting the stored credential payload in the database",
+          "confidence": 0.98,
+          "reasoning": "Both comments identify the exact same issue: parseRefreshTokenResponse returns a Zod safeParse result object (with success, data, error properties) rather than the actual credential data, and this wrapper object is being incorrectly stored instead of the parsed data itself. The candidate uses slightly different terminology ('SafeParseReturnType' vs 'safeParse result', 'corrupting' vs 'stores the wrapper') but describes the identical bug and its consequence."
+        },
+        {
+          "golden_comment": "When APP_CREDENTIAL_SHARING_ENABLED and CALCOM_CREDENTIAL_SYNC_ENDPOINT are set, the refreshFunction helper returns the fetch Response, but several callers (for example GoogleCalendarService.refreshAccessToken expecting res.data, and HubspotCalendarService.refreshAccessToken expecting a HubspotToken) assume it returns the integration-specific token object. That mismatch will cause runtime errors in the sync-enabled path unless the return type or those call sites are adjusted.",
+          "severity": "High",
+          "category": "api",
+          "matched_candidate": "When APP_CREDENTIAL_SHARING_ENABLED and CALCOM_CREDENTIAL_SYNC_ENDPOINT are set, refreshOAuthTokens returns a raw fetch Response object instead of an Axios-like response object with a .data property, causing TypeError when callers access response.data",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same core issue: when APP_CREDENTIAL_SHARING_ENABLED and CALCOM_CREDENTIAL_SYNC_ENDPOINT are set, the refreshFunction/refreshOAuthTokens returns a fetch Response object, but callers expect either res.data (Axios-like) or integration-specific token objects. The golden comment mentions specific examples (GoogleCalendarService, HubspotCalendarService) while the candidate focuses on the Response vs Axios-like response mismatch, but both are describing the same underlying type mismatch problem that causes runtime errors."
+        },
+        {
+          "golden_comment": "When the sync endpoint path is used, res is a fetch Response and has no .data; res?.data will be undefined and token.access_token will throw at runtime. This relies on a consistent return shape from refreshOAuthTokens, which isn\u2019t guaranteed currently.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "When APP_CREDENTIAL_SHARING_ENABLED and CALCOM_CREDENTIAL_SYNC_ENDPOINT are set, refreshOAuthTokens returns a raw fetch Response object instead of an Axios-like response object with a .data property, causing TypeError when callers access response.data",
+          "confidence": 0.98,
+          "reasoning": "Both comments identify the exact same issue: when the sync endpoint path is used (CALCOM_CREDENTIAL_SYNC_ENDPOINT is set), refreshOAuthTokens returns a fetch Response object instead of an object with a .data property, causing runtime errors when code tries to access response.data or response.data.access_token. The candidate provides more context about the specific environment variables involved, but describes the identical underlying bug."
+        },
+        {
+          "golden_comment": "The `refreshOAuthTokens` function is passed `credentialId` instead of `userId`, which breaks the credential sync functionality by causing incorrect user lookups. This issue can lead to failures in syncing user credentials, impacting user experience.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "credentialId is passed instead of credential.userId to refreshOAuthTokens on line 95, causing credential sync requests to send the database credential ID as the user ID",
+          "confidence": 1.0,
+          "reasoning": "Both the golden comment and candidate issue identify the exact same bug: on line 95, `credentialId` is incorrectly passed to `refreshOAuthTokens` instead of `credential.userId`. Both describe the same root cause (wrong parameter passed), same location (line 95), and same consequence (incorrect user ID being used in credential sync). The candidate is more specific about mentioning 'database credential ID as the user ID' while the golden mentions 'incorrect user lookups', but these describe the same problem."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "Salesforce token refresh drops essential fields like instance_url from credentialKey because credentialKey is not spread into the updated object in prisma.credential.update"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "The Salesforce integration checks `response.statusText` instead of `response.ok` when handling OAuth token refresh responses. This can lead to unreliable behavior, as a successful response may not be correctly identified, resulting in the use of stale credentials and potential authentication failures.",
+          "severity": "High",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "The `jsforce.Connection` is created using stale `credentialKey.access_token` and `credentialKey.instance_url` after a token refresh, which can lead to authentication failures and incorrect data access. Ensure that the connection is established using the refreshed token values instead.",
+          "severity": "High",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "The `appCredentialWebhookRequestBodySchema.parse` function can throw on invalid payloads, resulting in 500 Internal Server Errors instead of the expected 400 Bad Request responses. This can lead to confusion for clients and hinder proper error handling.",
+          "severity": "Medium",
+          "category": "api"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 6,
+      "total_golden": 9,
+      "tp": 6,
+      "fp": 1,
+      "fn": 3,
+      "errors_count": 0,
+      "precision": 1.0,
+      "recall": 0.6666666666666666,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/cal.diy",
+      "pr_url": "https://github.com/calcom/cal.com/pull/11059"
+    }
+  },
+  "https://github.com/calcom/cal.com/pull/7232": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "Asynchronous functions deleteScheduledEmailReminder and deleteScheduledSMSReminder are called without await inside forEach loops. This occurs during booking rescheduling/cancellation, and workflow/workflow step deletion/updates. Consequently, scheduled workflow reminders may not be reliably cancelled, potentially leaving them active.",
+          "severity": "Medium",
+          "category": "concurrency",
+          "matched_candidate": "deleteScheduledEmailReminder and deleteScheduledSMSReminder on lines 488 and 490 return promises that are not awaited or included in prismaPromises inside forEach, causing handler to complete before database updates finish",
+          "confidence": 0.95,
+          "reasoning": "Both issues identify the same core problem: deleteScheduledEmailReminder and deleteScheduledSMSReminder are called without await in forEach loops (lines 488 and 490). The golden comment focuses on the consequence that scheduled workflow reminders may not be reliably cancelled, while the candidate focuses on the handler completing before database updates finish. These are semantically the same issue - async functions not being awaited, leading to unreliable execution. The candidate is more specific about the location (lines 488, 490) and mentions prismaPromises as a potential solution, but identifies the identical underlying bug."
+        },
+        {
+          "golden_comment": "When immediateDelete is true, the deleteScheduledEmailReminder function cancels the SendGrid email but fails to delete the corresponding WorkflowReminder record from the database. This creates orphaned database entries and is inconsistent with the immediateDelete: false path, which marks the record as cancelled. The SendGrid DELETE API call is also omitted in this path.",
+          "severity": "High",
+          "category": "data",
+          "matched_candidate": "When immediateDelete is true on line 213, line 221 returns early after making the API call without calling prisma.workflowReminder.delete or updating the record, leaving the WorkflowReminder in the database",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same core issue: when immediateDelete is true, the code returns early (line 221) after making an API call without deleting or updating the WorkflowReminder database record. The golden comment provides more context about orphaned entries and inconsistency with the false path, while the candidate is more concise, but they both point to the same bug - the missing database cleanup in the immediateDelete: true code path."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "reminder.referenceId can be null on line 57 when cancelling reminders; calling client.request with a null batch_id throws an API error, causing the catch block on line 75 to trigger and abort deletion for all remaining items in remindersToCancel"
+        },
+        {
+          "candidate": "console.log left in production code on line logging 'Error cancelling scheduled Emails' - should use structured logger or be removed"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "The 'cancelled' field is nullable, which can lead to existing records having null values instead of a default of false. This can cause incorrect behavior in the application when checking the cancellation status of reminders.",
+          "severity": "Medium",
+          "category": "data"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 5,
+      "total_golden": 3,
+      "tp": 2,
+      "fp": 2,
+      "fn": 1,
+      "errors_count": 0,
+      "precision": 0.4,
+      "recall": 0.6666666666666666,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/cal.diy",
+      "pr_url": "https://github.com/calcom/cal.com/pull/7232"
+    }
+  },
+  "https://github.com/calcom/cal.com/pull/14740": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The logic for checking team admin/owner permissions is incorrect. This condition uses AND (&&) which requires both isTeamAdmin AND isTeamOwner to be true, but it should use OR (||) since a user needs to be either an admin OR an owner to have permission.",
+          "severity": "Critical",
+          "category": "bug",
+          "matched_candidate": "isTeamAdmin and isTeamOwner are combined with && instead of || on lines 46-47, causing isTeamAdminOrOwner to evaluate to false for team admins who are not owners and throwing a FORBIDDEN error on line 54",
+          "confidence": 1.0,
+          "reasoning": "Both comments identify the exact same logical error: using AND (&&) instead of OR (||) when checking team admin/owner permissions on lines 46-47. The golden comment explains that both conditions shouldn't need to be true simultaneously, while the candidate provides more detail about the consequence (false evaluation and FORBIDDEN error on line 54). They are describing the same bug with different levels of detail."
+        },
+        {
+          "golden_comment": "The sendAddGuestsEmails function in email-manager.ts passes the full calendarEvent.attendees array when determining which attendees receive AttendeeScheduledEmail vs AttendeeAddGuestsEmail, but checks if newGuests.includes(attendee.email) where newGuests is the input guests array.",
+          "severity": "Medium",
+          "category": "bug",
+          "matched_candidate": "sendAddGuestsEmails on line 166 is passed guests instead of uniqueGuests, causing newGuests.includes(attendee.email) to evaluate to true for any existing attendee whose email was re-submitted, sending them AttendeeScheduledEmail instead of AttendeeAddGuestsEmail",
+          "confidence": 0.95,
+          "reasoning": "Both issues identify the same underlying problem in sendAddGuestsEmails: the function receives a parameter that doesn't properly distinguish between new and existing attendees, causing incorrect email types to be sent. The golden comment notes that the full attendees array is checked against the input guests array, while the candidate specifically identifies that 'guests' instead of 'uniqueGuests' is passed, leading to the same consequence - existing attendees being incorrectly identified and receiving the wrong email type (AttendeeScheduledEmail vs AttendeeAddGuestsEmail)."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "AttendeeScheduledEmail is referenced on line 540 without being imported in email-manager.ts, throwing a ReferenceError at runtime when sendAddGuestsEmails is executed"
+        },
+        {
+          "candidate": "this.calEvent.attendees[0] can be undefined if attendees is empty, causing a TypeError when accessing .name on line 28"
+        },
+        {
+          "candidate": "console.log left in production code on line with message 'Error sending AddGuestsEmails'"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "The addGuests.handler.ts blacklist check uses blacklistedGuestEmails.includes(guest) after lowercasing the blacklist but not the input guest emails, allowing attackers to bypass BLACKLISTED_GUEST_EMAILS restrictions by submitting emails with uppercase characters.",
+          "severity": "High",
+          "category": "security"
+        },
+        {
+          "golden_comment": "uniqueGuests filters out existing attendees and blacklisted emails but does not deduplicate duplicates within the input; createMany can insert duplicate attendee rows if the client submits repeated emails.",
+          "severity": "Medium",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "Starting with an array containing an empty string may cause validation issues. Consider starting with an empty array [] and handling the empty state in the MultiEmail component instead.",
+          "severity": "Low",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "The `sendAddGuestsEmails` function does not check the `disableStandardEmails` flags in the `EventType` metadata, which may result in sending emails to hosts/attendees even when standard emails are disabled for the event type.",
+          "severity": "Medium",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 5,
+      "total_golden": 6,
+      "tp": 2,
+      "fp": 3,
+      "fn": 4,
+      "errors_count": 0,
+      "precision": 0.4,
+      "recall": 0.3333333333333333,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/cal.diy",
+      "pr_url": "https://github.com/calcom/cal.com/pull/14740"
+    }
+  },
+  "https://github.com/calcom/cal.com/pull/10600": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "Backup code validation is case-sensitive due to the use of indexOf(). This causes validation to fail if a user enters uppercase hex characters, as backup codes should be case-insensitive for a better user experience.",
+          "severity": "Medium",
+          "category": "bug",
+          "matched_candidate": "Disabling 2FA with backup code fails for uppercase inputs because backup codes are stored as lowercase but user input is not converted to lowercase before indexOf lookup",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same underlying issue: backup code validation fails when users enter uppercase characters because the comparison is case-sensitive. The golden comment mentions indexOf() causing case-sensitive validation, while the candidate specifically describes the scenario where codes are stored lowercase but input isn't converted before indexOf lookup. Both are describing the same bug - the lack of case-insensitive comparison in backup code validation."
+        },
+        {
+          "golden_comment": "Because backupCodes are decrypted and mutated in memory before being written back, two concurrent login requests using the same backupCode could both pass this check and update, so a single backup code may effectively be accepted more than once if used concurrently, weakening the intended one-time-use semantics.",
+          "severity": "High",
+          "category": "concurrency",
+          "matched_candidate": "Time-of-check to time-of-use (TOCTOU) race condition in backup code authentication allows concurrent requests to reuse single-use backup codes because validation on line 141 and invalidation on line 146 are not atomic",
+          "confidence": 0.95,
+          "reasoning": "Both issues identify the same race condition vulnerability: concurrent requests can reuse a single backup code because the validation (check) and invalidation (update) operations are not atomic. The golden comment describes how two concurrent requests can both pass the check and update, allowing a backup code to be accepted more than once. The candidate issue identifies this as a TOCTOU (time-of-check to time-of-use) race condition between lines 141 (validation) and 146 (invalidation), which is the same underlying problem with more technical terminology and specific line references."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "'Lost access' button in DisableTwoFactorModal triggers form submission because it defaults to type 'submit' inside the Form component instead of type='button', causing unintended API validation"
+        },
+        {
+          "candidate": "Download button at line 284 triggers form submission and validation error because it lacks type='button' and is inside Form component with handleSubmit={handleEnable}"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "The exported function TwoFactor handles backup codes and is in BackupCode.tsx. Inconsistent naming.",
+          "severity": "Low",
+          "category": "style"
+        },
+        {
+          "golden_comment": "Error message mentions 'backup code login' but this is a disable endpoint, not login",
+          "severity": "Low",
+          "category": "doc_defect"
+        },
+        {
+          "golden_comment": "Object URL for backup codes is not revoked on component unmount, leading to a potential memory leak. This can cause increased memory usage over time, especially if the component is mounted and unmounted frequently.",
+          "severity": "Low",
+          "category": "perf"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 4,
+      "total_golden": 5,
+      "tp": 2,
+      "fp": 2,
+      "fn": 3,
+      "errors_count": 0,
+      "precision": 0.5,
+      "recall": 0.4,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/cal.diy",
+      "pr_url": "https://github.com/calcom/cal.com/pull/10600"
+    }
+  },
+  "https://github.com/calcom/cal.com/pull/10967": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "A null reference occurs in GoogleCalendarService.createEvent() and updateEvent() when mainHostDestinationCalendar is destructured from evt.destinationCalendar but evt.destinationCalendar is null or an empty array, causing mainHostDestinationCalendar to be undefined.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "mainHostDestinationCalendar can be undefined on line 118 when evt.destinationCalendar is empty or undefined; accessing mainHostDestinationCalendar.integration on line 119 throws a TypeError",
+          "confidence": 0.95,
+          "reasoning": "Both issues identify the same underlying problem: mainHostDestinationCalendar becomes undefined when evt.destinationCalendar is null/empty/undefined during destructuring, and this undefined value is then accessed causing a null reference/TypeError. The candidate is more specific about the line numbers and the exact property access (mainHostDestinationCalendar.integration on line 119), while the golden comment mentions both createEvent() and updateEvent() methods. Despite different wording, they describe the same bug."
+        },
+        {
+          "golden_comment": "Logic inversion in organization creation: The slug property is now conditionally set when IS_TEAM_BILLING_ENABLED is true, instead of when it's false as originally intended. This change, combined with requestedSlug still being set when IS_TEAM_BILLING_ENABLED is true, results in both properties being set when billing is enabled, and neither when disabled",
+          "severity": "Medium",
+          "category": "bug",
+          "matched_candidate": "When IS_TEAM_BILLING_ENABLED is false on line 151, IS_TEAM_BILLING_ENABLED ? { slug } : {} evaluates to {} instead of including the slug, causing the organization to be created without a slug",
+          "confidence": 0.85,
+          "reasoning": "Both comments identify the same core issue: the logic for setting the slug property is inverted. The golden comment provides more comprehensive detail about the consequences (both properties set when enabled, neither when disabled), while the candidate focuses on one specific case (when IS_TEAM_BILLING_ENABLED is false, slug is not included). However, both are pointing to the same fundamental bug - the conditional logic on line 151 is backwards, causing the slug to be set in the wrong condition."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "externalCalendarId can be undefined on line 255; cal.externalId === externalCalendarId in the find predicate compares calendar external IDs against undefined, causing selectedCalendar to always resolve to undefined"
+        },
+        {
+          "candidate": "externalCalendarId can be undefined on line 315; cal.externalId === externalCalendarId in the find predicate compares calendar external IDs against undefined, causing calendarId to always resolve to undefined"
+        },
+        {
+          "candidate": "destination.externalId is not passed to createEvent on line 378 when destination.credentialId is absent, causing externalId to be undefined in the returned EventResult"
+        },
+        {
+          "candidate": "When eventType.destinationCalendar and organizerUser.destinationCalendar are both null on line 1063, evt.destinationCalendar is set to null, causing evt.destinationCalendar?.push on line 1077 to short-circuit and discard teamDestinationCalendars"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "The optional chaining on mainHostDestinationCalendar?.integration is redundant since you already check mainHostDestinationCalendar in the ternary condition.",
+          "severity": "Low",
+          "category": "style"
+        },
+        {
+          "golden_comment": "Logic error: when externalCalendarId is provided, you're searching for a calendar where externalId === externalCalendarId, but this will always fail since you're looking for a calendar that matches itself. Should likely find by credentialId or use different logic.",
+          "severity": "High",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "The Calendar interface now requires createEvent(event, credentialId), but some implementations (e.g., Lark/Office365) still declare createEvent(event) only\u2014this breaks the interface contract (also applies to other locations in the PR).",
+          "severity": "Low",
+          "category": "api"
+        },
+        {
+          "golden_comment": "The `credential` may be undefined when passed to `updateEvent` if `reference.credentialId` is set but the credential is not found. This can lead to a runtime error when `updateEvent` is called with an undefined credential, which should be handled to prevent crashes.",
+          "severity": "High",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 7,
+      "total_golden": 6,
+      "tp": 2,
+      "fp": 4,
+      "fn": 4,
+      "errors_count": 0,
+      "precision": 0.2857142857142857,
+      "recall": 0.3333333333333333,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/cal.diy",
+      "pr_url": "https://github.com/calcom/cal.com/pull/10967"
+    }
+  },
+  "https://github.com/calcom/cal.com/pull/8087": {
+    "celmis": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The code uses forEach with async callbacks, which causes asynchronous operations (e.g., calendar/video event deletions, payment refunds) to run concurrently without being awaited. This 'fire-and-forget' behavior leads to unhandled promise rejections, race conditions, and incomplete cleanup, as surrounding try-catch blocks cannot properly handle errors from these unawaited promises. Replace forEach with for...of loops or Promise.all() with map() to ensure proper sequential execution and error handling.",
+          "severity": "Critical",
+          "category": "concurrency",
+          "matched_candidate": "Array.prototype.forEach is passed an async callback without awaiting returned promises at packages/app-store/vital/lib/reschedule.ts:125, causing Reschedule to complete before calendar and video meeting deletions finish",
+          "confidence": 0.95,
+          "reasoning": "Both the golden comment and candidate issue identify the same core problem: using forEach with async callbacks without awaiting the promises, which causes asynchronous operations to run without proper completion guarantees. The golden comment provides a more comprehensive explanation mentioning unhandled promise rejections, race conditions, and incomplete cleanup, while the candidate focuses specifically on one instance at line 125 where calendar and video meeting deletions may not complete before the function returns. Despite different scope and detail levels, they identify the same underlying bug pattern."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "Array.prototype.forEach is passed an async callback without awaiting returned promises at packages/app-store/wipemycalother/lib/reschedule.ts:125, causing operations to complete prematurely"
+        },
+        {
+          "candidate": "Array.prototype.forEach is passed an async callback without awaiting returned promises at packages/features/bookings/lib/handleCancelBooking.ts:460, causing operations to complete prematurely"
+        },
+        {
+          "candidate": "Array.prototype.forEach is passed an async callback without awaiting returned promises at packages/trpc/server/routers/viewer/bookings.tsx:553, causing operations to complete prematurely"
+        },
+        {
+          "candidate": "Errors thrown within async forEach callbacks will not be caught by surrounding try/catch blocks"
+        },
+        {
+          "candidate": "getCalendarCredentials in packages/core/CalendarManager.ts accesses appStore synchronously without await, causing app.variant to evaluate to undefined and silently filter out all calendar credentials"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "Consider adding try-catch around the await to handle import failures gracefully",
+          "severity": "Low",
+          "category": "speculative"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 6,
+      "total_golden": 2,
+      "tp": 1,
+      "fp": 5,
+      "fn": 1,
+      "errors_count": 0,
+      "precision": 0.16666666666666666,
+      "recall": 0.5,
+      "tool": "celmis",
+      "repo_name": "celmis-bench/cal.diy",
+      "pr_url": "https://github.com/calcom/cal.com/pull/8087"
+    }
+  }
+}

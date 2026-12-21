@@ -23,6 +23,9 @@ import { useCanEditPrompts, useCanViewAnalytics } from "@/lib/use-analytics-acce
 import { useCanManageWorkspace } from "@/lib/use-workspace-role";
 import { featureOff, useCapabilities, useFeatureOff } from "@/lib/use-capabilities";
 import { cn } from "@/lib/utils";
+import { tabsFor } from "@/lib/navigation";
+import { useFactoryAccess } from "@/lib/use-nav-access";
+import { useUiVersion } from "@/components/ui-version";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -264,11 +267,35 @@ export function SectionTabs({
   const canEditor = useCanEditPrompts() === true;
   const canManage = useCanManageWorkspace() === true;
   const capabilities = useCapabilities().data;
+  // The new navigation groups the same routes differently (lib/navigation.ts),
+  // so with it on the row is the one of the destination this route belongs
+  // to, filtered by the same answers as above. A destination with one tab
+  // draws no row, and neither does Settings, whose sidebar lists its pages.
+  const { v2 } = useUiVersion();
+  const hasFactoryAccess = useFactoryAccess();
+  const v2Tabs: SectionTab[] | undefined = v2 && !items
+    ? tabsFor(pathname, {
+        isAdmin,
+        isSuperadmin,
+        canViewAnalytics: canAnalytics,
+        canEdit: canEditor,
+        canManageWorkspace: canManage,
+        hasFactoryAccess,
+        featureOff: (feature) => featureOff(capabilities, feature),
+      }).map((d) => ({
+        href: d.href,
+        label: t(d.labelKey),
+        exact: d.exact,
+        more: d.more,
+        alsoUnder: d.alsoUnder,
+      }))
+    : undefined;
   // The section this route belongs to wins over the one the page asked for;
   // see sectionOwning(). Explicit `items` are never second-guessed.
   const key = items ? undefined : sectionOwning(pathname) ?? set;
   const tabs: SectionTab[] =
     items ??
+    v2Tabs ??
     (key
       ? TAB_SETS[key]
           .filter((d: TabDef) => !d.adminOnly || isAdmin)
@@ -285,7 +312,7 @@ export function SectionTabs({
             alsoUnder: d.alsoUnder,
           }))
       : []);
-  if (tabs.length === 0) return null;
+  if (tabs.length === 0 || (v2Tabs && tabs.length === 1)) return null;
   const primary = tabs.filter((tab) => !tab.more);
   const more = tabs.filter((tab) => tab.more);
   const activeMore = more.find((tab) => matchesTab(pathname, tab));

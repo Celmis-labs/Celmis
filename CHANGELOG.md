@@ -77,6 +77,38 @@ derives it from there.
   subscription token as the way to connect, "the way Cursor does it". Celmis will stop using
   stored subscription tokens on the server; a subscription belongs in your own `claude` on your
   own computer.
+- **The interface takes the colours and typefaces of the Celmis design system, the same as the
+  site.** The action colour moves from teal to green (`#0e5537` in light, `#3dbe83` in dark), the
+  greys take a green-grey undertone, and the status colours (info, success, warning, attention,
+  danger) take the system's values (light `success` is a notch darker than the design value so
+  that it stays at 4.5:1 on a selected row). Only the values in `web/app/globals.css` changed: every
+  variable keeps its name, and the header of that file says which design token each one carries.
+  `--color-muted-foreground` and `--color-subtle-foreground` are now the same colour (the system
+  has three ranks of text, and both were its third); `--color-supporting-foreground` is new and
+  carries the middle rank for call sites that want it.
+- **`--color-muted` keeps its light value (a shade under the card) and, in dark, is a raised fill.**
+  The design token is a "sunken" ground, but every `bg-muted` in the app is a fill that has to be
+  seen on a card (a skeleton, a hover wash, an inline code chip, a progress track), and the token's
+  dark value was 1.04:1 on the card, so they vanished. In dark it is now `#1e2623`, 1.2:1 on the
+  card, with muted text still 5.3:1 on it. The skeleton is filled with `selected`, which shows on a
+  card in both themes. A recessed well in dark should use `--color-background`.
+- Buttons, inputs, selects and text areas have a 6px corner (was 8px) and cards and dialogs a
+  10px one (was 12px). This is set once, in the Tailwind radius scale (`rounded-lg` is 6px and
+  `rounded-xl` is 10px), so anything else that says `rounded-lg` is 6px too. Bare `rounded` (chips,
+  code boxes) is 4px: Tailwind 4 reads it from `--radius`, which is now 4px and no longer the card
+  radius; the tour popover and toasts read `--radius-xl`. Two bordered boxes in the review
+  settings still read `--radius` and are 4px until they say `rounded-xl`.
+- The typefaces are Archivo (text) and IBM Plex Mono (code and identifiers) in place of Geist and
+  Geist Mono. Headings use Archivo's wider cut. **Archivo has no Cyrillic, Greek or CJK glyphs**:
+  Ukrainian, Japanese, Korean and Chinese text is drawn in the system's interface font, as CJK
+  already was. IBM Plex Mono covers Latin and Cyrillic.
+- **Building the web image no longer downloads fonts from Google.** The fonts were loaded with
+  `next/font/google`, which fetches them from `fonts.googleapis.com` during `next build`, so a
+  build in a closed network had no way to get them. They are files in `web/app/fonts` now (SIL
+  Open Font License 1.1, licence texts beside them, origin in `PROVENANCE.md`) and are served
+  by the instance like any other asset.
+- The brand mark is the soft accent tile with the mono "Cl" of the design system, not a solid
+  accent square. The installed app (PWA) opens on the new dark canvas, `#080a09`.
 - **The interface takes every colour and every type size from the tokens in
   `web/app/globals.css`.** Release 3.2.10 had 199 raw Tailwind palette classes (`text-red-600`,
   `bg-amber-500/10`) and 252 arbitrary font sizes in `web/app`, `web/components` and `web/ee`;
@@ -99,6 +131,19 @@ derives it from there.
   the theme's shadow token, which has a value for each theme. White text on the primary and on the
   danger button is the matching `-foreground` token; on the dashboard's step counter that is
   dark text on the light teal of the dark theme, where it was white.
+- **Seats come from the paid keys only, the most generous of them.** An unlimited key wins, and
+  with no paid key the community limits apply. Each key's seats and features lapse with that key,
+  so a key that runs out while the process runs takes only what it gave (`set_licence_grants` in
+  `src/users/seats.py`, `publish_grants` in `src/ee/sso/allowance.py`).
+- **A paid key without a `seats` claim is unlimited only if it was minted before this release.**
+  Such a key has no `kid` in its header and was issued before 2026-12-22
+  (`LEGACY_UNLIMITED_SEATS_BEFORE` in `src/ee/license.py`); every licence you hold today keeps
+  working unchanged. `scripts/ee_mint_license.py` now writes `kid: celmis-main-1` on every key,
+  and a key minted since that has no `seats` adds no seats, so buying one module (say `factory`)
+  does not lift the installation's limit of five people. Mint `--seats 1000000` for no practical
+  limit.
+- **A key taken out of `CELMIS_LICENSE_KEY` / `CELMIS_LICENSE_FILE` stays in force until the API
+  restarts**, as a single key always did; a key removed on `/admin/health` goes at once.
 
 ### Added
 
@@ -136,9 +181,111 @@ derives it from there.
   lease is an unguessable token kept as a hash; events arrive without gaps; and an approved
   tracker comment is pinned by its content, so an edit after the approval is held back again. No
   route reads or writes any of it until the licence grants `factory`.
+- `scripts/web_contrast.py` measures the WCAG contrast of the text, control-edge and focus-ring
+  pairs of both themes from `web/app/globals.css` and fails under 4.5:1 for text and 3:1 for
+  edges and rings, or when a hex in a comment is not what its OKLCH value converts to. It runs in
+  CI through `tests/web/test_the_theme_keeps_its_contrast.py`, which also holds the fonts to
+  local files and the PWA colours to the dark canvas.
+- **An installation holds several licence keys at once.** Paid modules can be bought one by one
+  and a trial can sit beside a paid licence. `PUT /api/license` now adds a key to the set (a key
+  with the same id replaces itself), `DELETE /api/license/{id}` removes one, and
+  `DELETE /api/license` still removes every key entered in the UI. `CELMIS_LICENSE_KEY` and
+  `CELMIS_LICENSE_FILE` take several keys separated by commas or whitespace, and still outrank
+  the UI. Each key is verified on its own: one that does not verify or has expired is listed with
+  its id and reason and takes away only its own features. The features in force are the union of
+  the valid keys; a key is named by its `jti` (the mint script now adds one), or by a hash of the
+  token for an older key, never by the token. The licence card on `/admin/health` lists every key
+  with its own state and a remove button.
+- **Trial keys.** A key whose header `kid` starts with `trial-` and that claims `trial: true` is
+  verified against a separate set of trial public keys (`TRIAL_PUBLIC_KEYS` in
+  `src/ee/license.py`, empty in the repository, so every trial is refused until the owner adds
+  one), never against the main licensing key, and a key with only one of the two marks is refused.
+  What the trial signing key may sign is fixed in the verifier, so a leaked issuer key is worth
+  little: `features` exactly `["factory"]`, at most 14 days from `iat` to `exp`, and `limits`
+  naming `tasks` and `repos` with no more than 2 and 1. A trial is bound to this installation's
+  id (claim `installation_id`), shown on `/admin/health`; an installation takes one trial,
+  recorded in the new `license_trials` table (one row per installation, held by a unique index
+  even when two API processes accept a trial at once), and removing the key does not reset that.
+  The trial is recorded only once the key is saved, so a failed save does not use it up. A clock
+  set back more than a day behind the latest time the trial check has seen turns trials off. A
+  trial never grants seats, whatever it claims. Its `limits` are kept and shown; nothing enforces
+  them yet (the Software Factory pipeline will).
+  "One trial per installation" is as strong as the database it is recorded in: a copy of the
+  database carries the same installation id and record, so the same trial key works on the copy.
+  `scripts/ee_mint_license.py --trial` mints a trial key in exactly the accepted format.
+- **`factory` and `factory_outcomes` are licence features this build knows.** They are granted
+  and shown; nothing is mounted for them yet.
+- **An installation id.** A new `installation` table (migration `b8e4f1a6c2d7`, after the
+  factory tables' `7bc2258e35b5`, idempotent both ways) holds one UUID, created by the migration
+  and read by `src/ee/installation.py`.
+- **Software Factory: Jira Cloud and Jira Data Center tracker adapters, not mounted yet.**
+  `src/factory/trackers_jira.py` implements the tracker contract twice: Jira Cloud (REST v3, the
+  bot's classic API token over Basic auth against the pinned site host, ADF turned into text,
+  search through `/rest/api/3/search/jql`) and Jira Data Center (REST v2, a personal access token
+  as Bearer, wiki markup kept as text). A webhook is checked against the admin's shared secret
+  (`X-Hub-Signature: sha256=…`, or a URL token for Data Center versions without one), reduced to
+  a signal keyed by the immutable `issue.id` with `X-Atlassian-Webhook-Identifier` as the dedup
+  key, and never calls Jira. Trust is per fragment and comes from the explicit link table only,
+  never from an e-mail address: a description is a member's only if everybody who ever wrote it
+  is a member, so a member's edit does not launder a customer's text. The bot's own comments are
+  dropped, and a 401 or 403 while writing back is `WriteBackRejected`, which the pipeline will
+  turn into a notice instead of stopping a run. Tested against recorded synthetic webhooks and a
+  fake Jira v3 and v2 with 401, 404, 429 and hidden e-mail addresses.
+- **Software Factory engines that speak the Agent Client Protocol: Codex, Gemini CLI,
+  Antigravity, Grok Build and OpenCode, nothing mounted yet.** `src/factory/acp.py` is a JSON-RPC
+  client over an agent's stdio (ACP v1, schema `schema-v1.39.0`): one line per message, a line
+  that is too long or not JSON-RPC is dropped without ending the run, every request has a
+  timeout, and stopping terminates the agent's whole process group and then kills it.
+  `src/factory/acp_engine.py` runs one stage as one ACP session and turns what the agent streams
+  into the factory's numbered events. The agent gets the run's environment and nothing of the
+  runner's. It reads and writes files only inside the working tree: a path with `..`, a symlink
+  out of the tree, a symlink swapped in after the check, anything under `.git`, and every write in
+  a read-only stage are refused. A permission request goes to a policy or waits for a person, and
+  an edit in a read-only stage or outside the tree is denied whatever the policy says. A command
+  runs only if a policy allows that exact command; by default none does. `src/factory/
+  engine_registry.py` refuses what the vendor terms table refuses before any engine starts, keeps
+  Claude Code on its own path rather than ACP, and on the server points each engine at the LiteLLM
+  proxy with the run's virtual key. Its docstring lists which of those settings each vendor's
+  documentation confirms and which are still to be checked on a real install.
+- **A new navigation, on by default, and the classic one a click away.** It replaces the eleven
+  sidebar sections with seven places (Home, Code, Ask, Review, Factory, Operations, Settings);
+  Settings opens its own sidebar in three groups (Personal, Workspace, Instance) with a way back.
+  "Back to the classic navigation" is in the account menu, and "Try the new navigation" in the
+  classic one's. The choice is remembered per browser in the `celmis-ui-v2` cookie. An operator who
+  wants the classic navigation for everyone sets `CELMIS_UI_V2=0` in `.env` and restarts web, and a
+  person's own choice still wins. No address changed: every page is where it was, bookmarks and
+  links keep working, and each person sees exactly the pages they saw before
+  (`web/lib/navigation.test.ts` compares the two navigations for every combination of roles and
+  switched-off features). The new navigation uses the names Review, Findings, Ask, Operations,
+  Editor access, Models and providers and Connections; the classic one keeps its labels, and so do
+  the page headings for now. The workspace switcher is at the top of the new sidebar. The row under
+  it opens the command palette (⌘K / Ctrl+K), which finds every page you can open. A tab added to
+  Factory can be marked as needing the Software Factory grant (`factoryTab` in
+  `web/lib/navigation.ts`); nothing reads a grant yet, so such a tab stays hidden, and the Sessions
+  page is open to whoever could open it before.
+- **Linear, GitHub issues and GitLab issues as factory trackers, not wired to any route yet.**
+  `src/factory/linear.py` speaks to Linear as the customer's own OAuth app (`actor=app`,
+  `app:assignable`, `app:mentionable`): it verifies `Linear-Signature`, refuses a delivery more
+  than a minute old, deduplicates on `Linear-Delivery`, and turns agent sessions, delegation,
+  assignment, the trigger label, mentions, updates and removals into signals.
+  `src/factory/issues_github.py` and `src/factory/issues_gitlab.py` reuse review's signature
+  checks and provider clients and key an issue by the numeric repository or project id plus
+  its number, so a rename keeps the key. Each adapter reads the issue again before anything is
+  decided, marks every fragment as member, external or unknown by an explicit account link
+  (never an e-mail address), drops the bot's own comments, polls for instances with no public
+  webhook address, and comments and links back as the bot. Linear trusts a description only
+  when its creator and everybody who edited it are linked members. All five adapters, Jira's
+  included, raise the same errors from `src/factory/trackers.py`: `WriteBackRejected` for a
+  refused comment or link, `TrackerAuthError` for a refused token on a read, `TrackerIssueGone`,
+  `TrackerRateLimited` with `retry_after`, and `TrackerAPIError` with no status when no answer
+  came, none of them quoting the token or the tracker's answer.
 
 ### Fixed
 
+- **The sidebar drawer on a phone behaves like a modal panel.** Opening it moves focus into it, Tab
+  and Shift+Tab stay inside it, Escape closes it, and focus goes back to the menu button instead
+  of falling to the page. Screen readers hear it as a dialog while it is open. This holds for the
+  new and the classic navigation alike.
 - **Tabs can be used from the keyboard.** The shared `Tabs` had the roles and nothing else. Left
   and Right now move between tabs and wrap, Home and End jump to the ends, the list is one stop in
   the Tab order (the selected tab, or the first when none is), and a tab and its panel name each
