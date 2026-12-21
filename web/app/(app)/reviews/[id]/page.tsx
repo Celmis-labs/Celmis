@@ -22,6 +22,7 @@ import {
 import { useT } from "@/lib/i18n";
 import { settingsHref } from "@/lib/review-settings-routes";
 import { useToken } from "@/lib/use-token";
+import { cn } from "@/lib/utils";
 import { DiffViewer } from "@/components/diff-viewer";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { WorkspaceBadge } from "@/components/workspace-badge";
@@ -108,6 +109,7 @@ function Run() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ file: string; line: number } | null>(null);
   const [fixOpen, setFixOpen] = useState(false);
+  const [railOpen, setRailOpen] = useState(false);
 
   const runQ = useQuery({
     queryKey: ["review-run", id],
@@ -144,7 +146,7 @@ function Run() {
   // The title of the pull request: a run records the reference, not the title.
   const titleQ = useQuery({
     queryKey: ["pr-title", pr.repo, pr.number],
-    queryFn: () => pullRequestsApi.list(token!, { q: String(pr.number), limit: 20 }),
+    queryFn: () => pullRequestsApi.list(token!, { repo: pr.repo ?? undefined, q: String(pr.number), limit: 100 }),
     enabled: !!token && !!pr.repo && !!pr.number,
     staleTime: 60_000,
   });
@@ -171,7 +173,8 @@ function Run() {
     setTab("changes");
   };
 
-  if (runQ.isError) {
+  // A failed background poll keeps the page that is already loaded.
+  if (runQ.isError && !run) {
     const missing = runQ.error instanceof ApiError && runQ.error.status === 404;
     return (
       <PageShell width="wide">
@@ -282,13 +285,22 @@ function Run() {
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="min-w-0">
             {!wide && (
-              <details className="group mb-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-card)]">
-                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-4 text-sm font-medium [&::-webkit-details-marker]:hidden">
+              <div className="mb-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-card)]">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  aria-expanded={railOpen}
+                  aria-controls="run-rail-details"
+                  onClick={() => setRailOpen((v) => !v)}
+                  className="w-full justify-between rounded-lg px-4 font-medium text-[var(--color-foreground)]"
+                >
                   {t("reviews.run.railDetails")}
-                  <ChevronLeftIcon aria-hidden className="size-4 -rotate-90 transition-transform group-open:rotate-90" />
-                </summary>
-                <div className="border-t border-[var(--color-border)]">{rail}</div>
-              </details>
+                  <ChevronLeftIcon aria-hidden className={cn("size-4 transition-transform", railOpen ? "rotate-90" : "-rotate-90")} />
+                </Button>
+                {railOpen && (
+                  <div id="run-rail-details" className="border-t border-[var(--color-border)]">{rail}</div>
+                )}
+              </div>
             )}
             <TabsContent value="summary" className="mt-0">
               <SummaryTab run={run} findingsCount={total} onSeeFindings={() => setTab("findings")} />

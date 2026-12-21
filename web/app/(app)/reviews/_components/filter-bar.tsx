@@ -1,7 +1,7 @@
 "use client";
 // Page-local until the shared FilterBar (F2) lands; replace then.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SearchIcon, XIcon } from "lucide-react";
 
 import { useT } from "@/lib/i18n";
@@ -30,6 +30,27 @@ export function FilterBar({
 }) {
   const t = useT();
   const ref = useRef<HTMLInputElement>(null);
+  // The field keeps its own text while typing; the URL follows after a pause,
+  // so a keystroke never waits on a navigation. A change that comes from the
+  // outside (Clear, Back) replaces the text.
+  const [text, setText] = useState(search.value);
+  const lastSent = useRef(search.value);
+  const onChange = useRef(search.onChange);
+  useEffect(() => { onChange.current = search.onChange; });
+  useEffect(() => {
+    if (search.value !== lastSent.current) {
+      lastSent.current = search.value;
+      setText(search.value);
+    }
+  }, [search.value]);
+  useEffect(() => {
+    if (text === lastSent.current) return;
+    const id = setTimeout(() => {
+      lastSent.current = text;
+      onChange.current(text);
+    }, 250);
+    return () => clearTimeout(id);
+  }, [text]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -48,8 +69,8 @@ export function FilterBar({
         <Input
           ref={ref}
           type="search"
-          value={search.value}
-          onChange={(e) => search.onChange(e.target.value)}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
           placeholder={search.placeholder}
           aria-label={search.label}
           aria-keyshortcuts="/"
@@ -70,7 +91,7 @@ export function FilterBar({
         ))}
       </div>
       {canClear && (
-        <Button type="button" variant="ghost" size="sm" onClick={onClear} className="self-start">
+        <Button type="button" variant="ghost" size="sm" onClick={() => { setText(""); lastSent.current = ""; onClear(); }} className="self-start">
           <XIcon aria-hidden />
           {t("reviews.runs.clearFilters")}
         </Button>

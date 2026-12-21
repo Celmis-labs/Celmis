@@ -196,14 +196,15 @@ function FindingsTable({
                   </TD>
                   <TD className="whitespace-nowrap text-[var(--color-muted-foreground)]">{f.agent}</TD>
                   <TD className="max-w-0">
-                    <button
+                    <Button
                       type="button"
+                      variant="ghost"
                       onClick={(e) => { e.stopPropagation(); onSelect(on ? null : f.id); }}
                       aria-pressed={on}
-                      className="block w-full truncate rounded text-left font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
+                      className="block h-auto w-full justify-start truncate px-0 text-left font-medium text-[var(--color-foreground)] hover:bg-transparent sm:h-auto"
                     >
                       {f.title}
-                    </button>
+                    </Button>
                   </TD>
                   <TD className="whitespace-nowrap font-mono text-xs text-[var(--color-muted-foreground)]">
                     <span className="block max-w-72 truncate" title={`${f.file_path}:${f.line}`}>
@@ -219,10 +220,12 @@ function FindingsTable({
       <ul className="divide-y divide-[var(--color-border)] overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-card)] md:hidden">
         {findings.map((f) => (
           <li key={f.id}>
-            <button
+            <Button
               type="button"
+              variant="ghost"
               onClick={() => onSelect(f.id === selectedId ? null : f.id)}
-              className="flex w-full flex-col gap-1.5 px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-ring)]"
+              aria-pressed={f.id === selectedId}
+              className="flex h-auto w-full flex-col items-stretch justify-start gap-1.5 whitespace-normal rounded-none px-3 py-3 text-left font-normal text-[var(--color-foreground)] sm:h-auto"
             >
               <span className="text-dense font-medium wrap-anywhere">{f.title}</span>
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--color-muted-foreground)]">
@@ -230,7 +233,7 @@ function FindingsTable({
                 <span>{f.agent}</span>
                 <span className="min-w-0 truncate font-mono">{f.file_path}:{f.line}</span>
               </span>
-            </button>
+            </Button>
           </li>
         ))}
       </ul>

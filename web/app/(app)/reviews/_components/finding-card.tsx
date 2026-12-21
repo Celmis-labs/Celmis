@@ -124,13 +124,15 @@ export function FindingCard({
         {onViewInChanges && (
           <>
             {" · "}
-            <button
+            <Button
               type="button"
+              variant="link"
+              size="xs"
               onClick={onViewInChanges}
-              className="rounded font-sans text-[var(--color-primary)] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
+              className="inline h-auto whitespace-normal font-sans text-xs sm:h-auto"
             >
               {t("reviews.run.viewInChanges")}
-            </button>
+            </Button>
           </>
         )}
       </p>

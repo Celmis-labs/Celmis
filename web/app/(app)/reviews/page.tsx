@@ -124,10 +124,12 @@ function Runs() {
   };
   const search = params.toString();
   useEffect(() => {
+    // A legacy ?run= link is on its way to the run's own page; it is not a list.
+    if (legacyRun) return;
     try {
       sessionStorage.setItem(LIST_KEY, search ? `?${search}` : "");
     } catch { /* private mode: Back falls back to the plain list */ }
-  }, [search]);
+  }, [search, legacyRun]);
 
   const runs = history.data;
   const repoNames = useMemo(() => {

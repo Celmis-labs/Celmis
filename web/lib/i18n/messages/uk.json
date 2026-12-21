@@ -4548,7 +4548,7 @@
   "reviews.runs.webhookTitle": "Налаштування вебхука",
   "reviews.runs.webhookMoves": "Налаштування вебхука переїжджає до розділу «Підключення».",
   "reviews.runs.toConnections": "Відкрити підключення",
-  "reviews.dialog.hostHint": "Якщо підключення до коду-хоста відсутнє або прострочене, підключіть його знову.",
+  "reviews.dialog.hostHint": "Якщо підключення до хоста коду відсутнє або прострочене, підключіть його знову.",
   "reviews.dialog.toConnections": "Відкрити підключення",
   "reviews.verdict.approve": "Схвалено",
   "reviews.verdict.comment": "Коментар",

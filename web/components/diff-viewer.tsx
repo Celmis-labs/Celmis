@@ -28,6 +28,31 @@ import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SeverityIcon, type Severity } from "@/components/ui/status";
 
+/** The mark's colour comes from its own severity, as the badges do. */
+const MARK_TEXT: Record<Severity, string> = {
+  critical: "text-[var(--color-sev-critical)]",
+  error: "text-[var(--color-sev-error)]",
+  warning: "text-[var(--color-sev-warning)]",
+  info: "text-[var(--color-sev-info)]",
+};
+const MARK_EDGE: Record<Severity, string> = {
+  critical: "border-l-[var(--color-sev-critical)]",
+  error: "border-l-[var(--color-sev-error)]",
+  warning: "border-l-[var(--color-sev-warning)]",
+  info: "border-l-[var(--color-sev-info)]",
+};
+const MARK_SOFT: Record<Severity, string> = {
+  critical: "bg-[var(--color-sev-critical-soft)] text-[var(--color-sev-critical)]",
+  error: "bg-[var(--color-sev-error-soft)] text-[var(--color-sev-error)]",
+  warning: "bg-[var(--color-sev-warning-soft)] text-[var(--color-sev-warning)]",
+  info: "bg-[var(--color-sev-info-soft)] text-[var(--color-sev-info)]",
+};
+const RANK: Record<Severity, number> = { critical: 0, error: 1, warning: 2, info: 3 };
+/** The most severe of a list of marks. */
+function worst(ms: DiffMark[]): Severity {
+  return ms.reduce<Severity>((w, m) => (RANK[m.severity] < RANK[w] ? m.severity : w), "info");
+}
+
 // ─── parsing ────────────────────────────────────────────────────────────
 
 export type DiffLineKind = "add" | "del" | "ctx";
@@ -274,9 +299,13 @@ export function DiffViewer({
 
   const wanted = excerpt?.path ?? activePath ?? picked;
   const defaultFile = files.find((f) => marksByFile.has(normPath(f.path))) ?? files[0];
-  const current = (wanted != null
+  const wantedFile = wanted != null
     ? files.find((f) => normPath(f.path) === normPath(wanted))
-    : undefined) ?? defaultFile;
+    : undefined;
+  // An excerpt names one file; if that file is not in the diff there is
+  // nothing to show, and another file's lines must not stand in for it.
+  const fileMissing = excerpt != null && wantedFile == null;
+  const current = excerpt ? wantedFile : (wantedFile ?? defaultFile);
 
   const focusAt = excerpt?.line ?? focusLine;
   useEffect(() => {
@@ -323,7 +352,16 @@ export function DiffViewer({
     );
   }
 
-  const openFile = current!;
+  if (fileMissing || !current) {
+    return (
+      <div className={cn("rounded-lg border border-[var(--color-border)] bg-[var(--color-card)]", className)}>
+        <p className="px-3 py-6 text-center text-sm text-[var(--color-muted-foreground)]">
+          {t("reviews.diff.lineOutside")}
+        </p>
+      </div>
+    );
+  }
+  const openFile = current;
   const fileMarks = marksByFile.get(normPath(openFile.path)) ?? [];
   const marksAt = new Map<number, DiffMark[]>();
   for (const mk of fileMarks) marksAt.set(mk.line, [...(marksAt.get(mk.line) ?? []), mk]);
@@ -374,17 +412,15 @@ export function DiffViewer({
                 const base = slash >= 0 ? f.path.slice(slash + 1) : f.path;
                 return (
                   <li key={f.path}>
-                    <button
+                    <Button
                       type="button"
+                      variant="ghost"
                       onClick={() => choose(f.path)}
                       aria-current={active ? "true" : undefined}
                       title={f.path}
                       className={cn(
-                        "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-dense transition-colors",
-                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]",
-                        active
-                          ? "bg-[var(--color-selected)] text-[var(--color-foreground)]"
-                          : "text-[var(--color-muted-foreground)] hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)]",
+                        "flex h-auto w-full min-w-0 items-center justify-start gap-2 whitespace-normal rounded-md px-2 py-1.5 text-left text-dense font-normal sm:h-auto",
+                        active && "bg-[var(--color-selected)] text-[var(--color-foreground)]",
                       )}
                     >
                       <span className="min-w-0 flex-1 truncate">
@@ -392,13 +428,13 @@ export function DiffViewer({
                         <span className={cn(active && "font-medium")}>{base}</span>
                       </span>
                       {n > 0 && (
-                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-[var(--color-sev-warning-soft)] px-1 text-2xs font-semibold tabular-nums text-[var(--color-sev-warning)]">
-                          <SeverityIcon severity="warning" />
+                        <span className={cn("inline-flex shrink-0 items-center gap-0.5 rounded-md px-1 text-2xs font-semibold tabular-nums", MARK_SOFT[worst(marksByFile.get(normPath(f.path)) ?? [])])}>
+                          <SeverityIcon severity={worst(marksByFile.get(normPath(f.path)) ?? [])} />
                           {n}
                           <span className="sr-only">{t("reviews.diff.findingsInFile", { count: n })}</span>
                         </span>
                       )}
-                    </button>
+                    </Button>
                   </li>
                 );
               })}
@@ -448,7 +484,7 @@ export function DiffViewer({
                           "flex border-l-2 border-transparent",
                           l.kind === "add" && "bg-[var(--color-success-soft)]",
                           l.kind === "del" && "bg-[var(--color-destructive-soft)]",
-                          here && "border-l-[var(--color-sev-warning)]",
+                          here && MARK_EDGE[worst(here)],
                           focused && "outline outline-2 -outline-offset-2 outline-[var(--color-ring)]",
                         )}
                       >
@@ -462,19 +498,20 @@ export function DiffViewer({
                           {here && here.map((mk) => {
                             const icon = <SeverityIcon severity={mk.severity} className="size-3.5" />;
                             return onSelectMark ? (
-                              <button
+                              <Button
                                 key={mk.id}
                                 type="button"
+                                variant="ghost"
                                 onClick={() => onSelectMark(mk)}
                                 title={mk.label}
                                 aria-label={mk.label}
-                                className="rounded text-[var(--color-sev-warning)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
+                                className={cn("size-5 h-5 w-5 rounded p-0 hover:bg-transparent sm:h-5 sm:w-5", MARK_TEXT[mk.severity])}
                               >
                                 {icon}
-                              </button>
+                              </Button>
                             ) : (
                               <span key={mk.id} title={mk.label} role="img" aria-label={mk.label}
-                                className="text-[var(--color-sev-warning)]">
+                                className={MARK_TEXT[mk.severity]}>
                                 {icon}
                               </span>
                             );
