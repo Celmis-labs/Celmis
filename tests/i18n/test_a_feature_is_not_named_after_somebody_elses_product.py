@@ -148,6 +148,21 @@ def test_our_own_sections_are_not_named_after_the_mark(locale: str) -> None:
             )
 
 
+@pytest.mark.parametrize("locale", LOCALES)
+def test_the_new_navigation_names_nothing_after_the_mark(locale: str) -> None:
+    """Every label of the second shell is a name of ours: a destination, a
+    tab, a settings page. `nav2.*` is all of them, so the whole prefix is
+    held to the rule and a label added later is held to it on arrival."""
+    data = json.loads((MESSAGES / f"{locale}.json").read_text(encoding="utf-8"))
+    labels = {k: v for k, v in data.items() if k.startswith("nav2.")}
+    assert len(labels) >= 20, f"{locale}.json has {len(labels)} nav2.* labels; this guard reads nothing"
+    for key, value in labels.items():
+        for mark in MARKS:
+            assert mark not in value, (
+                f"{locale}.json :: {key} names a place of ours with {mark!r}: {value!r}"
+            )
+
+
 def test_naming_anthropics_product_is_still_allowed() -> None:
     """The other half, so a future sweep that goes too far fails here.
 

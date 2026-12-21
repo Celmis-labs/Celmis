@@ -6,8 +6,10 @@ import { describe, expect, it } from "vitest";
 import { SECTION_TABS, type TabDef } from "@/components/section-tabs";
 import en from "@/lib/i18n/messages/en.json";
 
+import { DESTINATIONS, SETTINGS_GROUPS, visibleDestinations, visibleSettingsGroups } from "@/lib/navigation";
+
 import {
-  mayOpen, pageEntries, PALETTE_SECTIONS, type PaletteAccess, type PaletteSection,
+  mayOpen, pageEntries, pageEntriesV2, paletteHint, PALETTE_SECTIONS, type PaletteAccess, type PaletteSection,
 } from "./pages";
 
 const words = en as Record<string, string>;
@@ -231,5 +233,93 @@ describe("PALETTE_SECTIONS against the sidebar's NAV_SECTIONS", () => {
   it("lands each section where the sidebar entry leads, for somebody who sees every tab", () => {
     const landing = pageEntries(everything).filter((e) => e.landing).map((e) => e.href);
     expect(landing).toEqual(entries.map((e) => e.href));
+  });
+});
+
+describe("pageEntriesV2, under the new navigation's names", () => {
+  const hrefsV2 = (access: PaletteAccess) => pageEntriesV2(access).map((e) => e.href);
+  const navAccess = (a: PaletteAccess) => ({
+    isAdmin: a.isAdmin, isSuperadmin: a.isSuperadmin, canViewAnalytics: a.canAnalytics,
+    canEdit: a.canEditor, canManageWorkspace: a.canManage, hasFactoryAccess: false,
+    featureOff: a.featureOff,
+  });
+
+  it("groups pages under the destinations and the Settings entry", () => {
+    const sections = [...new Set(pageEntriesV2(everything).map((e) => e.sectionLabelKey))];
+    expect(sections).toEqual([
+      "nav2.home", "nav2.code", "nav2.ask", "nav2.review", "nav2.factory", "nav2.operations",
+      "nav.settings",
+    ]);
+    expect(sections.slice(0, 6)).toEqual(DESTINATIONS.map((d) => d.labelKey));
+  });
+
+  it("uses the tab labels of the model, and the group of a Settings page", () => {
+    const entries = pageEntriesV2(everything);
+    expect(entries.find((e) => e.href === "/reviews")).toMatchObject({
+      labelKey: "nav2.runs", sectionLabelKey: "nav2.review",
+    });
+    expect(entries.find((e) => e.href === "/admin/health")).toMatchObject({
+      labelKey: "nav.health", sectionLabelKey: "nav.settings", groupLabelKey: "nav2.instance",
+    });
+    expect(entries.find((e) => e.href === "/settings/llm")?.groupLabelKey).toBe("nav2.workspace");
+    expect(entries.find((e) => e.href === "/reviews")?.groupLabelKey).toBeUndefined();
+  });
+
+  it("makes the first visible tab of each destination its landing, and Settings opens on Account", () => {
+    const landing = pageEntriesV2(everything).filter((e) => e.landing);
+    expect(landing.map((e) => e.href)).toEqual(
+      [...DESTINATIONS.map((d) => d.tabs[0].href), "/settings"]);
+  });
+
+  it.each([
+    ["nobody", nobody],
+    ["owner", as({ canManage: true, canEditor: true, canAnalytics: true })],
+    ["admin", as({ isAdmin: true, canManage: true, canEditor: true, canAnalytics: true })],
+    ["everything", everything],
+    ["codebase off", as({ featureOff: (f) => f === "codebase" })],
+  ])("offers %s exactly the routes the new navigation shows", (_name, access) => {
+    const n = navAccess(access);
+    const shown = [
+      ...visibleDestinations(n).flatMap((d) => d.tabs),
+      ...visibleSettingsGroups(n).flatMap((g) => g.pages),
+    ].map((e) => e.href);
+    expect(hrefsV2(access).sort()).toEqual([...new Set(shown)].sort());
+  });
+
+  it("never offers a Factory-grant tab, and hides what the member's role hides", () => {
+    expect(hrefsV2(everything).some((h) => h.startsWith("/factory"))).toBe(false);
+    expect(hrefsV2(nobody)).not.toContain("/admin/usage");
+    expect(hrefsV2(nobody)).not.toContain("/admin/health");
+    expect(hrefsV2(nobody)).toContain("/claude");
+  });
+
+  it("lists no route twice and has an English name for every label", () => {
+    const entries = pageEntriesV2(everything);
+    expect(new Set(entries.map((e) => e.href)).size).toBe(entries.length);
+    for (const e of entries) {
+      for (const key of [e.labelKey, e.sectionLabelKey, e.groupLabelKey]) {
+        if (key) expect(words[key], key).toBeTruthy();
+      }
+    }
+    expect(SETTINGS_GROUPS.length).toBe(3);
+  });
+});
+
+describe("paletteHint", () => {
+  it("says the section, with the group after it, and nothing that repeats the name", () => {
+    expect(paletteHint("Review", undefined, "Runs")).toBe("Review");
+    expect(paletteHint("Settings", "Workspace", "Models")).toBe("Settings · Workspace");
+    expect(paletteHint("Factory", undefined, "Factory")).toBeUndefined();
+  });
+});
+
+describe("the palette's names are written in every language", () => {
+  const locales = ["cs", "de", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "ro", "sk", "tr", "uk", "zh"];
+  it("translates the Codebase section's name", () => {
+    for (const l of locales) {
+      const text = readFileSync(path.resolve(__dirname, `../../lib/i18n/messages/${l}.json`), "utf8");
+      const data = JSON.parse(text) as Record<string, string>;
+      expect(data["nav.codebase"], l).not.toBe("Codebase");
+    }
   });
 });

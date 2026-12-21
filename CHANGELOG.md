@@ -238,6 +238,22 @@ derives it from there.
   Claude Code on its own path rather than ACP, and on the server points each engine at the LiteLLM
   proxy with the run's virtual key. Its docstring lists which of those settings each vendor's
   documentation confirms and which are still to be checked on a real install.
+- **A new navigation, on by default, and the classic one a click away.** It replaces the eleven
+  sidebar sections with seven places (Home, Code, Ask, Review, Factory, Operations, Settings);
+  Settings opens its own sidebar in three groups (Personal, Workspace, Instance) with a way back.
+  "Back to the classic navigation" is in the account menu, and "Try the new navigation" in the
+  classic one's. The choice is remembered per browser in the `celmis-ui-v2` cookie. An operator who
+  wants the classic navigation for everyone sets `CELMIS_UI_V2=0` in `.env` and restarts web, and a
+  person's own choice still wins. No address changed: every page is where it was, bookmarks and
+  links keep working, and each person sees exactly the pages they saw before
+  (`web/lib/navigation.test.ts` compares the two navigations for every combination of roles and
+  switched-off features). The new navigation uses the names Review, Findings, Ask, Operations,
+  Editor access, Models and providers and Connections; the classic one keeps its labels, and so do
+  the page headings for now. The workspace switcher is at the top of the new sidebar. The row under
+  it opens the command palette (⌘K / Ctrl+K), which finds every page you can open. A tab added to
+  Factory can be marked as needing the Software Factory grant (`factoryTab` in
+  `web/lib/navigation.ts`); nothing reads a grant yet, so such a tab stays hidden, and the Sessions
+  page is open to whoever could open it before.
 - **Linear, GitHub issues and GitLab issues as factory trackers, not wired to any route yet.**
   `src/factory/linear.py` speaks to Linear as the customer's own OAuth app (`actor=app`,
   `app:assignable`, `app:mentionable`): it verifies `Linear-Signature`, refuses a delivery more
@@ -257,6 +273,10 @@ derives it from there.
 
 ### Fixed
 
+- **The sidebar drawer on a phone behaves like a modal panel.** Opening it moves focus into it, Tab
+  and Shift+Tab stay inside it, Escape closes it, and focus goes back to the menu button instead
+  of falling to the page. Screen readers hear it as a dialog while it is open. This holds for the
+  new and the classic navigation alike.
 - **Tabs can be used from the keyboard.** The shared `Tabs` had the roles and nothing else. Left
   and Right now move between tabs and wrap, Home and End jump to the ends, the list is one stop in
   the Tab order (the selected tab, or the first when none is), and a tab and its panel name each
