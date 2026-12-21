@@ -207,6 +207,8 @@ export function SidebarV2({
     <m.aside
       id="app-sidebar"
       aria-label={settingsOpen ? t("nav2.settingsNavigation") : t("shell.navigation")}
+      role={mobileOpen ? "dialog" : undefined}
+      aria-modal={mobileOpen || undefined}
       initial={false}
       animate={{ "--sb-w": `${expanded ? SIDEBAR_WIDTH : RAIL_WIDTH}px` } as never}
       style={{ "--sb-w": `${expanded ? SIDEBAR_WIDTH : RAIL_WIDTH}px` } as React.CSSProperties}

@@ -26,6 +26,7 @@ import { LEGACY_SIDEBAR_KEY, writeSidebarCookie } from "@/lib/sidebar";
 import { useT } from "@/lib/i18n";
 import { featureOff, useCapabilities } from "@/lib/use-capabilities";
 import { useCanManageWorkspace } from "@/lib/use-workspace-role";
+import { useDrawerFocus } from "@/lib/drawer-focus";
 import { startMainTour, TOUR_DONE_KEY } from "@/lib/tour";
 import { cn } from "@/lib/utils";
 
@@ -702,6 +703,10 @@ export function useShellChrome({
   // desktop preference, so someone who collapsed it on desktop would
   // otherwise open a 240px-wide strip of icons on their phone.
   const expanded = sidebarOpen || mobileOpen;
+  // Open below md, the drawer is a modal panel: focus in, Tab kept inside,
+  // Escape closes, focus back on the menu button (lib/drawer-focus.ts).
+  const closeDrawer = useCallback(() => setMobileOpenOn(null), []);
+  useDrawerFocus(mobileOpen, closeDrawer);
 
   // Confirmation toast after a workspace switch (set right before the
   // WorkspaceSwitcher's full-page reload).
@@ -839,6 +844,8 @@ export function ClassicSidebar({ chrome }: { chrome: ShellChrome }) {
     <m.aside
       id="app-sidebar"
       aria-label={t("shell.navigation")}
+      role={mobileOpen ? "dialog" : undefined}
+      aria-modal={mobileOpen || undefined}
       initial={false}
       animate={{ "--sb-w": `${expanded ? SIDEBAR_WIDTH : RAIL_WIDTH}px` } as never}
       style={{ "--sb-w": `${expanded ? SIDEBAR_WIDTH : RAIL_WIDTH}px` } as React.CSSProperties}

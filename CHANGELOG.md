@@ -228,6 +228,10 @@ derives it from there.
 
 ### Fixed
 
+- **The sidebar drawer on a phone behaves like a modal panel.** Opening it moves focus into it, Tab
+  and Shift+Tab stay inside it, Escape closes it, and focus goes back to the menu button instead
+  of falling to the page. Screen readers hear it as a dialog while it is open. This holds for the
+  new and the classic navigation alike.
 - **Tabs can be used from the keyboard.** The shared `Tabs` had the roles and nothing else. Left
   and Right now move between tabs and wrap, Home and End jump to the ends, the list is one stop in
   the Tab order (the selected tab, or the first when none is), and a tab and its panel name each
