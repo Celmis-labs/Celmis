@@ -71,7 +71,7 @@ export type RepoTableProps = {
   onEditBranchDone: () => void;
   onAction: (a: RowAction, repo: RepoOut) => void;
   onAutoReview: (repo: RepoOut, enabled: boolean) => void;
-  autoReviewPending: string | null;
+  autoReviewPending: ReadonlySet<string>;
   onChange: () => unknown;
 };
 
@@ -257,7 +257,7 @@ function RepoTableRow({
                   <Badge variant="outline" className="hidden px-1.5 py-0 sm:inline-flex"
                     title={t("repositories.restrictedHint")}>
                     <LockKeyholeIcon aria-hidden />
-                    {t("repositories.restricted", { count: teams })}
+                    {t("repositories.restrictedTeams", { count: teams })}
                   </Badge>
                 )}
               </div>
@@ -281,7 +281,7 @@ function RepoTableRow({
           <div className="flex items-center gap-2">
             <Switch
               checked={repo.auto_review_enabled}
-              disabled={autoReviewPending === repo.slug}
+              disabled={autoReviewPending.has(repo.slug)}
               onCheckedChange={(v) => onAutoReview(repo, v)}
               aria-label={t("reviews.autoReviewFor", { repo: repo.full_name || repo.slug })}
             />

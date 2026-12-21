@@ -86,14 +86,16 @@ export function FilterBar({
             aria-keyshortcuts="/"
           />
           {search ? (
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="icon-sm"
               onClick={() => { onSearch(""); ref.current?.focus(); }}
               aria-label={t("repositories.clearSearch")}
-              className="absolute right-1.5 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-md text-[var(--color-muted-foreground)] hover:bg-[var(--color-accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
+              className="absolute right-1 top-1/2 -translate-y-1/2"
             >
-              <XIcon aria-hidden className="size-3.5" />
-            </button>
+              <XIcon aria-hidden />
+            </Button>
           ) : (
             <kbd aria-hidden className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-[var(--color-border-strong)] px-1.5 font-mono text-2xs text-[var(--color-subtle-foreground)] sm:block">
               /

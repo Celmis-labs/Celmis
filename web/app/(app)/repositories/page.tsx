@@ -10,6 +10,7 @@ import { CpuIcon, FileTextIcon, FolderGit2Icon, MoreHorizontalIcon, PlusIcon, Se
 import {
   accessApi,
   api,
+  ApiError,
   isGitConnection,
   sharingApi,
   type ConnectionStatus,
@@ -72,6 +73,8 @@ export default function RepositoriesPage() {
   const [state, setState] = useState<StateFilter>("all");
   const [view, setView] = useState<"owned" | "shared">("owned");
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  // Every row whose auto-review switch is in flight, not just the latest one.
+  const [autoPending, setAutoPending] = useState<ReadonlySet<string>>(new Set());
   const [addOpen, setAddOpen] = useState(false);
   const [docsTarget, setDocsTarget] = useState<DocsTarget | null>(null);
   const [removeTarget, setRemoveTarget] = useState<RemoveTarget | null>(null);
@@ -163,7 +166,7 @@ export default function RepositoriesPage() {
   const clearFilters = () => { setSearch(""); setHost("all"); setState("all"); };
 
   // Selection only ever holds repositories that are still in the list.
-  const chosen = list.filter((r) => selected.has(r.slug));
+  const chosen = shown.filter((r) => selected.has(r.slug));
   const toggle = (slug: string, on: boolean) =>
     setSelected((prev) => {
       const next = new Set(prev);
@@ -192,6 +195,12 @@ export default function RepositoriesPage() {
   const bulk = useMutation({
     mutationFn: async (job: { kind: "index" } | { kind: "auto"; enabled: boolean }) => {
       const slugs = chosen.map((r) => r.slug);
+      // A request that died on the proxy (gateway status, or no answer at all)
+      // says nothing about the server, which keeps indexing: those stay marked
+      // so the 5s poll flips the pill when the index lands. Only an answer from
+      // the API itself is a failure.
+      const lost = (e: unknown) =>
+        !(e instanceof ApiError) || [408, 502, 503, 504].includes(e.status);
       const results = await Promise.allSettled(slugs.map((slug) => {
         if (job.kind === "index") {
           startIndexing(slug);
@@ -202,9 +211,13 @@ export default function RepositoriesPage() {
         });
       }));
       if (job.kind === "index") {
-        results.forEach((r, i) => { if (r.status === "rejected") stopIndexing(slugs[i]); });
+        results.forEach((r, i) => {
+          if (r.status === "rejected" && !lost(r.reason)) stopIndexing(slugs[i]);
+        });
       }
-      return { done: results.filter((r) => r.status === "fulfilled").length, failed: results.filter((r) => r.status === "rejected").length, job };
+      const failed = results.filter((r) =>
+        r.status === "rejected" && !(job.kind === "index" && lost(r.reason))).length;
+      return { done: results.length - failed, failed, job };
     },
     onSuccess: ({ done, failed, job }) => {
       const key = job.kind === "index"
@@ -212,6 +225,7 @@ export default function RepositoriesPage() {
         : job.enabled ? "repositories.bulkAutoOn" : "repositories.bulkAutoOff";
       (failed > 0 ? toast.error : toast.success)(
         failed > 0 ? t("repositories.bulkPartial", { done, failed }) : t(key, { count: done }));
+      setSelected(new Set());
       void refresh();
     },
     onError: (e: Error) => toast.error(e.message),
@@ -344,6 +358,10 @@ export default function RepositoriesPage() {
             <XIcon />{t("repositories.clearSelection")}
           </Button>
         </div>
+      ) : list.length === 0 && repos.data !== undefined && viewSwitch ? (
+        // No repositories of our own, but some shared with us: the switch is
+        // the only way to reach them.
+        <div className="flex flex-wrap items-center gap-2">{viewSwitch}</div>
       ) : (list.length > 0 || filtering) && (
         <FilterBar
           search={search}
@@ -408,8 +426,12 @@ export default function RepositoriesPage() {
               editingBranch={editingBranch}
               onEditBranchDone={() => setEditingBranch(null)}
               onAction={onAction}
-              onAutoReview={(repo, enabled) => autoReview.mutate({ slug: repo.slug, enabled })}
-              autoReviewPending={autoReview.isPending ? (autoReview.variables?.slug ?? null) : null}
+              onAutoReview={(repo, enabled) => {
+                setAutoPending((prev) => new Set(prev).add(repo.slug));
+                autoReview.mutateAsync({ slug: repo.slug, enabled }).catch(() => undefined).finally(() =>
+                  setAutoPending((prev) => { const n = new Set(prev); n.delete(repo.slug); return n; }));
+              }}
+              autoReviewPending={autoPending}
               onChange={refresh}
             />
             {filtering && (

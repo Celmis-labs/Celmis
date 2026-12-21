@@ -4873,6 +4873,7 @@
   "repositories.accessVisibility": "Visibility",
   "repositories.accessManage": "Manage access rules",
   "repositories.purgeBody": "Deletes the clone, the code graph, documentation notes, vectors, group memberships, project links and review history. It frees disk space and removes the repository from questions and answers. This cannot be undone.",
+  "repositories.restrictedTeams": "Restricted · teams: {count}",
   "palette.title": "Search and go to",
   "palette.description": "Find a page, a repository or a pull request and open it.",
   "palette.placeholder": "Search pages, repositories, pull requests…",

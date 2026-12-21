@@ -4873,6 +4873,7 @@
   "repositories.accessVisibility": "Видимість",
   "repositories.accessManage": "Керувати правилами доступу",
   "repositories.purgeBody": "Видаляє клон, граф коду, нотатки документації, вектори, членство в групах, зв'язки з проєктами та історію рев'ю. Це звільняє місце на диску й прибирає репозиторій із запитань і відповідей. Скасувати не можна.",
+  "repositories.restrictedTeams": "Обмежено · команд: {count}",
   "palette.title": "Пошук і перехід",
   "palette.description": "Знайдіть сторінку, репозиторій або pull request, щоб відкрити.",
   "palette.placeholder": "Шукати сторінки, репозиторії, pull requests…",

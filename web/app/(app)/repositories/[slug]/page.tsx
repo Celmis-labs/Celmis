@@ -171,13 +171,12 @@ function RepositoryInner() {
             <StatusPill status={view.status} icon label={t(view.labelKey)} />
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            {canManage !== false && (
-              <Button loading={busy} disabled={busy} onClick={() => indexNow.mutate(repo.slug)}
-                title={t("repositories.indexNowTitle")}>
-                <CpuIcon />
-                {t("repositories.menuIndexNow")}
-              </Button>
-            )}
+            {/* Index now is open to every member, as in the menu and the old page. */}
+            <Button loading={busy} disabled={busy} onClick={() => indexNow.mutate(repo.slug)}
+              title={t("repositories.indexNowTitle")}>
+              <CpuIcon />
+              {t("repositories.menuIndexNow")}
+            </Button>
             <RepoMenu
               repo={repo}
               indexed={repo.indexed}
