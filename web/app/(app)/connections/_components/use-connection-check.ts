@@ -1,0 +1,63 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+
+import { api, type ConnectionStatus, type ConnectionVerifyResult } from "@/lib/api";
+import { useT } from "@/lib/i18n";
+import { useToken } from "@/lib/use-token";
+import type { RunStatus } from "@/components/ui/status";
+
+/** What a row says about the saved token without anyone opening anything. */
+export type RowState = { status: RunStatus; label: string; failed: boolean; error: string | null };
+
+/** The host answered, and refused the token (as opposed to being unreachable). */
+const REFUSED = /401|403|unauthori[sz]ed|forbidden|expired|revoked|bad credentials|invalid.*token|token.*invalid/i;
+
+/**
+ * Checks a saved token once when the row appears (and at most every five
+ * minutes after), so an expired token shows on its row. Nothing is asked of a
+ * provider that is not connected. A request that fails to arrive says nothing
+ * about the token, so it leaves the row as "Connected".
+ */
+export function useConnectionCheck(provider: string, current: ConnectionStatus | undefined) {
+  const token = useToken();
+  const connected = Boolean(current?.connected);
+  return useQuery({
+    queryKey: ["connection-check", provider, current?.updated_at ?? null],
+    queryFn: () =>
+      api<ConnectionVerifyResult>(`/api/connections/${provider}/verify`, { method: "POST", token }),
+    enabled: !!token && connected,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function rowState(
+  t: ReturnType<typeof useT>,
+  current: ConnectionStatus | undefined,
+  check: ConnectionVerifyResult | undefined,
+): RowState {
+  if (!current?.connected) {
+    return { status: "skipped", label: t("connections.notConnected"), failed: false, error: null };
+  }
+  if (check && !check.ok) {
+    const error = check.error ?? t("connections.verifyFailed");
+    return REFUSED.test(error)
+      ? { status: "failed", label: t("connections.tokenExpired"), failed: true, error }
+      : { status: "failed", label: t("connections.cannotVerify"), failed: true, error };
+  }
+  const meta = current.metadata ?? {};
+  const missing = check?.missing_scopes?.length
+    ?? (Array.isArray(meta.missing_scopes) ? meta.missing_scopes.length : 0);
+  if (missing > 0) {
+    return { status: "partial", label: t("connections.missingPermissions"), failed: false, error: null };
+  }
+  return { status: "success", label: t("connections.connected"), failed: false, error: null };
+}
+
+export function useRowState(provider: string, current: ConnectionStatus | undefined) {
+  const t = useT();
+  const check = useConnectionCheck(provider, current);
+  return { check, state: rowState(t, current, check.data) };
+}

@@ -1,32 +1,34 @@
 "use client";
 
 /**
- * /admin/notifications — Grafana-style contact points + event bindings.
+ * /admin/notifications — channels, and the routes that feed them.
  *
  * Channels (Slack / Discord / Google Chat / generic webhook) are shared
- * transports. Bindings say "when EVENT happens on REPO, send to CHANNEL
- * if severity ≥ X".
+ * transports. A route (a binding, in the API) says "when EVENT happens on REPO,
+ * send to CHANNEL if severity ≥ X". A channel with no route delivers nothing,
+ * so its row says so.
  */
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BellIcon, PlusIcon, SendIcon, Trash2Icon } from "lucide-react";
+import {
+  BellIcon, PlusIcon, SendIcon, Trash2Icon, XIcon,
+} from "lucide-react";
 
 import { notificationsApi, type NotificationChannel, type ChannelBinding } from "@/lib/api";
 import { useToken } from "@/lib/use-token";
-import {
-  Card, CardContent, CardDescription, CardHeader, CardTitle,
-} from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
+import { QueryState } from "@/components/ui/query-state";
+import { StatusPill } from "@/components/ui/status";
+import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { useT } from "@/lib/i18n";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { SectionTabs } from "@/components/section-tabs";
+import { RowMenu } from "@/app/(app)/connections/_components/provider-row";
+
+import { ChannelDialog, type ChannelDialogMode } from "./_components/channel-dialog";
 
 // Exactly the events something emits. compliance_failed, deprecation_used
 // and apply_fix_applied used to be here and were emitted by nothing: the
@@ -43,13 +45,6 @@ const EVENT_OPTIONS = [
   { v: "review_model_blocked", label: "review_model_blocked" },
 ];
 
-const SEVERITY_OPTIONS = [
-  { value: "info", label: "info" },
-  { value: "warn", label: "warn" },
-  { value: "error", label: "error" },
-  { value: "critical", label: "critical" },
-];
-
 /** Webhook URLs carry embedded secrets — show origin + tail only. */
 function maskWebhookUrl(url: string): string {
   try {
@@ -59,10 +54,18 @@ function maskWebhookUrl(url: string): string {
   }
 }
 
+const KIND_KEY: Record<NotificationChannel["kind"], string> = {
+  slack: "admin.notifications.kindSlack",
+  discord: "admin.notifications.kindDiscord",
+  google_chat: "admin.notifications.kindGoogleChat",
+  webhook: "admin.notifications.kindWebhook",
+};
+
 export default function NotificationsPage() {
   const t = useT();
   const token = useToken();
   const qc = useQueryClient();
+  const [dialog, setDialog] = useState<ChannelDialogMode | null>(null);
 
   const channels = useQuery({
     queryKey: ["notif", "channels"],
@@ -75,117 +78,100 @@ export default function NotificationsPage() {
     enabled: !!token,
   });
 
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["notif", "channels"] });
+    qc.invalidateQueries({ queryKey: ["notif", "bindings"] });
+  };
+
+  const routesOf = (id: string) => (bindings.data ?? []).filter((b) => b.channel_id === id);
+
   return (
     <PageShell width="wide">
       <PageHeader
         tour="page-notifications"
         icon={<BellIcon className="h-6 w-6" />}
-        title={t("admin.notifications.title")}
-        description={t("admin.notifications.pageDescription")}
+        title={t("admin.notifications.pageTitle")}
+        description={t("admin.notifications.pageIntro")}
         tabs={<SectionTabs set="monitoring" />}
+        actions={
+          <Button data-tour="notifications-channel" onClick={() => setDialog({ kind: "new" })}>
+            <PlusIcon />
+            {t("admin.notifications.newChannel")}
+          </Button>
+        }
       />
 
-      <ChannelCreate onCreated={() => qc.invalidateQueries({ queryKey: ["notif", "channels"] })} />
+      <QueryState
+        query={channels}
+        empty={{
+          icon: BellIcon,
+          title: t("admin.notifications.noChannels"),
+          description: t("admin.notifications.emptyDesc"),
+          action: (
+            <Button onClick={() => setDialog({ kind: "new" })}>
+              <PlusIcon />
+              {t("admin.notifications.newChannel")}
+            </Button>
+          ),
+        }}
+      >
+        {(list) => (
+          <div
+            data-tour="notifications-binding"
+            className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-card)]"
+          >
+            <Table aria-label={t("admin.notifications.pageTitle")} className="max-md:block">
+              <THead className="max-md:hidden">
+                <TR>
+                  <TH className="w-[28%] px-4">{t("admin.notifications.colChannel")}</TH>
+                  <TH className="w-[14%]">{t("admin.notifications.colKind")}</TH>
+                  <TH>{t("admin.notifications.colSends")}</TH>
+                  <TH className="w-12">
+                    <span className="sr-only">{t("admin.notifications.colActions")}</span>
+                  </TH>
+                </TR>
+              </THead>
+              <TBody className="max-md:block">
+                {list.map((c) => (
+                  <ChannelRow
+                    key={c.id}
+                    c={c}
+                    routes={routesOf(c.id)}
+                    routesReady={bindings.isSuccess}
+                    onAddRoute={() => setDialog({ kind: "route", channel: c })}
+                    onChanged={refresh}
+                  />
+                ))}
+              </TBody>
+            </Table>
+          </div>
+        )}
+      </QueryState>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("admin.notifications.channelsTitle")}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          {(channels.data ?? []).length === 0 && (
-            <p className="text-sm text-[var(--color-muted-foreground)]">{t("admin.notifications.noChannels")}</p>
-          )}
-          {(channels.data ?? []).map((c) => (
-            <ChannelRow key={c.id} c={c}
-              onChanged={() => {
-                qc.invalidateQueries({ queryKey: ["notif", "channels"] });
-                qc.invalidateQueries({ queryKey: ["notif", "bindings"] });
-              }}
-            />
-          ))}
-        </CardContent>
-      </Card>
-
-      <BindingCreate
-        channels={channels.data ?? []}
-        onCreated={() => qc.invalidateQueries({ queryKey: ["notif", "bindings"] })}
+      <ChannelDialog
+        mode={dialog}
+        events={EVENT_OPTIONS}
+        onOpenChange={(open) => { if (!open) setDialog(null); }}
+        onChanged={refresh}
       />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("admin.notifications.bindingsTitle")}</CardTitle>
-          <CardDescription>{t("admin.notifications.bindingsDescription")}</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          {(bindings.data ?? []).length === 0 && (
-            <p className="text-sm text-[var(--color-muted-foreground)]">{t("admin.notifications.noBindings")}</p>
-          )}
-          {(bindings.data ?? []).map((b) => (
-            <BindingRow key={b.id} b={b} channels={channels.data ?? []}
-              onChanged={() => qc.invalidateQueries({ queryKey: ["notif", "bindings"] })}
-            />
-          ))}
-        </CardContent>
-      </Card>
     </PageShell>
   );
 }
 
-function ChannelCreate({ onCreated }: { onCreated: () => void }) {
-  const t = useT();
-  const token = useToken();
-  const [name, setName] = useState("");
-  const [kind, setKind] = useState<"slack" | "discord" | "google_chat" | "webhook">("slack");
-  const [url, setUrl] = useState("");
-
-  const create = useMutation({
-    mutationFn: () => notificationsApi.createChannel(token!, {
-      name: name.trim(), kind, webhook_url: url.trim(), enabled: true, config: {},
-    }),
-    onSuccess: () => { setName(""); setUrl(""); onCreated(); toast.success(t("admin.notifications.channelCreated")); },
-    onError: (e: Error) => toast.error(t("admin.notifications.createFailed", { message: e.message })),
-  });
-
-  return (
-    <Card data-tour="notifications-channel">
-      <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2">
-          <PlusIcon className="h-4 w-4" /> {t("admin.notifications.newChannel")}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="grid gap-2 sm:grid-cols-[1fr_auto_2fr_auto] items-end">
-        <div>
-          <Label>{t("admin.notifications.nameLabel")}</Label>
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("admin.notifications.namePlaceholder")} />
-        </div>
-        <div>
-          <Label>{t("admin.notifications.kindLabel")}</Label>
-          <Select
-            value={kind}
-            onChange={(v) => setKind(v as any)}
-            options={[
-              { value: "slack", label: t("admin.notifications.kindSlack") },
-              { value: "discord", label: t("admin.notifications.kindDiscord") },
-              { value: "google_chat", label: t("admin.notifications.kindGoogleChat") },
-              { value: "webhook", label: t("admin.notifications.kindWebhook") },
-            ]}
-          />
-        </div>
-        <div>
-          <Label>{t("admin.notifications.webhookUrlLabel")}</Label>
-          <Input value={url} onChange={(e) => setUrl(e.target.value)}
-                 placeholder="https://hooks.slack.com/..." />
-        </div>
-        <Button disabled={create.isPending || !name.trim() || url.length < 8}
-                onClick={() => create.mutate()}>
-          {create.isPending ? "…" : t("admin.notifications.addButton")}
-        </Button>
-      </CardContent>
-    </Card>
-  );
-}
-
-function ChannelRow({ c, onChanged }: { c: NotificationChannel; onChanged: () => void }) {
+function ChannelRow({
+  c,
+  routes,
+  routesReady,
+  onAddRoute,
+  onChanged,
+}: {
+  c: NotificationChannel;
+  routes: ChannelBinding[];
+  /** The routes have loaded: until then "Nothing yet" would be a guess. */
+  routesReady: boolean;
+  onAddRoute: () => void;
+  onChanged: () => void;
+}) {
   const t = useT();
   const token = useToken();
   const { confirm, dialog } = useConfirm();
@@ -199,140 +185,101 @@ function ChannelRow({ c, onChanged }: { c: NotificationChannel; onChanged: () =>
     onSuccess: (r) => { if (r.ok) toast.success(t("admin.notifications.testSent")); else toast.error(r.detail); },
     onError: (e: Error) => toast.error(t("admin.notifications.testFailed", { message: e.message })),
   });
-  return (
-    <div className="flex items-center justify-between gap-2 border border-[var(--color-border)] rounded p-2 text-sm">
-      <div className="min-w-0">
-        <div className="font-medium truncate">{c.name} <Badge variant="outline">{c.kind}</Badge></div>
-        <div className="text-xs text-[var(--color-muted-foreground)] font-mono truncate">{maskWebhookUrl(c.webhook_url)}</div>
-      </div>
-      <div className="flex gap-1 shrink-0">
-        <Button variant="ghost" size="sm" onClick={() => test.mutate()} disabled={test.isPending}>
-          <SendIcon className="h-3.5 w-3.5 mr-1" /> {t("admin.notifications.testButton")}
-        </Button>
-        <Button variant="ghost" size="icon" onClick={async () => {
-          const ok = await confirm({
-            title: t("admin.notifications.deleteChannelConfirm", { name: c.name }),
-            confirmLabel: t("common.delete"),
-            danger: true,
-          });
-          if (ok) del.mutate();
-        }}>
-          <Trash2Icon className="h-4 w-4 text-[var(--color-destructive)]" />
-        </Button>
-      </div>
-      {dialog}
-    </div>
-  );
-}
-
-function BindingCreate({
-  channels, onCreated,
-}: { channels: NotificationChannel[]; onCreated: () => void }) {
-  const t = useT();
-  const token = useToken();
-  const [channelId, setChannelId] = useState("");
-  const [repoSlug, setRepoSlug] = useState("");
-  const [event, setEvent] = useState("*");
-  const [minSev, setMinSev] = useState("info");
-
-  const create = useMutation({
-    mutationFn: () => notificationsApi.createBinding(token!, {
-      channel_id: channelId,
-      repo_slug: repoSlug.trim() || null,
-      event, min_severity: minSev, enabled: true,
-    }),
-    onSuccess: () => { setRepoSlug(""); onCreated(); toast.success(t("admin.notifications.bindingCreated")); },
-    onError: (e: Error) => toast.error(t("admin.notifications.createFailed", { message: e.message })),
-  });
-
-  return (
-    <Card data-tour="notifications-binding">
-      <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2">
-          <PlusIcon className="h-4 w-4" /> {t("admin.notifications.newBinding")}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="grid gap-2 sm:grid-cols-[1.5fr_1.5fr_1fr_1fr_auto] items-end">
-        <div>
-          <Label>{t("admin.notifications.channelLabel")}</Label>
-          <Select
-            className="w-full"
-            value={channelId} onChange={(v) => setChannelId(v)}
-            placeholder={t("admin.notifications.pickOption")}
-            options={channels.map((c) => ({ value: c.id, label: `${c.name} (${c.kind})` }))}
-          />
-        </div>
-        <div>
-          <Label>{t("admin.notifications.repoSlugLabel")}</Label>
-          <Input value={repoSlug} onChange={(e) => setRepoSlug(e.target.value)}
-                 placeholder={t("admin.notifications.repoSlugPlaceholder")} />
-        </div>
-        <div>
-          <Label>{t("admin.notifications.eventLabel")}</Label>
-          <Select
-            className="w-full"
-            value={event} onChange={(v) => setEvent(v)}
-            options={EVENT_OPTIONS.map((o) => ({
-              value: o.v,
-              label: o.v === "*" ? t("admin.notifications.anyEvent") : o.label,
-            }))}
-          />
-        </div>
-        <div>
-          <Label>{t("admin.notifications.minSeverityLabel")}</Label>
-          <Select
-            className="w-full"
-            value={minSev} onChange={(v) => setMinSev(v)}
-            options={SEVERITY_OPTIONS}
-          />
-        </div>
-        <Button disabled={!channelId || create.isPending}
-                onClick={() => create.mutate()}>
-          {create.isPending ? "…" : t("admin.notifications.addButton")}
-        </Button>
-      </CardContent>
-    </Card>
-  );
-}
-
-function BindingRow({
-  b, channels, onChanged,
-}: { b: ChannelBinding; channels: NotificationChannel[]; onChanged: () => void }) {
-  const t = useT();
-  const token = useToken();
-  const { confirm, dialog } = useConfirm();
-  const del = useMutation({
-    mutationFn: () => notificationsApi.deleteBinding(token!, b.id),
-    onSuccess: () => { onChanged(); toast.success(t("admin.notifications.removed")); },
+  const delRoute = useMutation({
+    mutationFn: (id: string) => notificationsApi.deleteBinding(token!, id),
+    onSuccess: () => { toast.success(t("admin.notifications.removed")); onChanged(); },
     onError: (e: Error) => toast.error(e.message),
   });
-  const chan = channels.find((c) => c.id === b.channel_id);
+
+  const eventLabel = (e: string) =>
+    e === "*" ? t("admin.notifications.anyEvent") : t(`admin.notifications.event.${e}`);
+
   return (
-    <div className="flex items-center justify-between gap-2 border border-[var(--color-border)] rounded p-2 text-sm">
-      <div className="min-w-0">
-        <span className="font-medium">{chan?.name ?? t("admin.notifications.unknownChannel")}</span>
-        {" · "}
-        <Badge variant="outline">{b.event}</Badge>
-        {" "}
-        <Badge variant="outline">{b.min_severity}+</Badge>
-        {b.repo_slug && <> {" · "}<code className="text-xs">{b.repo_slug}</code></>}
-        {!b.repo_slug && <span className="text-xs text-[var(--color-muted-foreground)]"> · {t("admin.notifications.workspaceWide")}</span>}
-      </div>
-      <Button
-        variant="ghost" size="icon"
-        onClick={async () => {
-          const ok = await confirm({
-            title: t("admin.notifications.deleteBindingConfirm"),
-            description: `${chan?.name ?? "?"} · ${b.event} · ${b.min_severity}+`,
-            confirmLabel: t("common.delete"),
-            danger: true,
-          });
-          if (ok) del.mutate();
-        }}
-      >
-        <Trash2Icon className="h-4 w-4 text-[var(--color-destructive)]" />
-      </Button>
-      {dialog}
-    </div>
+    <TR className="max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-start max-md:gap-x-2 max-md:gap-y-1 max-md:px-4 max-md:py-3">
+      <TD className="min-w-0 px-4 py-3 max-md:p-0">
+        <div className="truncate text-sm font-medium">{c.name}</div>
+        <div className="truncate font-mono text-xs text-[var(--color-muted-foreground)]">
+          {maskWebhookUrl(c.webhook_url)}
+        </div>
+      </TD>
+      <TD className="py-3 max-md:col-span-2 max-md:p-0 max-md:text-xs max-md:text-[var(--color-muted-foreground)]">
+        {t(KIND_KEY[c.kind])}
+      </TD>
+      <TD className="py-3 max-md:col-span-2 max-md:p-0">
+        {!routesReady ? null : routes.length === 0 ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <StatusPill status="partial" label={t("admin.notifications.nothingYet")} icon />
+            <Button variant="link" size="xs" onClick={onAddRoute}>
+              {t("admin.notifications.addRoute")} ›
+            </Button>
+          </div>
+        ) : (
+          <ul className="space-y-1">
+            {routes.map((b) => (
+              <li key={b.id} className="flex items-center gap-1 text-sm">
+                <span className="min-w-0 break-words">
+                  {t("admin.notifications.routeLine", {
+                    event: eventLabel(b.event),
+                    severity: b.min_severity,
+                    repo: b.repo_slug ?? t("admin.notifications.allRepositories"),
+                  })}
+                  {!b.enabled && (
+                    <span className="text-[var(--color-muted-foreground)]">
+                      {" "}({t("admin.notifications.routePaused")})
+                    </span>
+                  )}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="shrink-0"
+                  aria-label={t("admin.notifications.removeRoute")}
+                  title={t("admin.notifications.removeRoute")}
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: t("admin.notifications.deleteBindingConfirm"),
+                      description: `${c.name} · ${eventLabel(b.event)} · ${b.min_severity}+`,
+                      confirmLabel: t("common.delete"),
+                      danger: true,
+                    });
+                    if (ok) delRoute.mutate(b.id);
+                  }}
+                >
+                  <XIcon />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </TD>
+      <TD className="py-2 pr-3 text-right max-md:col-start-2 max-md:row-start-1 max-md:p-0">
+        <RowMenu
+          label={t("admin.notifications.menuLabel", { name: c.name })}
+          items={[
+            {
+              label: test.isPending ? t("admin.notifications.testing") : t("admin.notifications.testButton"),
+              icon: <SendIcon />,
+              disabled: test.isPending,
+              onSelect: () => test.mutate(),
+            },
+            { label: t("admin.notifications.addRoute"), icon: <PlusIcon />, onSelect: onAddRoute },
+            {
+              label: t("common.delete"),
+              icon: <Trash2Icon />,
+              danger: true,
+              onSelect: async () => {
+                const ok = await confirm({
+                  title: t("admin.notifications.deleteChannelConfirm", { name: c.name }),
+                  confirmLabel: t("common.delete"),
+                  danger: true,
+                });
+                if (ok) del.mutate();
+              },
+            },
+          ]}
+        />
+        {dialog}
+      </TD>
+    </TR>
   );
 }
