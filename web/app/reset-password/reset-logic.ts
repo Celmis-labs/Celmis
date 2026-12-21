@@ -18,6 +18,13 @@ export function isDeadResetToken(err: unknown): boolean {
   return typeof e.message === "string" && /token/i.test(e.message);
 }
 
+/** A 400 that is not about the token: the server refused the new password
+ *  (its policy is stricter than the one the page checked). */
+export function isRefusedPassword(err: unknown): boolean {
+  const e = err as { status?: unknown } | null;
+  return !!e && typeof e === "object" && e.status === 400 && !isDeadResetToken(err);
+}
+
 /** The message key for a failed forgot- or reset-password request. A 401, 403
  *  or 404 here is a fault of the page, not of the person: the generic
  *  sentence. */

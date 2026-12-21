@@ -240,6 +240,8 @@ export function AuthLayout({
   const t = useT();
   const ref = React.useRef<HTMLDivElement>(null);
   useInertShell(ref, cover);
+  // The shell around a covered page already has the <main> landmark.
+  const Main = cover ? "div" : "main";
   return (
     <div
       ref={ref}
@@ -257,9 +259,9 @@ export function AuthLayout({
             <p className="truncate text-xs text-[var(--color-muted-foreground)]">{t("login.tagline")}</p>
           </div>
         </header>
-        <main className="flex flex-1 items-center justify-center px-4 py-8 sm:py-10">
+        <Main className="flex flex-1 items-center justify-center px-4 py-8 sm:py-10">
           <div className={cn("w-full", size === "lg" ? "max-w-[30rem]" : "max-w-[25rem]")}>{children}</div>
-        </main>
+        </Main>
         <footer className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 pb-5 pt-2 sm:px-6">
           <div className="flex items-center gap-1">
             <LanguageSwitcher direction="up" />

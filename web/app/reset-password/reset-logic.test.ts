@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isDeadResetToken, publicErrorKey } from "./reset-logic";
+import { isDeadResetToken, isRefusedPassword, publicErrorKey } from "./reset-logic";
 
 describe("isDeadResetToken", () => {
   it("is true for the API's refusal of a token", () => {
@@ -28,5 +28,13 @@ describe("publicErrorKey", () => {
     for (const status of [401, 403, 404]) {
       expect(publicErrorKey({ status, message: "x" })).toBe("ui.frame.error.generic");
     }
+  });
+});
+
+describe("isRefusedPassword", () => {
+  it("is a 400 that is not about the token", () => {
+    expect(isRefusedPassword({ status: 400, message: "Password too weak" })).toBe(true);
+    expect(isRefusedPassword({ status: 400, message: "Invalid or expired reset token" })).toBe(false);
+    expect(isRefusedPassword({ status: 500, message: "x" })).toBe(false);
   });
 });

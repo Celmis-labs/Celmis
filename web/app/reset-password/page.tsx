@@ -14,7 +14,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { isDeadResetToken, publicErrorKey } from "./reset-logic";
+import { isDeadResetToken, isRefusedPassword, publicErrorKey } from "./reset-logic";
 
 function ResetForm() {
   const t = useT();
@@ -46,6 +46,7 @@ function ResetForm() {
       router.push("/login");
     } catch (err) {
       if (isDeadResetToken(err)) setDead(true);
+      else if (isRefusedPassword(err)) setFailure(t("auth.passwordTooWeak"));
       else setFailure(t(publicErrorKey(err)));
     } finally {
       setBusy(false);
@@ -96,7 +97,7 @@ function ResetForm() {
           </Field>
           <PasswordStrength value={password} />
         </div>
-        <Field label={t("auth.confirmPassword")} error={mismatch ? t("auth.passwordsDiffer") : null}>
+        <Field label={t("auth.confirmPassword")} error={mismatch || (tried && confirm !== password) ? t("auth.passwordsDiffer") : null}>
           <PasswordInput
             name="confirm" autoComplete="new-password"
             value={confirm} onChange={(e) => setConfirm(e.target.value)}

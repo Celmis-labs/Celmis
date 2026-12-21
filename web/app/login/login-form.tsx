@@ -203,13 +203,15 @@ function LoginInner({ passwordLogin, ssoName }: { passwordLogin: boolean; ssoNam
               />
               <p className="text-center text-sm text-[var(--color-muted-foreground)]">
                 {mode === "login" ? t("login.noAccount") : t("login.haveAccount")}{" "}
-                <button
+                <Button
                   type="button"
+                  variant="link"
+                  size="sm"
                   onClick={() => switchMode(mode === "login" ? "signup" : "login")}
-                  className="inline-flex min-h-11 items-center rounded font-medium text-[var(--color-foreground)] underline underline-offset-2 hover:text-[var(--color-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] sm:min-h-0"
+                  className="inline font-medium text-[var(--color-foreground)] underline hover:text-[var(--color-primary)]"
                 >
                   {mode === "login" ? t("login.createOne") : t("login.signIn")}
-                </button>
+                </Button>
               </p>
             </>
           ) : (
@@ -224,14 +226,16 @@ function LoginInner({ passwordLogin, ssoName }: { passwordLogin: boolean; ssoNam
                   the way in when the IdP is down. Folded away so nobody
                   mistakes it for a second, password-based way to sign in. */}
               {hasExternal && !showAdminLogin ? (
-                <button
+                <Button
                   type="button"
+                  variant="link"
+                  size="sm"
                   onClick={() => setShowAdminLogin(true)}
-                  className="inline-flex min-h-11 items-center justify-center gap-1.5 self-center rounded text-xs text-[var(--color-muted-foreground)] underline hover:text-[var(--color-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] sm:min-h-0"
+                  className="self-center text-xs text-[var(--color-muted-foreground)] underline hover:text-[var(--color-foreground)]"
                 >
                   <KeyRoundIcon className="h-3.5 w-3.5" aria-hidden />
                   {t("auth.sso.adminSignIn")}
-                </button>
+                </Button>
               ) : (
                 <>
                   {hasExternal && <AuthDivider label={t("auth.sso.adminSignIn")} />}

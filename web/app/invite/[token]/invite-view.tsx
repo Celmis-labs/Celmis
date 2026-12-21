@@ -114,6 +114,7 @@ export function InviteView({
   const onCredentials = ({ email, password, name }: Credentials) => {
     setCredError(null);
     startSigning(async () => {
+      forgetAgentSession();
       const res = await signIn("credentials", { email, password, name, mode: credMode, redirect: false });
       if (res?.error) {
         if (isSeatLimitCode(res.code)) {
@@ -263,13 +264,15 @@ export function InviteView({
                 />
                 <p className="text-center text-sm text-[var(--color-muted-foreground)]">
                   {credMode === "login" ? t("login.noAccount") : t("login.haveAccount")}{" "}
-                  <button
+                  <Button
                     type="button"
+                    variant="link"
+                    size="sm"
                     onClick={() => { setCredError(null); setCredMode(credMode === "login" ? "signup" : "login"); }}
-                    className="inline-flex min-h-11 items-center rounded font-medium text-[var(--color-foreground)] underline underline-offset-2 hover:text-[var(--color-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] sm:min-h-0"
+                    className="inline font-medium text-[var(--color-foreground)] underline hover:text-[var(--color-primary)]"
                   >
                     {credMode === "login" ? t("login.createOne") : t("login.signIn")}
-                  </button>
+                  </Button>
                 </p>
               </>
             ) : (
