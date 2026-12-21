@@ -500,7 +500,7 @@ def test_the_claude_engine_prompt_carries_the_language(monkeypatch):
     monkeypatch.setattr(runner_mod, "_mint_mcp_token", lambda user_id, workspace_id="default": "t")
     monkeypatch.setattr(
         conn_mod, "resolve_connection",
-        lambda user_id, ws: ClaudeConnection(token="sk-ant-oat-placeholder", source="personal",
+        lambda user_id, ws, **_: ClaudeConnection(token="sk-ant-oat-placeholder", source="personal",
                                              saved_by=None))
     monkeypatch.setattr(ce, "record_claude_code_spend", lambda message, **kw: None)
 

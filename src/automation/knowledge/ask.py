@@ -72,8 +72,8 @@ A subscription token from `claude setup-token` (`sk-ant-oat…`) is a different
 thing: Anthropic's terms do not allow a third-party product to store one or to
 send requests on a subscription, and Anthropic may block such use. The
 workspace slot refuses it; the personal slot takes it only after you confirm
-that warning. A coming release stops using stored subscription tokens on the
-server.
+that warning, and automatic reviews never use it. Celmis will stop using
+stored subscription tokens on the server.
 
 Run one: under "New session" pick up to five repositories or a project,
 describe the task (a stack trace, alert text or plain words), choose the mode

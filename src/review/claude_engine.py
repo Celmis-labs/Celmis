@@ -65,8 +65,9 @@ LEDGER_COST_SOURCE_API_KEY = "sdk_actual"
 #: several layers below anyone who could act on it.
 NO_AUTH_MESSAGE = (
     "Claude Code engine selected but no credential is configured for this "
-    "workspace. Fix it either way: connect a Claude subscription on /claude, "
-    "or add an Anthropic API key on LLM Setup (provider 'anthropic')."
+    "workspace. Fix it either way: connect an Anthropic API key on /claude, "
+    "or add one on LLM Setup (provider 'anthropic'). Reviews do not run on a "
+    "Claude subscription token."
 )
 
 _PROMPT = """You are performing a professional pull-request review.
@@ -142,9 +143,13 @@ class ClaudeReviewResult:
 class ClaudeAuth:
     """The credential a headless Claude Code run will use, and what it costs.
 
-    `source` is "personal" or "workspace" for a connected subscription (which
+    `source` is "personal" or "workspace" for a connected credential (which
     of the two slots in src/agent/connection.py answered), and "api_key" for
     the Anthropic-key fallback.
+
+    Whether a run is billed per token is a fact about the credential, not the
+    slot: either slot may hold an Anthropic API key, and a review now uses
+    nothing else. Reading it from `source` filed every such run as free.
     """
 
     env: dict[str, str]
@@ -152,7 +157,7 @@ class ClaudeAuth:
 
     @property
     def api_key_auth(self) -> bool:
-        return self.source == "api_key"
+        return self.source == "api_key" or "ANTHROPIC_API_KEY" in self.env
 
     @property
     def run_cost_source(self) -> str:
@@ -272,7 +277,12 @@ def resolve_auth(
     """
     from src.agent.connection import resolve_connection
 
-    conn = resolve_connection(user_id, workspace_id)
+    # A review runs as the review config's owner, mostly from a webhook, so it
+    # never uses a subscription token (see resolve_connection). The other
+    # surfaces here (a dependency report) are started by the person whose
+    # slot answers.
+    conn = resolve_connection(user_id, workspace_id,
+                              allow_subscription=(surface != "review"))
     if conn is not None:
         # `conn.env` rather than a hand-written variable: a workspace slot may
         # now hold an API key, and the CLI does not treat the two variables as

@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 
 import {
-  alertsApi, claudeApi, projectsApi, api, AGENT_MODELS,
+  alertsApi, claudeApi, projectsApi, api, ApiError, AGENT_MODELS, SUBSCRIPTION_TERMS_CODE,
   type AgentMode, type AgentSession, type ProjectOut, type RepoOut,
 } from "@/lib/api";
 import { useToken } from "@/lib/use-token";
@@ -179,9 +179,19 @@ function ConnectionCard({
   const [scope, setScope] = useState<"personal" | "workspace">("personal");
   const [oat, setOat] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
+  // Set when the server refused for want of the acknowledgement, so the
+  // checkbox appears even if the prefix test below ever disagrees with the
+  // server's `credential_kind`.
+  const [serverAsked, setServerAsked] = useState(false);
   // A subscription token goes to the personal slot only past a named risk
   // (src/api/routers/claude_code.py SUBSCRIPTION_TERMS); a key needs none.
-  const isSubscriptionToken = scope === "personal" && oat.trim().startsWith("sk-ant-oat");
+  const needsAck = scope === "personal"
+    && (serverAsked || oat.trim().startsWith("sk-ant-oat"));
+  // An acknowledgement is for the token on screen; a new token, scope or
+  // dialog asks again.
+  const resetAck = () => { setAcknowledged(false); setServerAsked(false); };
+  const changeOat = (v: string) => { setOat(v); resetAck(); };
+  const changeOpen = (v: boolean) => { setOpen(v); if (!v) { setOat(""); resetAck(); } };
 
   const connect = useMutation({
     mutationFn: () => claudeApi.connect(token!, oat.trim(), scope, acknowledged),
@@ -189,10 +199,18 @@ function ConnectionCard({
       toast.success(t("claude.connected"));
       setOpen(false);
       setOat("");
-      setAcknowledged(false);
+      resetAck();
       onChanged();
     },
-    onError: (e) => toast.error((e as Error).message),
+    onError: (e) => {
+      const detail = e instanceof ApiError && e.status === 422
+        ? (e.body as { detail?: { code?: string } } | null)?.detail : undefined;
+      if (detail?.code === SUBSCRIPTION_TERMS_CODE) {
+        setServerAsked(true);
+        return;
+      }
+      toast.error((e as Error).message);
+    },
   });
   const disconnect = useMutation({
     mutationFn: (s: "personal" | "workspace") => claudeApi.disconnect(token!, s),
@@ -264,7 +282,7 @@ function ConnectionCard({
         </Button>
       </CardContent>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={changeOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("claude.connectTitle")}</DialogTitle>
@@ -273,7 +291,7 @@ function ConnectionCard({
           <div className="space-y-3">
             <Select
               value={scope}
-              onChange={(v) => setScope(v as "personal" | "workspace")}
+              onChange={(v) => { setScope(v as "personal" | "workspace"); resetAck(); }}
               className="w-full"
               options={[
                 { value: "personal", label: t("claude.scopePersonal") },
@@ -287,9 +305,9 @@ function ConnectionCard({
               type="password"
               placeholder="sk-ant-api…"
               value={oat}
-              onChange={(e) => setOat(e.target.value)}
+              onChange={(e) => changeOat(e.target.value)}
             />
-            {isSubscriptionToken && (
+            {needsAck && (
               <Callout tone="warning">
                 <p>{t("claude.subscriptionTermsWarning")}</p>
                 <label className="mt-2 flex items-start gap-2">
@@ -303,7 +321,7 @@ function ConnectionCard({
             )}
             <Button
               className="w-full"
-              disabled={!oat.trim() || connect.isPending || (isSubscriptionToken && !acknowledged)}
+              disabled={!oat.trim() || connect.isPending || (needsAck && !acknowledged)}
               onClick={() => connect.mutate()}
             >
               {connect.isPending ? t("common.saving") : t("claude.saveToken")}

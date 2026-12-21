@@ -146,7 +146,7 @@ def _subscription(monkeypatch, source: str = "personal") -> None:
 
     monkeypatch.setattr(
         conn_mod, "resolve_connection",
-        lambda user_id, ws: ClaudeConnection(
+        lambda user_id, ws, **_: ClaudeConnection(
             token="sk-ant-oat-not-a-real-token-value", source=source, saved_by=None,
         ),
     )
@@ -154,7 +154,7 @@ def _subscription(monkeypatch, source: str = "personal") -> None:
 
 def _no_connection(monkeypatch) -> None:
     import src.agent.connection as conn_mod
-    monkeypatch.setattr(conn_mod, "resolve_connection", lambda user_id, ws: None)
+    monkeypatch.setattr(conn_mod, "resolve_connection", lambda user_id, ws, **_: None)
 
 
 def _workspace_api_key(monkeypatch) -> None:
@@ -491,3 +491,25 @@ def test_a_connected_report_gets_the_oauth_token(monkeypatch):
     env = ce._resolve_env("u1", "ws1")
 
     assert list(env) == ["CLAUDE_CODE_OAUTH_TOKEN"]
+
+
+def test_an_api_key_in_a_connection_slot_is_recorded_as_billed(sdk, spend, monkeypatch):
+    """Either slot may hold an Anthropic API key, and a review uses nothing
+    else. Such a run is billed per token whichever slot answered; filing it
+    as a subscription run told the Usage page it cost nothing."""
+    import src.agent.connection as conn_mod
+    from src.agent.connection import KIND_API_KEY, ClaudeConnection
+
+    monkeypatch.setattr(
+        conn_mod, "resolve_connection",
+        lambda user_id, ws, **_: ClaudeConnection(
+            token="sk-ant-api03-not-a-real-key-value", source="workspace",
+            saved_by=None, kind=KIND_API_KEY,
+        ),
+    )
+    sdk.extend([_AssistantMessage(_CLEAN_ANSWER), _ResultMessage()])
+
+    result = ce.run_claude_review(_pr(), user_id="u1", workspace_id="ws1")
+
+    assert result.cost_source == ce.RUN_COST_SOURCE_API_KEY
+    assert spend and all(call["api_key_auth"] for call in spend)

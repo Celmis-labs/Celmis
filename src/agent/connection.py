@@ -405,8 +405,18 @@ def verify_token(token: str) -> VerificationResult:
     )
 
 
-def resolve_connection(user_id: str, workspace_id: str) -> ClaudeConnection | None:
-    """Personal slot first, then the workspace-shared slot. None → not connected."""
+def resolve_connection(
+    user_id: str, workspace_id: str, *, allow_subscription: bool = True,
+) -> ClaudeConnection | None:
+    """Personal slot first, then the workspace-shared slot. None → not connected.
+
+    `allow_subscription=False` skips a personal subscription token, for runs
+    nobody started by hand: an automatic review runs as the owner of the
+    review config, so it would spend that person's plan on every pull request
+    without them doing anything, which is the use Anthropic's terms rule out
+    most plainly. The slot is skipped, not deleted: the same person's own
+    agent sessions still find it.
+    """
     from src.credentials import get_credential_store
     from src.credentials.store import CredentialStoreError
 
@@ -419,6 +429,12 @@ def resolve_connection(user_id: str, workspace_id: str) -> ClaudeConnection | No
             continue
         if row is not None and row.secret:
             kind = credential_kind(row.secret)
+            if source == "personal" and kind == KIND_OAUTH and not allow_subscription:
+                logger.warning(
+                    "claude_subscription_skipped user=%s ws=%s — an unattended "
+                    "run does not use a subscription token", user_id, workspace_id,
+                )
+                continue
             if source == "workspace" and kind != KIND_API_KEY:
                 # Refused at READ time as well as at write time, because a slot
                 # filled before the write-time rule existed is still filled.

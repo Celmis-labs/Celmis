@@ -322,8 +322,11 @@ def test_a_subscription_token_is_refused_until_the_terms_risk_is_acknowledged(st
         _save(acknowledge=False)
 
     assert exc.value.status_code == 422
-    assert "Anthropic's terms" in exc.value.detail
-    assert "API key" in exc.value.detail
+    # Structured: the page shows the checkbox on this code, not on its own
+    # guess at the token's kind.
+    assert exc.value.detail["code"] == routes.SUBSCRIPTION_TERMS_CODE
+    assert "Anthropic's terms" in exc.value.detail["message"]
+    assert "API key" in exc.value.detail["message"]
     assert store.rows == {}
     assert client.calls == [], "the token was sent to Anthropic before the refusal"
 
@@ -343,3 +346,58 @@ def test_the_status_says_which_kind_the_personal_slot_holds(store):
         out = _save()
     assert out.personal_kind == conn.KIND_OAUTH
     assert TOKEN not in out.model_dump_json()
+
+
+def test_acknowledging_the_terms_is_audited_without_the_token(store):
+    """Who accepted the risk and when: the list of people to tell first when
+    stored subscription tokens stop being used. The token never goes in."""
+    patcher, _ = _transport(_accepted())
+    with patcher, patch("src.security.audit.record_action") as record:
+        _save()
+    (call,) = record.call_args_list
+    assert call.kwargs["action"] == "claude.subscription_terms_acknowledged"
+    assert call.kwargs["actor_id"] == _MEMBER.id
+    assert TOKEN not in repr(call)
+
+
+def test_an_api_key_save_writes_no_acknowledgement(store):
+    patcher, _ = _transport(_accepted())
+    with patcher, patch("src.security.audit.record_action") as record:
+        _save(token=API_KEY, acknowledge=False)
+    assert record.call_args_list == []
+
+
+# ─── an unattended review never spends a person's subscription ───────
+
+
+def test_a_review_skips_a_personal_subscription_token(store):
+    """A review runs as the review config's owner, mostly from a webhook: it
+    must not spend that person's plan on every pull request."""
+    from src.review import claude_engine
+
+    store.save(provider=conn.PROVIDER, secret=TOKEN, user_id=_MEMBER.id, metadata={})
+    store.save(provider=conn.PROVIDER, secret=API_KEY,
+               user_id=conn._ws_slot(WS), metadata={})
+    auth = claude_engine.resolve_auth(_MEMBER.id, WS, surface="review")
+    assert auth is not None and auth.source == "workspace"
+    assert auth.env == {"ANTHROPIC_API_KEY": API_KEY}
+
+
+def test_a_review_with_only_a_subscription_token_has_no_credential(store):
+    from src.review import claude_engine
+
+    store.save(provider=conn.PROVIDER, secret=TOKEN, user_id=_MEMBER.id, metadata={})
+    with patch("src.llm.keys.resolve_api_key", side_effect=RuntimeError("no key")):
+        assert claude_engine.resolve_auth(_MEMBER.id, WS, surface="review") is None
+    assert "subscription token" in claude_engine.NO_AUTH_MESSAGE
+
+
+def test_a_person_started_run_still_finds_their_subscription_token(store):
+    """Skipped for reviews only: the same person's own sessions and reports
+    still find the slot; deleting it is a later, announced step."""
+    from src.review import claude_engine
+
+    store.save(provider=conn.PROVIDER, secret=TOKEN, user_id=_MEMBER.id, metadata={})
+    assert conn.resolve_connection(_MEMBER.id, WS).kind == conn.KIND_OAUTH
+    auth = claude_engine.resolve_auth(_MEMBER.id, WS, surface="report")
+    assert auth is not None and auth.source == "personal"

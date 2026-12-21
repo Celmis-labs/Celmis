@@ -26,12 +26,19 @@ derives it from there.
   terms do not allow a third-party product to store a Claude subscription token (`claude
   setup-token`, `sk-ant-oat…`) or to send requests on a subscription on its user's behalf, and
   Anthropic may block such use without notice. The workspace slot already refused one. Saving one
-  in the personal slot now returns 422 with that text unless the request carries
-  `acknowledge_subscription_terms: true`; the page asks for it with a checkbox. While such a token
-  is stored, the connection card and the review engine settings keep saying so
-  (`GET /api/claude/connection` reports `personal_kind`). An Anthropic API key is unaffected.
+  in the personal slot now returns 422 (`detail.code` `subscription_terms_required`) unless the
+  request carries `acknowledge_subscription_terms: true`; the page asks for it with a checkbox, and
+  the audit log records who acknowledged and when, never the token. While such a token is stored,
+  the connection card keeps saying so (`GET /api/claude/connection` reports `personal_kind`). An
+  Anthropic API key is unaffected.
+- **Reviews on the Claude Code engine no longer run on a subscription token.** A review runs as
+  the review config's owner, mostly from a webhook, so it spent that person's subscription on
+  every pull request without them doing anything. The personal slot is now skipped for reviews
+  when it holds a subscription token; the review uses the workspace API key slot or the
+  workspace's Anthropic key, **billed per token**, and fails with a message naming both when
+  neither is set. Agent sessions and dependency reports, which a person starts, are unchanged.
 - **Help, README and the in-app assistant lead with an Anthropic API key.** They described the
-  subscription token as the way to connect, "the way Cursor does it". A coming release stops using
+  subscription token as the way to connect, "the way Cursor does it". Celmis will stop using
   stored subscription tokens on the server; a subscription belongs in your own `claude` on your
   own computer.
 

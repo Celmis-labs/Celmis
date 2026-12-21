@@ -3586,6 +3586,10 @@ export type AgentSession = {
   updated_at: string;
 };
 
+/** The 422 `detail.code` of PUT /api/claude/connection when a subscription
+ * token needs the terms acknowledgement (src/api/routers/claude_code.py). */
+export const SUBSCRIPTION_TERMS_CODE = "subscription_terms_required";
+
 export const claudeApi = {
   connection: (token: string) =>
     api<ClaudeConnectionStatus>("/api/claude/connection", { token }),

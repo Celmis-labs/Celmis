@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 
 import {
-  llmApi, vectorStoreApi, workspacesApi, REVIEW_AGENTS,
+  claudeApi, llmApi, vectorStoreApi, workspacesApi, REVIEW_AGENTS,
   type AgentLLMOverride, type AgentSettings, type LLMConfig, type LLMProfile,
   type LLMSurface, type ReviewAgent, type TestConnectionResult,
 } from "@/lib/api";
@@ -771,6 +771,14 @@ function ProfileCard({
   });
   const isReview = surface === "review";
   const claudeEngine = isReview && engine === "claude_code";
+  // Reviews never run on a subscription token (src/review/claude_engine.py
+  // resolve_auth); say so to whoever has one connected, and to nobody else.
+  const claudeConn = useQuery({
+    queryKey: ["claude-connection"],
+    queryFn: () => claudeApi.connection(token!),
+    enabled: Boolean(token) && claudeEngine,
+  });
+  const subscriptionConnected = claudeConn.data?.personal_kind === "oauth";
   // Vault generation runs on the chat profile (get_gemini_client resolves
   // "chat"), so the documentation language belongs on this card and not with
   // review — which is a different audience anyway: PR comments are read by
@@ -824,7 +832,7 @@ function ProfileCard({
             <div className="flex items-end pb-1 text-xs text-[var(--color-muted-foreground)]">
               {claudeEngine ? t("settings.llm.engineClaudeHint") : t("settings.llm.engineApiHint")}
             </div>
-            {claudeEngine && (
+            {claudeEngine && subscriptionConnected && (
               <Callout tone="warning" className="sm:col-span-2">
                 {t("settings.llm.engineClaudeTermsWarning")}
               </Callout>

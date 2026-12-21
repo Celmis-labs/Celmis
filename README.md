@@ -547,11 +547,14 @@ Two slots, resolved in that order:
 **A Claude subscription token (`claude setup-token`) is a different thing.**
 Anthropic's terms do not allow a third-party product to store a subscription
 token or to send requests on a subscription on its user's behalf, and Anthropic
-may block such use without notice. The workspace slot refuses one outright. The
-personal slot takes one only after you confirm that warning, and keeps showing
-it while the token is stored. A coming release stops using stored subscription
-tokens on the server; your own `claude`, signed in on your own computer, is the
-place for a subscription.
+may block such use without notice
+([Claude Code: legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)).
+The workspace slot refuses one outright. The personal slot takes one only after
+you confirm that warning, and keeps showing it while the token is stored.
+Automatic reviews never use one: they run with nobody at the keyboard, so they
+take an Anthropic API key. Celmis will stop using stored subscription tokens on
+the server; your own `claude`, signed in on your own computer, is the place for
+a subscription.
 
 And the session is not running in somebody's cloud. It runs on **your own
 installation**, in a workspace isolated per session. What that buys you is not
