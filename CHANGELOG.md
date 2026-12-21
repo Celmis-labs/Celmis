@@ -172,6 +172,19 @@ derives it from there.
 - **An installation id.** A new `installation` table (migration `b8e4f1a6c2d7`, after the
   factory tables' `7bc2258e35b5`, idempotent both ways) holds one UUID, created by the migration
   and read by `src/ee/installation.py`.
+- **Software Factory: Jira Cloud and Jira Data Center tracker adapters, not mounted yet.**
+  `src/factory/trackers_jira.py` implements the tracker contract twice: Jira Cloud (REST v3, the
+  bot's classic API token over Basic auth against the pinned site host, ADF turned into text,
+  search through `/rest/api/3/search/jql`) and Jira Data Center (REST v2, a personal access token
+  as Bearer, wiki markup kept as text). A webhook is checked against the admin's shared secret
+  (`X-Hub-Signature: sha256=…`, or a URL token for Data Center versions without one), reduced to
+  a signal keyed by the immutable `issue.id` with `X-Atlassian-Webhook-Identifier` as the dedup
+  key, and never calls Jira. Trust is per fragment and comes from the explicit link table only,
+  never from an e-mail address: a description is a member's only if everybody who ever wrote it
+  is a member, so a member's edit does not launder a customer's text. The bot's own comments are
+  dropped, and a 401 or 403 while writing back is `WriteBackRejected`, which the pipeline will
+  turn into a notice instead of stopping a run. Tested against recorded synthetic webhooks and a
+  fake Jira v3 and v2 with 401, 404, 429 and hidden e-mail addresses.
 
 ### Fixed
 

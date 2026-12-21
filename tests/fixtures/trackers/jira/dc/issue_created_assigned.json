@@ -1,0 +1,54 @@
+{
+  "timestamp": 1797400000000,
+  "webhookEvent": "jira:issue_created",
+  "issue_event_type_name": "issue_created",
+  "user": {
+    "self": "https://jira.example.test/rest/api/2/user?username=m.one",
+    "name": "m.one",
+    "key": "JIRAUSER10101",
+    "emailAddress": null,
+    "displayName": "Member One",
+    "active": true,
+    "timeZone": "Europe/Kyiv"
+  },
+  "issue": {
+    "id": "20077",
+    "self": "https://jira.example.test/rest/api/2/issue/20077",
+    "key": "OPS-12",
+    "fields": {
+      "summary": "Nightly report is empty",
+      "labels": [],
+      "assignee": {
+        "self": "https://jira.example.test/rest/api/2/user?username=celmis-bot",
+        "name": "celmis-bot",
+        "key": "JIRAUSER10500",
+        "emailAddress": null,
+        "displayName": "Celmis Bot",
+        "active": true,
+        "timeZone": "Europe/Kyiv"
+      },
+      "status": {
+        "name": "Open"
+      },
+      "description": "h2. Steps\n* run the report\n* see nothing",
+      "creator": {
+        "self": "https://jira.example.test/rest/api/2/user?username=m.one",
+        "name": "m.one",
+        "key": "JIRAUSER10101",
+        "emailAddress": null,
+        "displayName": "Member One",
+        "active": true,
+        "timeZone": "Europe/Kyiv"
+      },
+      "reporter": {
+        "self": "https://jira.example.test/rest/api/2/user?username=m.one",
+        "name": "m.one",
+        "key": "JIRAUSER10101",
+        "emailAddress": null,
+        "displayName": "Member One",
+        "active": true,
+        "timeZone": "Europe/Kyiv"
+      }
+    }
+  }
+}
