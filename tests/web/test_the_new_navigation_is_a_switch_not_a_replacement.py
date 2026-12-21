@@ -222,7 +222,9 @@ def test_the_search_row_opens_the_command_palette_and_does_not_rebuild_it() -> N
     assert 'import { openCommandPalette } from "@/components/command-palette";' in V2
     slot = V2[V2.index('data-slot="command-palette-trigger"'):]
     slot = slot[:slot.index("</FloatingTooltip>")]
-    assert "onClick={openCommandPalette}" in slot
+    assert "openCommandPalette();" in slot
+    # Opened from the phone drawer, the palette takes the drawer's place.
+    assert "if (mobileOpen) setMobileOpen(false);" in slot
     assert 'aria-keyshortcuts="Meta+K Control+K"' in slot
     assert 'href="/search"' not in slot
     for source in (V2, PICKER, VERSION):
