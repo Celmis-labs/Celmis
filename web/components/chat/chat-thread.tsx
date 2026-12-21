@@ -145,6 +145,9 @@ export function ChatThread({
               follow.current = true;
               toEnd();
               setShowJump(false);
+              // The button goes away under the focus; the thread, now at its
+              // end, is where the reader is.
+              scrollRef.current?.focus({ preventScroll: true });
             }}
           >
             <ArrowDownIcon aria-hidden />
