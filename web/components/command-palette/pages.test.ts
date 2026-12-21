@@ -119,7 +119,7 @@ describe("pageEntries, on the real navigation", () => {
     const landing = pageEntries(everything).filter((e) => e.landing);
     expect(landing.map((e) => e.sectionLabelKey)).toEqual(PALETTE_SECTIONS.map((s) => s.labelKey));
     expect(landing.map((e) => e.href)).toEqual([
-      "/dashboard", "/repositories", "/reviews", "/projects", "/claude", "/factory", "/alerts", "/admin/usage",
+      "/dashboard", "/repositories", "/reviews", "/projects", "/claude", "/alerts", "/admin/usage",
       "/admin/workspaces", "/codebase", "/settings", "/admin/health",
     ]);
   });
@@ -286,8 +286,11 @@ describe("pageEntriesV2, under the new navigation's names", () => {
     expect(hrefsV2(access).sort()).toEqual([...new Set(shown)].sort());
   });
 
-  it("never offers a Factory-grant tab, and hides what the member's role hides", () => {
-    expect(hrefsV2(everything).some((h) => h.startsWith("/factory"))).toBe(false);
+  it("never offers a Factory-grant tab, offers Tasks like the classic row, and hides what the member's role hides", () => {
+    expect(DESTINATIONS.flatMap((d) => d.tabs).filter((tab) => tab.factoryOnly)
+      .some((tab) => hrefsV2(everything).includes(tab.href))).toBe(false);
+    expect(hrefsV2(everything)).toContain("/factory");
+    expect(hrefsV2(nobody)).toContain("/factory");
     expect(hrefsV2(nobody)).not.toContain("/admin/usage");
     expect(hrefsV2(nobody)).not.toContain("/admin/health");
     expect(hrefsV2(nobody)).toContain("/claude");

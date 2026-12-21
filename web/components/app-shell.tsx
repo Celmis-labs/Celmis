@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import { AnimatePresence, useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
-import { ActivityIcon, BotIcon, BookMarkedIcon, BuildingIcon, FactoryIcon, GaugeIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, FolderGit2Icon, GitPullRequestIcon, LayoutDashboardIcon, LogOutIcon, MessagesSquareIcon, PanelLeftIcon, PlusIcon, SettingsIcon, ShieldIcon, UsersIcon } from "lucide-react";
+import { ActivityIcon, BotIcon, BookMarkedIcon, BuildingIcon, GaugeIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, FolderGit2Icon, GitPullRequestIcon, LayoutDashboardIcon, LogOutIcon, MessagesSquareIcon, PanelLeftIcon, PlusIcon, SettingsIcon, ShieldIcon, UsersIcon } from "lucide-react";
 import { toast } from "sonner";
 import { BrandMark, BrandWord } from "@/components/brand-mark";
 import { matchesTab, SECTION_TABS, type TabDef } from "@/components/section-tabs";
@@ -59,7 +59,6 @@ const NAV_SECTIONS: NavSection[] = [
   { href: "/reviews", labelKey: "nav.codeReview", icon: GitPullRequestIcon, pages: SECTION_TABS.review },
   { href: "/projects", labelKey: "nav.qa", icon: MessagesSquareIcon, pages: SECTION_TABS.qa },
   { href: "/claude", labelKey: "nav.agent", icon: BotIcon, pages: SECTION_TABS.agent },
-  { href: "/factory", labelKey: "nav.factory", icon: FactoryIcon, requiresFeature: "software_factory", pages: SECTION_TABS.factory },
   // The Celmis agent has no row here any more. It is the round button in the
   // bottom-right corner of every page (components/agent-widget.tsx), which
   // opens it over whatever you were looking at; its full view, /automation,

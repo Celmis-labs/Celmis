@@ -85,7 +85,7 @@ export function Shell({
         title={t("factory.title")}
         description={t("factory.subtitle")}
         actions={actions}
-        tabs={<SectionTabs set="factory" />}
+        tabs={<SectionTabs set="agent" />}
       />
       {children}
     </PageShell>
@@ -165,7 +165,7 @@ export function NotFound({ title, body }: { title: string; body: string }) {
   const t = useT();
   return (
     <PageShell width="wide">
-      <PageHeader title={title} tabs={<SectionTabs set="factory" />} />
+      <PageHeader title={title} tabs={<SectionTabs set="agent" />} />
       <Card>
         <CardContent>
           <EmptyState

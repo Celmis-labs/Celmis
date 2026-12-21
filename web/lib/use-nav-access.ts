@@ -13,18 +13,19 @@
 import { useMemo } from "react";
 import { useSession } from "next-auth/react";
 
+import { useFactoryStatus } from "@/lib/factory";
 import type { NavAccess } from "@/lib/navigation";
 import { useCanEditPrompts, useCanViewAnalytics } from "@/lib/use-analytics-access";
 import { featureOff, useCapabilities, useFeatureOff } from "@/lib/use-capabilities";
 import { useCanManageWorkspace } from "@/lib/use-workspace-role";
 
 /** Does the signed-in person hold a Software Factory grant in the active
- *  workspace? THE ONE LINE TO CHANGE when the grant exists: nothing in the
- *  product records it yet, so the answer is no and every `factoryOnly` tab is
- *  hidden. No request is made here and none is invented; the change that adds
- *  the grant replaces this body with its own read of it. */
+ *  workspace? The status document says so (`has_access`, read once and shared
+ *  with the factory pages under FACTORY_STATUS_KEY). Until it answers, and
+ *  when it cannot (a server without the factory, a failed request), the
+ *  answer is no and every `factoryOnly` tab stays hidden. */
 export function useFactoryAccess(): boolean {
-  return false;
+  return useFactoryStatus().data?.has_access === true;
 }
 
 export function useNavAccess(): NavAccess {

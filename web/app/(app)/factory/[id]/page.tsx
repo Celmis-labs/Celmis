@@ -62,7 +62,7 @@ function Frame({ children, title, badge, description }: {
         title={title}
         badge={badge}
         description={description}
-        tabs={<SectionTabs set="factory" />}
+        tabs={<SectionTabs set="agent" />}
       />
       {children}
     </PageShell>

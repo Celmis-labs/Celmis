@@ -68,7 +68,7 @@ function RunView({ runId, status }: { runId: string; status: FactoryStatusDoc })
       <PageHeader
         title={title}
         badge={r ? <RunPill run={r} /> : undefined}
-        tabs={<SectionTabs set="factory" />}
+        tabs={<SectionTabs set="agent" />}
       />
       <LicenceBanner status={status} />
 

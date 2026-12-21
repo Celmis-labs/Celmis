@@ -117,15 +117,15 @@ export const SECTION_TABS = {
     { href: "/chats", labelKey: "nav.chats" },
     { href: "/search", labelKey: "nav.search" },
   ],
+  // The Software Factory (design §7.1), tasks handed to an agent that plans,
+  // changes and checks them, sits beside the sessions it runs, as Tasks sits
+  // beside Sessions under Factory in the new navigation; its task and run
+  // pages are under /factory and belong to it by prefix. The classic row
+  // shows it wherever the server has the factory, because what a person
+  // without a licence or access sees is a page that says what the factory is
+  // and whom to ask (design §7.2a), not a missing entry.
   agent: [
     { href: "/claude", labelKey: "nav.sessions" },
-  ],
-  // The Software Factory (design §7.1): tasks handed to an agent that plans,
-  // changes and checks them. One tab for now; the task and run pages are
-  // under /factory and belong to it by prefix. Shown to everyone, because
-  // what a person without a licence or access sees is a page that says what
-  // the factory is and whom to ask (design §7.2a), not a missing entry.
-  factory: [
     { href: "/factory", labelKey: "nav.factory", requiresFeature: "software_factory" },
   ],
   // Alerts came in under "Agent" and the channels that deliver them sat in

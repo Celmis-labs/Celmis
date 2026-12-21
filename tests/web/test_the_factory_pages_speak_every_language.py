@@ -176,9 +176,14 @@ def test_the_licence_state_comes_from_the_status_document_alone() -> None:
 
 
 def test_the_section_is_reachable_and_follows_the_capability() -> None:
+    """The factory is a tab in both shells, gated the same way (the server
+    has the factory), and the classic sidebar gains no twelfth section."""
     tabs = _code(WEB / "components" / "section-tabs.tsx")
-    shell = _code(WEB / "components" / "app-shell.tsx")
-    assert re.search(
-        r'factory: \[\s*\{ href: "/factory", labelKey: "nav.factory", requiresFeature: "software_factory" \}', tabs)
-    assert re.search(r'href: "/factory", labelKey: "nav.factory"[^}]*SECTION_TABS\.factory', shell)
-    assert 'requiresFeature: "software_factory"' in shell
+    agent = tabs[tabs.index("  agent: ["):]
+    agent = agent[:agent.index("\n  ],")]
+    assert '{ href: "/factory", labelKey: "nav.factory", requiresFeature: "software_factory" }' in agent
+    model = _code(WEB / "lib" / "navigation.ts")
+    factory = model[model.index('id: "factory"'):]
+    factory = factory[:factory.index("\n  },")]
+    assert '{ href: "/factory", labelKey: "nav2.tasks", requiresFeature: "software_factory" }' in factory
+    assert "/factory" not in _code(WEB / "components" / "app-shell.tsx")

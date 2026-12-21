@@ -294,7 +294,8 @@ describe("the shape of the model", () => {
 
   it("has no destination with a single tab, except the documented one", () => {
     for (const destination of DESTINATIONS) {
-      if (destination.tabs.length === 1) {
+      const own = destination.tabs.filter((tab) => !tab.factoryOnly && tab.requiresFeature !== "software_factory");
+      if (own.length === 1) {
         expect(SINGLE_TAB_DESTINATIONS[destination.id], `${destination.id} has one tab and no reason`).toBeTruthy();
       } else {
         expect(SINGLE_TAB_DESTINATIONS[destination.id], `${destination.id} is no longer a single tab`).toBeUndefined();
@@ -318,7 +319,10 @@ describe("the shape of the model", () => {
 
   it("keeps the agent sessions page in Factory, as Sessions", () => {
     const factory = DESTINATIONS.find((d) => d.id === "factory");
-    expect(factory?.tabs).toEqual([{ href: "/claude", labelKey: "nav.sessions" }]);
+    expect(factory?.tabs).toEqual([
+      { href: "/factory", labelKey: "nav2.tasks", requiresFeature: "software_factory" },
+      { href: "/claude", labelKey: "nav.sessions" },
+    ]);
   });
 
   it("uses a label that exists in the English dictionary for every entry", () => {
@@ -363,12 +367,27 @@ describe("Factory is for people who were given it", () => {
     expect(isEntryVisible(policies, access({ hasFactoryAccess: true, canManageWorkspace: true }))).toBe(true);
   });
 
-  it("leaves Sessions on the rules it has today: no grant needed, and the grant changes nothing", () => {
+  it("leaves Sessions and Tasks on the rules of the classic row: no grant needed, and the grant changes nothing", () => {
     const factory = DESTINATIONS.find((d) => d.id === "factory")!;
-    const sessions = factory.tabs.find((tab) => tab.href === "/claude")!;
-    expect(sessions.factoryOnly).toBeUndefined();
-    expect(isEntryVisible(sessions, ROLES.viewer)).toBe(true);
+    for (const href of ["/claude", "/factory"]) {
+      const tab = factory.tabs.find((entry) => entry.href === href)!;
+      expect(tab.factoryOnly, href).toBeUndefined();
+      expect(isEntryVisible(tab, ROLES.viewer), href).toBe(true);
+    }
     expect(v2VisibleRoutes(access({ hasFactoryAccess: true }))).toEqual(v2VisibleRoutes(access()));
+  });
+
+  it("hides Tasks where the server has no factory, leaving Sessions alone", () => {
+    const off = access({}, ["software_factory"]);
+    const factory = visibleDestinations(off).find(({ destination }) => destination.id === "factory")!;
+    expect(factory.tabs.map((tab) => tab.href)).toEqual(["/claude"]);
+  });
+
+  it("gives the task list and the task and run pages under it to the Tasks tab", () => {
+    for (const route of ["/factory", "/factory/abc", "/factory/runs/abc"]) {
+      const where = locate(route);
+      expect(where?.kind === "destination" && where.destination.id, route).toBe("factory");
+    }
   });
 
   it("marks nothing outside Factory with the grant", () => {
