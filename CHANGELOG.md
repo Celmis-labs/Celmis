@@ -303,6 +303,12 @@ derives it from there.
 
 ### Fixed
 
+- **"Show me" and the guided tour find the review model controls in their new place.** Asking the
+  agent where the base reasoning level, its Test button, Apply to all agents, the review model or
+  the per-agent list are now opens Review settings › Models and highlights them there, instead of
+  opening Models and providers, where they no longer are. The Chat, Agent and embeddings cards open
+  on the Model choices tab, and the agent can also open the Models and Delivery sections of Review
+  settings.
 - **The sidebar drawer on a phone behaves like a modal panel.** Opening it moves focus into it, Tab
   and Shift+Tab stay inside it, Escape closes it, and focus goes back to the menu button instead
   of falling to the page. Screen readers hear it as a dialog while it is open. This holds for the

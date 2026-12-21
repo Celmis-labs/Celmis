@@ -261,6 +261,7 @@ export default function LLMConfigPage() {
         <TabFromUrl onTab={(next) => setTabState(next)} />
       </Suspense>
       <PageHeader
+        tour="page-llm"
         icon={<ZapIcon className="h-6 w-6" />}
         title={t("settings.llm.hub.title")}
         description={t("settings.llm.hub.description")}
@@ -470,7 +471,6 @@ function VectorStoreCard({ globalAdmin }: { globalAdmin: boolean }) {
 const PROFILE_CARD_TOUR: Partial<Record<LLMSurface, string>> = {
   chat: "llm-chat-card",
   agent: "llm-agent-card",
-  review: "llm-review-card",
   embeddings: "llm-embeddings-card",
 };
 
@@ -947,11 +947,12 @@ function ProfileCard({
 
 /** The review engine, model, fallback and per-agent overrides are Review
  *  settings now ("a setting has one home"): this row says so and links there.
- *  `data-tour` keeps the guided tour's "review model" stop on this page. */
+ *  The guided tour's review model stops (llm-review-card, llm-base-reasoning,
+ *  llm-apply-all, llm-review-agents …) open Review settings › Models. */
 function ReviewMovedCard() {
   const t = useT();
   return (
-    <Card data-tour="llm-review-card">
+    <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <GitPullRequestIcon className="h-4 w-4" aria-hidden /> {t("settings.llm.reviewTitle")}
@@ -959,7 +960,7 @@ function ReviewMovedCard() {
         <CardDescription>{t("reviewSettings.models.movedBody")}</CardDescription>
       </CardHeader>
       <CardContent>
-        <Link href={settingsHref({ section: "models" })} data-tour="llm-review-agents"
+        <Link href={settingsHref({ section: "models" })}
           className={buttonVariants({ variant: "outline", size: "sm" })}>
           {t("reviewSettings.models.movedLink")}
         </Link>
