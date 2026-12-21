@@ -14,6 +14,7 @@
  * them rather than trusted (see sectionOwning).
  */
 
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronDownIcon } from "lucide-react";
@@ -312,6 +313,20 @@ export function SectionTabs({
             alsoUnder: d.alsoUnder,
           }))
       : []);
+  // On a phone the strip is wider than the screen: bring the current tab
+  // into view inside the strip (never by scrolling the page), so a section
+  // past the fold does not open with its own tab hidden off to the right.
+  const stripRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const strip = stripRef.current;
+    const current = strip?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!strip || !current) return;
+    const s = strip.getBoundingClientRect();
+    const c = current.getBoundingClientRect();
+    if (c.left < s.left) strip.scrollLeft -= s.left - c.left + 16;
+    else if (c.right > s.right) strip.scrollLeft += c.right - s.right + 16;
+  }, [pathname]);
+
   if (tabs.length === 0 || (v2Tabs && tabs.length === 1)) return null;
   const primary = tabs.filter((tab) => !tab.more);
   const more = tabs.filter((tab) => tab.more);
@@ -329,6 +344,7 @@ export function SectionTabs({
 
   return (
     <nav
+      ref={stripRef}
       aria-label={t("nav.sectionTabs")}
       className={cn(
         "flex gap-1 overflow-x-auto border-b border-[var(--color-border)]",
