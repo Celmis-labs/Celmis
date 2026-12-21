@@ -163,7 +163,10 @@ def test_a_log_in_is_never_told_the_installation_is_full() -> None:
 def test_the_health_page_shows_the_seats_card_to_admins() -> None:
     page = _code(WEB / "app" / "(app)" / "admin" / "health" / "page.tsx")
     assert "<SeatsCard />" in page
-    assert "<AdminGate>" in page, "the seats card must stay behind the admin gate"
+    # The gate takes props now (it draws the no-permission state with the page's
+    # own title); what is held is that it opens before the card and closes after it.
+    assert "<AdminGate" in page, "the seats card must stay behind the admin gate"
+    assert page.index("<AdminGate") < page.index("<SeatsCard />") < page.index("</AdminGate>")
 
 
 def test_the_seats_card_reads_the_admin_endpoint_and_names_unlimited() -> None:
@@ -195,11 +198,12 @@ def test_a_refusal_shown_to_somebody_not_signed_in_names_no_headcount() -> None:
 
 def test_the_users_page_switches_an_account_off_and_on_after_asking() -> None:
     page = _code(WEB / "app" / "(app)" / "admin" / "users" / "page.tsx")
-    assert "adminUsersApi.deactivate(token!, user.id)" in page
-    assert "adminUsersApi.reactivate(token!, user.id)" in page
+    # One switch for the row menu and the side panel, so it asks about "u", the row.
+    assert "adminUsersApi.deactivate(token!, u.id)" in page
+    assert "adminUsersApi.reactivate(token!, u.id)" in page
     # Asked first, and the switch-off is the destructive-looking one.
-    assert re.search(r"const ok = await confirm\(\{.*?danger: user\.is_active", page, re.S)
-    assert "if (ok) toggle.mutate(!user.is_active)" in page
+    assert re.search(r"const ok = await confirm\(\{.*?danger: u\.is_active", page, re.S)
+    assert "if (ok) toggle.mutate(u)" in page
     # The seat card and the list are read again after a change.
     assert "queryKey: SEATS_KEY" in page and 'queryKey: ["admin-users"]' in page
     # No seat to switch on: said in the viewer's language, not the API's English.
