@@ -28,6 +28,14 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# src/agent/cli_env.py asks the REAL SDK which CLI it would start, through
+# `claude_agent_sdk._internal.transport.subprocess_cli`. Many engine tests put a
+# fake `claude_agent_sdk` module in sys.modules; that dotted import then only
+# worked when an earlier test had already loaded the real submodule, so the
+# same file passed in the full suite and failed on its own. Loading it here,
+# before any test can swap the package, makes the order irrelevant: a dotted
+# import is answered from sys.modules by its full name.
+import claude_agent_sdk._internal.transport.subprocess_cli  # noqa: E402,F401
 import pytest
 
 

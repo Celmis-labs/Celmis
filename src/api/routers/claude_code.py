@@ -81,11 +81,32 @@ class ConnectionStatusOut(BaseModel):
     workspace_state: str = "absent"
     workspace_verified_at: str | None = None
     workspace_reason: str | None = None
+    # What the personal slot holds: "oauth" (a `claude setup-token` value) or
+    # "api_key". The page warns about the first; see SUBSCRIPTION_TERMS below.
+    personal_kind: str | None = None
+
+
+#: Why a subscription token needs an explicit "I understand". Anthropic's
+#: terms for products built on Claude Code say developers "may not collect,
+#: store, or intermediate Claude.ai credentials or session tokens"; a token
+#: stored here is exactly that. The owner decided to keep the personal slot
+#: for now (2026-12-21), so the risk is named before the save, not after.
+SUBSCRIPTION_TERMS_CODE = "subscription_terms_required"
+SUBSCRIPTION_TERMS = (
+    "This is a Claude subscription token. Anthropic's terms do not allow a "
+    "third-party product to store subscription tokens or to send requests on "
+    "a subscription on its user's behalf, and Anthropic may block such use "
+    "without notice; the risk falls on your subscription. An Anthropic API "
+    "key is the supported way to run the agent on a server. To save the token "
+    "anyway, confirm that you understand this."
+)
 
 
 class ConnectionIn(BaseModel):
     token: str = Field(min_length=20, max_length=500)
     scope: str = Field(default="personal", pattern="^(personal|workspace)$")
+    #: Required true for a subscription token (sk-ant-oat…); ignored for a key.
+    acknowledge_subscription_terms: bool = False
     model_config = ConfigDict(extra="forbid")
 
 
@@ -310,7 +331,14 @@ def save_connection(
     stored, marked unverified; `status()` reports it as such and never as
     connected-and-fine. See `save_token` for why the two fall opposite ways.
     """
-    from src.agent.connection import TokenRejected, save_token, status, token_looks_valid
+    from src.agent.connection import (
+        KIND_OAUTH,
+        TokenRejected,
+        credential_kind,
+        save_token,
+        status,
+        token_looks_valid,
+    )
 
     if not token_looks_valid(payload.token):
         # The cheap gate: no network call to tell an operator they pasted the
@@ -322,6 +350,18 @@ def save_connection(
                    "`claude setup-token` for the sk-ant-oat… value, or paste "
                    "an Anthropic API key (sk-ant-api…).",
         )
+    if (payload.scope == "personal" and credential_kind(payload.token) == KIND_OAUTH
+            and not payload.acknowledge_subscription_terms):
+        # Before the probe and before anything is stored: a refusal here
+        # costs nothing and leaves nothing behind.
+        #
+        # Structured, so the page asks for the acknowledgement because THIS
+        # rule refused, not because its own prefix test guessed the kind: if
+        # `credential_kind` and the page ever disagree, the person still gets
+        # the checkbox instead of a 422 they cannot get past.
+        raise HTTPException(status_code=422, detail={
+            "code": SUBSCRIPTION_TERMS_CODE, "message": SUBSCRIPTION_TERMS,
+        })
     if payload.scope == "workspace":
         # A shared slot takes an API KEY and `save_token` enforces that: usage
         # bills to the key's owner, which Anthropic's terms allow, while a
@@ -347,6 +387,17 @@ def save_connection(
             detail=(f"Anthropic rejected that token: {exc.reason}"
                     if exc.by_provider else exc.reason),
         ) from None
+    if payload.scope == "personal" and credential_kind(payload.token) == KIND_OAUTH:
+        # Who accepted the risk, and when; never the token. When stored
+        # subscription tokens stop being used on the server, this is the list
+        # of people to tell first.
+        from src.security import audit
+
+        audit.record_action(
+            action="claude.subscription_terms_acknowledged", actor=user.email,
+            actor_id=user.id, workspace_id=workspace_id, target="claude:personal",
+            detail={"scope": "personal", "kind": KIND_OAUTH},
+        )
     return ConnectionStatusOut(**status(user.id, workspace_id))
 
 

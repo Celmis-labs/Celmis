@@ -111,11 +111,12 @@ def _refused():
         "type": "authentication_error", "message": "OAuth token has been revoked"}})
 
 
-def _save(user=_MEMBER, scope="personal", token=None):
+def _save(user=_MEMBER, scope="personal", token=None, acknowledge=True):
     return routes.save_connection(
         routes.ConnectionIn(
             token=token or (API_KEY if scope == "workspace" else TOKEN),
             scope=scope,
+            acknowledge_subscription_terms=acknowledge,
         ),
         user=user, workspace_id=WS)
 
@@ -306,3 +307,197 @@ def test_our_own_refusal_is_not_blamed_on_anthropic(store):
         "to go and look at their account"
     )
 
+
+
+
+# ─── a subscription token is saved only past a named risk ────────────
+
+
+def test_a_subscription_token_is_refused_until_the_terms_risk_is_acknowledged(store):
+    """Anthropic's terms do not let a product store subscription tokens. The
+    personal slot stays (owner's decision), but not silently: without the
+    acknowledgement nothing is probed and nothing is stored."""
+    patcher, client = _transport(_accepted())
+    with patcher, pytest.raises(HTTPException) as exc:
+        _save(acknowledge=False)
+
+    assert exc.value.status_code == 422
+    # Structured: the page shows the checkbox on this code, not on its own
+    # guess at the token's kind.
+    assert exc.value.detail["code"] == routes.SUBSCRIPTION_TERMS_CODE
+    assert "Anthropic's terms" in exc.value.detail["message"]
+    assert "API key" in exc.value.detail["message"]
+    assert store.rows == {}
+    assert client.calls == [], "the token was sent to Anthropic before the refusal"
+
+
+def test_an_api_key_in_the_personal_slot_needs_no_acknowledgement(store):
+    patcher, _ = _transport(_accepted())
+    with patcher:
+        out = _save(token=API_KEY, acknowledge=False)
+    assert out.personal is True
+    assert out.personal_kind == conn.KIND_API_KEY
+
+
+def test_the_status_says_which_kind_the_personal_slot_holds(store):
+    """So the page can keep the warning beside a stored subscription token."""
+    patcher, _ = _transport(_accepted())
+    with patcher:
+        out = _save()
+    assert out.personal_kind == conn.KIND_OAUTH
+    assert TOKEN not in out.model_dump_json()
+
+
+def test_acknowledging_the_terms_is_audited_without_the_token(store):
+    """Who accepted the risk and when: the list of people to tell first when
+    stored subscription tokens stop being used. The token never goes in."""
+    patcher, _ = _transport(_accepted())
+    with patcher, patch("src.security.audit.record_action") as record:
+        _save()
+    (call,) = record.call_args_list
+    assert call.kwargs["action"] == "claude.subscription_terms_acknowledged"
+    assert call.kwargs["actor_id"] == _MEMBER.id
+    assert TOKEN not in repr(call)
+
+
+def test_an_api_key_save_writes_no_acknowledgement(store):
+    patcher, _ = _transport(_accepted())
+    with patcher, patch("src.security.audit.record_action") as record:
+        _save(token=API_KEY, acknowledge=False)
+    assert record.call_args_list == []
+
+
+# ─── an unattended review never spends a person's subscription ───────
+
+
+def test_a_review_skips_a_personal_subscription_token(store):
+    """A review runs as the review config's owner, mostly from a webhook: it
+    must not spend that person's plan on every pull request."""
+    from src.review import claude_engine
+
+    store.save(provider=conn.PROVIDER, secret=TOKEN, user_id=_MEMBER.id, metadata={})
+    store.save(provider=conn.PROVIDER, secret=API_KEY,
+               user_id=conn._ws_slot(WS), metadata={})
+    auth = claude_engine.resolve_auth(_MEMBER.id, WS, surface="review")
+    assert auth is not None and auth.source == "workspace"
+    assert auth.env == {"ANTHROPIC_API_KEY": API_KEY}
+
+
+def test_a_review_with_only_a_subscription_token_has_no_credential(store):
+    from src.review import claude_engine
+
+    store.save(provider=conn.PROVIDER, secret=TOKEN, user_id=_MEMBER.id, metadata={})
+    with patch("src.llm.keys.resolve_api_key", side_effect=RuntimeError("no key")):
+        assert claude_engine.resolve_auth(_MEMBER.id, WS, surface="review") is None
+    assert "subscription token" in claude_engine.NO_AUTH_MESSAGE
+
+
+def test_a_person_started_run_still_finds_their_subscription_token(store):
+    """Skipped for reviews only: the same person's own sessions and reports
+    still find the slot; deleting it is a later, announced step."""
+    from src.review import claude_engine
+
+    store.save(provider=conn.PROVIDER, secret=TOKEN, user_id=_MEMBER.id, metadata={})
+    assert conn.resolve_connection(_MEMBER.id, WS).kind == conn.KIND_OAUTH
+    auth = claude_engine.resolve_auth(_MEMBER.id, WS, surface="report")
+    assert auth is not None and auth.source == "personal"
+
+
+def test_a_token_anthropic_refuses_writes_no_acknowledgement(store):
+    """The audit says who stored a subscription token, so a refused one, which
+    stored nothing, must not appear in it."""
+    patcher, _ = _transport(_refused())
+    with patcher, patch("src.security.audit.record_action") as record, \
+            pytest.raises(HTTPException):
+        _save()
+    assert record.call_args_list == []
+    assert store.rows == {}
+
+
+def test_an_api_key_in_the_personal_slot_is_billed_per_token(store):
+    from src.review import claude_engine
+
+    store.save(provider=conn.PROVIDER, secret=API_KEY, user_id=_MEMBER.id, metadata={})
+    auth = claude_engine.resolve_auth(_MEMBER.id, WS, surface="review")
+    assert auth.source == "personal" and auth.api_key_auth
+    assert auth.ledger_cost_source == claude_engine.LEDGER_COST_SOURCE_API_KEY
+
+
+# ─── a review that loses its subscription falls back, it does not stop ─
+
+
+class _Stages:
+    def __init__(self):
+        self.added: list[tuple] = []
+
+    def add(self, key, name, status, reason="", **_):
+        self.added.append((key, status, reason))
+
+
+def _no_anthropic_key():
+    return patch("src.llm.keys.resolve_api_key", side_effect=RuntimeError("no key"))
+
+
+def test_a_review_on_a_subscription_alone_runs_the_standard_pipeline(store):
+    """It used to run on that token; failing it now would stop every automatic
+    review on the update. It moves to the standard pipeline and says why."""
+    from src.review import claude_engine, orchestrator
+
+    store.save(provider=conn.PROVIDER, secret=TOKEN, user_id=_MEMBER.id, metadata={})
+    stages = _Stages()
+    with _no_anthropic_key():
+        engine = orchestrator._engine_for_run(
+            "claude_code", user_id=_MEMBER.id, workspace_id=WS, stages=stages)
+    assert engine == "api"
+    assert stages.added == [("agent:claude_code", "skipped", claude_engine.SUBSCRIPTION_SKIPPED)]
+
+
+def test_a_review_with_a_workspace_key_stays_on_claude_code(store):
+    from src.review import orchestrator
+
+    store.save(provider=conn.PROVIDER, secret=TOKEN, user_id=_MEMBER.id, metadata={})
+    store.save(provider=conn.PROVIDER, secret=API_KEY, user_id=conn._ws_slot(WS), metadata={})
+    stages = _Stages()
+    engine = orchestrator._engine_for_run(
+        "claude_code", user_id=_MEMBER.id, workspace_id=WS, stages=stages)
+    assert engine == "claude_code" and stages.added == []
+
+
+def test_a_review_with_an_anthropic_key_stays_on_claude_code(store):
+    from src.review import orchestrator
+
+    store.save(provider=conn.PROVIDER, secret=TOKEN, user_id=_MEMBER.id, metadata={})
+    stages = _Stages()
+    with patch("src.llm.keys.resolve_api_key", return_value="not-a-real-key"):
+        engine = orchestrator._engine_for_run(
+            "claude_code", user_id=_MEMBER.id, workspace_id=WS, stages=stages)
+    assert engine == "claude_code" and stages.added == []
+
+
+def test_with_no_claude_credential_at_all_the_engine_still_refuses(store):
+    """The fallback is for the case refusing subscriptions created, not a new
+    way to hide a misconfigured engine."""
+    from src.review import orchestrator
+
+    stages = _Stages()
+    with _no_anthropic_key():
+        engine = orchestrator._engine_for_run(
+            "claude_code", user_id=_MEMBER.id, workspace_id=WS, stages=stages)
+    assert engine == "claude_code" and stages.added == []
+
+
+def test_the_api_engine_is_left_alone(store):
+    from src.review import orchestrator
+
+    stages = _Stages()
+    assert orchestrator._engine_for_run(
+        "api", user_id=_MEMBER.id, workspace_id=WS, stages=stages) == "api"
+
+
+def test_documentation_never_runs_on_a_subscription_token(store):
+    """A vault build is a background job; without a key it uses the api engine."""
+    from src.generation import claude_docs
+
+    store.save(provider=conn.PROVIDER, secret=TOKEN, user_id=_MEMBER.id, metadata={})
+    with _no_anthropic_key():
+        assert claude_docs._auth_env(WS, _MEMBER.id) is None

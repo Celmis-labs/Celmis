@@ -25,7 +25,7 @@ and every tool reads that same index:
 - **secure** the dependencies: CVE audit, a CycloneDX SBOM and an evidence pack a third
   party can verify;
 - **fix** what an alert or a finding points at: an embedded Claude Code session on
-  *your* subscription edits the code and the runner opens a pull request (220 seconds on
+  *your own* Claude account edits the code and the runner opens a pull request (220 seconds on
   one measured finding). A person reviews and merges; Celmis never merges or deploys.
 
 It is built for the team that ships the code and answers for it in production. Instead
@@ -530,24 +530,32 @@ Finding something is half a loop. An embedded Claude Code session runs **inside*
 the installation, edits the checkout, and the runner commits, pushes a branch and
 opens a pull request.
 
-### It runs on your subscription, on your machine
+### It runs on your own Claude account, on your machine
 
 There is no key to buy from us and no model bundled. You connect **your own Claude
-subscription**, the way Cursor does it: run `claude setup-token` once on your own
-laptop and paste the token into Settings. It is stored encrypted in the credential
-store, and the session that runs later uses it.
+account** in Settings. On a server, the supported way is an **Anthropic API key**
+(`sk-ant-api…`): it is stored encrypted in the credential store, and the session
+that runs later uses it.
 
 Two slots, resolved in that order:
 
 | | |
 |---|---|
-| **Personal** | your own subscription, visible to nobody else |
-| **Workspace** | one subscription an admin shares with the workspace — explicit opt-in |
+| **Personal** | your own key, visible to nobody else |
+| **Workspace** | one Anthropic API key for everyone, billed to its owner; set by an admin |
 
-The workspace slot is off unless someone turns it on, and the interface says why
-before you save: **sharing one person's subscription across several people may
-breach Anthropic's consumer terms.** That is a decision for whoever holds the
-subscription, and the product will not make it quietly.
+**A Claude subscription token (`claude setup-token`) is a different thing.**
+Anthropic's terms do not allow a third-party product to store a subscription
+token or to send requests on a subscription on its user's behalf, and Anthropic
+may block such use without notice
+([Claude Code: legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)).
+The workspace slot refuses one outright. The personal slot takes one only after
+you confirm that warning, and keeps showing it while the token is stored.
+Reviews and documentation builds never use one: they run with nobody at the
+keyboard. With an Anthropic API key a review runs on Claude Code, billed per
+token; without one it runs on the standard pipeline and says why. Celmis will stop using stored subscription tokens on
+the server; your own `claude`, signed in on your own computer, is the place for
+a subscription.
 
 And the session is not running in somebody's cloud. It runs on **your own
 installation**, in a workspace isolated per session. What that buys you is not

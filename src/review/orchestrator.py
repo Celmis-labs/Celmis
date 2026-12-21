@@ -309,6 +309,22 @@ def _cite_review_rules(findings: list[Finding], policy) -> list[Finding]:
     return findings
 
 
+def _engine_for_run(engine: str, *, user_id: str, workspace_id: str, stages) -> str:
+    """The engine this run uses: the configured one, except that the Claude
+    Code engine hands over to the standard pipeline when its only credential
+    is a subscription token, with the reason on the run's stages."""
+    if engine != "claude_code":
+        return engine
+    from src.review.claude_engine import subscription_skip_reason
+
+    reason = subscription_skip_reason(user_id, workspace_id)
+    if reason is None:
+        return engine
+    logger.warning("claude_engine_skipped_subscription ws=%s — standard pipeline", workspace_id)
+    stages.add("agent:claude_code", "Agent: claude_code", "skipped", reason, duration_ms=0)
+    return "api"
+
+
 def _policy_value(policy, name: str, default):
     """A policy setting, or `default` when the policy does not decide it.
 
@@ -1170,6 +1186,11 @@ class ReviewOrchestrator:
             engine = str(_load_workspace_config(workspace_id).get("review_engine") or "api")
         except Exception:  # noqa: BLE001
             pass
+        # Before the "reviewing…" comment names its roster: a Claude Code
+        # review whose only credential is a subscription token runs on the
+        # standard pipeline instead, and says so on its stages.
+        engine = _engine_for_run(engine, user_id=user_id,
+                                 workspace_id=workspace_id, stages=stages)
 
         # The named-off agents, plus every opt-in agent (built-in off, e.g.
         # business_logic) the effective `enabled_agents` does not switch on —
