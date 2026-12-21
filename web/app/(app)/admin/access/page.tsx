@@ -168,7 +168,7 @@ export default function AccessPage() {
         {t("admin.access.sameEverywhere")}
       </p>
 
-      {unruled.data && unruled.data.count > 0 && (
+      {!noRules && unruled.data && unruled.data.count > 0 && (
         <UnruledNotice
           count={unruled.data.count}
           showing={onlyUnruled}

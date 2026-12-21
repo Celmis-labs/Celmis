@@ -2,11 +2,13 @@
 
 // Page-local: the Invitations tab of "Members and teams" (open invitations and links).
 
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BanIcon, SendIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { invitesApi, type Invite } from "@/lib/api";
+import { copyText } from "@/lib/copy";
 import { useI18n, useT } from "@/lib/i18n";
 import { roleLabel } from "@/lib/roles";
 import { useToken } from "@/lib/use-token";
@@ -16,6 +18,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { LockedState } from "@/components/ui/locked-state";
 import { StatusPill } from "@/components/ui/status";
+import { InviteLinkDialog } from "./invite-dialog";
 import {
   canSendAgain, formatDay, inviteState, neverExpires, openInvites, type InviteState,
 } from "./members-model";
@@ -34,6 +37,7 @@ export function InvitationsTab({ active }: { active: ReturnType<typeof useActive
   const qc = useQueryClient();
   const { confirm, dialog } = useConfirm();
   const { ws, canManage, loading } = active;
+  const [link, setLink] = useState<string | null>(null);
 
   const invites = useQuery({
     queryKey: ["invites", ws?.id],
@@ -55,8 +59,17 @@ export function InvitationsTab({ active }: { active: ReturnType<typeof useActive
       }, ws!.slug),
     onSuccess: (r, i) => {
       qc.invalidateQueries({ queryKey: ["invites", ws?.id] });
-      toast.success(t("admin.workspaces.inviteSentAgain", { email: i.email ?? "" }));
-      if (r.emailed) toast.success(t("invite.emailSent", { email: r.email ?? "" }));
+      if (r.emailed) {
+        toast.success(t("admin.workspaces.inviteSentAgain", { email: i.email ?? "" }));
+        toast.success(t("invite.emailSent", { email: r.email ?? "" }));
+      } else if (r.invite_url) {
+        // No mail server: the new link exists only in this response.
+        const url = `${window.location.origin}${r.invite_url}`;
+        void copyText(url).then((ok) => {
+          toast.success(t(ok ? "invite.linkCopied" : "invite.linkReady"));
+        });
+        setLink(url);
+      }
     },
     onError: (e) => toast.error((e as Error).message),
   });
@@ -145,6 +158,7 @@ export function InvitationsTab({ active }: { active: ReturnType<typeof useActive
         )}
       />
       {dialog}
+      {link && <InviteLinkDialog open onOpenChange={(o) => { if (!o) setLink(null); }} link={link} />}
     </div>
   );
 }

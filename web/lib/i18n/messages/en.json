@@ -624,7 +624,7 @@
   "admin.teams.colTeam": "Team",
   "admin.teams.colMembers": "Members",
   "admin.teams.colRepos": "Repositories granted",
-  "admin.teams.reposCount": "{count} repositories",
+  "admin.teams.reposCount": "Repositories: {count}",
   "admin.teams.tableLabel": "Teams of this workspace",
   "admin.teams.searchLabel": "Search teams",
   "admin.teams.searchPlaceholder": "Team name",

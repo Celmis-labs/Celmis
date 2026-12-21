@@ -329,8 +329,11 @@ def test_the_lists_of_people_and_shares_are_cards_on_a_phone(path: Path) -> None
     breakpoint up and a list of cards below it, each carrying every column. The list
     of shares is a DataTable, which makes the same switch itself below 768px."""
     code = _code(path)
-    assert 'className="hidden md:block"' in code
-    assert re.search(r'<ul className="[^"]*\bmd:hidden', code)
+    # The detail sits in a 30rem side panel, so the switch is on the width of the
+    # panel's content (a container query), not on the viewport: at 768px the
+    # panel is still narrow.
+    assert 'className="hidden @[36rem]:block"' in code
+    assert re.search(r'<ul className="[^"]*@\[36rem\]:hidden', code)
 
 
 def test_the_create_dialog_binds_every_label_and_scolds_only_after_a_change() -> None:

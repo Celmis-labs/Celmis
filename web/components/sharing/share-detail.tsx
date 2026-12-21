@@ -181,7 +181,7 @@ export function ShareDetailPanel({
 
             <Callout tone="warning">{t("sharing.detail.otherWorkspace", { workspace })}</Callout>
 
-            <section className="space-y-2">
+            <section className="@container space-y-2">
               <h3 className="text-sm font-semibold">{t("sharing.detail.holders")}</h3>
               {share.people.length === 0 ? (
                 <p className="text-sm text-[var(--color-muted-foreground)]">
@@ -189,7 +189,7 @@ export function ShareDetailPanel({
                 </p>
               ) : (
                 <>
-                  <div className="hidden md:block">
+                  <div className="hidden @[36rem]:block">
                     <Table>
                       <THead>
                         <TR>
@@ -214,7 +214,7 @@ export function ShareDetailPanel({
                     </Table>
                   </div>
                   {/* On a phone each person is a card: four columns do not fit. */}
-                  <ul className="space-y-2 md:hidden">
+                  <ul className="space-y-2 @[36rem]:hidden">
                     {share.people.map((p) => (
                       <li key={p.user_id}
                           className="space-y-2 rounded-md border border-[var(--color-border)] p-3 text-sm">
@@ -302,8 +302,8 @@ function ActivityTable({ rows, loading }: { rows: ShareActivity[] | undefined; l
     </Badge>
   );
   return (
-    <div className="max-h-80 overflow-y-auto rounded-md border border-[var(--color-border)]">
-      <div className="hidden md:block">
+    <div className="@container max-h-80 overflow-y-auto rounded-md border border-[var(--color-border)]">
+      <div className="hidden @[36rem]:block">
         <Table>
           <THead>
             <TR>
@@ -325,7 +325,7 @@ function ActivityTable({ rows, loading }: { rows: ShareActivity[] | undefined; l
           </TBody>
         </Table>
       </div>
-      <ul className="divide-y divide-[var(--color-border)] md:hidden">
+      <ul className="divide-y divide-[var(--color-border)] @[36rem]:hidden">
         {rows.map((r, i) => (
           <li key={`${r.ts}-${i}`} className="space-y-1 p-3 text-sm">
             <div className="flex items-center justify-between gap-2">

@@ -2,14 +2,14 @@
 
 // Page-local: no shared component for "one header and one tab row over several routes" yet.
 
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 
 import { invitesApi, teamsApi, workspacesApi } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
-import { cn } from "@/lib/utils";
 import { PageHeader, PageShell } from "@/components/page-shell";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SectionTabs } from "@/components/section-tabs";
 import { useUiVersion } from "@/components/ui-version";
 import { openInvites } from "./members-model";
@@ -32,6 +32,7 @@ export function MembersFrame({
   children: React.ReactNode;
 }) {
   const t = useT();
+  const router = useRouter();
   const { v2 } = useUiVersion();
   const token = useToken();
   const { ws, canManage } = useActiveWorkspace();
@@ -54,14 +55,14 @@ export function MembersFrame({
   const tabs: { id: MembersTab; href: string; label: string; count?: number }[] = [
     { id: "members", href: "/admin/workspaces", label: t("admin.workspaces.tabMembers"), count: members.data?.length },
     { id: "teams", href: "/admin/teams", label: t("admin.workspaces.tabTeams"), count: teams.data?.length },
-    ...(canManage
-      ? [{
-          id: "invitations" as const,
-          href: "/admin/workspaces?tab=invitations",
-          label: t("admin.workspaces.tabInvitations"),
-          count: invites.data ? openInvites(invites.data).length : undefined,
-        }]
-      : []),
+    // Always listed: a role that is still loading or failed to load must not
+    // make the row jump. The tab's content is locked for non-admins.
+    {
+      id: "invitations",
+      href: "/admin/workspaces?tab=invitations",
+      label: t("admin.workspaces.tabInvitations"),
+      count: canManage && invites.data ? openInvites(invites.data).length : undefined,
+    },
   ];
 
   return (
@@ -74,30 +75,24 @@ export function MembersFrame({
         tabs={(
           <div className="space-y-3">
             {!v2 && <SectionTabs set="team" />}
-            <nav
-              aria-label={t("admin.workspaces.tabsLabel")}
-              className="flex gap-1 overflow-x-auto border-b border-[var(--color-border)]"
+            <div role="group" aria-label={t("admin.workspaces.tabsLabel")} className="max-w-full overflow-x-auto">
+            <Tabs value={active} onValueChange={(id) => {
+              const tab = tabs.find((x) => x.id === id);
+              if (tab && id !== active) router.push(tab.href);
+            }}
             >
-              {tabs.map((tab) => (
-                <Link
-                  key={tab.id}
-                  href={tab.href}
-                  aria-current={tab.id === active ? "page" : undefined}
-                  className={cn(
-                    "-mb-px inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-sm transition-colors sm:min-h-0",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-ring)]",
-                    tab.id === active
-                      ? "border-[var(--color-primary)] font-medium text-[var(--color-foreground)]"
-                      : "border-transparent text-[var(--color-muted-foreground)] hover:border-[var(--color-border)] hover:text-[var(--color-foreground)]",
-                  )}
-                >
-                  {tab.label}
-                  {tab.count !== undefined && (
-                    <span className="font-mono text-2xs tabular-nums text-[var(--color-subtle-foreground)]">{tab.count}</span>
-                  )}
-                </Link>
-              ))}
-            </nav>
+              <TabsList>
+                {tabs.map((tab) => (
+                  <TabsTrigger key={tab.id} value={tab.id} className="gap-1.5">
+                    {tab.label}
+                    {tab.count !== undefined && (
+                      <span className="font-mono text-2xs tabular-nums text-[var(--color-subtle-foreground)]">{tab.count}</span>
+                    )}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+            </div>
           </div>
         )}
       />

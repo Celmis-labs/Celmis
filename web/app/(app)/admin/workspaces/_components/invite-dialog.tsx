@@ -22,6 +22,48 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 
 type Mode = "email" | "link" | "existing";
 
+/** The one-time view of an invitation link: it exists only in the response that made it. */
+export function InviteLinkDialog({
+  open, onOpenChange, link,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  link: string;
+}) {
+  const t = useT();
+  return (
+    <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t("admin.workspaces.linkReadyTitle")}
+      description={t("admin.workspaces.linkReadyHint")}
+      submitLabel={t("ui.forms.dialog.close")}
+      onSubmit={() => onOpenChange(false)}
+      oneTimeSecret
+    >
+      <div className="flex items-start gap-2">
+        <p className="min-w-0 flex-1 break-all rounded-md border border-[var(--color-border)] bg-[var(--color-muted)] px-3 py-2 font-mono text-xs">
+          {link}
+        </p>
+        <Button
+          type="button" variant="outline" size="icon"
+          aria-label={t("invite.copyLink")} title={t("invite.copyLink")}
+          onClick={() => {
+            void copyText(link).then((ok) => {
+              // Never claim success blind: on a non-secure origin both paths
+              // can refuse, and the link above stays selectable.
+              if (ok) toast.success(t("invite.linkCopied"));
+              else toast.error(t("common.copyFailed"));
+            });
+          }}
+        >
+          <CopyIcon aria-hidden />
+        </Button>
+      </div>
+    </FormDialog>
+  );
+}
+
 /**
  * "Invite people": by email with a role, by a link, or by choosing somebody
  * who already has an account. Every call is the one the page made before:
@@ -113,7 +155,9 @@ export function InviteDialog({
         });
         // SMTP configured: the API mailed the same link.
         if (r.emailed) toast.success(t("invite.emailSent", { email: r.email ?? "" }));
-        if (kind === "link") {
+        // No mail server: the link is the only delivery, so an emailed
+        // invitation that was not mailed shows it once, like a link does.
+        if (kind === "link" || !r.emailed) {
           setLink(url);
           return;
         }
@@ -135,39 +179,7 @@ export function InviteDialog({
 
   const pending = invite.isPending || addExisting.isPending;
 
-  if (link) {
-    return (
-      <FormDialog
-        open={open}
-        onOpenChange={change}
-        title={t("admin.workspaces.linkReadyTitle")}
-        description={t("admin.workspaces.linkReadyHint")}
-        submitLabel={t("ui.forms.dialog.close")}
-        onSubmit={() => change(false)}
-        oneTimeSecret
-      >
-        <div className="flex items-start gap-2">
-          <p className="min-w-0 flex-1 break-all rounded-md border border-[var(--color-border)] bg-[var(--color-muted)] px-3 py-2 font-mono text-xs">
-            {link}
-          </p>
-          <Button
-            type="button" variant="outline" size="icon"
-            aria-label={t("invite.copyLink")} title={t("invite.copyLink")}
-            onClick={() => {
-              void copyText(link).then((ok) => {
-                // Never claim success blind: on a non-secure origin both paths
-                // can refuse, and the link above stays selectable.
-                if (ok) toast.success(t("invite.linkCopied"));
-                else toast.error(t("common.copyFailed"));
-              });
-            }}
-          >
-            <CopyIcon aria-hidden />
-          </Button>
-        </div>
-      </FormDialog>
-    );
-  }
+  if (link) return <InviteLinkDialog open={open} onOpenChange={change} link={link} />;
 
   const submitLabel = mode === "email" ? t("admin.workspaces.sendInvite")
     : mode === "link" ? t("invite.byLink") : t("admin.workspaces.addButtonLong");
