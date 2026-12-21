@@ -125,7 +125,12 @@ dependencies = [
     "mcp>=1.30,<2",
     # Embedded Claude Code agent sessions (headless; drives the `claude` CLI
     # installed in the Docker image via Node).
-    "claude-agent-sdk>=0.1.1,<1",
+    # Pinned to one version: src/agent/cli_env.py starts the CLI through the
+    # SDK's private transport (`_find_cli`) and keeps the names the SDK sets
+    # itself (SDK_SET), both measured against this release. A newer SDK can
+    # add a variable or move the transport, so it is taken on purpose, with
+    # TESTED_SDK_VERSIONS in tests/agent/test_the_cli_gets_only_its_own_environment.py.
+    "claude-agent-sdk==0.2.177",
 
     # Resource sampling (RAM/CPU history for ops docs) — tiny, wheels everywhere.
     "psutil>=5.9,<8",

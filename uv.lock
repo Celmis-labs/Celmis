@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.14"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -510,7 +510,7 @@ requires-dist = [
     { name = "asyncpg", specifier = ">=0.32,<1" },
     { name = "bm25s", specifier = ">=0.3.6,<0.4" },
     { name = "cachetools", specifier = ">=7.2,<8" },
-    { name = "claude-agent-sdk", specifier = ">=0.1.1,<1" },
+    { name = "claude-agent-sdk", specifier = "==0.2.177" },
     { name = "cryptography", specifier = ">=50.0.2,<51" },
     { name = "detect-secrets", specifier = ">=1.5,<2" },
     { name = "falkordblite", specifier = ">=0.9,<1" },
