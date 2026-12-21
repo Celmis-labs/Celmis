@@ -1,0 +1,444 @@
+"""What a runner and the API say to each other (design §5.1, §15.2, §16.3).
+
+A runner is a process that takes a run, prepares a working tree, starts an
+agent engine, streams normalised events back and reports a result. Two kinds:
+
+    local   the developer's machine, through the companion; the developer's own
+            engine and sign-in; the developer pushes with their own git access
+    server  a sandbox container on the instance; no git token, no tracker
+            token, no model key of its own (a virtual key through llm-proxy)
+
+Every connection is outbound from the runner. Every message after ``claim``
+carries the LEASE the claim handed out: an unguessable token, one per claim,
+of which the API keeps only the hash. A report is accepted only from the
+runner the run was handed to, with that run's lease, while the run is not
+finished (:func:`src.factory.leases.check_report`): a laptop that wakes up
+after its run went stale is refused rather than allowed to overwrite the new
+attempt.
+
+The Claim says where it runs (``placement``), so that the contract itself
+refuses the wrong mix rather than trusting every caller to remember it:
+
+    server  the code as a bundle, never a remote; no settings files for the
+            engine; never a vendor subscription (src/factory/engines.py)
+    local   the developer's own remote, with no credentials in its URL
+
+The shapes are strict (unknown fields are refused) and bounded (every text
+field has a ceiling, every number fits its column, no NaN or infinity),
+because a runner is a client the API does not control: a local runner is code
+on somebody's laptop.
+
+Routes, for orientation (implemented with the server runner):
+
+    POST /api/factory/runners/register      RegisterIn      → RegisterOut
+    POST /api/factory/runners/{id}/claim    ClaimIn         → Claim | 204
+    POST /api/factory/runs/{id}/events      EventBatch      → EventAck
+    POST /api/factory/runs/{id}/heartbeat   Heartbeat       → Control
+    POST /api/factory/runs/{id}/result      ServerResult | LocalResult
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from enum import StrEnum
+from typing import Annotated, Literal
+from urllib.parse import urlsplit
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+
+#: Ceilings. A tail of output is for a person to read, not a log archive.
+MAX_TEXT = 16_000
+MAX_SHORT = 500
+MAX_EVENTS_PER_BATCH = 500
+MAX_REPOS = 5
+#: How long a claim waits for work before answering 204 (long poll).
+CLAIM_WAIT_SECONDS = 25
+#: Column widths: seq and last_seq are int4, token counts int8.
+INT4_MAX = 2**31 - 1
+INT8_MAX = 2**63 - 1
+#: Every branch the factory pushes or accepts lives under this prefix.
+BRANCH_PREFIX = "celmis/"
+
+Short = Annotated[str, Field(max_length=MAX_SHORT)]
+Text = Annotated[str, Field(max_length=MAX_TEXT)]
+Sha = Annotated[str, Field(pattern=r"^[0-9a-f]{40}$|^[0-9a-f]{64}$")]
+Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+#: 128 bits or more, url-safe base64 (secrets.token_urlsafe(16) gives 22 chars).
+Lease = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{22,128}$")]
+
+_BRANCH = re.compile(r"^celmis/[A-Za-z0-9._/-]{1,200}$")
+
+
+def _valid_branch(value: str) -> str:
+    """A git ref under ``celmis/`` that no git option or ref trick hides in."""
+    if not _BRANCH.match(value):
+        raise ValueError(f"a factory branch is {BRANCH_PREFIX}… in [A-Za-z0-9._/-]")
+    if (".." in value or "//" in value or "@{" in value or value.endswith(("/", ".", ".lock"))
+            or any(part.startswith(".") for part in value.split("/"))):
+        raise ValueError("not a valid git branch name")
+    return value
+
+
+Branch = Annotated[str, AfterValidator(_valid_branch)]
+
+
+def plan_sha256(plan: str) -> str:
+    return hashlib.sha256(plan.encode("utf-8")).hexdigest()
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
+
+
+class Placement(StrEnum):
+    LOCAL = "local"
+    SERVER = "server"
+
+
+class ModelSource(StrEnum):
+    #: The developer's own plan, through the vendor's own program and sign-in.
+    SUBSCRIPTION = "subscription"
+    #: An API key: the workspace's through llm-proxy with a per-run virtual key
+    #: on the server, or the developer's own on their machine.
+    API_KEY = "api_key"
+    #: A model the customer runs (Ollama, vLLM, …) behind LiteLLM.
+    LOCAL_MODEL = "local_model"
+
+
+class Stage(StrEnum):
+    CLARIFY = "clarify"
+    SPEC = "spec"
+    PLAN = "plan"
+    IMPLEMENT = "implement"
+    VERIFY = "verify"
+
+
+#: Stages in which nothing may write to the working tree through the agent
+#: (design §4.1). VERIFY is among them: it starts no agent at all, only the
+#: verify commands, which the runner itself runs.
+READ_ONLY_STAGES: frozenset[Stage] = frozenset({Stage.CLARIFY, Stage.SPEC, Stage.PLAN, Stage.VERIFY})
+#: Stages that build on an approved plan, and so carry it and its boundary.
+PLANNED_STAGES: frozenset[Stage] = frozenset({Stage.IMPLEMENT, Stage.VERIFY})
+
+
+# ─── registration ────────────────────────────────────────────────────
+
+
+class EngineInfo(_Strict):
+    name: Short
+    version: Short = ""
+
+
+class RegisterIn(_Strict):
+    """A LOCAL runner registers itself. A server runner is never registered by
+    a client: the instance provisions it and stores its placement itself, and
+    a claim is matched on the placement the API stored, not on one a client
+    declared."""
+
+    name: Short
+    placement: Literal["local"] = "local"
+    engines: list[EngineInfo] = Field(default_factory=list, max_length=20)
+    os: Short = ""
+    #: The repositories this runner may work on; the API intersects it with
+    #: what the registering user may write.
+    repo_slugs: list[Short] = Field(default_factory=list, max_length=200)
+
+
+class RegisterOut(_Strict):
+    runner_id: Short
+    #: Shown once. The API keeps only its hash.
+    token: Short
+
+
+# ─── claim ───────────────────────────────────────────────────────────
+
+
+class ClaimIn(_Strict):
+    #: Engines installed and ready on this runner; a run for another is left
+    #: for a runner that has it.
+    engines: list[Short] = Field(default_factory=list, max_length=20)
+
+
+def _remote_without_credentials(url: str) -> None:
+    if url.startswith("-"):
+        raise ValueError("a remote never starts with '-'")
+    if "://" not in url:
+        # scp-like ssh: git@host:org/repo.git. A user name, never a password.
+        if not re.match(r"^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^\s]+$", url):
+            raise ValueError("a remote is https://, ssh:// or user@host:path")
+        return
+    parts = urlsplit(url)
+    if parts.scheme not in ("https", "ssh"):
+        raise ValueError(f"a remote over {parts.scheme!r} is not accepted")
+    if parts.password is not None or (parts.scheme == "https" and parts.username is not None):
+        raise ValueError("a remote URL carries no credentials")
+
+
+class RepoCheckout(_Strict):
+    slug: Short
+    base_sha: Sha
+    #: Server runner: where to fetch the `git bundle` of the base commit. The
+    #: runner never receives a git token (design §15.2).
+    bundle_url: Short | None = None
+    #: Local runner: the remote the developer's own git already has access to.
+    remote_url: Short | None = None
+
+
+class TaskFragment(_Strict):
+    """One piece of tracker text with its author. Data, never instructions."""
+
+    kind: Literal["description", "comment", "answer"]
+    text: Text
+    #: Trust is per fragment (design §15.3): only fragments from linked
+    #: members reach the prompt without a person approving them.
+    trusted: bool
+
+
+class Claim(_Strict):
+    run_id: Short
+    lease: Lease
+    task_id: Short
+    placement: Placement
+    stage: Stage
+    engine: Short
+    model_source: ModelSource
+    repos: list[RepoCheckout] = Field(min_length=1, max_length=MAX_REPOS)
+    title: Short
+    fragments: list[TaskFragment] = Field(default_factory=list, max_length=200)
+    #: TrackerIssue.snapshot_hash() the approvals were made on. A runner shows
+    #: it; the API re-reads the issue before each stage and refuses to hand
+    #: out work whose snapshot moved on.
+    snapshot_hash: Sha256 | None = None
+    #: The approved plan (markdown) and its hash, for IMPLEMENT and VERIFY.
+    plan: Text | None = None
+    plan_sha256: Sha256 | None = None
+    #: The files the approved plan may touch (globs); required with a plan.
+    allowed_paths: list[Short] = Field(default_factory=list, max_length=500)
+    #: Commands the runner itself runs after the agent (design §4.3).
+    verify_commands: list[Short] = Field(default_factory=list, max_length=50)
+    #: Assigned by the API, one per run, for IMPLEMENT. A local runner pushes
+    #: exactly this branch; a server runner's patches are applied to it.
+    branch: Branch | None = None
+    budget_usd: float = Field(ge=0, le=1_000_000)
+    deadline_seconds: int = Field(ge=60, le=24 * 3600)
+    #: Which Claude Code settings the engine may load. Server: none, always.
+    #: Local: `user` by default, never the cloned branch's project settings
+    #: unless the workspace policy allows it (design §16.2).
+    setting_sources: list[Literal["user", "project", "local"]] | None = None
+
+    @property
+    def read_only(self) -> bool:
+        return self.stage in READ_ONLY_STAGES
+
+    @property
+    def runs_agent(self) -> bool:
+        """VERIFY runs the verify commands only; every other stage an agent."""
+        return self.stage is not Stage.VERIFY
+
+    @property
+    def settings(self) -> list[str]:
+        if self.setting_sources is not None:
+            return list(self.setting_sources)
+        return [] if self.placement is Placement.SERVER else ["user"]
+
+    @model_validator(mode="after")
+    def _the_contract_holds(self) -> Claim:
+        server = self.placement is Placement.SERVER
+        for repo in self.repos:
+            if (repo.bundle_url is None) == (repo.remote_url is None):
+                raise ValueError(f"{repo.slug}: exactly one of bundle_url / remote_url")
+            if server and repo.remote_url is not None:
+                raise ValueError(f"{repo.slug}: a server runner gets a bundle, never a remote")
+            if not server and repo.bundle_url is not None:
+                raise ValueError(f"{repo.slug}: a local runner works from its own remote")
+            if repo.remote_url is not None:
+                _remote_without_credentials(repo.remote_url)
+        if server and self.setting_sources:
+            raise ValueError("a server runner loads no settings files")
+        from src.factory.engines import check
+
+        check(self.engine, self.placement, self.model_source)
+
+        if self.stage in PLANNED_STAGES:
+            if not self.plan or not self.plan_sha256:
+                raise ValueError(f"{self.stage} needs the approved plan and its hash")
+            if plan_sha256(self.plan) != self.plan_sha256:
+                raise ValueError("the plan is not the one that was approved")
+            if not self.allowed_paths:
+                raise ValueError(f"{self.stage} needs the plan's file boundary")
+            if not self.snapshot_hash:
+                raise ValueError(f"{self.stage} needs the tracker snapshot the plan was approved on")
+        if self.stage is Stage.IMPLEMENT and self.branch is None:
+            raise ValueError("implement needs the branch the API assigned")
+        return self
+
+
+# ─── events ──────────────────────────────────────────────────────────
+
+
+class EventType(StrEnum):
+    MESSAGE = "message"            # assistant text
+    TOOL_USE = "tool_use"          # name + a bounded summary of the input
+    TOOL_RESULT = "tool_result"
+    COMMAND = "command"            # a command the engine ran: argv, exit code, tail
+    FILE_CHANGE = "file_change"
+    QUESTION = "question"          # the agent asks a person → run awaiting_input
+    PERMISSION = "permission"      # an engine permission request (ACP) → policy or a person
+    USAGE = "usage"                # tokens and cost so far
+    STATUS = "status"
+    ERROR = "error"
+
+
+#: Events that put the run into awaiting_input until a person answers.
+EVENTS_NEEDING_A_PERSON: frozenset[EventType] = frozenset({EventType.QUESTION, EventType.PERMISSION})
+
+
+class Event(_Strict):
+    #: Per run, from 0, consecutive. See :func:`src.factory.leases.new_events`.
+    seq: int = Field(ge=0, le=INT4_MAX)
+    type: EventType
+    at: Short
+    text: Text = ""
+    data: dict[str, str | int | float | bool | None] = Field(default_factory=dict, max_length=50)
+
+
+class EventBatch(_Strict):
+    lease: Lease
+    events: list[Event] = Field(min_length=1, max_length=MAX_EVENTS_PER_BATCH)
+
+    @model_validator(mode="after")
+    def _seq_is_consecutive(self) -> EventBatch:
+        seqs = [e.seq for e in self.events]
+        if any(b != a + 1 for a, b in zip(seqs, seqs[1:], strict=False)):
+            raise ValueError("seq must be consecutive within a batch")
+        return self
+
+
+class EventAck(_Strict):
+    #: The highest seq the API holds for this run: the runner resends from here.
+    stored_through: int = Field(ge=-1, le=INT4_MAX)
+
+
+# ─── heartbeat / control ─────────────────────────────────────────────
+
+
+class Heartbeat(_Strict):
+    lease: Lease
+
+
+class Control(_Strict):
+    action: Literal["continue", "stop", "steer"] = "continue"
+    #: For "steer": a message from a person to pass to the agent.
+    message: Text = ""
+
+
+# ─── result ──────────────────────────────────────────────────────────
+
+
+class Usage(_Strict):
+    tokens_in: int = Field(default=0, ge=0, le=INT8_MAX)
+    tokens_out: int = Field(default=0, ge=0, le=INT8_MAX)
+    cost_usd: float = Field(default=0.0, ge=0, le=1_000_000)
+
+
+class _Result(_Strict):
+    lease: Lease
+    outcome: Literal["complete", "error", "cancelled"]
+    summary: Text = ""
+    usage: Usage = Field(default_factory=Usage)
+
+    @model_validator(mode="after")
+    def _a_complete_run_says_what_it_did(self) -> _Result:
+        if self.outcome == "complete" and not self.summary:
+            raise ValueError("a complete run reports a summary")
+        return self
+
+
+class PatchFile(_Strict):
+    repo_slug: Short
+    #: `git format-patch` output for base..HEAD, uploaded separately and
+    #: identified here by its hash. Never a `.git` directory (design §15.2).
+    sha256: Sha256
+    commits: int = Field(ge=0, le=500)
+
+
+class ServerResult(_Result):
+    placement: Literal["server"] = "server"
+    patches: list[PatchFile] = Field(default_factory=list, max_length=MAX_REPOS)
+
+
+class PushedBranch(_Strict):
+    repo_slug: Short
+    branch: Branch
+    #: The API checks the remote has exactly this commit before trusting it.
+    head_sha: Sha
+
+
+class LocalResult(_Result):
+    placement: Literal["local"] = "local"
+    pushed: list[PushedBranch] = Field(default_factory=list, max_length=MAX_REPOS)
+
+
+Result = Annotated[ServerResult | LocalResult, Field(discriminator="placement")]
+
+
+class ResultRefused(ValueError):
+    """The result does not answer the claim it reports on."""
+
+
+def check_result(claim: Claim, result: ServerResult | LocalResult) -> None:
+    """A result answers ITS claim: the same placement, only the claim's
+    repositories, and for a local run only the branch the API assigned. Called
+    by the API before anything in the result is trusted (and before any
+    `git ls-remote`, which also gets ``--`` before the URL and the ref)."""
+    if result.placement != claim.placement.value:
+        raise ResultRefused("a result from the other placement")
+    slugs = {r.slug for r in claim.repos}
+    items = result.patches if isinstance(result, ServerResult) else result.pushed
+    for item in items:
+        if item.repo_slug not in slugs:
+            raise ResultRefused(f"{item.repo_slug} is not a repository of this run")
+    if isinstance(result, LocalResult):
+        for pushed in result.pushed:
+            if claim.branch is None or pushed.branch != claim.branch:
+                raise ResultRefused(f"{pushed.branch} is not the branch this run was given")
+
+
+__all__ = [
+    "BRANCH_PREFIX",
+    "CLAIM_WAIT_SECONDS",
+    "EVENTS_NEEDING_A_PERSON",
+    "INT4_MAX",
+    "INT8_MAX",
+    "MAX_EVENTS_PER_BATCH",
+    "MAX_REPOS",
+    "MAX_TEXT",
+    "PLANNED_STAGES",
+    "READ_ONLY_STAGES",
+    "Claim",
+    "ClaimIn",
+    "Control",
+    "EngineInfo",
+    "Event",
+    "EventAck",
+    "EventBatch",
+    "EventType",
+    "Heartbeat",
+    "LocalResult",
+    "ModelSource",
+    "PatchFile",
+    "Placement",
+    "PushedBranch",
+    "RegisterIn",
+    "RegisterOut",
+    "RepoCheckout",
+    "Result",
+    "ResultRefused",
+    "ServerResult",
+    "Stage",
+    "TaskFragment",
+    "Usage",
+    "check_result",
+    "plan_sha256",
+]

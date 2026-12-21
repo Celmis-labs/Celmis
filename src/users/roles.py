@@ -71,6 +71,12 @@ WORKSPACE_ADMIN_ROLES: frozenset[str] = frozenset({"owner", "admin"})
 #: Roles that may edit agent prompts and review policies in their workspace.
 PROMPT_EDITOR_ROLES: frozenset[str] = frozenset({"owner", "admin", "editor"})
 
+#: Roles that may give and take away Software Factory access in their own
+#: workspace (src/factory/access.py). The superadmin may in any workspace.
+#: Access is a grant to a person, not a consequence of a role: an admin or an
+#: editor without a grant has none, and cannot hand it out.
+FACTORY_GRANTOR_ROLES: frozenset[str] = frozenset({"owner"})
+
 #: Roles that may create knowledge packs in their workspace (Codebase).
 PACK_AUTHOR_ROLES: frozenset[str] = frozenset({"owner", "admin", "editor"})
 

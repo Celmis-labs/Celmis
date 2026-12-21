@@ -85,6 +85,26 @@ derives it from there.
   state instead of the dot (`icon`). `RunStatePill` (`components/ui/run-state.tsx`) is the pill
   with the icon and a fixed, translated word, so every page says "Waiting for you" the same way.
   No colour or token changed, and the existing pills look as they did.
+- **Software Factory groundwork: its schema and contracts, nothing mounted yet.** Ten new tables
+  (`factory_tasks`, `factory_artifacts`, `factory_approvals`, `factory_runners`, `factory_runs`,
+  `factory_evidence`, `factory_policies`, `factory_measurements`, `factory_access`,
+  `tracker_deliveries`; migration `7bc2258e35b5`) and the contracts the rest of the feature is
+  built against: the task and run state machines (`src/factory/states.py`), the runner protocol
+  with leases and bounded, strict messages (`src/factory/protocol.py`), the agent engines and
+  where each may use which model source (`src/factory/engines.py`: a vendor subscription only on
+  the developer's own machine and only where the vendor allows third-party use; never on the
+  server), the tracker adapter with trust per fragment of issue text
+  (`src/factory/trackers.py`), and who may use the factory (`src/factory/access.py`: a grant to a
+  person, given and taken only by the workspace's owner or the superadmin, which here means the
+  master account and not any global admin). A grant ends with the membership: removing the person,
+  deleting their account or deleting the workspace revokes it and the person's runners and cancels
+  their runs in the same transaction, so inviting them back restores nothing. The contracts refuse
+  the wrong mix on their own: a server claim gets a bundle and never a git remote, loads no
+  settings files and never runs on a subscription (the database refuses that row as well); a
+  local remote carries no credentials; a local run pushes only the branch the API assigned; a
+  lease is an unguessable token kept as a hash; events arrive without gaps; and an approved
+  tracker comment is pinned by its content, so an edit after the approval is held back again. No
+  route reads or writes any of it until the licence grants `factory`.
 
 ### Fixed
 

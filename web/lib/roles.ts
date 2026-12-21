@@ -23,6 +23,9 @@ export const DELEGABLE_ROLES: readonly string[] = ["member", "viewer"];
 export const WORKSPACE_ADMIN_ROLES: readonly string[] = ["owner", "admin"];
 /** Roles that may edit agent prompts and review policies. */
 export const PROMPT_EDITOR_ROLES: readonly string[] = ["owner", "admin", "editor"];
+/** Roles that may give Software Factory access in their own workspace —
+ *  `FACTORY_GRANTOR_ROLES` in src/users/roles.py; the superadmin may anywhere. */
+export const FACTORY_GRANTOR_ROLES: readonly string[] = ["owner"];
 /** Roles that may create knowledge packs (Codebase) — `PACK_AUTHOR_ROLES` in
  *  src/users/roles.py. Who sees or maintains a given pack is the pack's own
  *  audience and the API decides it; this one only names who gets the button. */
