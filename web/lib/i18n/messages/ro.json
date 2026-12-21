@@ -4332,7 +4332,7 @@
   "productivity.insights.firstUse": "Nimic nu se citește din găzduirea ta de cod până nu activezi un repository.",
   "productivity.insights.choose": "Alege repository-urile de măsurat",
   "productivity.insights.notMeasured": "Apare după ce activezi un repository.",
-  "productivity.insights.movingTo": "Sursele de date se mută în",
+  "productivity.insights.movingLater": "Sursele de date se vor muta mai târziu în Setări de review. Până atunci, gestionează-le aici.",
   "reviewSettings.learning.feedbackGroup": "Learning from feedback",
   "reviewSettings.learning.feedbackGroupHint": "What the review does with the verdicts, replies and reactions your team gives to its findings.",
   "reviewSettings.learning.suppression": "Findings the team already dismissed",

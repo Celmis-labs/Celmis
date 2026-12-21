@@ -4333,7 +4333,7 @@
   "productivity.insights.firstUse": "Ми нічого не читаємо з вашого хостингу коду, доки ви не ввімкнете репозиторій.",
   "productivity.insights.choose": "Вибрати репозиторії для вимірювання",
   "productivity.insights.notMeasured": "З'явиться, щойно ви ввімкнете репозиторій.",
-  "productivity.insights.movingTo": "Джерела даних переходять до розділу",
+  "productivity.insights.movingLater": "Згодом джерела даних переїдуть у Налаштування рев'ю. Доти керуйте ними тут.",
   "reviewSettings.learning.feedbackGroup": "Навчання з відгуків",
   "reviewSettings.learning.feedbackGroupHint": "Що рев'ю робить із вердиктами, відповідями й реакціями команди на його зауваження.",
   "reviewSettings.learning.suppression": "Зауваження, які команда вже відхиляла",

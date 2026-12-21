@@ -4332,7 +4332,7 @@
   "productivity.insights.firstUse": "Rien n'est lu depuis votre hébergeur de code tant que vous n'activez pas un dépôt.",
   "productivity.insights.choose": "Choisissez les dépôts à mesurer",
   "productivity.insights.notMeasured": "Apparaît dès qu'un dépôt est activé.",
-  "productivity.insights.movingTo": "Les sources de données sont déplacées vers",
+  "productivity.insights.movingLater": "Les sources de données seront déplacées plus tard dans Paramètres de revue. D'ici là, gérez-les ici.",
   "reviewSettings.learning.feedbackGroup": "Learning from feedback",
   "reviewSettings.learning.feedbackGroupHint": "What the review does with the verdicts, replies and reactions your team gives to its findings.",
   "reviewSettings.learning.suppression": "Findings the team already dismissed",

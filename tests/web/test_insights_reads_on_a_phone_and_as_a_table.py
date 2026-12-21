@@ -10,7 +10,10 @@ Each test pins one thing a live check found missing:
 * with no repository switched on the page does not also say "nothing happened
   in the last 30 days";
 * a phone card names every figure it shows and says "repo #number" once;
-* the Reviews subtitle names the cost only to whoever is shown it.
+* the Reviews subtitle names the cost only to whoever is shown it, and does
+  not change its wording while the role loads;
+* the Data sources note does not link to Review settings, which has no
+  Data sources section yet and would open on General.
 
 Read with comments stripped, so a comment describing a rule cannot stand in
 for the rule.
@@ -106,8 +109,27 @@ def test_a_phone_card_names_its_figures_and_says_the_pull_request_once() -> None
 def test_the_reviews_subtitle_names_the_cost_only_to_whoever_sees_it() -> None:
     frame = _code(EE / "insights-frame.tsx")
     header = frame[frame.index("export function InsightsHeader") : frame.index("export function InsightsToolbar")]
-    assert "useCanManageWorkspace() === true" in header
+    # The role hook is undefined while it loads, so an owner would first read
+    # the no-cost subtitle. The summary says it exactly: it carries cost_usd
+    # when, and only when, the cost tile is shown.
+    assert "useCanManageWorkspace" not in header
+    assert "seesCost = false" in header
     assert "subtitleKey(view, seesCost)" in header
+    reviews = _code(EE / "analytics-view.tsx")
+    assert '<InsightsHeader view="reviews" seesCost={!!summary.data?.cost_usd} />' in reviews
+    assert "{s.cost_usd && (" in reviews, "the cost tile no longer follows cost_usd"
     en = _en()
     assert "cost" in en["analytics.insights.subtitleReviews"]
     assert "cost" not in en["analytics.insights.subtitleReviewsNoCost"]
+
+
+def test_the_data_sources_note_does_not_send_you_to_a_page_without_them() -> None:
+    view = _code(EE / "productivity-view.tsx")
+    block = view[view.index('<section id="data-sources"') :]
+    block = block[: block.index("</section>")]
+    assert 'href="/review-settings"' not in block
+    assert "<Link" not in block
+    assert 't("productivity.insights.movingLater")' in block
+    note = _en()["productivity.insights.movingLater"]
+    assert "Review settings" in note and "here" in note
+    assert "productivity.insights.movingTo" not in _en()

@@ -4332,7 +4332,7 @@
   "productivity.insights.firstUse": "Nic nie jest odczytywane z Twojego hosta kodu, dopóki nie włączysz repozytorium.",
   "productivity.insights.choose": "Wybierz repozytoria do pomiaru",
   "productivity.insights.notMeasured": "Pojawi się, gdy włączysz repozytorium.",
-  "productivity.insights.movingTo": "Źródła danych przenoszą się do",
+  "productivity.insights.movingLater": "Źródła danych przeniosą się później do Ustawień przeglądu. Do tego czasu zarządzaj nimi tutaj.",
   "reviewSettings.learning.feedbackGroup": "Learning from feedback",
   "reviewSettings.learning.feedbackGroupHint": "What the review does with the verdicts, replies and reactions your team gives to its findings.",
   "reviewSettings.learning.suppression": "Findings the team already dismissed",

@@ -4332,7 +4332,7 @@
   "productivity.insights.firstUse": "在你开启某个仓库之前，不会从代码托管读取任何内容。",
   "productivity.insights.choose": "选择要统计的仓库",
   "productivity.insights.notMeasured": "开启某个仓库后显示。",
-  "productivity.insights.movingTo": "数据源正在迁移到",
+  "productivity.insights.movingLater": "数据源稍后将移至审查设置。在此之前，请在这里管理。",
   "reviewSettings.learning.feedbackGroup": "Learning from feedback",
   "reviewSettings.learning.feedbackGroupHint": "What the review does with the verdicts, replies and reactions your team gives to its findings.",
   "reviewSettings.learning.suppression": "Findings the team already dismissed",

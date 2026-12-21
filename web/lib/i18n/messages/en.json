@@ -4333,7 +4333,7 @@
   "productivity.insights.firstUse": "Nothing is read from your code host until you switch a repository on.",
   "productivity.insights.choose": "Choose repositories to measure",
   "productivity.insights.notMeasured": "Appears once a repository is switched on.",
-  "productivity.insights.movingTo": "Data sources are moving to",
+  "productivity.insights.movingLater": "Data sources will move to Review settings later. Until then, manage them here.",
   "reviewSettings.learning.feedbackGroup": "Learning from feedback",
   "reviewSettings.learning.feedbackGroupHint": "What the review does with the verdicts, replies and reactions your team gives to its findings.",
   "reviewSettings.learning.suppression": "Findings the team already dismissed",

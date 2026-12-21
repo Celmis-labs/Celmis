@@ -4332,7 +4332,7 @@
   "productivity.insights.firstUse": "Bir repoyu açmadıkça kod host'unuzdan hiçbir şey okunmaz.",
   "productivity.insights.choose": "Ölçülecek repoları seçin",
   "productivity.insights.notMeasured": "Bir repo açıldığında görünür.",
-  "productivity.insights.movingTo": "Veri kaynakları şuraya taşınıyor:",
+  "productivity.insights.movingLater": "Veri kaynakları daha sonra İnceleme ayarları'na taşınacak. O zamana kadar onları burada yönetin.",
   "reviewSettings.learning.feedbackGroup": "Learning from feedback",
   "reviewSettings.learning.feedbackGroupHint": "What the review does with the verdicts, replies and reactions your team gives to its findings.",
   "reviewSettings.learning.suppression": "Findings the team already dismissed",

@@ -4332,7 +4332,7 @@
   "productivity.insights.firstUse": "Aus Ihrem Code-Host wird nichts gelesen, bis Sie ein Repository einschalten.",
   "productivity.insights.choose": "Repositories zum Messen wählen",
   "productivity.insights.notMeasured": "Erscheint, sobald ein Repository eingeschaltet ist.",
-  "productivity.insights.movingTo": "Datenquellen ziehen um zu",
+  "productivity.insights.movingLater": "Datenquellen ziehen später in die Review-Einstellungen um. Bis dahin verwalten Sie sie hier.",
   "reviewSettings.learning.feedbackGroup": "Learning from feedback",
   "reviewSettings.learning.feedbackGroupHint": "What the review does with the verdicts, replies and reactions your team gives to its findings.",
   "reviewSettings.learning.suppression": "Findings the team already dismissed",

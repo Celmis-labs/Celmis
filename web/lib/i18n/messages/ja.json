@@ -4332,7 +4332,7 @@
   "productivity.insights.firstUse": "リポジトリをオンにするまで、コードホストからは何も読み取りません。",
   "productivity.insights.choose": "計測するリポジトリを選択",
   "productivity.insights.notMeasured": "リポジトリをオンにすると表示されます。",
-  "productivity.insights.movingTo": "データソースの移動先:",
+  "productivity.insights.movingLater": "データソースは今後レビュー設定に移動します。それまではここで管理してください。",
   "reviewSettings.learning.feedbackGroup": "Learning from feedback",
   "reviewSettings.learning.feedbackGroupHint": "What the review does with the verdicts, replies and reactions your team gives to its findings.",
   "reviewSettings.learning.suppression": "Findings the team already dismissed",

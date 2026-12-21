@@ -30,7 +30,6 @@
  */
 
 import { Suspense, useId, useMemo, useState } from "react";
-import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownRightIcon, ArrowUpRightIcon, ExternalLinkIcon, GaugeIcon } from "lucide-react";
 
@@ -196,15 +195,12 @@ function DeliveryInsights() {
           {!noRepos && <DeveloperTable days={days} filters={filters} />}
 
           {/* The source block: it moves to Review settings later and keeps
-              working here until then. */}
+              working here until then. The note does not link there: Review
+              settings has no Data sources section yet, so a link would open
+              its General section. */}
           <section id="data-sources" tabIndex={-1} aria-label={t("productivity.sync.title")} className="space-y-2 outline-none">
             <SyncPanel sync={sync.data} />
-            <p className="text-xs text-[var(--color-muted-foreground)]">
-              {t("productivity.insights.movingTo")}{" "}
-              <Link href="/review-settings" className="rounded-sm underline underline-offset-2 hover:text-[var(--color-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]">
-                {t("nav2.reviewSettings")}
-              </Link>
-            </p>
+            <p className="text-xs text-[var(--color-muted-foreground)]">{t("productivity.insights.movingLater")}</p>
           </section>
         </div>
       )}

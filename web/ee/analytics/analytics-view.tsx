@@ -84,7 +84,7 @@ function ReviewsInsights() {
 
   return (
     <PageShell width="wide">
-      <InsightsHeader view="reviews" />
+      <InsightsHeader view="reviews" seesCost={!!summary.data?.cost_usd} />
 
       {allowed === undefined && <Tiles loading />}
 

@@ -323,6 +323,12 @@ derives it from there.
   instead of a bare 12, and a pull request card says its repository and number once.
 - **The Reviews subtitle names the cost only to whoever is shown it.** An editor, for whom the
   cost tile is hidden, reads "What your reviews found".
+- **The Reviews subtitle no longer changes its wording as the page loads.** It names the cost
+  once the figures arrive with one, at the same moment as the cost tile, instead of first reading
+  "What your reviews found" to an owner or admin and then gaining "and cost".
+- **Delivery's Data sources note no longer links to a page without them.** The "Review settings"
+  link opened that page on General, where there is no Data sources section yet. The note now says
+  the sources will move there later and are managed here until then.
 
 ### Removed
 

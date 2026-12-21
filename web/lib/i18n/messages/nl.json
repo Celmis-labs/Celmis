@@ -4332,7 +4332,7 @@
   "productivity.insights.firstUse": "Er wordt niets uit je codehost gelezen totdat je een repository inschakelt.",
   "productivity.insights.choose": "Kies repositories om te meten",
   "productivity.insights.notMeasured": "Verschijnt zodra je een repository inschakelt.",
-  "productivity.insights.movingTo": "Gegevensbronnen verhuizen naar",
+  "productivity.insights.movingLater": "Gegevensbronnen verhuizen later naar Reviewinstellingen. Beheer ze tot die tijd hier.",
   "reviewSettings.learning.feedbackGroup": "Learning from feedback",
   "reviewSettings.learning.feedbackGroupHint": "What the review does with the verdicts, replies and reactions your team gives to its findings.",
   "reviewSettings.learning.suppression": "Findings the team already dismissed",

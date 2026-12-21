@@ -4332,7 +4332,7 @@
   "productivity.insights.firstUse": "Non viene letto nulla dal tuo host di codice finché non attivi un repository.",
   "productivity.insights.choose": "Scegli i repository da misurare",
   "productivity.insights.notMeasured": "Compare quando attivi un repository.",
-  "productivity.insights.movingTo": "Le origini dati si stanno spostando in",
+  "productivity.insights.movingLater": "Le fonti dati passeranno più avanti in Impostazioni di revisione. Fino ad allora, gestiscile qui.",
   "reviewSettings.learning.feedbackGroup": "Learning from feedback",
   "reviewSettings.learning.feedbackGroupHint": "What the review does with the verdicts, replies and reactions your team gives to its findings.",
   "reviewSettings.learning.suppression": "Findings the team already dismissed",

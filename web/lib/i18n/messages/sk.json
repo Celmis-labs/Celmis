@@ -4332,7 +4332,7 @@
   "productivity.insights.firstUse": "Z vášho hostiteľa kódu sa nič nečíta, kým repozitár nezapnete.",
   "productivity.insights.choose": "Vyberte repozitáre na meranie",
   "productivity.insights.notMeasured": "Zobrazí sa, keď zapnete repozitár.",
-  "productivity.insights.movingTo": "Zdroje údajov sa presúvajú do",
+  "productivity.insights.movingLater": "Zdroje údajov sa neskôr presunú do Nastavení review. Dovtedy ich spravujte tu.",
   "reviewSettings.learning.feedbackGroup": "Learning from feedback",
   "reviewSettings.learning.feedbackGroupHint": "What the review does with the verdicts, replies and reactions your team gives to its findings.",
   "reviewSettings.learning.suppression": "Findings the team already dismissed",

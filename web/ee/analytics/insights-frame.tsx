@@ -26,12 +26,18 @@ import { useCanViewAnalytics } from "@/lib/use-analytics-access";
 import { useFeatureOff } from "@/lib/use-capabilities";
 import { useCanManageWorkspace } from "@/lib/use-workspace-role";
 
-/** The header of both views. `status` is a StatusPill (a sync is running). */
-export function InsightsHeader({ view, status }: { view: InsightsView; status?: React.ReactNode }) {
+/** The header of both views. `status` is a StatusPill (a sync is running).
+ *  `seesCost` says the page shows what reviews cost: the Reviews view passes
+ *  whether its summary carries `cost_usd`, which the API leaves out for an
+ *  editor. Taken from the summary rather than the role, the subtitle names
+ *  the cost exactly when the cost tile is there, with no change of wording
+ *  while the role is still loading. */
+export function InsightsHeader({ view, status, seesCost = false }: {
+  view: InsightsView;
+  status?: React.ReactNode;
+  seesCost?: boolean;
+}) {
   const t = useT();
-  // What reviews cost is shown to owners and admins only (the API leaves it
-  // out for an editor), so only they are told the page says it.
-  const seesCost = useCanManageWorkspace() === true;
   return (
     <PageHeader
       variant="current"

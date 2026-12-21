@@ -4332,7 +4332,7 @@
   "productivity.insights.firstUse": "Z vašeho hostingu kódu se nic nečte, dokud repozitář nezapnete.",
   "productivity.insights.choose": "Vyberte repozitáře k měření",
   "productivity.insights.notMeasured": "Zobrazí se, jakmile zapnete repozitář.",
-  "productivity.insights.movingTo": "Zdroje dat se přesouvají do",
+  "productivity.insights.movingLater": "Zdroje dat se později přesunou do Nastavení review. Do té doby je spravujte zde.",
   "reviewSettings.learning.feedbackGroup": "Learning from feedback",
   "reviewSettings.learning.feedbackGroupHint": "What the review does with the verdicts, replies and reactions your team gives to its findings.",
   "reviewSettings.learning.suppression": "Findings the team already dismissed",

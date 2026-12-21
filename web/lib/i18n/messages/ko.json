@@ -4332,7 +4332,7 @@
   "productivity.insights.firstUse": "저장소를 켜기 전에는 코드 호스트에서 아무것도 읽지 않습니다.",
   "productivity.insights.choose": "측정할 저장소 선택",
   "productivity.insights.notMeasured": "저장소를 켜면 표시됩니다.",
-  "productivity.insights.movingTo": "데이터 소스 이전 위치:",
+  "productivity.insights.movingLater": "데이터 소스는 나중에 리뷰 설정으로 옮겨집니다. 그때까지는 여기에서 관리하세요.",
   "reviewSettings.learning.feedbackGroup": "Learning from feedback",
   "reviewSettings.learning.feedbackGroupHint": "What the review does with the verdicts, replies and reactions your team gives to its findings.",
   "reviewSettings.learning.suppression": "Findings the team already dismissed",
