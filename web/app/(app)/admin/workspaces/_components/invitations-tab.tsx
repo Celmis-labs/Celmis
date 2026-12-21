@@ -1,0 +1,150 @@
+"use client";
+
+// Page-local: the Invitations tab of "Members and teams" (open invitations and links).
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { BanIcon, SendIcon } from "lucide-react";
+import { toast } from "sonner";
+
+import { invitesApi, type Invite } from "@/lib/api";
+import { useI18n, useT } from "@/lib/i18n";
+import { roleLabel } from "@/lib/roles";
+import { useToken } from "@/lib/use-token";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import { DataTable, type DataTableColumn, type RowMenuItem } from "@/components/ui/data-table";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
+import { LockedState } from "@/components/ui/locked-state";
+import { StatusPill } from "@/components/ui/status";
+import {
+  canSendAgain, formatDay, inviteState, neverExpires, openInvites, type InviteState,
+} from "./members-model";
+import { useActiveWorkspace } from "./use-active-workspace";
+
+const PILL: Record<InviteState, { status: "waiting" | "failed" | "success"; key: string }> = {
+  pending: { status: "waiting", key: "admin.workspaces.invitePending" },
+  expired: { status: "failed", key: "admin.workspaces.inviteExpired" },
+  used: { status: "success", key: "admin.workspaces.inviteUsed" },
+};
+
+export function InvitationsTab({ active }: { active: ReturnType<typeof useActiveWorkspace> }) {
+  const t = useT();
+  const { locale } = useI18n();
+  const token = useToken();
+  const qc = useQueryClient();
+  const { confirm, dialog } = useConfirm();
+  const { ws, canManage, loading } = active;
+
+  const invites = useQuery({
+    queryKey: ["invites", ws?.id],
+    queryFn: () => invitesApi.list(token!, ws!.slug),
+    enabled: !!token && !!ws && canManage,
+  });
+
+  const revoke = useMutation({
+    mutationFn: (id: string) => invitesApi.revoke(token!, id, ws!.slug),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["invites", ws?.id] }),
+    onError: (e) => toast.error(t("admin.workspaces.error", { message: (e as Error).message })),
+  });
+  // An expired invitation is sent again as a new one to the same address, with
+  // the same role: the old one stays expired and can be removed.
+  const resend = useMutation({
+    mutationFn: (i: Invite) =>
+      invitesApi.create(token!, {
+        email: i.email, role: i.role, ttl_days: 14, max_uses: 1,
+      }, ws!.slug),
+    onSuccess: (r, i) => {
+      qc.invalidateQueries({ queryKey: ["invites", ws?.id] });
+      toast.success(t("admin.workspaces.inviteSentAgain", { email: i.email ?? "" }));
+      if (r.emailed) toast.success(t("invite.emailSent", { email: r.email ?? "" }));
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+
+  if (!loading && !canManage) {
+    return (
+      <LockedState
+        title={t("admin.workspaces.invitationsLockedTitle")}
+        description={t("admin.workspaces.invitationsLockedDescription")}
+        role={t("admin.workspaces.adminsRole")}
+        backHref="/admin/workspaces"
+        backLabel={t("admin.workspaces.tabMembers")}
+      />
+    );
+  }
+
+  const rows = openInvites(invites.data ?? []);
+
+  const columns: DataTableColumn<Invite>[] = [
+    {
+      id: "who", header: t("admin.workspaces.colInvitation"), priority: 1,
+      cell: (i) => <span className="font-medium">{i.email ?? t("invite.openLink")}</span>,
+    },
+    { id: "role", header: t("admin.workspaces.colRole"), priority: 2, cell: (i) => roleLabel(t, i.role) },
+    {
+      id: "state", header: t("admin.workspaces.colStatus"), priority: 3,
+      cell: (i) => {
+        const p = PILL[inviteState(i)];
+        return <StatusPill status={p.status} label={t(p.key)} />;
+      },
+    },
+    {
+      id: "used", header: t("admin.workspaces.colUsed"), priority: 4, numeric: true,
+      cell: (i) => `${i.used_count}/${i.max_uses}`,
+    },
+    {
+      id: "expires", header: t("admin.workspaces.colExpires"), priority: 5,
+      cell: (i) => neverExpires(i.expires_at)
+        ? t("admin.workspaces.neverExpires")
+        : formatDay(i.expires_at, locale),
+    },
+  ];
+
+  const menu = (i: Invite): RowMenuItem[] => [
+    ...(canSendAgain(i)
+      ? [{
+          id: "again", label: t("admin.workspaces.sendAgain"), icon: <SendIcon aria-hidden />,
+          disabled: resend.isPending, onSelect: () => resend.mutate(i),
+        }]
+      : []),
+    {
+      id: "revoke",
+      label: t("admin.workspaces.revokeInvite"),
+      icon: <BanIcon aria-hidden />,
+      destructive: true,
+      separatorBefore: canSendAgain(i),
+      onSelect: async () => {
+        const ok = await confirm({
+          title: t("admin.workspaces.revokeInviteConfirm"),
+          description: i.email ?? undefined,
+          confirmLabel: t("common.remove"),
+          danger: true,
+        });
+        if (ok) revoke.mutate(i.id);
+      },
+    },
+  ];
+
+  return (
+    <div>
+      <DataTable
+        label={t("admin.workspaces.invitationsTableLabel")}
+        columns={columns}
+        rows={rows}
+        rowId={(i) => i.id}
+        rowLabel={(i) => i.email ?? t("invite.openLink")}
+        rowMenu={menu}
+        loading={invites.isLoading || loading}
+        error={invites.isError ? <ErrorState error={invites.error} onRetry={() => invites.refetch()} /> : undefined}
+        empty={(
+          <EmptyState
+            variant="first-use"
+            title={t("admin.workspaces.noInvitationsTitle")}
+            description={t("admin.workspaces.noInvitationsDescription")}
+          />
+        )}
+      />
+      {dialog}
+    </div>
+  );
+}
