@@ -1,0 +1,204 @@
+"""A fake Agent Client Protocol agent for the AcpEngine tests (stdlib only).
+
+Speaks ACP v1 over stdio, one JSON-RPC message per line. The scenario is the
+first argument; the paths it probes are computed from the session's ``cwd``.
+What it observed (results and errors of its own requests, its environment) it
+reports as the last agent message, prefixed ``REPORT `` and JSON-encoded.
+
+Scenarios:
+    full     stream text and a plan, start tool calls, ask permission, read and
+             write files inside and outside the tree, ask for terminals
+    hang     start a grandchild, then wait for session/cancel; with ``stubborn``
+             as the second argument, ignore cancel and SIGTERM
+    garbage  write a malformed line, an oversized line, a non-JSON-RPC object,
+             then carry on normally
+"""
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+
+SCENARIO = sys.argv[1] if len(sys.argv) > 1 else "full"
+STUBBORN = len(sys.argv) > 2 and sys.argv[2] == "stubborn"
+
+_next_id = 0
+_session = {"id": "sess-1", "cwd": ""}
+_cancelled = False
+
+
+def send(message):
+    sys.stdout.write(json.dumps(message) + "\n")
+    sys.stdout.flush()
+
+
+def raw(text):
+    sys.stdout.write(text + "\n")
+    sys.stdout.flush()
+
+
+def read():
+    line = sys.stdin.readline()
+    if not line:
+        if STUBBORN:
+            # Outlive a closed stdin too: only SIGKILL ends this one.
+            while True:
+                time.sleep(60)
+        sys.exit(0)
+    return json.loads(line)
+
+
+def update(body):
+    send({"jsonrpc": "2.0", "method": "session/update",
+          "params": {"sessionId": _session["id"], "update": body}})
+
+
+def call(method, params):
+    """A request to the client; returns ("ok", result) or ("error", error)."""
+    global _next_id, _cancelled
+    _next_id += 1
+    rid = _next_id
+    send({"jsonrpc": "2.0", "id": rid, "method": method,
+          "params": {"sessionId": _session["id"], **params}})
+    while True:
+        message = read()
+        if message.get("method") == "session/cancel":
+            _cancelled = True
+            continue
+        if message.get("id") == rid and "method" not in message:
+            if "error" in message:
+                return ["error", message["error"].get("message")]
+            return ["ok", message.get("result")]
+
+
+def say(text):
+    update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+
+
+def full():
+    cwd = _session["cwd"]
+    outside = os.path.join(os.path.dirname(cwd), "outside")
+    report = {"env": sorted(os.environ),
+              "marker": os.environ.get("CELMIS_PARENT_MARKER"),
+              "given": os.environ.get("CELMIS_GIVEN")}
+    say("Hello ")
+    say("world")
+    update({"sessionUpdate": "plan", "entries": [
+        {"content": "read the readme", "priority": "high", "status": "completed"},
+        {"content": "change it", "priority": "medium", "status": "pending"}]})
+    update({"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Read README",
+            "kind": "read", "status": "pending",
+            "locations": [{"path": os.path.join(cwd, "README.md")}],
+            "rawInput": {"path": "README.md"}})
+    report["read_inside"] = call("fs/read_text_file", {"path": os.path.join(cwd, "README.md")})
+    report["read_lines"] = call("fs/read_text_file",
+                                {"path": os.path.join(cwd, "README.md"), "line": 2, "limit": 1})
+    report["read_dotdot"] = call("fs/read_text_file",
+                                 {"path": os.path.join(cwd, "..", "outside", "secret.txt")})
+    report["read_dotdot_inside"] = call("fs/read_text_file",
+                                        {"path": os.path.join(cwd, ".git", "..", "README.md")})
+    report["read_symlink"] = call("fs/read_text_file", {"path": os.path.join(cwd, "link")})
+    report["read_absolute"] = call("fs/read_text_file",
+                                   {"path": os.path.join(outside, "secret.txt")})
+    update({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed",
+            "content": [{"type": "content", "content": {"type": "text", "text": "read ok"}}]})
+    update({"sessionUpdate": "tool_call", "toolCallId": "t2", "title": "Edit README",
+            "kind": "edit", "status": "pending",
+            "locations": [{"path": os.path.join(cwd, "README.md")}]})
+    report["permission"] = call("session/request_permission", {
+        "toolCall": {"toolCallId": "t2"},
+        "options": [{"optionId": "allow-once", "name": "Allow", "kind": "allow_once"},
+                    {"optionId": "allow-all", "name": "Always", "kind": "allow_always"},
+                    {"optionId": "reject-once", "name": "Reject", "kind": "reject_once"}]})
+    report["permission_outside"] = call("session/request_permission", {
+        "toolCall": {"toolCallId": "t3", "title": "Edit secret", "kind": "edit",
+                     "locations": [{"path": os.path.join(outside, "secret.txt")}]},
+        "options": [{"optionId": "allow-once", "name": "Allow", "kind": "allow_once"},
+                    {"optionId": "reject-once", "name": "Reject", "kind": "reject_once"}]})
+    report["write_inside"] = call("fs/write_text_file",
+                                  {"path": os.path.join(cwd, "new", "out.txt"),
+                                   "content": "written"})
+    update({"sessionUpdate": "tool_call_update", "toolCallId": "t2", "status": "completed",
+            "content": [{"type": "diff", "path": os.path.join(cwd, "README.md"),
+                         "oldText": "a", "newText": "b"}]})
+    report["write_symlink"] = call("fs/write_text_file",
+                                   {"path": os.path.join(cwd, "link"), "content": "pwned"})
+    report["write_dotdot"] = call("fs/write_text_file",
+                                  {"path": os.path.join(cwd, "..", "outside", "new.txt"),
+                                   "content": "pwned"})
+    report["write_git"] = call("fs/write_text_file",
+                               {"path": os.path.join(cwd, ".git", "hooks", "pre-commit"),
+                                "content": "pwned"})
+    term = call("terminal/create", {"command": sys.executable,
+                                    "args": ["-c", "import os,json;"
+                                             "print(json.dumps(sorted(os.environ)))"],
+                                    "cwd": cwd})
+    report["terminal"] = term
+    if term[0] == "ok":
+        tid = term[1]["terminalId"]
+        report["terminal_exit"] = call("terminal/wait_for_exit", {"terminalId": tid})
+        report["terminal_output"] = call("terminal/output", {"terminalId": tid})
+        report["terminal_release"] = call("terminal/release", {"terminalId": tid})
+    report["terminal_other"] = call("terminal/create", {"command": "rm", "args": ["-rf", "."]})
+    update({"sessionUpdate": "usage_update", "used": 1200, "size": 200000,
+            "cost": {"amount": 0.02, "currency": "USD"}})
+    say("REPORT " + json.dumps(report))
+    return "end_turn"
+
+
+def hang():
+    global _cancelled
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    if STUBBORN:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    say(f"PIDS {os.getpid()} {child.pid}")
+    while True:
+        message = read()
+        if message.get("method") == "session/cancel" and not STUBBORN:
+            return "cancelled"
+
+
+def garbage():
+    raw("this is not json")
+    raw("x" * 5000)
+    raw(json.dumps({"jsonrpc": "2.0", "method": "session/update",
+                    "params": {"sessionId": _session["id"], "update": {
+                        "sessionUpdate": "agent_message_chunk",
+                        "content": {"type": "text", "text": "y" * 5000}}}}))
+    raw(json.dumps([1, 2, 3]))
+    raw(json.dumps({"jsonrpc": "2.0", "id": 999, "result": {}}))
+    raw(json.dumps({"jsonrpc": "1.0", "method": "session/update", "params": {}}))
+    say("survived")
+    return "end_turn"
+
+
+SCENARIOS = {"full": full, "hang": hang, "garbage": garbage}
+
+
+def main():
+    while True:
+        message = read()
+        method, rid = message.get("method"), message.get("id")
+        params = message.get("params") or {}
+        if method == "initialize":
+            _session["caps"] = params.get("clientCapabilities")
+            send({"jsonrpc": "2.0", "id": rid, "result": {
+                "protocolVersion": 1, "agentCapabilities": {}, "authMethods": []}})
+        elif method == "session/new":
+            _session["cwd"] = params["cwd"]
+            send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": _session["id"]}})
+        elif method == "session/prompt":
+            caps = _session.get("caps") or {}
+            say("CAPS " + json.dumps(caps) + "\n")
+            reason = SCENARIOS[SCENARIO]()
+            send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": reason}})
+        elif rid is not None:
+            send({"jsonrpc": "2.0", "id": rid,
+                  "error": {"code": -32601, "message": "method not found"}})
+
+
+if __name__ == "__main__":
+    main()
+

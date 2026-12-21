@@ -185,6 +185,22 @@ derives it from there.
   dropped, and a 401 or 403 while writing back is `WriteBackRejected`, which the pipeline will
   turn into a notice instead of stopping a run. Tested against recorded synthetic webhooks and a
   fake Jira v3 and v2 with 401, 404, 429 and hidden e-mail addresses.
+- **Software Factory engines that speak the Agent Client Protocol: Codex, Gemini CLI,
+  Antigravity, Grok Build and OpenCode, nothing mounted yet.** `src/factory/acp.py` is a JSON-RPC
+  client over an agent's stdio (ACP v1, schema `schema-v1.39.0`): one line per message, a line
+  that is too long or not JSON-RPC is dropped without ending the run, every request has a
+  timeout, and stopping terminates the agent's whole process group and then kills it.
+  `src/factory/acp_engine.py` runs one stage as one ACP session and turns what the agent streams
+  into the factory's numbered events. The agent gets the run's environment and nothing of the
+  runner's. It reads and writes files only inside the working tree: a path with `..`, a symlink
+  out of the tree, a symlink swapped in after the check, anything under `.git`, and every write in
+  a read-only stage are refused. A permission request goes to a policy or waits for a person, and
+  an edit in a read-only stage or outside the tree is denied whatever the policy says. A command
+  runs only if a policy allows that exact command; by default none does. `src/factory/
+  engine_registry.py` refuses what the vendor terms table refuses before any engine starts, keeps
+  Claude Code on its own path rather than ACP, and on the server points each engine at the LiteLLM
+  proxy with the run's virtual key. Its docstring lists which of those settings each vendor's
+  documentation confirms and which are still to be checked on a real install.
 
 ### Fixed
 
