@@ -83,6 +83,41 @@ fi
 log "pulling images"
 $COMPOSE pull api web sandbox
 
+# ─── 2a. what was pulled is what the release workflow built from a tag ──
+#
+# A registry tag, `latest` included, is a pointer anyone with write access to
+# the packages can move, and this script runs every ten minutes as root. With
+# CELMIS_VERIFY_IMAGES=1 in .env, each pulled image's DIGEST must carry the
+# signed build attestation that release.yml makes, from a run on a v* tag of
+# the repository named below; otherwise nothing is started. Off unless set:
+# it needs `gh` on this machine, logged in (`gh auth login`, any account), and
+# a server without it would stop deploying.
+VERIFY_IMAGES="$(grep -E '^CELMIS_VERIFY_IMAGES=' .env 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"'"'"' ')"
+SOURCE_REPO="${CELMIS_SOURCE_REPO:-celmis-labs/celmis}"
+verify_pulled_images() {
+  command -v gh >/dev/null 2>&1 \
+    || fail "CELMIS_VERIFY_IMAGES=1 but gh is not installed — nothing was started"
+  local svc image digest
+  for svc in api web sandbox; do
+    image="$($COMPOSE config --images 2>/dev/null | grep -m1 "/celmis-$svc:")" \
+      || fail "cannot tell which image $svc runs — nothing was started"
+    digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" \
+              | grep -m1 "^${image%:*}@sha256:")" \
+      || fail "$image has no registry digest — nothing was started"
+    gh attestation verify "oci://$digest" \
+        --repo "$SOURCE_REPO" \
+        --cert-identity-regex "^https://github\.com/$SOURCE_REPO/\.github/workflows/release\.yml@refs/tags/v" \
+        --deny-self-hosted-runners >/dev/null \
+      || fail "$digest is not an image release.yml built from a v* tag of $SOURCE_REPO — nothing was started"
+    log "verified $svc: $digest"
+  done
+}
+if [ "$VERIFY_IMAGES" = "1" ] || [ "$VERIFY_IMAGES" = "true" ]; then
+  verify_pulled_images
+else
+  log "images not verified (CELMIS_VERIFY_IMAGES is not set in .env)"
+fi
+
 # `set -e` would stop here on a failed `up -d`, on the SYMPTOM, and the alias
 # repair below — the thing that fixes the usual cause — would never run.
 UP_FAILED=""
