@@ -203,13 +203,14 @@ async def run_claude_report(prompt: str, user_id: str, workspace_id: str) -> str
             "Claude Code engine needs a connected Claude account (/claude) "
             "or an Anthropic key on LLM Setup."
         )
-    from src.agent.cli_env import contained
     from claude_agent_sdk import (
         AssistantMessage,
         ClaudeAgentOptions,
         ClaudeSDKClient,
         TextBlock,
     )
+
+    from src.agent.cli_env import contained
     with tempfile.TemporaryDirectory(prefix="deps-report-") as home:
         options = ClaudeAgentOptions(
             cwd=home,
