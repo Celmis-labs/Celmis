@@ -122,6 +122,19 @@ derives it from there.
   the theme's shadow token, which has a value for each theme. White text on the primary and on the
   danger button is the matching `-foreground` token; on the dashboard's step counter that is
   dark text on the light teal of the dark theme, where it was white.
+- **Seats come from the paid keys only, the most generous of them.** An unlimited key wins, and
+  with no paid key the community limits apply. Each key's seats and features lapse with that key,
+  so a key that runs out while the process runs takes only what it gave (`set_licence_grants` in
+  `src/users/seats.py`, `publish_grants` in `src/ee/sso/allowance.py`).
+- **A paid key without a `seats` claim is unlimited only if it was minted before this release.**
+  Such a key has no `kid` in its header and was issued before 2026-12-22
+  (`LEGACY_UNLIMITED_SEATS_BEFORE` in `src/ee/license.py`); every licence you hold today keeps
+  working unchanged. `scripts/ee_mint_license.py` now writes `kid: celmis-main-1` on every key,
+  and a key minted since that has no `seats` adds no seats, so buying one module (say `factory`)
+  does not lift the installation's limit of five people. Mint `--seats 1000000` for no practical
+  limit.
+- **A key taken out of `CELMIS_LICENSE_KEY` / `CELMIS_LICENSE_FILE` stays in force until the API
+  restarts**, as a single key always did; a key removed on `/admin/health` goes at once.
 
 ### Added
 
@@ -164,6 +177,67 @@ derives it from there.
   edges and rings, or when a hex in a comment is not what its OKLCH value converts to. It runs in
   CI through `tests/web/test_the_theme_keeps_its_contrast.py`, which also holds the fonts to
   local files and the PWA colours to the dark canvas.
+- **An installation holds several licence keys at once.** Paid modules can be bought one by one
+  and a trial can sit beside a paid licence. `PUT /api/license` now adds a key to the set (a key
+  with the same id replaces itself), `DELETE /api/license/{id}` removes one, and
+  `DELETE /api/license` still removes every key entered in the UI. `CELMIS_LICENSE_KEY` and
+  `CELMIS_LICENSE_FILE` take several keys separated by commas or whitespace, and still outrank
+  the UI. Each key is verified on its own: one that does not verify or has expired is listed with
+  its id and reason and takes away only its own features. The features in force are the union of
+  the valid keys; a key is named by its `jti` (the mint script now adds one), or by a hash of the
+  token for an older key, never by the token. The licence card on `/admin/health` lists every key
+  with its own state and a remove button.
+- **Trial keys.** A key whose header `kid` starts with `trial-` and that claims `trial: true` is
+  verified against a separate set of trial public keys (`TRIAL_PUBLIC_KEYS` in
+  `src/ee/license.py`, empty in the repository, so every trial is refused until the owner adds
+  one), never against the main licensing key, and a key with only one of the two marks is refused.
+  What the trial signing key may sign is fixed in the verifier, so a leaked issuer key is worth
+  little: `features` exactly `["factory"]`, at most 14 days from `iat` to `exp`, and `limits`
+  naming `tasks` and `repos` with no more than 2 and 1. A trial is bound to this installation's
+  id (claim `installation_id`), shown on `/admin/health`; an installation takes one trial,
+  recorded in the new `license_trials` table (one row per installation, held by a unique index
+  even when two API processes accept a trial at once), and removing the key does not reset that.
+  The trial is recorded only once the key is saved, so a failed save does not use it up. A clock
+  set back more than a day behind the latest time the trial check has seen turns trials off. A
+  trial never grants seats, whatever it claims. Its `limits` are kept and shown; nothing enforces
+  them yet (the Software Factory pipeline will).
+  "One trial per installation" is as strong as the database it is recorded in: a copy of the
+  database carries the same installation id and record, so the same trial key works on the copy.
+  `scripts/ee_mint_license.py --trial` mints a trial key in exactly the accepted format.
+- **`factory` and `factory_outcomes` are licence features this build knows.** They are granted
+  and shown; nothing is mounted for them yet.
+- **An installation id.** A new `installation` table (migration `b8e4f1a6c2d7`, after the
+  factory tables' `7bc2258e35b5`, idempotent both ways) holds one UUID, created by the migration
+  and read by `src/ee/installation.py`.
+- **Software Factory: Jira Cloud and Jira Data Center tracker adapters, not mounted yet.**
+  `src/factory/trackers_jira.py` implements the tracker contract twice: Jira Cloud (REST v3, the
+  bot's classic API token over Basic auth against the pinned site host, ADF turned into text,
+  search through `/rest/api/3/search/jql`) and Jira Data Center (REST v2, a personal access token
+  as Bearer, wiki markup kept as text). A webhook is checked against the admin's shared secret
+  (`X-Hub-Signature: sha256=…`, or a URL token for Data Center versions without one), reduced to
+  a signal keyed by the immutable `issue.id` with `X-Atlassian-Webhook-Identifier` as the dedup
+  key, and never calls Jira. Trust is per fragment and comes from the explicit link table only,
+  never from an e-mail address: a description is a member's only if everybody who ever wrote it
+  is a member, so a member's edit does not launder a customer's text. The bot's own comments are
+  dropped, and a 401 or 403 while writing back is `WriteBackRejected`, which the pipeline will
+  turn into a notice instead of stopping a run. Tested against recorded synthetic webhooks and a
+  fake Jira v3 and v2 with 401, 404, 429 and hidden e-mail addresses.
+- **Software Factory engines that speak the Agent Client Protocol: Codex, Gemini CLI,
+  Antigravity, Grok Build and OpenCode, nothing mounted yet.** `src/factory/acp.py` is a JSON-RPC
+  client over an agent's stdio (ACP v1, schema `schema-v1.39.0`): one line per message, a line
+  that is too long or not JSON-RPC is dropped without ending the run, every request has a
+  timeout, and stopping terminates the agent's whole process group and then kills it.
+  `src/factory/acp_engine.py` runs one stage as one ACP session and turns what the agent streams
+  into the factory's numbered events. The agent gets the run's environment and nothing of the
+  runner's. It reads and writes files only inside the working tree: a path with `..`, a symlink
+  out of the tree, a symlink swapped in after the check, anything under `.git`, and every write in
+  a read-only stage are refused. A permission request goes to a policy or waits for a person, and
+  an edit in a read-only stage or outside the tree is denied whatever the policy says. A command
+  runs only if a policy allows that exact command; by default none does. `src/factory/
+  engine_registry.py` refuses what the vendor terms table refuses before any engine starts, keeps
+  Claude Code on its own path rather than ACP, and on the server points each engine at the LiteLLM
+  proxy with the run's virtual key. Its docstring lists which of those settings each vendor's
+  documentation confirms and which are still to be checked on a real install.
 
 ### Fixed
 

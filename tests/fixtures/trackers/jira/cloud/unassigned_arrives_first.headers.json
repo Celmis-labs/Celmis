@@ -1,0 +1,7 @@
+{
+  "Content-Type": "application/json; charset=UTF-8",
+  "User-Agent": "Atlassian Webhook HTTP Client",
+  "X-Atlassian-Webhook-Identifier": "1000000000004",
+  "X-Atlassian-Webhook-Flow": "Primary",
+  "X-Hub-Signature": "sha256=a9f4182fcba50421f44146ff05c2c6b81383f05088a9a401e5596756f31c8713"
+}

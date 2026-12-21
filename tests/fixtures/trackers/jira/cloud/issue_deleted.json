@@ -1,0 +1,53 @@
+{
+  "timestamp": 1797400006000,
+  "webhookEvent": "jira:issue_deleted",
+  "issue_event_type_name": "issue_deleted",
+  "user": {
+    "self": "https://example-factory.atlassian.net/rest/api/2/user?accountId=712020:aaaaaaaa-0000-4000-8000-000000000002",
+    "accountId": "712020:aaaaaaaa-0000-4000-8000-000000000002",
+    "displayName": "Member One",
+    "emailAddress": null,
+    "active": true,
+    "timeZone": "Europe/Kyiv",
+    "accountType": "atlassian"
+  },
+  "issue": {
+    "id": "10042",
+    "self": "https://example-factory.atlassian.net/rest/api/2/10042",
+    "key": "OPS-3",
+    "fields": {
+      "summary": "Export of invoices times out",
+      "labels": [
+        "backend"
+      ],
+      "assignee": null,
+      "status": {
+        "name": "To Do"
+      },
+      "issuetype": {
+        "name": "Bug"
+      },
+      "project": {
+        "key": "OPS"
+      },
+      "creator": {
+        "self": "https://example-factory.atlassian.net/rest/api/2/user?accountId=712020:aaaaaaaa-0000-4000-8000-000000000002",
+        "accountId": "712020:aaaaaaaa-0000-4000-8000-000000000002",
+        "displayName": "Member One",
+        "emailAddress": null,
+        "active": true,
+        "timeZone": "Europe/Kyiv",
+        "accountType": "atlassian"
+      },
+      "reporter": {
+        "self": "https://example-factory.atlassian.net/rest/api/2/user?accountId=712020:aaaaaaaa-0000-4000-8000-000000000002",
+        "accountId": "712020:aaaaaaaa-0000-4000-8000-000000000002",
+        "displayName": "Member One",
+        "emailAddress": null,
+        "active": true,
+        "timeZone": "Europe/Kyiv",
+        "accountType": "atlassian"
+      }
+    }
+  }
+}

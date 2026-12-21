@@ -4737,3 +4737,58 @@ export const codebaseApi = {
   brief: (token: string, task: string) =>
     api<PackBrief>("/api/codebase/brief", { token, method: "POST", json: { task } }),
 };
+
+// lane:licence — the licence keys on /admin/health (src/ee/license_router.py, a
+// global admin only). An installation holds a SET of keys: paid modules bought one by
+// one and a trial beside them. No response ever carries a token.
+
+/** One key of the set. `problem` says why it is not in force; null when it is. */
+export type LicenseKey = {
+  /** The key's `jti`, or a hash of the token for a key without one. */
+  id: string;
+  type: "paid" | "trial";
+  /** "env_key" | "env_file" | "ui" — only a key entered in the UI is `removable`. */
+  source: string | null;
+  removable: boolean;
+  customer: string | null;
+  features: string[];
+  issued_at: string | null;
+  expires_at: string | null;
+  expired: boolean;
+  /** People the key lets the installation hold / sign in through SSO; null = unlimited. */
+  seats: number | null;
+  sso_seats: number | null;
+  /** A trial's limits, e.g. `{tasks: 7, repos: 4}`; null for a paid key. */
+  limits: Record<string, number> | null;
+  problem: string | null;
+};
+
+/** GET/PUT/DELETE /api/license. `license` is the aggregate of the valid keys. */
+export type LicenseState = {
+  edition: string;
+  source: string | null;
+  managed_by_env: boolean;
+  env_variable: string | null;
+  problem: string | null;
+  license: {
+    customer: string;
+    features: string[];
+    issued_at: string;
+    expires_at: string;
+    expired: boolean;
+    seats: number | null;
+    sso_seats: number | null;
+  } | null;
+  keys: LicenseKey[];
+  /** What a trial key is issued for; null when the API could not read it. */
+  installation_id: string | null;
+};
+
+export const licenseApi = {
+  get: (token: string) => api<LicenseState>("/api/license", { token }),
+  /** Adds the key to the set (or replaces the stored key with the same id). */
+  add: (token: string, key: string) =>
+    api<LicenseState>("/api/license", { method: "PUT", token, json: { token: key } }),
+  remove: (token: string, id: string) =>
+    api<LicenseState>(`/api/license/${encodeURIComponent(id)}`, { method: "DELETE", token }),
+};

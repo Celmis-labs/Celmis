@@ -5,10 +5,12 @@
  * /admin/health.
  *
  * Everyone who reaches the page sees the edition line. A GLOBAL admin also
- * sees the licence in force (customer, features, expiry, where it came from)
- * and can paste a licence key to activate it, or remove the one entered here
- * — `GET/PUT/DELETE /api/license` (src/ee/license_router.py). The API applies
- * it at once, so after a change this card drops the cached capabilities and
+ * sees the licence in force (customer, features, expiry, where it came from),
+ * every key of the installation's SET of keys (paid modules and a trial, each
+ * with its own state), and the installation id a trial is issued for; and can
+ * paste a key to ADD it, or remove one entered here — `GET/PUT/DELETE
+ * /api/license[/{id}]` (src/ee/license_router.py). The API applies it at
+ * once, so after a change this card drops the cached capabilities and
  * workspace-role queries: the Analytics tab and the SSO button follow without
  * a reload or a restart.
  *
@@ -29,7 +31,7 @@ import { Callout } from "@/components/ui/callout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { api, ApiError } from "@/lib/api";
+import { ApiError, licenseApi, type LicenseKey, type LicenseState } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { featureOff, useCapabilities } from "@/lib/use-capabilities";
@@ -39,6 +41,14 @@ import { useToken } from "@/lib/use-token";
 const FEATURE_KEY: Record<string, string> = {
   sso: "edition.feature.sso",
   analytics: "edition.feature.analytics",
+  factory: "edition.feature.factory",
+  factory_outcomes: "edition.feature.factory_outcomes",
+};
+
+/** Trial limit name → i18n key; unknown names are shown as they are. */
+const LIMIT_KEY: Record<string, string> = {
+  tasks: "ee.license.limit.tasks",
+  repos: "ee.license.limit.repos",
 };
 
 /** `source` on GET /api/license → i18n key. */
@@ -46,21 +56,6 @@ const SOURCE_KEY: Record<string, string> = {
   env_key: "ee.license.source.env_key",
   env_file: "ee.license.source.env_file",
   ui: "ee.license.source.ui",
-};
-
-type LicenseState = {
-  edition: string;
-  source: string | null;
-  managed_by_env: boolean;
-  env_variable: string | null;
-  problem: string | null;
-  license: {
-    customer: string;
-    features: string[];
-    issued_at: string;
-    expires_at: string;
-    expired: boolean;
-  } | null;
 };
 
 const LICENSE_KEY = ["license"] as const;
@@ -111,7 +106,7 @@ function AdminLicence({ canManage }: { canManage: boolean }) {
 
   const state = useQuery({
     queryKey: LICENSE_KEY,
-    queryFn: () => api<LicenseState>("/api/license", { token }),
+    queryFn: () => licenseApi.get(token!),
     enabled: !!token && canManage,
     retry: false,
   });
@@ -133,8 +128,7 @@ function AdminLicence({ canManage }: { canManage: boolean }) {
   };
 
   const activate = useMutation({
-    mutationFn: () =>
-      api<LicenseState>("/api/license", { method: "PUT", token, json: { token: draft.trim() } }),
+    mutationFn: () => licenseApi.add(token!, draft.trim()),
     onMutate: () => setError(null),
     onSuccess: (next) => {
       applied(next);
@@ -145,7 +139,7 @@ function AdminLicence({ canManage }: { canManage: boolean }) {
   });
 
   const remove = useMutation({
-    mutationFn: () => api<LicenseState>("/api/license", { method: "DELETE", token }),
+    mutationFn: (id: string) => licenseApi.remove(token!, id),
     onMutate: () => setError(null),
     onSuccess: (next) => {
       applied(next);
@@ -156,6 +150,11 @@ function AdminLicence({ canManage }: { canManage: boolean }) {
 
   const s = state.data;
   const lic = s?.license ?? null;
+  const keys = s?.keys ?? [];
+  const featureNames = (features: string[]) =>
+    features.length
+      ? features.map((f) => (FEATURE_KEY[f] ? t(FEATURE_KEY[f]) : f)).join(", ")
+      : "—";
   // "Paste the key below" only while there is a form below to paste into.
   const formShown = canManage && !!s && !s.managed_by_env;
 
@@ -171,11 +170,7 @@ function AdminLicence({ canManage }: { canManage: boolean }) {
             {lic.expired && ` — ${t("edition.expired")}`}
           </dd>
           <dt className="text-[var(--color-muted-foreground)]">{t("edition.features")}</dt>
-          <dd>
-            {lic.features.length
-              ? lic.features.map((f) => (FEATURE_KEY[f] ? t(FEATURE_KEY[f]) : f)).join(", ")
-              : "—"}
-          </dd>
+          <dd>{featureNames(lic.features)}</dd>
           <dt className="text-[var(--color-muted-foreground)]">{t("ee.license.issued")}</dt>
           <dd>{formatDate(lic.issued_at)}</dd>
           {s?.source && (
@@ -195,6 +190,42 @@ function AdminLicence({ canManage }: { canManage: boolean }) {
         <Callout tone="warning">{t("ee.license.problem", { reason: s.problem })}</Callout>
       )}
 
+      {keys.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-xs font-medium">{t("ee.license.keysTitle")}</p>
+          <ul className="space-y-2">
+            {keys.map((k) => (
+              <KeyRow
+                key={k.id}
+                k={k}
+                featureNames={featureNames}
+                canRemove={canManage && !s?.managed_by_env && k.removable}
+                removing={remove.isPending && remove.variables === k.id}
+                onRemove={async () => {
+                  if (
+                    await confirm({
+                      title: t("ee.license.removeKeyConfirmTitle"),
+                      description: t("ee.license.removeKeyConfirmBody"),
+                      confirmLabel: t("ee.license.removeKey"),
+                      danger: true,
+                    })
+                  ) {
+                    remove.mutate(k.id);
+                  }
+                }}
+              />
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {s?.installation_id && (
+        <p className="text-xs text-[var(--color-muted-foreground)]">
+          {t("ee.license.installationId")}{" "}
+          <code className="select-all font-mono">{s.installation_id}</code>
+        </p>
+      )}
+
       {!canManage ? null : s?.managed_by_env ? (
         <Callout tone="info">
           {t("ee.license.managedByEnv", { variable: s.env_variable ?? "CELMIS_LICENSE_KEY" })}
@@ -202,7 +233,7 @@ function AdminLicence({ canManage }: { canManage: boolean }) {
       ) : formShown ? (
         <div className="space-y-2">
           <label htmlFor="licence-key" className="block text-xs font-medium">
-            {lic ? t("ee.license.replaceLabel") : t("ee.license.pasteLabel")}
+            {keys.length ? t("ee.license.addLabel") : t("ee.license.pasteLabel")}
           </label>
           <Textarea
             id="licence-key"
@@ -223,27 +254,6 @@ function AdminLicence({ canManage }: { canManage: boolean }) {
             >
               {activate.isPending ? t("ee.license.activating") : t("ee.license.activate")}
             </Button>
-            {s?.source === "ui" && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={remove.isPending}
-                onClick={async () => {
-                  if (
-                    await confirm({
-                      title: t("ee.license.removeConfirmTitle"),
-                      description: t("ee.license.removeConfirmBody"),
-                      confirmLabel: t("ee.license.remove"),
-                      danger: true,
-                    })
-                  ) {
-                    remove.mutate();
-                  }
-                }}
-              >
-                {t("ee.license.remove")}
-              </Button>
-            )}
           </div>
         </div>
       ) : state.isError ? (
@@ -251,5 +261,81 @@ function AdminLicence({ canManage }: { canManage: boolean }) {
       ) : null}
       {dialog}
     </div>
+  );
+}
+
+function KeyRow({
+  k,
+  featureNames,
+  canRemove,
+  removing,
+  onRemove,
+}: {
+  k: LicenseKey;
+  featureNames: (features: string[]) => string;
+  canRemove: boolean;
+  removing: boolean;
+  onRemove: () => void;
+}) {
+  const t = useT();
+  const limits = Object.entries(k.limits ?? {});
+  return (
+    <li className="rounded-md border border-[var(--color-border)] p-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant="outline">
+          {k.type === "trial" ? t("ee.license.type.trial") : t("ee.license.type.paid")}
+        </Badge>
+        <span className="font-medium">{k.customer ?? "—"}</span>
+        <code className="font-mono text-[var(--color-muted-foreground)]">{k.id}</code>
+        {canRemove && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="ml-auto"
+            disabled={removing}
+            onClick={onRemove}
+          >
+            {t("ee.license.removeKey")}
+          </Button>
+        )}
+      </div>
+      <dl className="mt-1 grid gap-x-4 gap-y-0.5 sm:grid-cols-[max-content_1fr]">
+        {k.features.length > 0 && (
+          <>
+            <dt className="text-[var(--color-muted-foreground)]">{t("edition.features")}</dt>
+            <dd>{featureNames(k.features)}</dd>
+          </>
+        )}
+        {k.expires_at && (
+          <>
+            <dt className="text-[var(--color-muted-foreground)]">{t("edition.expires")}</dt>
+            <dd className={k.expired ? "font-semibold text-[var(--color-destructive)]" : undefined}>
+              {formatDate(k.expires_at)}
+            </dd>
+          </>
+        )}
+        {!k.problem && k.type === "paid" && (
+          <>
+            <dt className="text-[var(--color-muted-foreground)]">{t("ee.license.seats")}</dt>
+            <dd>{k.seats ?? t("ee.license.unlimited")}</dd>
+          </>
+        )}
+        {limits.length > 0 && (
+          <>
+            <dt className="text-[var(--color-muted-foreground)]">{t("ee.license.limits")}</dt>
+            <dd>
+              {limits
+                .map(([name, n]) => `${LIMIT_KEY[name] ? t(LIMIT_KEY[name]) : name}: ${n}`)
+                .join(", ")}
+            </dd>
+          </>
+        )}
+      </dl>
+      {k.problem && (
+        <p className="mt-1 text-[var(--color-warning)]">
+          {t("ee.license.keyProblem", { reason: k.problem })}
+        </p>
+      )}
+    </li>
   );
 }
