@@ -20,6 +20,8 @@ derives it from there.
 
 ## [Unreleased]
 
+## [3.2.10] — 2026-12-21
+
 ### Security
 
 - **Every Claude Code CLI that Celmis starts now gets only the environment it needs.** The Agent
