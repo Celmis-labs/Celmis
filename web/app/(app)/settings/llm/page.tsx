@@ -1,33 +1,33 @@
 "use client";
 
 /**
- * /settings/llm — provider + model configuration for every LLM surface.
+ * /settings/llm — Models and providers.
  *
- *   Provider keys  (shared, one per vendor)
- *   Chat / Q&A     → provider + model   (streamed answers)
- *   Celmis agent   → provider + model   (reads a sentence into a plan)
- *   PR Review      → provider + model   (review agents)
- *   Embeddings     → provider + model   (vector search; switching → re-index)
+ *   Providers      keys per vendor, one row each, and the LiteLLM proxy
+ *   Model choices  provider + model for every LLM surface (chat, agent,
+ *                  review, embeddings), the review agents, the vector store
+ *   Prices         what a call to each proxy alias costs
+ *   Catalogue      every model Celmis knows, with its price
  *
  * Each surface picks its own provider+model independently; keys are shared.
+ * /settings/models and /byok land here.
  */
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { toast } from "sonner";
 import {
-  BrainIcon, DatabaseIcon, EyeIcon, EyeOffIcon, GitPullRequestIcon, KeyIcon,
-  MessagesSquareIcon, RefreshCwIcon, SaveIcon, ServerIcon, WandIcon, ZapIcon,
+  BrainIcon, DatabaseIcon, GitPullRequestIcon, LockIcon, MessagesSquareIcon, RefreshCwIcon,
+  SaveIcon, WandIcon, ZapIcon,
 } from "lucide-react";
 
 import {
   claudeApi, llmApi, vectorStoreApi, workspacesApi, REVIEW_AGENTS,
   type AgentLLMOverride, type AgentSettings, type LLMConfig, type LLMProfile,
-  type LLMSurface, type ReviewAgent, type TestConnectionResult,
+  type LLMSurface, type ReviewAgent,
 } from "@/lib/api";
-import { cn } from "@/lib/utils";
 import { useToken } from "@/lib/use-token";
 import { useT } from "@/lib/i18n";
 import {
@@ -35,7 +35,6 @@ import {
   agentMaxOutError, agentMaxOutLimit, storedReasoning, useAgentCapabilities,
   type AgentDraft,
 } from "@/components/agent-llm-controls";
-import { LiteLLMModelPrices } from "@/components/litellm-model-prices";
 import { LocalSetupGuidePanel } from "@/components/local-setup-guide";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { SectionTabs } from "@/components/section-tabs";
@@ -48,15 +47,14 @@ import { Callout } from "@/components/ui/callout";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-const PROVIDERS = [
-  { id: "google", name: "Google Gemini", tokenUrl: "https://aistudio.google.com/app/apikey" },
-  { id: "anthropic", name: "Anthropic (Claude)", tokenUrl: "https://console.anthropic.com/settings/keys" },
-  { id: "openai", name: "OpenAI", tokenUrl: "https://platform.openai.com/api-keys" },
-  { id: "openrouter", name: "OpenRouter", tokenUrl: "https://openrouter.ai/keys" },
-  { id: "groq", name: "Groq", tokenUrl: "https://console.groq.com/keys" },
-  { id: "mistral", name: "Mistral AI", tokenUrl: "https://console.mistral.ai/api-keys/" },
-] as const;
+import { CatalogueTab } from "./_components/catalogue-tab";
+import { PricesTab } from "./_components/prices-tab";
+import { LITELLM, PROVIDERS } from "./_components/providers";
+import { ProvidersTab } from "./_components/providers-tab";
+import { TestResultPanel, type TestOutcome } from "./_components/test-result-panel";
 
 const PROVIDER_OPTIONS = PROVIDERS.map((p) => ({ value: p.id, label: p.name }));
 
@@ -93,9 +91,6 @@ const SELF_HOSTED = "openai_compatible";
 // the embedder, so where it runs is decided by whoever controls the server.
 const SELF_HOSTED_INFO = "__self_hosted_info__";
 
-// A LiteLLM proxy the workspace brings (URL + virtual key, set on the keys
-// card). Not in PROVIDERS: its row needs a URL next to the key.
-const LITELLM = "litellm";
 
 // Review output languages — native names, no i18n needed.
 const REVIEW_LANGS = [
@@ -120,6 +115,11 @@ const REVIEW_LANGS = [
   { value: "zh-TW", label: "繁體中文" },
 ];
 
+type TabId = "providers" | "choices" | "prices" | "catalogue";
+const TAB_IDS: TabId[] = ["providers", "choices", "prices", "catalogue"];
+/** Anchors other pages link to (review runs, the tour): they live in Model choices. */
+const CHOICES_ANCHORS = ["review-fallback", "review-agents"];
+
 export default function LLMConfigPage() {
   const token = useToken();
   const qc = useQueryClient();
@@ -141,94 +141,129 @@ export default function LLMConfigPage() {
     enabled: !!token,
   });
 
+  // The tab is part of the address (?tab=prices), so a link or a refresh lands
+  // on the same one. Read once, written with replaceState, so the page
+  // needs no Suspense boundary and renders the same on the server. An anchor
+  // that lives in Model choices (#review-fallback) opens that tab.
+  const [tab, setTabState] = useState<TabId>(() => {
+    if (typeof window === "undefined") return "providers";
+    const q = new URLSearchParams(window.location.search).get("tab") as TabId | null;
+    if (q && TAB_IDS.includes(q)) return q;
+    return CHOICES_ANCHORS.includes(window.location.hash.slice(1)) ? "choices" : "providers";
+  });
+  const setTab = (next: string) => {
+    if (!TAB_IDS.includes(next as TabId)) return;
+    setTabState(next as TabId);
+    const url = new URL(window.location.href);
+    if (next === "providers") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", next);
+    url.hash = "";
+    window.history.replaceState(null, "", url);
+  };
+  const anchored = useRef(false);
+  useEffect(() => {
+    if (anchored.current || tab !== "choices" || !config.data) return;
+    anchored.current = true;
+    const id = window.location.hash.slice(1);
+    if (id) document.getElementById(id)?.scrollIntoView();
+  }, [tab, config.data]);
+
+  const onKeysSaved = () => {
+    void qc.invalidateQueries({ queryKey: ["llm-config"] });
+    void qc.invalidateQueries({ queryKey: ["provider-models"] });
+  };
+
   return (
-    <PageShell width="wide">
+    <PageShell className="max-w-[1200px]">
       <PageHeader
         icon={<ZapIcon className="h-6 w-6" />}
-        title={t("settings.llm.pageTitle")}
-        description={
-          <>
-            {t("settings.llm.pageDescription")}{" "}
-            <Link className="underline" href="/admin/agents">{t("settings.llm.aiAgentsLink")}</Link>.
-          </>
-        }
+        title={t("settings.llm.hub.title")}
+        description={t("settings.llm.hub.description")}
         tabs={<SectionTabs set="settings" />}
       />
 
-      {config.isLoading && <div className="text-sm text-[var(--color-muted-foreground)]">{t("settings.llm.loading")}</div>}
-      {!isAdmin && (
-        <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)]/40 px-4 py-3 text-xs text-[var(--color-muted-foreground)]">
-          {t("settings.llm.readOnlyNotice")}
+      {!isAdmin && wsMe.isSuccess && (
+        <Callout tone="info">
+          <div className="flex items-center gap-2">
+            <LockIcon aria-hidden className="size-3.5 shrink-0" />
+            {t("settings.llm.hub.lockedLine")}
+          </div>
+        </Callout>
+      )}
+
+      {config.isError && (
+        <Callout tone="danger">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{t("common.loadError")}: {(config.error as Error).message}</span>
+            <Button size="sm" variant="outline" onClick={() => config.refetch()}>{t("common.retry")}</Button>
+          </div>
+        </Callout>
+      )}
+      {config.isLoading && (
+        <div role="status" aria-busy="true" className="space-y-3">
+          <Skeleton className="h-9 w-80 max-w-full" />
+          <Skeleton className="h-16 w-full" />
+          <Skeleton className="h-16 w-full" />
         </div>
       )}
 
       {config.data && (
-        <>
-          {/* The self-hosted line used to live here, once, under the title,
-              and scrolled you to the embeddings card. It now sits beside the
-              provider select on every surface card instead — where the choice
-              is actually made, and without a scroll to somewhere else. */}
-          <GatewayModeBanner config={config.data} />
-          <ProviderKeysCard config={config.data} isAdmin={isAdmin} onSaved={() => {
-            void qc.invalidateQueries({ queryKey: ["llm-config"] });
-            void qc.invalidateQueries({ queryKey: ["provider-models"] });
-          }} />
-          <ProfileCard isAdmin={isAdmin} surface="chat" icon={<MessagesSquareIcon className="h-4 w-4" />}
-            title={t("settings.llm.chatTitle")} description={t("settings.llm.chatDescription")}
-            config={config.data} />
-          {/* Its own profile rather than borrowing chat's. Borrowing was
-              wrong in both directions: a workspace that points chat at a
-              strong, expensive model paid that for a JSON classification, and
-              one that points chat at something cheap got a planner that
-              misreads sentences. */}
-          <ProfileCard isAdmin={isAdmin} surface="agent" icon={<WandIcon className="h-4 w-4" />}
-            title={t("settings.llm.agentTitle")} description={t("settings.llm.agentDescription")}
-            config={config.data} />
-          <ProfileCard isAdmin={isAdmin} surface="review" icon={<GitPullRequestIcon className="h-4 w-4" />}
-            title={t("settings.llm.reviewTitle")} description={t("settings.llm.reviewDescription")}
-            config={config.data} />
-          {/* Directly under the review card, because everything on it is a
-              refinement of the model chosen there — each agent either inherits
-              that model or replaces it for itself. */}
-          <ReviewAgentsCard isAdmin={isAdmin} config={config.data} />
-          <ProfileCard isAdmin={isAdmin} surface="onec_check" icon={<WandIcon className="h-4 w-4" />}
-            title={t("settings.llm.onecCheckTitle")} description={t("settings.llm.onecCheckDescription")}
-            config={config.data} />
-          <ProfileCard isAdmin={isAdmin} surface="embeddings" icon={<DatabaseIcon className="h-4 w-4" />}
-            title={t("settings.llm.embeddingsTitle")}
-            description={t("settings.llm.embeddingsDescription")}
-            config={config.data} embeddings />
-          <VectorStoreCard globalAdmin={Boolean(session?.isAdmin)} />
-        </>
+        <Tabs value={tab} onValueChange={setTab} className="gap-6">
+          <div className="max-w-full overflow-x-auto">
+            <TabsList className="min-w-max">
+              <TabsTrigger value="providers">{t("settings.llm.hub.tab.providers")}</TabsTrigger>
+              <TabsTrigger value="choices">{t("settings.llm.hub.tab.choices")}</TabsTrigger>
+              <TabsTrigger value="prices">{t("settings.llm.hub.tab.prices")}</TabsTrigger>
+              <TabsTrigger value="catalogue">{t("settings.llm.hub.tab.catalogue")}</TabsTrigger>
+            </TabsList>
+          </div>
+
+          <TabsContent value="providers" className="mt-0">
+            <ProvidersTab config={config.data} isAdmin={isAdmin} onSaved={onKeysSaved} />
+          </TabsContent>
+
+          <TabsContent value="choices" className="mt-0 space-y-4">
+            <p className="max-w-2xl text-sm text-[var(--color-muted-foreground)]">
+              {t("settings.llm.hub.choices.intro")}
+            </p>
+            <ProfileCard isAdmin={isAdmin} surface="chat" icon={<MessagesSquareIcon className="h-4 w-4" />}
+              title={t("settings.llm.chatTitle")} description={t("settings.llm.chatDescription")}
+              config={config.data} />
+            {/* Its own profile rather than borrowing chat's. Borrowing was
+                wrong in both directions: a workspace that points chat at a
+                strong, expensive model paid that for a JSON classification, and
+                one that points chat at something cheap got a planner that
+                misreads sentences. */}
+            <ProfileCard isAdmin={isAdmin} surface="agent" icon={<WandIcon className="h-4 w-4" />}
+              title={t("settings.llm.agentTitle")} description={t("settings.llm.agentDescription")}
+              config={config.data} />
+            <ProfileCard isAdmin={isAdmin} surface="review" icon={<GitPullRequestIcon className="h-4 w-4" />}
+              title={t("settings.llm.reviewTitle")} description={t("settings.llm.reviewDescription")}
+              config={config.data} />
+            {/* Directly under the review card, because everything on it is a
+                refinement of the model chosen there — each agent either inherits
+                that model or replaces it for itself. */}
+            <ReviewAgentsCard isAdmin={isAdmin} config={config.data} />
+            <ProfileCard isAdmin={isAdmin} surface="onec_check" icon={<WandIcon className="h-4 w-4" />}
+              title={t("settings.llm.onecCheckTitle")} description={t("settings.llm.onecCheckDescription")}
+              config={config.data} />
+            <ProfileCard isAdmin={isAdmin} surface="embeddings" icon={<DatabaseIcon className="h-4 w-4" />}
+              title={t("settings.llm.embeddingsTitle")}
+              description={t("settings.llm.embeddingsDescription")}
+              config={config.data} embeddings />
+            <VectorStoreCard globalAdmin={Boolean(session?.isAdmin)} />
+          </TabsContent>
+
+          <TabsContent value="prices" className="mt-0">
+            <PricesTab config={config.data} isAdmin={isAdmin} onGoProviders={() => setTab("providers")} />
+          </TabsContent>
+
+          <TabsContent value="catalogue" className="mt-0">
+            <CatalogueTab isAdmin={isAdmin} />
+          </TabsContent>
+        </Tabs>
       )}
     </PageShell>
-  );
-}
-
-// ─── Traffic mode (direct provider keys vs LiteLLM gateway) ─────────
-
-/**
- * Which door LLM traffic leaves through. The keys on this page mean two
- * different things depending on the mode, so say which one is live.
- *
- * `gateway_enabled` is optional on the payload: an API that doesn't report it
- * is a direct-keys install, which is also the default.
- */
-function GatewayModeBanner({ config }: { config: LLMConfig }) {
-  const t = useT();
-  const viaGateway = Boolean(config.gateway_enabled);
-  return (
-    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)]/40 px-4 py-3 text-xs text-[var(--color-muted-foreground)]">
-      <ServerIcon className="h-4 w-4 shrink-0" />
-      <Badge variant={viaGateway ? "brand" : "outline"}>
-        {viaGateway ? t("settings.llm.modeGateway") : t("settings.llm.modeDirect")}
-      </Badge>
-      <span>
-        {viaGateway
-          ? t("settings.llm.modeGatewayHint")
-          : t("settings.llm.modeDirectHint")}
-      </span>
-    </div>
   );
 }
 
@@ -320,205 +355,6 @@ function VectorStoreCard({ globalAdmin }: { globalAdmin: boolean }) {
   );
 }
 
-// ─── Provider keys ───────────────────────────────────────────────────
-
-function ProviderKeysCard({ config, isAdmin, onSaved }: { config: LLMConfig; isAdmin: boolean; onSaved: () => void }) {
-  const token = useToken();
-  const t = useT();
-  const [keys, setKeys] = useState<Record<string, string>>({});
-  const [show, setShow] = useState<Record<string, boolean>>({});
-  const statusOf = (p: string) => config.provider_keys.find((k) => k.provider === p);
-
-  const save = useMutation({
-    mutationFn: (provider: string) =>
-      llmApi.saveConfig(token!, { provider_keys: { [provider]: keys[provider] } }),
-    onSuccess: (_d, provider) => {
-      toast.success(t("settings.llm.keySaved", { provider }));
-      setKeys((k) => ({ ...k, [provider]: "" }));
-      onSaved();
-    },
-    onError: (e) => toast.error(t("settings.llm.error", { message: (e as Error).message })),
-  });
-  const test = useMutation({
-    mutationFn: (provider: string) =>
-      llmApi.testConnection(token!, { provider, api_key: keys[provider] || "use-saved" }),
-    onSuccess: (r) => r.ok ? toast.success(t("settings.llm.connected", { detail: r.detail }) + (r.models_available ? t("settings.llm.modelsCount", { count: r.models_available }) : "")) : toast.error(r.detail),
-    onError: (e) => toast.error(t("settings.llm.testFailed", { message: (e as Error).message })),
-  });
-
-  return (
-    <Card data-tour="llm-provider-keys">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2"><KeyIcon className="h-4 w-4" /> {t("settings.llm.providerKeysTitle")}</CardTitle>
-        <CardDescription>{t("settings.llm.providerKeysDescription")}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {PROVIDERS.map((p) => {
-          const st = statusOf(p.id);
-          return (
-            <div key={p.id} className="grid grid-cols-[140px_1fr_auto_auto] gap-2 items-center">
-              <div className="text-sm flex items-center gap-1.5">
-                {p.name}
-                {st?.connected && <Badge variant="outline" className="text-2xs">{st.source}</Badge>}
-              </div>
-              <div className="relative">
-                <Input
-                  type={show[p.id] ? "text" : "password"}
-                  value={keys[p.id] ?? ""}
-                  placeholder={st?.connected ? t("settings.llm.savedMasked", { masked: st.masked }) : t("settings.llm.pasteKey")}
-                  disabled={!isAdmin}
-                  onChange={(e) => setKeys((k) => ({ ...k, [p.id]: e.target.value }))}
-                />
-                <button type="button" onClick={() => setShow((s) => ({ ...s, [p.id]: !s[p.id] }))}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 opacity-60">
-                  {show[p.id] ? <EyeOffIcon className="h-3.5 w-3.5" /> : <EyeIcon className="h-3.5 w-3.5" />}
-                </button>
-              </div>
-              <Button size="sm" variant="outline" disabled={!isAdmin || !keys[p.id] || save.isPending} onClick={() => save.mutate(p.id)}>
-                {t("settings.llm.saveButton")}
-              </Button>
-              <Button size="sm" variant="ghost" disabled={!isAdmin || test.isPending || (!keys[p.id] && !st?.connected)} onClick={() => test.mutate(p.id)}>
-                {t("settings.llm.testButton")}
-              </Button>
-            </div>
-          );
-        })}
-        <LiteLLMProxyRow config={config} isAdmin={isAdmin} onSaved={onSaved} />
-        <p className="text-2xs text-[var(--color-muted-foreground)]">
-          {t("settings.llm.getKey")}{" "}{PROVIDERS.map((p) => (
-            <a key={p.id} className="underline mr-2" href={p.tokenUrl} target="_blank" rel="noreferrer">{p.id} ↗</a>
-          ))}
-        </p>
-      </CardContent>
-    </Card>
-  );
-}
-
-// ─── Workspace LiteLLM proxy ─────────────────────────────────────────
-
-/**
- * A LiteLLM proxy the customer already runs: URL + virtual key, one
- * credential, configured only here and only by a workspace admin.
- *
- * "Verify and save" sends both halves every time: the backend checks the URL
- * (https, public address), lists the proxy's models with the key, and only
- * then stores the pair — encrypted, URL included. The page never gets the key
- * or the URL back: a masked key (last 4), its fingerprint, and — for admins —
- * the host.
- */
-function LiteLLMProxyRow({ config, isAdmin, onSaved }: { config: LLMConfig; isAdmin: boolean; onSaved: () => void }) {
-  const token = useToken();
-  const t = useT();
-  const qc = useQueryClient();
-  const st = config.litellm;
-  const [baseUrl, setBaseUrl] = useState("");
-  const [key, setKey] = useState("");
-  const [show, setShow] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [savedModels, setSavedModels] = useState<string[] | null>(null);
-
-  // The live model count for a saved proxy — the same list the profile
-  // dropdowns below are fed from.
-  const models = useQuery({
-    queryKey: ["provider-models", LITELLM, st?.connected ?? false, st?.fingerprint ?? ""],
-    queryFn: () => llmApi.providerModels(token!, LITELLM),
-    enabled: !!token && Boolean(st?.connected) && savedModels === null,
-    staleTime: 5 * 60_000,
-  });
-  const modelCount = savedModels !== null
-    ? savedModels.length
-    : models.data ? models.data.generation.length + models.data.embedding.length : null;
-
-  const save = useMutation({
-    mutationFn: () => llmApi.saveLiteLLM(token!, { base_url: baseUrl.trim(), api_key: key.trim() }),
-    onSuccess: (r) => {
-      toast.success(t("llm.litellm.saved"));
-      setKey("");
-      setBaseUrl("");
-      setError(null);
-      setSavedModels(r.models);
-      // A new URL or key is a different proxy: its model list replaces the
-      // cached one even though "connected" may have stayed true.
-      void qc.invalidateQueries({ queryKey: ["provider-models", LITELLM] });
-      void qc.invalidateQueries({ queryKey: ["litellm-prices"] });
-      onSaved();
-    },
-    onError: (e) => setError((e as Error).message),
-  });
-  const remove = useMutation({
-    mutationFn: () => llmApi.deleteLiteLLM(token!),
-    onSuccess: () => {
-      toast.success(t("llm.litellm.removed"));
-      setKey("");
-      setError(null);
-      setSavedModels(null);
-      void qc.invalidateQueries({ queryKey: ["provider-models", LITELLM] });
-      onSaved();
-    },
-    onError: (e) => toast.error(t("settings.llm.error", { message: (e as Error).message })),
-  });
-  const canSave = isAdmin && baseUrl.trim().length > 0 && key.trim().length > 0 && !save.isPending;
-
-  return (
-    <div className="space-y-2 border-t border-[var(--color-border)] pt-3">
-      <div className="grid grid-cols-1 gap-2 items-center sm:grid-cols-[140px_1fr_1fr_auto_auto]">
-        <div className="text-sm flex items-center gap-1.5">
-          {t("llm.litellm.rowName")}
-          {st?.connected && <Badge variant="outline" className="text-2xs">{t("llm.litellm.connected")}</Badge>}
-        </div>
-        <Input
-          aria-label={t("llm.litellm.baseUrlLabel")}
-          placeholder={st?.host ? `https://${st.host}` : "https://litellm.example.com"}
-          value={baseUrl} disabled={!isAdmin} autoComplete="off"
-          onChange={(e) => setBaseUrl(e.target.value)}
-        />
-        <div className="relative">
-          <Input
-            type={show ? "text" : "password"}
-            aria-label={t("llm.litellm.keyLabel")}
-            value={key} autoComplete="off"
-            placeholder={st?.connected
-              ? t("settings.llm.savedMasked", { masked: st.masked })
-              : t("llm.litellm.keyPlaceholder")}
-            disabled={!isAdmin}
-            onChange={(e) => setKey(e.target.value)}
-          />
-          <button type="button" onClick={() => setShow((s) => !s)}
-            aria-label={t("llm.litellm.toggleKey")}
-            className="absolute right-2 top-1/2 -translate-y-1/2 opacity-60">
-            {show ? <EyeOffIcon className="h-3.5 w-3.5" /> : <EyeIcon className="h-3.5 w-3.5" />}
-          </button>
-        </div>
-        <Button size="sm" variant="outline" disabled={!canSave}
-          onClick={() => { setError(null); save.mutate(); }}>
-          {save.isPending ? t("llm.litellm.verifying") : t("llm.litellm.verifyAndSave")}
-        </Button>
-        <Button size="sm" variant="ghost"
-          disabled={!isAdmin || !st?.connected || remove.isPending}
-          onClick={() => {
-            if (window.confirm(t("llm.litellm.removeConfirm"))) remove.mutate();
-          }}>
-          {t("llm.litellm.remove")}
-        </Button>
-      </div>
-      {st?.connected && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-[var(--color-muted-foreground)]">
-          <span>{t("llm.litellm.savedSummary", { masked: st.masked, fingerprint: st.fingerprint ?? "—" })}</span>
-          {st.host && <span>{t("llm.litellm.hostLabel", { host: st.host })}</span>}
-          {modelCount !== null && <span>{t("llm.litellm.modelsAvailable", { count: modelCount })}</span>}
-          {models.data?.detail && savedModels === null && (
-            <span className="text-[var(--color-warning)]">{models.data.detail}</span>
-          )}
-        </div>
-      )}
-      <p className="text-2xs text-[var(--color-muted-foreground)]">
-        {isAdmin ? t("llm.litellm.hint") : t("llm.litellm.adminOnly")}
-      </p>
-      {st?.connected && <LiteLLMModelPrices fingerprint={st.fingerprint ?? ""} />}
-      {error && <TestResultPanel outcome={{ error }} />}
-    </div>
-  );
-}
 
 // ─── One profile (chat / review / embeddings) ────────────────────────
 
@@ -1334,45 +1170,3 @@ function buildDraft(
   return out;
 }
 
-// ─── Self-hosted helpers ─────────────────────────────────────────────
-
-type TestOutcome = { result?: TestConnectionResult; error?: string };
-
-/** The test outcome stays on the page rather than flashing through a toast:
- *  the egress explanation and a width mismatch are things you act on in a
- *  terminal, and a toast is gone before that terminal is even focused. */
-function TestResultPanel({ outcome }: { outcome: TestOutcome | null }) {
-  const t = useT();
-  if (!outcome) return null;
-  if (outcome.error) {
-    return (
-      <div className="whitespace-pre-wrap rounded-md border border-[var(--color-destructive)]/40 bg-[var(--color-destructive-soft)] px-3 py-2 text-xs text-[var(--color-destructive)]">
-        {outcome.error}
-      </div>
-    );
-  }
-  const r = outcome.result!;
-  return (
-    <div className={cn(
-      "space-y-1 rounded-md border px-3 py-2 text-xs",
-      r.ok
-        ? "border-[var(--color-success)]/40 bg-[var(--color-success-soft)] text-[var(--color-success)]"
-        : "border-[var(--color-destructive)]/40 bg-[var(--color-destructive-soft)] text-[var(--color-destructive)]",
-    )}>
-      {typeof r.vector_width === "number" && (
-        <div className="text-sm font-semibold">
-          {t("settings.llm.vectorWidth", { width: r.vector_width })}
-        </div>
-      )}
-      <div className="whitespace-pre-wrap">
-        {r.detail}
-        {r.models_available ? t("settings.llm.modelsCount", { count: r.models_available }) : ""}
-      </div>
-      {r.warning && (
-        <div className="whitespace-pre-wrap rounded-sm border border-[var(--color-warning)]/40 bg-[var(--color-warning-soft)] px-2 py-1 text-[var(--color-warning)]">
-          {r.warning}
-        </div>
-      )}
-    </div>
-  );
-}
