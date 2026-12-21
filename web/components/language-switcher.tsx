@@ -20,6 +20,15 @@ import { LOCALES, LOCALE_NAMES, useI18n, type Locale } from "@/lib/i18n";
  * element, and a menu in the body is outside it: choosing a language there
  * would close the account menu, and this component with it, before the choice
  * registered.
+ *
+ * And it is not modal. A modal Radix menu sets `pointer-events: none` on the
+ * body while it is open; in the rail's account menu (also in the body) a press
+ * on that menu then lands on the page root, which the account menu counts as
+ * outside, and the whole account menu closes instead of only this list.
+ * Escape, the arrow keys, type-ahead and focus going back to the button after
+ * Escape or a choice are the same either way. What changes: focus is not
+ * trapped in the list, and a press outside closes it and also reaches what
+ * was pressed (focus then stays there).
  */
 export function LanguageSwitcher({ direction = "up" }: { direction?: "up" | "down" }) {
   const { locale, setLocale, t } = useI18n();
@@ -27,7 +36,7 @@ export function LanguageSwitcher({ direction = "up" }: { direction?: "up" | "dow
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   return (
     <div ref={setBox} className="relative">
-      <DropdownMenu>
+      <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <button
             type="button"
