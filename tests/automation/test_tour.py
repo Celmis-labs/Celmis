@@ -26,7 +26,7 @@ def test_known_targets_resolve_with_a_route_from_the_table():
         "opener": "review-agent-toggle:security",
     }
     assert resolve_target("llm-apply-all") == {
-        "target": "llm-apply-all", "route": "/settings/llm"}
+        "target": "llm-apply-all", "route": "/settings/llm?tab=choices"}
 
 
 def test_unknown_or_malformed_targets_are_dropped():

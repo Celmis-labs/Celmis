@@ -28,7 +28,10 @@ WEB = ROOT / "web"
 COMBOBOX = WEB / "components" / "branch-combobox.tsx"
 
 PICKER_FILES = [
-    WEB / "app" / "(app)" / "repositories" / "page.tsx",
+    # The repository chip became the row menu's "Change branch" (branch-editor)
+    # and the PR filter moved with the pull-request list to the repository page.
+    WEB / "app" / "(app)" / "repositories" / "_components" / "branch-editor.tsx",
+    WEB / "app" / "(app)" / "repositories" / "_components" / "pull-list.tsx",
     WEB / "app" / "(app)" / "dependencies" / "page.tsx",
     # A repository's target branches on /review-settings (General).
     WEB / "components" / "review-settings" / "section-general.tsx",
@@ -104,7 +107,8 @@ def test_free_text_is_offered_only_where_it_was_before() -> None:
     allow = {p.parent.name if p.name == "page.tsx" else p.name: "allowCustom" in _code(p)
              for p in PICKER_FILES}
     assert allow == {
-        "repositories": False,
+        "branch-editor.tsx": False,
+        "pull-list.tsx": False,
         "dependencies": True,
         "section-general.tsx": True,
         "repo-branch-table.tsx": False,

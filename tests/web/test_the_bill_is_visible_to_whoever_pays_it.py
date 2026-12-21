@@ -46,6 +46,25 @@ def test_usage_has_its_own_entry_in_the_navigation():
     assert "useCanManageWorkspace" in body
 
 
+def test_usage_is_in_the_new_navigation_for_the_same_people():
+    """The second shell files it under Operations; who may see it is the same."""
+    model = _strip_comments(
+        (ROOT / "web" / "lib" / "navigation.ts").read_text(encoding="utf-8"))
+    entries = [line for line in model.splitlines()
+               if '"/admin/usage"' in line and "labelKey" in line]
+    assert len(entries) == 1, "the Usage page is in the new navigation once, not " + str(len(entries))
+    entry = entries[0]
+    assert "adminOnly" not in entry.replace("workspaceAdminOnly", ""), (
+        "it is hidden behind the GLOBAL admin flag; a workspace owner pays the bill"
+    )
+    assert "workspaceAdminOnly: true" in entry, (
+        "members below admin are offered a page that only refuses them"
+    )
+    operations = model[model.index('id: "operations"'):]
+    operations = operations[:operations.index("\n  },")]
+    assert entry.strip() in operations, "the bill moved out of Operations"
+
+
 def test_the_admin_section_does_not_open_on_the_same_page():
     """Two entries pointing at one page is a menu that lies about how much is
     in it, and leaves the admin section highlighted while you read Usage."""
