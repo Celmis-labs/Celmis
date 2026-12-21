@@ -78,7 +78,7 @@ function ModelsForm({ config, rl }: { config: LLMConfig; rl: ReviewLLMDraft }) {
   const t = useT();
   const token = useToken();
   const qc = useQueryClient();
-  const { draft, original, patch, canEdit, goTo, llm } = useSettings();
+  const { draft, original, patch, rebase, canEdit, goTo, llm } = useSettings();
   const engineId = useId();
   const providerId = useId();
   const modelId = useId();
@@ -165,7 +165,7 @@ function ModelsForm({ config, rl }: { config: LLMConfig; rl: ReviewLLMDraft }) {
   const overridingReasoning = REVIEW_AGENTS.filter(
     (a) => storedReasoning(config.agents?.[a]) != null);
   const applyAll = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const agents: Partial<Record<ReviewAgent, AgentLLMOverride>> = {};
       REVIEW_AGENTS.forEach((a) => {
         const rest: AgentLLMOverride = config.agents?.[a] ?? {};
@@ -175,9 +175,20 @@ function ModelsForm({ config, rl }: { config: LLMConfig; rl: ReviewLLMDraft }) {
         if (rest.temperature != null) entry.temperature = rest.temperature;
         if (Object.keys(entry).length > 0) agents[a] = entry;
       });
-      return llmApi.saveConfig(token!, { review_reasoning: rl.baseReasoning.trim(), agents });
+      const reasoning = rl.baseReasoning.trim();
+      await llmApi.saveConfig(token!, { review_reasoning: reasoning, agents });
+      return reasoning;
     },
-    onSuccess: () => {
+    onSuccess: (reasoning) => {
+      // What was just saved is now the page's baseline: otherwise the Save
+      // bar keeps counting it, Discard brings back the old level, and a later
+      // Save re-sends the per-agent reasoning this call cleared.
+      rebase((d) => ({
+        ...d,
+        reviewLLM: d.reviewLLM ? { ...d.reviewLLM, baseReasoning: reasoning } : d.reviewLLM,
+        agentLLM: Object.fromEntries(Object.entries(d.agentLLM).map(
+          ([name, a]) => [name, (REVIEW_AGENTS as readonly string[]).includes(name) ? { ...a, reasoning: "" } : a])),
+      }));
       toast.success(t("settings.llm.base.applied"));
       void qc.invalidateQueries({ queryKey: ["llm-config"] });
     },
@@ -190,10 +201,19 @@ function ModelsForm({ config, rl }: { config: LLMConfig; rl: ReviewLLMDraft }) {
 
   const agentsEditable = canEdit && !claudeEngine;
 
+  // Reasoning boxes that are read-only because the model's capabilities could
+  // not be looked up: their saved value is kept unchanged on Save. A lookup
+  // still in flight is left out (it answers in a moment).
+  const preservingReasoning = llm.names.filter((a) => {
+    const c = llm.caps[a];
+    return !!c && c.caps === null && !c.loading
+      && storedReasoning(llm.stored[a] as AgentLLMOverride | undefined) != null;
+  });
+
   return (
     <div className="space-y-8">
       <Group
-        title={t("settings.llm.engineLabel")}
+        title={t("settings.llm.reviewTitle")}
         description={claudeEngine ? t("settings.llm.engineClaudeHint") : t("settings.llm.engineApiHint")}
       >
         <SettingRow
@@ -410,6 +430,11 @@ function ModelsForm({ config, rl }: { config: LLMConfig; rl: ReviewLLMDraft }) {
             </Callout>
             {claudeEngine && (
               <Callout tone="warning">{t("settings.llm.agents.claudeEngineNote")}</Callout>
+            )}
+            {agentsEditable && preservingReasoning.length > 0 && (
+              <Callout tone="info">
+                {t("settings.llm.agents.reasoningPreservedNote", { agents: preservingReasoning.join(", ") })}
+              </Callout>
             )}
           </div>
           {llm.names.map((agent) => (

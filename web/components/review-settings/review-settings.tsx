@@ -189,6 +189,8 @@ export function ReviewSettings() {
   const setOwn = (key: InheritableKey, value: unknown) =>
     setDraft((d) => ({ ...d, own: { ...d.own, [key]: value } }));
   const patch = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }));
+  const rebase = (fn: (d: Draft) => Draft) =>
+    setLoaded((prev) => (prev ? { ...prev, original: fn(prev.original), draft: fn(prev.draft) } : prev));
 
   // ── per-agent models, at page level: Save has to refuse a ceiling above
   // what a model takes before the row that knows the ceiling has rendered ──
@@ -353,7 +355,7 @@ export function ReviewSettings() {
   }, [router, repo]);
 
   const ctx: SettingsContextValue = {
-    scope, draft, original, inh, setOwn, patch, canEdit,
+    scope, draft, original, inh, setOwn, patch, rebase, canEdit,
     canEditPrompts,
     meta: {
       choices: defaults.data?.setting_choices ?? policy.data?.setting_choices ?? {},

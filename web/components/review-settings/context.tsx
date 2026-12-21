@@ -50,6 +50,9 @@ export type SettingsContextValue = {
   meta: SettingsMeta;
   setOwn: (key: InheritableKey, value: unknown) => void;
   patch: (p: Partial<Draft>) => void;
+  /** A change that was saved on its own (Apply to all agents): applied to the
+   *  draft AND its baseline, so it is neither unsaved nor undone by Discard. */
+  rebase: (fn: (d: Draft) => Draft) => void;
   /** May change this scope's settings (not prompts — see below). */
   canEdit: boolean;
   /** May change agent prompts at this scope. At Global the editor role may,

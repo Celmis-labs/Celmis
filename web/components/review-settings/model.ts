@@ -703,9 +703,11 @@ export function changedSections(
   const a = canonicalOwn(draft.own, scope);
   const b = canonicalOwn(original.own, scope);
   for (const key of INHERITABLE_KEYS) if (!sameValue(a[key], b[key])) bump(FIELD_SECTION[key]);
-  if (!sameValue(draft.agentLLM, original.agentLLM)) bump("categories");
+  // At the workspace the per-agent overrides live in Models; at a repository
+  // they are in Categories.
+  if (!sameValue(draft.agentLLM, original.agentLLM)) bump(scope === "workspace" ? "models" : "categories");
   const modelChanges = reviewLLMChangeCount(original.reviewLLM, draft.reviewLLM);
-  if (modelChanges > 0) out.set("models", modelChanges);
+  if (modelChanges > 0) out.set("models", (out.get("models") ?? 0) + modelChanges);
   for (const agent of new Set([...Object.keys(draft.agentPrompts), ...Object.keys(original.agentPrompts)])) {
     if ((draft.agentPrompts[agent] ?? "").trim() !== (original.agentPrompts[agent] ?? "").trim()) {
       bump("prompts");
