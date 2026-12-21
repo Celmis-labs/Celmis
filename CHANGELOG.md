@@ -42,6 +42,17 @@ derives it from there.
   Baselines are pictures of a real instance and stay outside the repository. Not part of CI: CI
   has no running backend. `web/e2e/README.md` says how to run it and what CI would need.
 
+- **Software Factory: the task list and the task and run pages (`/factory`, `/factory/[id]`,
+  `/factory/runs/[runId]`).** One "Software Factory" entry in the sidebar. The list filters by
+  status and repository; a task page has Plan (the newest plan and the brief, read-only), Evidence
+  (the newest run's checks, with what the agent only claims kept apart and never shown as passed),
+  and honest "arrives with the pipeline" states for Changes and Log, beside a panel with tracker,
+  accountable person, repositories, runner, branch, pull request, budget and the run timeline. What
+  is drawn follows `GET /api/factory/status` alone: no licence explains the factory and shows the
+  installation id for a trial key, no access names who can grant it, a lapsed licence or a used-up
+  trial keeps the history readable under a banner. "New task" (enterprise, `web/ee/factory/`) is
+  offered only with a licence, access and tasks left. All strings are in the sixteen languages.
+
 ### Changed for reviews on the Claude Code engine — read before updating
 
 - **Reviews and documentation builds no longer run on a Claude subscription token.** A review runs

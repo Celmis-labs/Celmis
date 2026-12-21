@@ -120,6 +120,14 @@ export const SECTION_TABS = {
   agent: [
     { href: "/claude", labelKey: "nav.sessions" },
   ],
+  // The Software Factory (design §7.1): tasks handed to an agent that plans,
+  // changes and checks them. One tab for now; the task and run pages are
+  // under /factory and belong to it by prefix. Shown to everyone, because
+  // what a person without a licence or access sees is a page that says what
+  // the factory is and whom to ask (design §7.2a), not a missing entry.
+  factory: [
+    { href: "/factory", labelKey: "nav.factory", requiresFeature: "software_factory" },
+  ],
   // Alerts came in under "Agent" and the channels that deliver them sat in
   // "Settings", two clicks and one mental leap apart, while the server log
   // tail lived in the platform-admin section. Three halves of one job.

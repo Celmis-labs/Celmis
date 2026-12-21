@@ -119,7 +119,7 @@ describe("pageEntries, on the real navigation", () => {
     const landing = pageEntries(everything).filter((e) => e.landing);
     expect(landing.map((e) => e.sectionLabelKey)).toEqual(PALETTE_SECTIONS.map((s) => s.labelKey));
     expect(landing.map((e) => e.href)).toEqual([
-      "/dashboard", "/repositories", "/reviews", "/projects", "/claude", "/alerts", "/admin/usage",
+      "/dashboard", "/repositories", "/reviews", "/projects", "/claude", "/factory", "/alerts", "/admin/usage",
       "/admin/workspaces", "/codebase", "/settings", "/admin/health",
     ]);
   });

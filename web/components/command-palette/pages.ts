@@ -68,6 +68,7 @@ export const PALETTE_SECTIONS: readonly PaletteSection[] = [
   { key: "review", labelKey: "nav.codeReview" },
   { key: "qa", labelKey: "nav.qa" },
   { key: "agent", labelKey: "nav.agent" },
+  { key: "factory", labelKey: "nav.factory", requiresFeature: "software_factory" },
   { key: "monitoring", labelKey: "nav.monitoring" },
   { key: "usage", labelKey: "nav.usage", workspaceAdminOnly: true },
   { key: "team", labelKey: "nav.team" },

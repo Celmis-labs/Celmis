@@ -1,0 +1,377 @@
+"use client";
+
+/**
+ * /factory/[id] — one task: its brief and plan, what the checks found, and the
+ * run history on the right (design §7.2).
+ *
+ * Plan shows the newest plan artifact and the brief it answers, read-only:
+ * approving and commenting arrive with the pipeline. Changes and Log say so
+ * rather than drawing an empty frame. Evidence is the newest run's, with the
+ * agent's own claims kept apart from checks (see EvidenceList).
+ */
+
+import { use } from "react";
+import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowLeftIcon, ExternalLinkIcon, FileDiffIcon, ScrollTextIcon } from "lucide-react";
+
+import { FactoryGate, LicenceBanner } from "@/app/(app)/factory/_components/states";
+import {
+  EvidenceList, Row, RunPill, TaskStatusPill, stageLabelKey,
+} from "@/app/(app)/factory/_components/parts";
+import { Markdown } from "@/components/markdown";
+import { PageHeader, PageShell } from "@/components/page-shell";
+import { SectionTabs } from "@/components/section-tabs";
+import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { SkeletonRows } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ApiError } from "@/lib/api";
+import {
+  authorKind, factoryApi, latestArtifact, safeHref, usd,
+  type FactoryStatusDoc, type FactoryTaskDetail,
+} from "@/lib/factory";
+import { formatDateTime } from "@/lib/format";
+import { useT } from "@/lib/i18n";
+import { useToken } from "@/lib/use-token";
+
+export default function FactoryTaskPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  return <FactoryGate>{(status) => <TaskView id={id} status={status} />}</FactoryGate>;
+}
+
+function Frame({ children, title, badge, description }: {
+  children: React.ReactNode;
+  title: React.ReactNode;
+  badge?: React.ReactNode;
+  description?: React.ReactNode;
+}) {
+  const t = useT();
+  return (
+    <PageShell width="wide">
+      <Link
+        href="/factory"
+        className="inline-flex items-center gap-1 text-sm text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]"
+      >
+        <ArrowLeftIcon aria-hidden className="size-4" />
+        {t("factory.back")}
+      </Link>
+      <PageHeader
+        title={title}
+        badge={badge}
+        description={description}
+        tabs={<SectionTabs set="factory" />}
+      />
+      {children}
+    </PageShell>
+  );
+}
+
+function TaskView({ id, status }: { id: string; status: FactoryStatusDoc }) {
+  const t = useT();
+  const token = useToken();
+  const task = useQuery({
+    queryKey: ["factory-task", id],
+    queryFn: () => factoryApi.task(token!, id),
+    enabled: !!token,
+  });
+
+  if (task.isPending) {
+    return (
+      <Frame title={t("factory.loading")}>
+        <SkeletonRows rows={4} />
+      </Frame>
+    );
+  }
+  if (task.isError) {
+    // A task of another workspace is a 404, never a 403: the same sentence.
+    const missing = task.error instanceof ApiError && task.error.status === 404;
+    return (
+      <Frame title={t(missing ? "factory.task.missingTitle" : "factory.loadFailed")}>
+        <Callout tone={missing ? "info" : "danger"}>
+          {missing ? t("factory.task.missingBody") : task.error.message}
+        </Callout>
+        <Button variant="outline" size="sm" onClick={() => task.refetch()}>
+          {t("factory.retry")}
+        </Button>
+      </Frame>
+    );
+  }
+
+  const d = task.data;
+  return (
+    <Frame
+      title={d.title}
+      badge={<TaskStatusPill task={d} />}
+      description={d.external_key || undefined}
+    >
+      <LicenceBanner status={status} />
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <TaskTabs task={d} />
+        <SidePanel task={d} />
+      </div>
+    </Frame>
+  );
+}
+
+function TaskTabs({ task }: { task: FactoryTaskDetail }) {
+  const t = useT();
+  return (
+    <Tabs defaultValue="plan">
+      <TabsList className="self-start">
+        <TabsTrigger value="plan">{t("factory.tab.plan")}</TabsTrigger>
+        <TabsTrigger value="changes">{t("factory.tab.changes")}</TabsTrigger>
+        <TabsTrigger value="evidence">{t("factory.tab.evidence")}</TabsTrigger>
+        <TabsTrigger value="log">{t("factory.tab.log")}</TabsTrigger>
+      </TabsList>
+      <TabsContent value="plan">
+        <PlanTab task={task} />
+      </TabsContent>
+      <TabsContent value="changes">
+        <Card>
+          <CardContent>
+            <EmptyState
+              icon={FileDiffIcon}
+              title={t("factory.changes.title")}
+              description={t("factory.changes.body")}
+            />
+          </CardContent>
+        </Card>
+      </TabsContent>
+      <TabsContent value="evidence">
+        <EvidenceTab task={task} />
+      </TabsContent>
+      <TabsContent value="log">
+        <Card>
+          <CardContent>
+            <EmptyState
+              icon={ScrollTextIcon}
+              title={t("factory.log.title")}
+              description={t("factory.log.body")}
+            />
+          </CardContent>
+        </Card>
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+function PlanTab({ task }: { task: FactoryTaskDetail }) {
+  const t = useT();
+  const plan = latestArtifact(task.artifacts, "plan");
+  const brief = latestArtifact(task.artifacts, "brief");
+  const approved = plan
+    ? task.approvals.find((a) => a.artifact_id === plan.id && a.decision === "approved")
+    : undefined;
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex flex-wrap items-baseline gap-x-3">
+            {plan
+              ? t("factory.plan.version", { version: plan.version })
+              : t("factory.plan.title")}
+            {plan && (
+              <span className="text-xs font-normal text-[var(--color-muted-foreground)]">
+                {t(`factory.plan.by.${authorKind(plan.author)}`)}
+                {" · "}
+                {formatDateTime(plan.created_at)}
+              </span>
+            )}
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {plan ? (
+            <>
+              {approved?.decided_by && (
+                <Callout tone="success">
+                  {t("factory.plan.approvedBy", {
+                    name: approved.decided_by.name,
+                    date: formatDateTime(approved.decided_at),
+                  })}
+                </Callout>
+              )}
+              {/* A plan is written by an agent from text others wrote: images
+                  are shown as their alt text, never fetched. */}
+              <Markdown text={plan.content} images="alt" className="text-sm" />
+            </>
+          ) : (
+            <p className="text-sm text-[var(--color-muted-foreground)]">{t("factory.plan.none")}</p>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("factory.brief.title")}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {brief ? (
+            <Markdown text={brief.content} images="alt" className="text-sm" />
+          ) : (
+            <p className="text-sm text-[var(--color-muted-foreground)]">{t("factory.brief.none")}</p>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function EvidenceTab({ task }: { task: FactoryTaskDetail }) {
+  const t = useT();
+  const token = useToken();
+  const latest = task.runs.length > 0 ? task.runs[task.runs.length - 1] : undefined;
+  const run = useQuery({
+    queryKey: ["factory-run", latest?.id],
+    queryFn: () => factoryApi.run(token!, latest!.id),
+    enabled: !!token && !!latest,
+  });
+
+  if (!latest) {
+    return (
+      <Card>
+        <CardContent>
+          <EmptyState
+            title={t("factory.evidence.noRunTitle")}
+            description={t("factory.evidence.noRunBody")}
+          />
+        </CardContent>
+      </Card>
+    );
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex flex-wrap items-baseline gap-x-3">
+          {t("factory.evidence.of", {
+            stage: t(stageLabelKey(latest.stage)),
+            attempt: latest.attempt,
+          })}
+          <Link
+            href={`/factory/runs/${latest.id}`}
+            className="text-xs font-normal underline underline-offset-2"
+          >
+            {t("factory.run.open")}
+          </Link>
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {run.isPending ? (
+          <SkeletonRows rows={3} />
+        ) : run.isError ? (
+          <Callout tone="danger">{run.error.message || t("factory.loadFailed")}</Callout>
+        ) : (
+          <EvidenceList evidence={run.data.evidence} />
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function SidePanel({ task }: { task: FactoryTaskDetail }) {
+  const t = useT();
+  const runs = task.runs;
+  const latest = runs.length > 0 ? runs[runs.length - 1] : undefined;
+  const branch = [...runs].reverse().find((r) => r.branch)?.branch;
+  const pr = [...runs].reverse().find((r) => safeHref(r.pr_url))?.pr_url;
+  const spent = runs.reduce((sum, r) => sum + (r.spent_usd || 0), 0);
+  const limit = latest?.budget_usd ?? 0;
+  const tracker = safeHref(task.external_url);
+
+  return (
+    <aside aria-label={t("factory.side.title")}>
+      <Card>
+        <CardContent className="space-y-4 pt-5 text-sm sm:pt-6">
+          <dl className="space-y-3">
+            <Row label={t("factory.side.tracker")}>
+              {task.source === "manual" && !task.external_key ? (
+                t("factory.side.manual")
+              ) : tracker ? (
+                <a
+                  href={tracker}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="inline-flex items-center gap-1 underline underline-offset-2"
+                >
+                  {task.external_key || tracker}
+                  <ExternalLinkIcon aria-hidden className="size-3" />
+                </a>
+              ) : (
+                task.external_key || "—"
+              )}
+            </Row>
+            <Row label={t("factory.side.accountable")}>{task.accountable_user?.name ?? "—"}</Row>
+            <Row label={t("factory.side.repos")}>
+              {task.repo_slugs.length > 0 ? (
+                <ul className="space-y-0.5">
+                  {task.repo_slugs.map((r) => (
+                    <li key={r} className="break-all">{r}</li>
+                  ))}
+                </ul>
+              ) : (
+                "—"
+              )}
+            </Row>
+            <Row label={t("factory.side.runner")}>
+              {latest ? t(`factory.placement.${latest.placement === "server" ? "server" : "local"}`) : "—"}
+            </Row>
+            <Row label={t("factory.side.branch")}>
+              {branch ? <code className="break-all font-mono text-xs">{branch}</code> : "—"}
+            </Row>
+            <Row label={t("factory.side.pr")}>
+              {pr ? (
+                <a
+                  href={safeHref(pr) ?? undefined}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="inline-flex items-center gap-1 underline underline-offset-2"
+                >
+                  {t("factory.side.prOpen")}
+                  <ExternalLinkIcon aria-hidden className="size-3" />
+                </a>
+              ) : (
+                "—"
+              )}
+            </Row>
+            <Row label={t("factory.side.budget")}>
+              {runs.length === 0
+                ? "—"
+                : limit > 0
+                  ? t("factory.side.budgetOf", { spent: usd(spent), limit: usd(limit) })
+                  : t("factory.side.budgetNoLimit", { spent: usd(spent) })}
+            </Row>
+          </dl>
+
+          <div className="border-t border-[var(--color-border)] pt-3">
+            <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-[var(--color-muted-foreground)]">
+              {t("factory.side.timeline")}
+            </h3>
+            {runs.length === 0 ? (
+              <p className="text-[var(--color-muted-foreground)]">{t("factory.side.noRuns")}</p>
+            ) : (
+              <ol className="space-y-2">
+                {runs.map((r) => (
+                  <li key={r.id} className="flex flex-wrap items-center justify-between gap-2">
+                    <Link
+                      href={`/factory/runs/${r.id}`}
+                      className="font-medium underline-offset-2 hover:underline"
+                    >
+                      {t("factory.side.runLine", {
+                        stage: t(stageLabelKey(r.stage)),
+                        attempt: r.attempt,
+                      })}
+                    </Link>
+                    <RunPill run={r} />
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+    </aside>
+  );
+}
