@@ -330,7 +330,6 @@ async def _run(
         return ClaudeReviewResult(findings=[], summary="", error=NO_AUTH_MESSAGE)
     auth_env = auth.env
 
-    from src.agent.cli_env import contained
     from claude_agent_sdk import (
         AssistantMessage,
         ClaudeAgentOptions,
@@ -339,6 +338,7 @@ async def _run(
         TextBlock,
     )
 
+    from src.agent.cli_env import contained
     from src.agent.runner import _mint_mcp_token  # scoped, never-empty scopes
 
     context_parts = []

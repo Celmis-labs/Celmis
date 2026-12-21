@@ -171,7 +171,6 @@ class ClaudeDocsEngine:
 
     async def _run(self, task: str, system_instruction: str,
                    operation: str, repo: str | None) -> DocResult:
-        from src.agent.cli_env import contained
         from claude_agent_sdk import (
             AssistantMessage,
             ClaudeAgentOptions,
@@ -180,6 +179,7 @@ class ClaudeDocsEngine:
             TextBlock,
         )
 
+        from src.agent.cli_env import contained
         from src.agent.runner import _mint_mcp_token
 
         auth = _auth_env(self.workspace_id, self.user_id)
