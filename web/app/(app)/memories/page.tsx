@@ -38,6 +38,7 @@ import {
 } from "@/lib/api";
 import { useToken } from "@/lib/use-token";
 import { useUrlFilters } from "@/lib/use-url-filters";
+import { useLatest } from "@/lib/use-latest";
 import { useCanEditPrompts } from "@/lib/use-analytics-access";
 import { useT } from "@/lib/i18n";
 import { PageShell } from "@/components/page-shell";
@@ -60,7 +61,7 @@ import {
   RulesHeader, RulesKindNav, ScopeSelect, StatePill, StateToolbar, useWideTable,
 } from "../admin/review-rules/_components/rules-frame";
 import {
-  columnsForWidth, matchesQuery, neighbourOf, paginate, PROPOSAL_STATES, staysInFilter, toProposalFilter,
+  columnsForWidth, matchesQuery, openAfterDecision, paginate, PROPOSAL_STATES, toProposalFilter,
   type StateFilter,
 } from "../admin/review-rules/_components/rules-logic";
 import { useSearchSync } from "../admin/review-rules/_components/use-search-sync";
@@ -190,13 +191,18 @@ function MemoriesView() {
 
   // Approving or rejecting the open memory while the list shows only Pending
   // takes it out of the list: the panel moves on to the next one instead of
-  // saying the memory no longer exists.
+  // saying the memory no longer exists. The move is judged when the request
+  // comes back, on the page as it is then: the person may have closed the
+  // panel, opened another memory or typed a search in the meantime, and the
+  // `set` of the click's render would put the old URL back.
+  const latest = useLatest({ openId, filter, set, ids: visible.map((r) => String(r.id)) });
   const decide = (id: number, status: MemoryStatus) => {
-    const ids = visible.map((r) => String(r.id));
-    const wasOpen = openId === String(id);
+    const idsAtClick = latest.current.ids;
     one.mutate({ id, status }, {
       onSuccess: () => {
-        if (wasOpen && !staysInFilter(filter, status)) set({ open: neighbourOf(ids, String(id)) ?? undefined });
+        const now = latest.current;
+        const move = openAfterDecision(now, String(id), status, idsAtClick);
+        if (move) now.set(move);
       },
     });
   };
@@ -218,7 +224,10 @@ function MemoriesView() {
     });
     if (!ok) return;
     bulk.mutate({ action: "delete", ids: [memory.id] }, {
-      onSuccess: () => { if (openId === String(memory.id)) set({ open: undefined }); },
+      onSuccess: () => {
+        const now = latest.current;
+        if (now.openId === String(memory.id)) now.set({ open: undefined });
+      },
     });
   };
 
@@ -236,9 +245,9 @@ function MemoriesView() {
 
   const columns: DataTableColumn<Memory>[] = columnsForWidth<DataTableColumn<Memory>>([
     {
-      id: "text", header: t("memories.colMemory"), priority: 1, className: "min-w-[12rem] xl:min-w-[18rem]",
+      id: "text", header: t("memories.colMemory"), priority: 1, className: "w-full min-w-[8rem] max-w-0 xl:w-auto xl:min-w-[18rem] xl:max-w-none",
       cell: (m) => (
-        <span className="block max-w-[40rem] truncate font-medium" title={m.text}>{m.text}</span>
+        <span className="block truncate font-medium xl:max-w-[40rem]" title={m.text}>{m.text}</span>
       ),
     },
     {

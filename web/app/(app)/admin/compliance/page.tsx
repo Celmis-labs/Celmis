@@ -167,9 +167,9 @@ function ComplianceView() {
 
   const columns: DataTableColumn<ComplianceCheck>[] = columnsForWidth<DataTableColumn<ComplianceCheck>>([
     {
-      id: "name", header: t("admin.compliance.labelName"), priority: 1, className: "min-w-[12rem] xl:min-w-[14rem]",
+      id: "name", header: t("admin.compliance.labelName"), priority: 1, className: "w-full min-w-[8rem] max-w-0 xl:w-auto xl:min-w-[14rem] xl:max-w-none",
       cell: (r) => (
-        <span className="block max-w-[30rem] truncate font-medium" title={r.name}>{r.name}</span>
+        <span className="block truncate font-medium xl:max-w-[30rem]" title={r.name}>{r.name}</span>
       ),
     },
     {
@@ -278,7 +278,7 @@ function ComplianceView() {
             variant="first-use"
             icon={ShieldAlertIcon}
             title={t("admin.compliance.emptyTitle")}
-            description={t("admin.compliance.emptyDesc")}
+            description={t(canWrite ? "admin.compliance.emptyDesc" : "admin.compliance.emptyDescReadOnly")}
             action={canWrite ? addButton : undefined}
           />
         }

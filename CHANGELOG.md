@@ -336,6 +336,13 @@ derives it from there.
   name and the state are visible without scrolling sideways.
 - **Ukrainian Memories say "робочий простір" like the rest of the page**, and the "Deprecate a
   symbol" dialog has a description of its own instead of its title read twice.
+- **At 768px the tables of rules, memories, checks and deprecations show their state column.** The
+  name column was as wide as the name, up to 40rem; below 1280px it now takes the room the other
+  columns leave and cuts the name there.
+- **Closing the panel or searching while an approval is being saved is kept.** When the answer came
+  back, the panel reopened on the next rule or memory and the search was undone.
+- **An empty Blocking checks or Deprecations list no longer tells a non-administrator to add one.**
+  It says what the list is for; the line above it says who can change it.
 
 ### Removed
 

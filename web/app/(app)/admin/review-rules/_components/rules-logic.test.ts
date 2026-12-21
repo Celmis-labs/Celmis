@@ -7,6 +7,7 @@ import {
   isoDay,
   matchesQuery,
   neighbourOf,
+  openAfterDecision,
   paginate,
   reduceSearch,
   staysInFilter,
@@ -149,6 +150,23 @@ describe("the open panel after a decision", () => {
     expect(neighbourOf(["1", "2", "3"], "3")).toBe("2");
     expect(neighbourOf(["1"], "1")).toBeNull();
     expect(neighbourOf(["1", "2"], "9")).toBeNull();
+  });
+
+  it("judges the move on the page as it is when the request comes back", () => {
+    const ids = ["1", "2", "3"];
+    const now = { openId: "2", filter: "pending" as const, ids };
+    expect(openAfterDecision(now, "2", "active", ids)).toEqual({ open: "3" });
+    // The last row: the panel closes.
+    expect(openAfterDecision({ ...now, openId: "1", ids: ["1"] }, "1", "active", ["1"])).toEqual({ open: undefined });
+    // Closed, or moved to another row, while the request ran: left alone.
+    expect(openAfterDecision({ ...now, openId: null }, "2", "active", ids)).toBeNull();
+    expect(openAfterDecision({ ...now, openId: "3" }, "2", "active", ids)).toBeNull();
+    // The row stays in the list: nothing to move.
+    expect(openAfterDecision({ ...now, filter: "all" }, "2", "active", ids)).toBeNull();
+    // A search typed meanwhile: the neighbour comes from the list shown now.
+    expect(openAfterDecision({ ...now, ids: ["2", "7"] }, "2", "active", ids)).toEqual({ open: "7" });
+    // The list shown now no longer has the row: the one of the click decides.
+    expect(openAfterDecision({ ...now, ids: ["7"] }, "2", "rejected", ids)).toEqual({ open: "3" });
   });
 });
 

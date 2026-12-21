@@ -50,6 +50,7 @@ import {
 } from "@/lib/api";
 import { useToken } from "@/lib/use-token";
 import { useUrlFilters } from "@/lib/use-url-filters";
+import { useLatest } from "@/lib/use-latest";
 import { useT } from "@/lib/i18n";
 import { PageShell } from "@/components/page-shell";
 import { Tag, Badge } from "@/components/ui/badge";
@@ -77,7 +78,7 @@ import {
   PanelTitle, RulesHeader, RulesKindNav, ScopeSelect, StatePill, StateToolbar, useWideTable,
 } from "./_components/rules-frame";
 import {
-  columnsForWidth, matchesQuery, neighbourOf, paginate, PROPOSAL_STATES, staysInFilter, toProposalFilter,
+  columnsForWidth, matchesQuery, openAfterDecision, paginate, PROPOSAL_STATES, toProposalFilter,
   type StateFilter,
 } from "./_components/rules-logic";
 import { SplitButton, type SplitMenuItem } from "./_components/split-button";
@@ -241,13 +242,18 @@ function ReviewRulesView() {
 
   // Approving or rejecting the open rule while the list shows only Pending
   // takes it out of the list: the panel moves on to the next one instead of
-  // saying the rule no longer exists.
+  // saying the rule no longer exists. The move is judged when the request
+  // comes back, on the page as it is then: the person may have closed the
+  // panel, opened another rule or typed a search in the meantime, and the
+  // `set` of the click's render would put the old URL back.
+  const latest = useLatest({ openId, filter, set, ids: visible.map((r) => String(r.id)) });
   const decide = (id: number, status: ReviewRuleStatus) => {
-    const ids = visible.map((r) => String(r.id));
-    const wasOpen = openId === String(id);
+    const idsAtClick = latest.current.ids;
     setStatus.mutate({ id, status }, {
       onSuccess: () => {
-        if (wasOpen && !staysInFilter(filter, status)) set({ open: neighbourOf(ids, String(id)) ?? undefined });
+        const now = latest.current;
+        const move = openAfterDecision(now, String(id), status, idsAtClick);
+        if (move) now.set(move);
       },
     });
   };
@@ -268,7 +274,10 @@ function ReviewRulesView() {
     });
     if (!ok) return;
     bulk.mutate({ action: "delete", ids: [rule.id] }, {
-      onSuccess: () => { if (openId === String(rule.id)) set({ open: undefined }); },
+      onSuccess: () => {
+        const now = latest.current;
+        if (now.openId === String(rule.id)) now.set({ open: undefined });
+      },
     });
   };
 
@@ -313,9 +322,9 @@ function ReviewRulesView() {
 
   const columns: DataTableColumn<ReviewRule>[] = columnsForWidth<DataTableColumn<ReviewRule>>([
     {
-      id: "title", header: t("admin.reviewRules.colTitle"), priority: 1, className: "min-w-[12rem] xl:min-w-[16rem]",
+      id: "title", header: t("admin.reviewRules.colTitle"), priority: 1, className: "w-full min-w-[8rem] max-w-0 xl:w-auto xl:min-w-[16rem] xl:max-w-none",
       cell: (r) => (
-        <span className="block max-w-[34rem] truncate font-medium" title={r.title}>{r.title}</span>
+        <span className="block truncate font-medium xl:max-w-[34rem]" title={r.title}>{r.title}</span>
       ),
     },
     {

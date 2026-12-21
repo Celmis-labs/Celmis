@@ -147,6 +147,31 @@ export function neighbourOf(ids: readonly string[], id: string): string | null {
   return ids[at + 1] ?? ids[at - 1] ?? null;
 }
 
+/** The page as it is when a decision comes back from the server. */
+export interface PanelNow {
+  openId: string | null;
+  filter: StateFilter;
+  ids: readonly string[];
+}
+
+/**
+ * Where the panel goes once the decision on row `id` is saved, judged on the
+ * page as it is then and not as it was at the click: in the meantime the
+ * person may have closed the panel, opened another row or typed a search.
+ * `null` leaves the panel alone; `{ open }` moves it (`undefined` closes it).
+ * `idsAtClick` is the fallback list when the current one no longer has the row.
+ */
+export function openAfterDecision(
+  now: PanelNow,
+  id: string,
+  status: string,
+  idsAtClick: readonly string[],
+): { open: string | undefined } | null {
+  if (now.openId !== id || staysInFilter(now.filter, status)) return null;
+  const ids = now.ids.includes(id) ? now.ids : idsAtClick;
+  return { open: neighbourOf(ids, id) ?? undefined };
+}
+
 // ─── the kind strip ─────────────────────────────────────────────────────
 
 /** Where an arrow key moves focus in the strip of `count` links: Left and

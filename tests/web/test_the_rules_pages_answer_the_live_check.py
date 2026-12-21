@@ -88,11 +88,31 @@ def test_a_decision_that_takes_the_open_row_out_of_the_list_opens_the_next():
     for path, mutation in ((RULES, "setStatus"), (MEMORIES, "one")):
         code = _code(path)
         assert f"{mutation}.mutate({{ id, status }}" in code, path
-        assert "!staysInFilter(filter, status)" in code, path
-        assert "neighbourOf(ids, String(id))" in code, path
+        assert "openAfterDecision(now, String(id), status, idsAtClick)" in code, path
         # Every approve and reject on the page goes through it.
         assert "onStatus={(status) => openRow && decide(openRow.id, status)}" in code, path
         assert f"{mutation}.mutate({{ id: " not in code, path
+
+
+def test_the_move_after_a_decision_reads_the_page_when_the_request_returns():
+    """Approve, then close the panel or type a search before the answer: the
+    success handler used the click's `set` and `openId`, reopened the closed
+    panel and put the old query string back."""
+    latest = _code(WEB / "lib" / "use-latest.ts")
+    assert "useLayoutEffect(() => {\n    ref.current = value;\n  });" in latest
+    for path in (RULES, MEMORIES):
+        code = _code(path)
+        assert 'import { useLatest } from "@/lib/use-latest";' in code, path
+        assert "const latest = useLatest({ openId, filter, set, ids: visible.map((r) => String(r.id)) });" in code, path
+        decide = code.split("const decide = ", 1)[1].split("\n  };", 1)[0]
+        handler = decide.split("onSuccess:", 1)[1]
+        assert "const now = latest.current;" in handler, path
+        assert "if (move) now.set(move);" in handler, path
+        # Nothing of the click's render is read once the request is back.
+        assert "openId" not in handler and "filter" not in handler.replace("now.filter", ""), path
+        assert re.search(r"[^.]set\(", handler) is None, path
+        # Deleting the open row closes the panel the same way.
+        assert "if (now.openId === String(" in code, path
 
 
 # ─── P9-03 / M-11: the title is the name of the open kind ────────────────
@@ -255,3 +275,30 @@ def test_narrow_tables_leave_out_their_secondary_columns():
         code = _code(path)
         assert "const wide = useWideTable();" in code, path
         assert f"], wide, {dropped});" in code, path
+
+
+def test_below_xl_the_first_column_takes_only_the_room_that_is_left():
+    """A nowrap name capped at 34rem made the column as wide as the name, so
+    at 768px State was still off screen. Below xl the column fills what the
+    other columns leave (w-full + max-w-0) and the name is cut there."""
+    for path, cap in ((RULES, "34rem"), (MEMORIES, "40rem"), (CHECKS, "30rem"), (DEPRECATIONS, "28rem")):
+        code = _code(path)
+        first = code.split("columnsForWidth<", 1)[1].split("priority: 1", 1)[1].split("\n    },", 1)[0]
+        assert re.search(r'className: "w-full min-w-\[8rem\] max-w-0 xl:w-auto xl:min-w-\[\d+rem\] xl:max-w-none"', first), path
+        assert f"block truncate" in first and f"xl:max-w-[{cap}]" in first, path
+        assert f" max-w-[{cap}]" not in first, path
+
+
+# ─── P9-01: an empty list does not tell a reader to add one ──────────────
+
+
+def test_the_empty_list_asks_only_who_can_act_to_add_one():
+    for path, key in ((CHECKS, "admin.compliance"), (DEPRECATIONS, "admin.deprecations")):
+        code = _code(path)
+        assert f'description={{t(canWrite ? "{key}.emptyDesc" : "{key}.emptyDescReadOnly")}}' in code, path
+    for lang, m in _messages().items():
+        for key in ("admin.compliance.emptyDescReadOnly", "admin.deprecations.emptyDescReadOnly"):
+            assert m[key].strip() and m[key] != m[key.replace("ReadOnly", "")], (lang, key)
+    en = _messages()["en"]
+    for key in ("admin.compliance.emptyDescReadOnly", "admin.deprecations.emptyDescReadOnly"):
+        assert not re.match(r"(Add|Mark)\b", en[key]), key

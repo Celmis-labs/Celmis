@@ -132,9 +132,9 @@ function DeprecationsView() {
 
   const columns: DataTableColumn<Deprecation>[] = columnsForWidth<DataTableColumn<Deprecation>>([
     {
-      id: "symbol", header: t("admin.deprecations.symbolLabel"), priority: 1, mono: true, className: "min-w-[12rem] xl:min-w-[14rem]",
+      id: "symbol", header: t("admin.deprecations.symbolLabel"), priority: 1, mono: true, className: "w-full min-w-[8rem] max-w-0 xl:w-auto xl:min-w-[14rem] xl:max-w-none",
       cell: (d) => (
-        <span className="block max-w-[28rem] truncate font-mono text-xs font-medium" title={d.symbol}>{d.symbol}</span>
+        <span className="block truncate font-mono text-xs font-medium xl:max-w-[28rem]" title={d.symbol}>{d.symbol}</span>
       ),
     },
     {
@@ -228,7 +228,7 @@ function DeprecationsView() {
             variant="first-use"
             icon={TimerIcon}
             title={t("admin.deprecations.emptyTitle")}
-            description={t("admin.deprecations.emptyDesc")}
+            description={t(canWrite ? "admin.deprecations.emptyDesc" : "admin.deprecations.emptyDescReadOnly")}
             action={canWrite ? addButton : undefined}
           />
         }
