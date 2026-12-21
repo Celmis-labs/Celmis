@@ -213,7 +213,6 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
       { href: "/admin/sharing", labelKey: "nav.sharing", workspaceAdminOnly: true, requiresFeature: "repo_sharing" },
       { href: "/connections", labelKey: "nav2.connections", workspaceAdminOnly: true },
       { href: "/settings/llm", labelKey: "nav2.models" },
-      { href: "/settings/models", labelKey: "nav2.modelPrices" },
       { href: "/review-settings", labelKey: "nav2.reviewSettings" },
       { href: "/admin/notifications", labelKey: "nav.notifications" },
     ],
