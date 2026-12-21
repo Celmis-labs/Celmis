@@ -128,11 +128,18 @@ def test_without_the_guard_the_connection_is_dropped_after_the_500(server):
     assert second is None
 
 
-def test_the_app_installs_the_guard_outside_every_other_middleware():
-    from src.api.main import app
+def test_the_app_installs_the_guard_outside_every_other_middleware(monkeypatch):
+    """Outermost but for the sandbox network guard, which must answer before
+    anything else runs (tests/security/test_the_sandbox_cannot_call_the_api.py)."""
+    from src.api.main import app, build_app
+    from src.api.sandbox_guard import SandboxNetworkGuard
     from src.api.server_errors import UnhandledErrorMiddleware
 
     assert app.user_middleware[0].cls is UnhandledErrorMiddleware
+
+    monkeypatch.setenv("SANDBOX_NET_SUBNET", "172.30.0.0/24")
+    guarded = [m.cls for m in build_app().user_middleware]
+    assert guarded[:2] == [SandboxNetworkGuard, UnhandledErrorMiddleware], guarded
 
 
 def test_the_log_of_an_unhandled_error_masks_a_credential_in_the_path(caplog):
