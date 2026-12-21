@@ -3,9 +3,11 @@ import { cn } from "@/lib/utils";
 /**
  * Loading placeholder block — size it via className, e.g. `h-4 w-32`.
  *
- * A tint that is visible against the card (the old 40% muted was 1.03:1, so
- * a loading list looked like an empty one) with a slow light sweep across
- * it. Under reduced motion the sweep stops and the tint stays.
+ * Filled with `selected`, the neutral lift that is visible on a card in both
+ * themes (about 1.2:1 on it; the old 40% muted was 1.03:1, so a loading list
+ * looked like an empty one, and `muted` itself is only 1.08:1 in light), with
+ * a slow light sweep across it. Under reduced motion the sweep stops and the
+ * fill stays.
  */
 export function Skeleton({
   className,
@@ -15,7 +17,7 @@ export function Skeleton({
     <div
       aria-hidden
       className={cn(
-        "animate-shimmer rounded-md bg-[var(--color-muted)] bg-[length:200%_100%]",
+        "animate-shimmer rounded-md bg-[var(--color-selected)] bg-[length:200%_100%]",
         "bg-[linear-gradient(90deg,transparent_0%,color-mix(in_oklab,var(--color-foreground)_6%,transparent)_50%,transparent_100%)]",
         "ring-1 ring-inset ring-[var(--color-border)]/60",
         className,

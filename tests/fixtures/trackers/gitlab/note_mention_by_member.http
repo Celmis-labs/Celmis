@@ -1,0 +1,39 @@
+Content-Type: application/json
+User-Agent: GitLab/17.0.0
+X-Gitlab-Event: Note Hook
+X-Gitlab-Token: gitlab-test-token
+X-Gitlab-Event-UUID: 8b0e0000-0000-4000-8000-000000000010
+Idempotency-Key: 8b0e0000-0000-4000-8000-000000000010
+
+{
+  "object_kind": "note",
+  "event_type": "note",
+  "object_attributes": {
+    "id": 9001,
+    "note": "@celmis-bot please take this",
+    "noteable_type": "Issue",
+    "system": false,
+    "author_id": 4002,
+    "action": "create",
+    "noteable_id": 55001,
+    "project_id": 1201
+  },
+  "issue": {
+    "id": 55001,
+    "iid": 23,
+    "project_id": 1201,
+    "title": "Totals are rounded twice"
+  },
+  "user": {
+    "id": 4002,
+    "username": "alice",
+    "name": "Alice"
+  },
+  "project": {
+    "id": 1201,
+    "name": "storefront",
+    "path_with_namespace": "acme/storefront",
+    "web_url": "https://gitlab.example.com/acme/storefront",
+    "namespace": "acme"
+  }
+}
