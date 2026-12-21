@@ -39,6 +39,7 @@ ROOT = WEB.parent
 STAGES_TS = WEB / "lib" / "review-stages.ts"
 TIMELINE = WEB / "components" / "review-timeline.tsx"
 PRS_PAGE = WEB / "app" / "(app)" / "pull-requests" / "page.tsx"
+PRS_PANEL = WEB / "app" / "(app)" / "pull-requests" / "_components" / "pr-panel.tsx"
 REPOS_PAGE = WEB / "app" / "(app)" / "repositories" / "page.tsx"
 MESSAGES = WEB / "lib" / "i18n" / "messages"
 
@@ -185,10 +186,13 @@ def _code(path: Path) -> str:
     return _strip_comments(path.read_text(encoding="utf-8"))
 
 
-def test_a_pr_row_expands_into_its_reviews_and_their_stages():
+def test_a_pr_row_opens_into_its_reviews_and_their_stages():
+    # The row used to expand in place; it now opens a side panel (the open row
+    # is in the URL), which holds the same reviews and stages.
     page = _code(PRS_PAGE)
-    assert "<PullRequestReviews prId={pr.id}" in page
-    assert "aria-expanded={open}" in page
+    panel = _code(PRS_PANEL)
+    assert "<PullRequestReviews prId={pr.id}" in panel
+    assert "<SidePanel" in page and "<PrPanelBody pr={selected}" in page
     assert "last_review_reason" in page
     timeline = _code(TIMELINE)
     assert "pullRequestsApi.runs(" in timeline
