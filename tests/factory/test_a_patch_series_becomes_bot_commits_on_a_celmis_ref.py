@@ -22,6 +22,9 @@ from src.factory.gitops import (
     CREDENTIAL_ARGS,
     NETWORK_ARGS,
     NOT_WIRED,
+    REQUIRED_CONFIG,
+    REQUIRED_ENV,
+    SUBCOMMAND_OPTIONS,
     GitFailed,
     check_args,
     check_env_extra,
@@ -216,7 +219,7 @@ def test_a_protected_change_is_refused_with_its_reason_until_that_series_is_appr
     items = {i.path: i for i in refused.value.items}
     assert path in items and any(reason in r for r in items[path].reasons), items
     if setup is _symlink:
-        assert items[path].symlink_target == "../../../etc/passwd"
+        assert items[path].symlink_targets == ((1, "../../../etc/passwd"),)
     shown = refused.value.items
     token = refused.value.approval_token
     assert token == approval_token(patch.sha256, world.base, shown)
@@ -242,17 +245,45 @@ def test_a_protected_change_is_refused_with_its_reason_until_that_series_is_appr
 
 
 def test_an_approval_token_changes_with_every_part_of_what_was_shown():
-    items = [ProtectedItem("docs/secrets", ("symlink (mode 120000)",), "../x")]
+    reasons = ("symlink (mode 120000)",)
+    items = [ProtectedItem("docs/secrets", reasons, ((1, "../x"),))]
     base = approval_token("a" * 64, "b" * 40, items)
     for other in (approval_token("c" * 64, "b" * 40, items),
                   approval_token("a" * 64, "d" * 40, items),
-                  approval_token("a" * 64, "b" * 40, [ProtectedItem("docs/secrets",
-                                                                     ("symlink (mode 120000)",),
-                                                                     "../y")]),
-                  approval_token("a" * 64, "b" * 40, [ProtectedItem("docs/other",
-                                                                     items[0].reasons, "../x")]),
+                  approval_token("a" * 64, "b" * 40,
+                                 [ProtectedItem("docs/secrets", reasons, ((1, "../y"),))]),
+                  approval_token("a" * 64, "b" * 40,
+                                 [ProtectedItem("docs/secrets", reasons, ((2, "../x"),))]),
+                  approval_token("a" * 64, "b" * 40,
+                                 [ProtectedItem("docs/secrets", reasons,
+                                                ((1, "../x"), (2, "README.md")))]),
+                  approval_token("a" * 64, "b" * 40,
+                                 [ProtectedItem("docs/other", reasons, ((1, "../x"),))]),
                   approval_token("a" * 64, "b" * 40, [])):
         assert other != base
+
+
+def test_every_place_a_symlink_points_in_the_series_is_shown_and_approved(world):
+    # Commit 1 points the link at /etc/passwd, commit 2 points it back at
+    # README.md. Both commits are pushed, so a person sees both targets.
+    world.clone()
+    (world.src / "link").symlink_to("/etc/passwd")
+    commit(world.src, "add a link", {})
+    (world.src / "link").unlink()
+    (world.src / "link").symlink_to("README.md")
+    commit(world.src, "point it home", {})
+    patch, data = world.series()
+
+    with pytest.raises(ProtectedChange) as refused:
+        world.build(patch, data)
+    [item] = [i for i in refused.value.items if i.path == "link"]
+    assert item.symlink_targets == ((1, "/etc/passwd"), (2, "README.md"))
+    assert "/etc/passwd" in str(refused.value) and "README.md" in str(refused.value)
+    # An approval of the last target alone is not an approval of the series.
+    last_only = [ProtectedItem("link", item.reasons, ((2, "README.md"),))]
+    with pytest.raises(ProtectedChange):
+        world.build(patch, data, approval=approval_token(patch.sha256, world.base, last_only))
+    assert len(world.build(patch, data, approval=refused.value.approval_token)) == 2
 
 
 def test_a_mailmap_is_protected_because_it_rewrites_who_wrote_what(world):
@@ -417,19 +448,31 @@ def test_the_token_reaches_git_through_the_environment_only(world):
 
 
 @pytest.mark.parametrize("args", [
-    ["-c", "core.hooksPath=/tmp/hooks", "status"],
+    ["-c", "core.hooksPath=/tmp/hooks", "write-tree"],
     ["-c", "protocol.ext.allow=always", "ls-remote", "--", "ext::sh -c x"],
     [*CREDENTIAL_ARGS, "-c", "protocol.file.allow=always", "ls-remote", "--", "u"],
-    ["-c", "core.fsmonitor=/tmp/x", *CREDENTIAL_ARGS, "status"],
-    ["--git-dir=/elsewhere", "status"], ["--git-dir", "/elsewhere", "status"],
-    ["status", "--git-dir=/elsewhere"], ["--work-tree=/", "status"],
-    ["status", "--work-tree", "/"], ["-C", "/elsewhere", "status"], ["status", "-C", "/"],
-    ["--exec-path=/tmp", "status"], ["status", "--exec-path", "/tmp"],
-    ["log", "-c", "core.pager=x"], ["--namespace=x", "status"], ["--bare", "status"],
-    ["--config-env=core.hooksPath=X", "status"], ["-p", "status"],
+    ["-c", "core.fsmonitor=/tmp/x", *CREDENTIAL_ARGS, "write-tree"],
+    ["--git-dir=/elsewhere", "write-tree"], ["--git-dir", "/elsewhere", "write-tree"],
+    ["rev-parse", "--git-dir=/elsewhere"], ["--work-tree=/", "write-tree"],
+    ["apply", "--work-tree", "/", "-"], ["-C", "/elsewhere", "write-tree"],
+    ["rev-parse", "-C", "/"], ["--exec-path=/tmp", "write-tree"],
+    ["cat-file", "--exec-path", "/tmp"], ["diff-tree", "-c", "core.pager=x"],
+    ["--namespace=x", "write-tree"], ["--bare", "write-tree"],
+    ["--config-env=core.hooksPath=X", "write-tree"], ["-p", "write-tree"],
     ["push", "--receive-pack=sh -c x", "--", "u", "r"],
     ["ls-remote", "--upload-pack", "x", "--", "u"],
-    ["-c"], [], ["-c", "credential.helper="], ["status\0"], ["Status"],
+    # Abbreviations git expands to --upload-pack, --receive-pack and --exec.
+    ["ls-remote", "--upload-pa=sh -c x", "--", "u"],
+    ["push", "--rece=sh -c x", "--", "u", "r"],
+    ["push", "--exe=sh -c x", "--", "u", "r"],
+    # An option the factory does not pass to that subcommand, or a value it
+    # does not give.
+    ["push", "--force", "--", "u", "r"], ["apply", "--directory=x", "-"],
+    ["commit-tree", "-F", "/etc/passwd", "--end-of-options", "t"],
+    ["commit-tree", "-p", "--git-dir=/x", "--end-of-options", "t"], ["commit-tree", "-p"],
+    # A subcommand the factory does not run.
+    ["status"], ["log", "-p"], ["credential", "fill"], ["config", "core.hooksPath", "/x"],
+    ["-c"], [], ["-c", "credential.helper="], ["write-tree\0"], ["Status"],
 ])
 def test_a_caller_cannot_override_what_safe_git_sets(world, args):
     with pytest.raises(ValueError):
@@ -445,8 +488,40 @@ def test_the_options_a_caller_may_give_are_the_credential_helper_and_no_redirect
     for args in ([*CREDENTIAL_ARGS, "ls-remote", "--", "https://h.test/o/r"],
                  [*NETWORK_ARGS, *CREDENTIAL_ARGS, "push", "--", "u", "a:b"],
                  [*NETWORK_ARGS, "ls-remote", "--", "u"],
-                 ["rev-parse", "--verify", "--end-of-options", "x"]):
+                 ["rev-parse", "--verify", "--end-of-options", "x"],
+                 # After the separator every argument is an operand.
+                 ["ls-remote", "--", "--upload-pack=x"]):
         check_args(args)
+
+
+def test_the_option_lists_are_exactly_what_the_factory_passes(world):
+    # A series with a symlink (so cat-file runs), approved, built and pushed:
+    # every subcommand and option the factory passes, and nothing listed that
+    # it does not.
+    patch, data = _patch_for(world, "link", _symlink)
+    with pytest.raises(ProtectedChange) as refused:
+        world.build(patch, data)
+    shas = world.build(patch, data, approval=refused.value.approval_token)
+    push_commits(world.bare, world.remote_url(), "refs/celmis/KEY-1-a1", shas[-1], TOKEN,
+                 schemes=TEST_SCHEMES, git=world.git)
+    used: dict[str, set[str]] = {}
+    for call in world.git.calls:
+        args = call.argv[next(i for i, a in enumerate(call.argv)
+                              if a.startswith("--git-dir=")) + 1:]
+        while args[0] == "-c":
+            args = args[2:]
+        sub, rest = args[0], iter(args[1:])
+        options = SUBCOMMAND_OPTIONS[sub]
+        seen = used.setdefault(sub, set())
+        for arg in rest:
+            if arg.startswith("-"):
+                seen.add(arg)
+            if arg in options.valued:
+                next(rest)
+            if arg in options.separators:
+                break
+    listed = {sub: {*o.flags, *o.valued, *o.separators} for sub, o in SUBCOMMAND_OPTIONS.items()}
+    assert used == listed
 
 
 def test_push_and_ls_remote_follow_no_redirect_with_or_without_a_token(world):
@@ -465,10 +540,15 @@ def test_push_and_ls_remote_follow_no_redirect_with_or_without_a_token(world):
 
 
 def test_the_credential_helper_hands_git_exactly_that_token(world):
+    # `credential fill` is not a subcommand factory git runs, so this asks git
+    # directly, under the configuration and environment a SafeGit applies.
     world.clone()
-    proc = world.git.run([*CREDENTIAL_ARGS, "credential", "fill"], git_dir=world.bare,
-                         env_extra=credential_env("x-access-token", TOKEN),
-                         input=b"protocol=https\nhost=git.example.test\n\n", timeout=30)
+    argv = ["git", *(a for option in REQUIRED_CONFIG for a in ("-c", option)),
+            f"--git-dir={world.bare}", *CREDENTIAL_ARGS, "credential", "fill"]
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LC_ALL": "C",
+           **credential_env("x-access-token", TOKEN), **REQUIRED_ENV}
+    proc = subprocess.run(argv, input=b"protocol=https\nhost=git.example.test\n\n",
+                          capture_output=True, env=env, cwd=world.bare, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr
     assert f"password={TOKEN}".encode() in proc.stdout.splitlines()
     assert b"username=x-access-token" in proc.stdout.splitlines()
@@ -503,13 +583,13 @@ def test_a_secret_cut_in_half_by_the_stderr_tail_is_still_redacted(world, cut_at
     tail_after = "y" * (600 - (len(TOKEN) - cut_at))
     stderr = ("x" * 900 + TOKEN + tail_after).encode()
     with pytest.raises(GitFailed) as failed:
-        run_checked(_FailsWith(stderr), ["status"], git_dir=world.tmp, what="status",
+        run_checked(_FailsWith(stderr), ["write-tree"], git_dir=world.tmp, what="write-tree",
                     timeout=1, secrets=[TOKEN])
     _assert_no_piece_of(TOKEN, str(failed.value))
     # The percent-encoded form of a secret goes too.
     with pytest.raises(GitFailed) as failed:
-        run_checked(_FailsWith(b"fatal: https://h.test/?t=a%2Fb%3Dc"), ["status"],
-                    git_dir=world.tmp, what="status", timeout=1, secrets=["a/b=c"])
+        run_checked(_FailsWith(b"fatal: https://h.test/?t=a%2Fb%3Dc"), ["write-tree"],
+                    git_dir=world.tmp, what="write-tree", timeout=1, secrets=["a/b=c"])
     assert "a%2Fb%3Dc" not in str(failed.value)
 
 
@@ -647,6 +727,10 @@ def test_a_trailing_newline_is_not_part_of_a_valid_id(world, what, call):
     "ssh://-oProxyCommand@github.com/o/r.git", "ssh://git@-host/o/r.git",
     "git@-oProxyCommand:o/r.git", "-user@github.com:o/r.git", "https://-host.test/o/r.git",
     "ssh://git@github.com:x/o/r.git",
+    # The same, percent-encoded, or in brackets urlsplit itself refuses.
+    "ssh://%2DoProxyCommand=x/o/r.git", "ssh://%2doProxyCommand=x/o/r.git",
+    "ssh://%2Duser@github.com/o/r.git", "https://%2Dhost.test/o/r.git",
+    "ssh://[-oProxyCommand=x]/r", "ssh://git@[-oProxyCommand=x]/r", "https://[x/o/r.git",
 ])
 def test_a_remote_with_a_credential_or_an_unexpected_transport_is_refused(url):
     with pytest.raises(RemoteRefused):
@@ -657,6 +741,7 @@ def test_a_plain_remote_is_accepted_and_a_token_goes_over_https_only(world):
     assert check_remote("https://github.com/o/r.git") == "https"
     assert check_remote("git@github.com:o/r.git") == "ssh"
     assert check_remote("ssh://git@github.com/o/r.git") == "ssh"
+    assert check_remote("ssh://git@[::1]/o/r.git") == "ssh"
     with pytest.raises(RemoteRefused, match="https only"):
         push_commits(world.tmp, "git@github.com:o/r.git", "refs/celmis/K-a1", "a" * 40, TOKEN,
                      git=world.git)
@@ -701,7 +786,7 @@ def test_a_report_git_does_not_print_refuses_the_series():
 
 
 @pytest.mark.parametrize("text", [
-    "Fixes ENG-123", "Closes PROJ-42", "Resolves ABC-1", "fixes: ENG-9", "FIXED eng-10",
+    "Fixes ENG-123", "Closes PROJ-42", "Resolves ABC-1", "fixes: ENG-9", "FIXED ENG-10",
     "Closing ENG-11", "Completes ENG-12", "completed: ENG-13", "Implements ENG-14",
     "implementing ENG-15", "Linear issue ENG-16", "Ref ENG-17", "refs ENG-18",
     "References ENG-19", "Part of ENG-20", "contributes to ENG-21", "Toward ENG-22",
@@ -717,6 +802,20 @@ def test_a_keyword_that_moves_a_tracker_issue_goes_with_the_issue_it_names(text)
     for word in ("fix", "clos", "resolv", "complet", "implement", "linear issue", "ref",
                  "part of", "contributes", "toward"):
         assert word not in low, cleaned
+
+
+@pytest.mark.parametrize("text", [
+    "Fix UTF-8 decoding", "Fixes SHA-256 hashing of the series", "Resolve ISO-8601 dates",
+    "fix utf-8 decoding", "Refs RFC-3986 for the URL rules", "Implement eng-7 as prose",
+])
+def test_a_standard_or_a_lower_case_word_after_a_keyword_is_prose_not_an_issue(text):
+    assert clean_agent_text(text) == text
+
+
+def test_a_tracker_key_still_goes_with_its_keyword_even_beside_a_standard():
+    assert clean_agent_text("Fixes ENG-123") == ""
+    cleaned = clean_agent_text("Done. Fixes SHA-256 and ENG-5. Thanks")
+    assert "ENG-5" not in cleaned and cleaned.startswith("Done.") and cleaned.endswith("Thanks")
 
 
 def test_the_agents_text_loses_every_keyword_that_acts_elsewhere():

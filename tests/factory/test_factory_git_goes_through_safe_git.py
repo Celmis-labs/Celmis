@@ -1,102 +1,184 @@
 """No module under src/factory/ runs git, or any program, except through
 gitops.SafeGit (design §17.2).
 
-An AST scan, so a comment or a docstring that mentions `subprocess` is not a
-finding and an import inside a function is. Every import is resolved to the
-module names it binds: absolute, relative (``from ..agent import x``) and a
-module taken from its package (``from src.agent import workspace``). Then:
+THREAT MODEL. This guards against ACCIDENTAL git or process use by factory
+code: a helper that shells out "just this once", a convenient function
+imported from a module that happens to run git, a library that grows a
+subprocess call. It is not a sandbox against a hostile author of src/factory/,
+who could defeat any static scan; code review and the SafeGit contract are the
+answer to that. So the scan is an ALLOWLIST, not a list of known ways around
+it: whatever is not listed here, with its reason, is refused.
 
-  * A module STARTS A PROGRAM if it imports, or reaches through an attribute of
-    something it imported, a module or function that starts one: subprocess,
-    asyncio.subprocess, asyncio's create_subprocess_* and a loop's
-    subprocess_exec/subprocess_shell, multiprocessing, concurrent.futures'
-    ProcessPoolExecutor, ctypes, pty, os.system/popen/fork/exec*/spawn*/
-    posix_spawn*, a git library (GitPython, dulwich, pygit2) … Aliases count
-    (``import os as o; o.system``).
-  * The set is TRANSITIVE over src/: a module that imports a module that
-    starts a program starts one too. Two things do not carry it: gitops itself
-    (it is the door), and the names in ALLOWED_FROM_PROGRAM_MODULES, each read
-    and listed with the reason it starts nothing.
-  * A factory module is refused if it starts a program, imports a module of
-    that set (beyond those constants), imports dynamically (importlib,
-    ``__import__``, runpy, pkgutil, exec/eval/compile), reaches into os, sys or
-    builtins by name (``getattr(os, …)``, ``vars(os)``, ``sys.modules``,
-    ``os.__dict__``), or writes a git command line of its own (a list or tuple
-    whose first item is git under any path, a string that is the git
-    executable, or ``'git push'.split()``).
+An AST scan, so a comment or a docstring that mentions `subprocess` is not a
+finding and an import inside a function is. Every module under src/factory/
+may import only
+
+  (a) a standard-library module of SAFE_STDLIB (none of EXCLUDED_STDLIB),
+  (b) another src.factory module (each of them scanned the same way),
+  (c) a module of ALLOWED_SRC, only the names listed for it, or a package of
+      ALLOWED_THIRD_PARTY; each entry says why it starts nothing.
+
+Imports are resolved the way Python resolves them: relative ones from the
+module's package, and ``from package import name`` to the submodule when
+``name`` is one (``from src import agent`` imports src.agent). An attribute
+chain from an imported name is followed through the real modules, so a module
+reached through another (``tempfile._os``, ``src.repos.freshness.subprocess``)
+must be allowed in its own right.
+
+The scan also refuses ``__import__``, ``__builtins__``, ``globals()``,
+``vars()``, ``exec``/``eval``/``compile``, ``getattr``/``setattr``/``hasattr``/
+``delattr`` on a module, the dunder attributes that lead from an object to
+code or modules (:data:`REFUSED_DUNDERS`), and a list or tuple whose first item
+is a constant (str or bytes, or constants joined with ``+``) naming git.
 """
 
 from __future__ import annotations
 
 import ast
+import importlib
 import re
-from dataclasses import dataclass, field
-from functools import cache
+import sys
+import types
+from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-SRC = ROOT / "src"
-FACTORY = SRC / "factory"
-GATE = "src.factory.gitops"
+FACTORY = ROOT / "src" / "factory"
+FACTORY_PACKAGE = "src.factory"
 
-#: Modules that start programs, or hand Python the C calls that do.
-STARTER_MODULES = frozenset({
-    "subprocess", "_posixsubprocess", "asyncio.subprocess", "multiprocessing",
-    "concurrent.futures.process", "ctypes", "_ctypes", "cffi", "pty", "pexpect", "sh",
-    "plumbum", "webbrowser", "_winapi", "posix", "nt", "git", "pygit2", "dulwich",
+#: Standard-library modules a factory module may import. Each starts no
+#: program and imports none by name.
+SAFE_STDLIB: frozenset[str] = frozenset({
+    "__future__", "abc", "base64", "binascii", "bisect", "collections", "collections.abc",
+    "contextlib", "copy", "dataclasses", "datetime", "decimal", "email", "email.parser",
+    "email.policy", "email.utils", "enum", "fnmatch", "functools", "hashlib", "heapq", "hmac",
+    "html", "ipaddress", "itertools", "json", "logging", "math", "numbers", "operator",
+    "pathlib", "re", "secrets", "string", "struct", "tempfile", "textwrap", "time", "types",
+    "typing", "unicodedata", "urllib.parse", "zoneinfo",
 })
-_OS_MODULES = frozenset({"os", "posix", "nt"})
-_OS_CALLS = frozenset({"system", "popen", "fork", "forkpty", "startfile"})
-_OS_PREFIXES = ("exec", "spawn", "posix_spawn")
-#: Attributes that start a program whatever they hang off (an event loop, …).
-_PROCESS_ATTRS = frozenset({"create_subprocess_exec", "create_subprocess_shell",
-                            "subprocess_exec", "subprocess_shell", "ProcessPoolExecutor"})
-#: Modules a factory module may not import at all: they import by name.
-DYNAMIC_IMPORT_MODULES = frozenset({"importlib", "imp", "runpy", "pkgutil", "zipimport"})
-_DYNAMIC_CALLS = frozenset({"__import__", "exec", "eval", "compile"})
-#: Modules a factory module may not reach into by name.
-_INTROSPECTED = frozenset({"os", "posix", "nt", "sys", "builtins", "asyncio", "subprocess",
-                           "concurrent", "concurrent.futures"})
-_GIT_EXE = re.compile(r"(?:.*[/\\])?git(?:-[a-z-]+)?(?:\.exe)?", re.I | re.S)
-_GIT_LINE = re.compile(r"\s*(?:\S*[/\\])?git(?:\.exe)?\s+\S.*", re.I | re.S)
+#: Never on that list: each starts a program, loads code by name or
+#: unpickles it into running.
+EXCLUDED_STDLIB: frozenset[str] = frozenset({
+    "subprocess", "pydoc", "pickle", "marshal", "shelve", "logging.config", "unittest", "venv",
+    "ensurepip", "ctypes", "multiprocessing", "pty", "asyncio.subprocess", "webbrowser", "runpy",
+    "importlib", "pkgutil",
+    # Not on the list either, and named so the reason is written down.
+    "os", "sys", "builtins", "shutil", "asyncio", "concurrent", "platform", "uuid", "socket",
+})
 
-#: What the factory may take from a module in the transitive set, each with
-#: the reason it starts nothing. The set follows imports, not calls, so it is
-#: wide (an IP classifier imported lazily from a module that also imports a
-#: router puts every user of it in the set); each entry here was read.
-ALLOWED_FROM_PROGRAM_MODULES: dict[tuple[str, str], str] = {
-    ("src.repos.freshness", "_CREDENTIAL_ARGS"): "a list of strings",
-    ("src.agent.workspace", "AGENT_GIT_NAME"): "a string",
-    ("src.agent.workspace", "AGENT_GIT_EMAIL"): "a string",
-    ("src.sync.jira_instance", "JiraInstance"):
-        "a frozen dataclass of a Jira base URL; the module reaches a program only "
-        "through src.llm.litellm_proxy, from which it takes address_is_blocked, an "
-        "IP classifier",
-    ("src.sync.jira_instance", "UnsafeJiraURL"): "an exception class",
-    ("src.sync.jira_instance", "is_cloud_host"): "a host-name test",
+
+@dataclass(frozen=True)
+class Allowed:
+    #: The names a factory module may take; None for the whole module.
+    names: frozenset[str] | None
+    reason: str
+
+
+#: Modules of src/ outside the factory a factory module may import from.
+ALLOWED_SRC: dict[str, Allowed] = {
+    "src.agent.workspace": Allowed(
+        frozenset({"AGENT_GIT_NAME", "AGENT_GIT_EMAIL"}),
+        "two strings, the bot identity; the module itself runs git, so nothing else"),
+    "src.repos.freshness": Allowed(
+        frozenset({"_CREDENTIAL_ARGS"}),
+        "a list of strings, the credential helper; the module runs ls-remote, so nothing else"),
+    "src.sync.jira_instance": Allowed(
+        frozenset({"JiraInstance", "UnsafeJiraURL", "is_cloud_host"}),
+        "a frozen dataclass of a Jira base URL, an exception class and a host-name test; the "
+        "module reaches a program only through src.llm.litellm_proxy, from which it takes "
+        "address_is_blocked, an IP classifier"),
+    "src.db.models": Allowed(None, "SQLAlchemy table classes; no function in it runs anything"),
+    "src.http": Allowed(frozenset({"build_client"}),
+                        "the egress-checked httpx client every outbound request uses"),
+    "src.security.audit": Allowed(frozenset({"record_action"}), "writes an audit row"),
+    "src.security.egress": Allowed(frozenset({"EgressBlockedError"}), "an exception class"),
+    "src.users.roles": Allowed(frozenset({"is_superadmin", "FACTORY_GRANTOR_ROLES"}),
+                               "a role test and a set of role names"),
+    "src.review.task_context.adf": Allowed(frozenset({"adf_to_text", "clean_text"}),
+                                           "Atlassian document format to plain text"),
+}
+#: Third-party packages a factory module may import, with their submodules.
+ALLOWED_THIRD_PARTY: dict[str, str] = {
+    "pydantic": "validates the runner protocol's models; starts no program",
+    "httpx": "the HTTP client the Jira adapters speak through; starts no program",
+    "sqlalchemy": "builds the access queries; starts no program",
 }
 
+#: Calls and names that load or run code by name, or hand out a namespace.
+REFUSED_NAMES = frozenset({"__import__", "__builtins__", "globals", "vars", "exec", "eval",
+                           "compile"})
+#: Called on a module, these reach any name in it by a string.
+_REFLECTION = frozenset({"getattr", "setattr", "hasattr", "delattr"})
+#: Attributes that lead from an object to code, its module's namespace or
+#: every class there is.
+REFUSED_DUNDERS = frozenset({
+    "__globals__", "__subclasses__", "__getattribute__", "__dict__", "__class__",
+    "__builtins__", "__code__", "__closure__", "__self__", "__bases__", "__base__", "__mro__",
+    "__loader__", "__spec__", "__import__", "__reduce__", "__reduce_ex__",
+})
+#: git, under any path, as git.exe or as one of its git-* programs.
+_NAMES_GIT = re.compile(r"(?:^|[\s/\\])git(?:$|[\s.-])", re.I)
 
-def starts_a_program(dotted: str) -> bool:
-    parts = dotted.split(".")
-    if any(".".join(parts[:i]) in STARTER_MODULES for i in range(1, len(parts) + 1)):
+
+def _under(name: str, packages: frozenset[str] | set[str] | dict) -> bool:
+    return any(name == p or name.startswith(p + ".") for p in packages)
+
+
+def module_allowed(name: str) -> bool:
+    """Whether a factory module may import ``name`` whole."""
+    if _under(name, {FACTORY_PACKAGE}):
         return True
-    if parts[0] in _OS_MODULES and len(parts) > 1 and (
-            parts[1] in _OS_CALLS or parts[1].startswith(_OS_PREFIXES)):
+    if name in SAFE_STDLIB:
         return True
-    return parts[-1] in _PROCESS_ATTRS
+    if _under(name, ALLOWED_THIRD_PARTY):
+        return True
+    entry = ALLOWED_SRC.get(name)
+    return entry is not None and entry.names is None
 
 
-def _src_file(module: str) -> Path | None:
-    if module != "src" and not module.startswith("src."):
+def name_allowed(module: str, name: str) -> bool:
+    """Whether a factory module may take ``name`` from ``module``."""
+    if module_allowed(module):
+        return True
+    entry = ALLOWED_SRC.get(module)
+    return entry is not None and entry.names is not None and name in entry.names
+
+
+def _load(name: str) -> types.ModuleType | None:
+    try:
+        return importlib.import_module(name)
+    except Exception:  # noqa: BLE001 — a module that does not load is not resolved
         return None
-    base = ROOT.joinpath(*module.split("."))
-    for candidate in (base.with_suffix(".py"), base / "__init__.py"):
-        if candidate.is_file():
-            return candidate
-    return None
+
+
+def _absolute(node: ast.ImportFrom, module: str, package: bool) -> str:
+    if node.level == 0:
+        return node.module or ""
+    parts = module.split(".") if package else module.split(".")[:-1]
+    if node.level > 1:
+        parts = parts[: len(parts) - (node.level - 1)]
+    return ".".join([*parts, *([node.module] if node.module else [])])
+
+
+def _submodule(base: str, name: str) -> types.ModuleType | None:
+    """``base.name`` when it is a module, as ``from base import name`` finds it."""
+    loaded = _load(base) if base else None
+    found = getattr(loaded, name, None) if loaded is not None else None
+    if isinstance(found, types.ModuleType):
+        return found
+    return _load(f"{base}.{name}") if base else None
+
+
+@dataclass
+class Binding:
+    #: The object the name is bound to, when the test could load it.
+    value: object
+    #: Modules the import statement itself named (``import a.b`` binds `a`
+    #: and names `a`, `a.b`): reaching them by attribute is that import.
+    named: frozenset[str]
 
 
 def module_of(path: Path) -> tuple[str, bool]:
@@ -107,154 +189,119 @@ def module_of(path: Path) -> tuple[str, bool]:
     return ".".join(parts), package
 
 
-@dataclass
-class Import:
-    line: int
-    #: The module the statement loads.
-    module: str
-    #: The name taken from it (`from m import name`), or None for the module.
-    name: str | None
-
-
-@dataclass
-class Scan:
-    imports: list[Import] = field(default_factory=list)
-    #: Each dotted name the module refers to, through imports and attributes.
-    references: list[tuple[int, str]] = field(default_factory=list)
-    #: Local name → the dotted name an import bound it to.
-    bound: dict[str, str] = field(default_factory=dict)
-
-
-def _from_base(node: ast.ImportFrom, module: str, package: bool) -> str:
-    if node.level == 0:
-        return node.module or ""
-    parts = module.split(".") if package else module.split(".")[:-1]
-    if node.level > 1:
-        parts = parts[: len(parts) - (node.level - 1)]
-    return ".".join([*parts, *([node.module] if node.module else [])])
-
-
-def _dotted(node: ast.expr, bound: dict[str, str]) -> str | None:
-    attrs: list[str] = []
-    while isinstance(node, ast.Attribute):
-        attrs.append(node.attr)
-        node = node.value
-    if isinstance(node, ast.Name) and node.id in bound:
-        return ".".join([bound[node.id], *reversed(attrs)])
+def _constant_text(node: ast.expr) -> str | None:
+    """The text of a str or bytes constant, or of constants joined with ``+``."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str | bytes):
+        value = node.value
+        return value.decode("latin-1") if isinstance(value, bytes) else value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, right = _constant_text(node.left), _constant_text(node.right)
+        if left is not None and right is not None:
+            return left + right
+    if isinstance(node, ast.JoinedStr):
+        texts = [_constant_text(v) if not isinstance(v, ast.Constant) else str(v.value)
+                 for v in node.values]
+        if all(t is not None for t in texts):
+            return "".join(t for t in texts if t is not None)
     return None
 
 
-def scan(tree: ast.AST, module: str, package: bool) -> Scan:
-    out = Scan()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                out.imports.append(Import(node.lineno, alias.name, None))
-                out.references.append((node.lineno, alias.name))
-                if alias.asname:
-                    out.bound[alias.asname] = alias.name
-                else:
-                    top = alias.name.split(".")[0]
-                    out.bound[top] = top
-        elif isinstance(node, ast.ImportFrom):
-            base = _from_base(node, module, package)
-            out.references.append((node.lineno, base))
-            for alias in node.names:
-                if alias.name == "*":
-                    out.imports.append(Import(node.lineno, base, "*"))
-                    continue
-                dotted = f"{base}.{alias.name}"
-                out.references.append((node.lineno, dotted))
-                out.bound[alias.asname or alias.name] = dotted
-                if _src_file(dotted) is not None:
-                    out.imports.append(Import(node.lineno, dotted, None))
-                else:
-                    out.imports.append(Import(node.lineno, base, alias.name))
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute):
-            if node.attr in _PROCESS_ATTRS:
-                out.references.append((node.lineno, node.attr))
-            if (dotted := _dotted(node, out.bound)) is not None:
-                out.references.append((node.lineno, dotted))
-    return out
+def _chain(node: ast.Attribute) -> tuple[ast.expr, list[str]]:
+    attrs: list[str] = []
+    current: ast.expr = node
+    while isinstance(current, ast.Attribute):
+        attrs.append(current.attr)
+        current = current.value
+    return current, list(reversed(attrs))
 
 
-def _parse(path: Path) -> ast.AST:
-    return ast.parse(path.read_text(encoding="utf-8"))
-
-
-def _allowed(imp: Import) -> bool:
-    return imp.module == GATE or (imp.module, imp.name) in ALLOWED_FROM_PROGRAM_MODULES
-
-
-@cache
-def program_modules() -> frozenset[str]:
-    """Every module under src/ that can start a program, directly or through
-    what it imports."""
-    direct: set[str] = set()
-    edges: dict[str, set[str]] = {}
-    for path in sorted(SRC.rglob("*.py")):
-        module, package = module_of(path)
-        found = scan(_parse(path), module, package)
-        if any(starts_a_program(ref) for _line, ref in found.references):
-            direct.add(module)
-        edges[module] = {imp.module for imp in found.imports
-                         if _src_file(imp.module) is not None and not _allowed(imp)}
-    starting = set(direct) - {GATE}
-    changed = True
-    while changed:
-        changed = False
-        for module, deps in edges.items():
-            if module not in starting and module != GATE and deps & starting:
-                starting.add(module)
-                changed = True
-    return frozenset(starting)
+def _walk_attrs(start: Binding, attrs: list[str]) -> Iterator[str]:
+    """Each module an attribute chain reaches that a factory module may not import."""
+    value = start.value
+    for attr in attrs:
+        if not isinstance(value, types.ModuleType | type) or attr.startswith("__"):
+            return
+        value = getattr(value, attr, None)
+        if isinstance(value, types.ModuleType):
+            name = value.__name__
+            if not module_allowed(name) and name not in start.named:
+                yield name
 
 
 def findings(source: str, where: str, module: str = "src.factory.example",
              package: bool = False) -> list[str]:
     tree = ast.parse(source)
-    found = scan(tree, module, package)
     out: list[str] = []
-    for line, ref in found.references:
-        if starts_a_program(ref):
-            out.append(f"{where}:{line} reaches {ref}, which starts a program")
-        if ref.split(".")[0] in DYNAMIC_IMPORT_MODULES:
-            out.append(f"{where}:{line} imports dynamically through {ref}")
-        parts = ref.split(".")
-        if (len(parts) > 1 and (parts[0] in _INTROSPECTED or ".".join(parts[:2]) in _INTROSPECTED)
-                and parts[-1] in ("modules", "__dict__", "__import__")):
-            out.append(f"{where}:{line} reaches into {ref}")
-    starting = program_modules()
-    for imp in found.imports:
-        if imp.module in starting and not _allowed(imp):
-            what = f"takes {imp.name} from" if imp.name else "imports"
-            out.append(f"{where}:{imp.line} {what} {imp.module}, which can start a program")
+    bound: dict[str, Binding] = {}
+
     for node in ast.walk(tree):
-        if isinstance(node, ast.Name) and node.id == "__import__":
-            out.append(f"{where}:{node.lineno} names __import__")
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            if node.func.id in _DYNAMIC_CALLS:
-                out.append(f"{where}:{node.lineno} calls {node.func.id}")
-            if (node.func.id in ("getattr", "vars", "setattr", "hasattr", "delattr") and node.args
-                    and (target := _dotted(node.args[0], found.bound)) is not None
-                    and target in _INTROSPECTED):
-                out.append(f"{where}:{node.lineno} calls {node.func.id} on {target}")
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if not module_allowed(alias.name):
+                    out.append(f"{where}:{node.lineno} imports {alias.name}, which is not on "
+                               "the factory's allowlist")
+                parts = alias.name.split(".")
+                named = frozenset(".".join(parts[:i]) for i in range(1, len(parts) + 1))
+                loaded = _load(alias.name)  # loads its packages too, as Python does
+                if alias.asname:
+                    bound[alias.asname] = Binding(loaded, named)
+                else:
+                    bound[parts[0]] = Binding(_load(parts[0]), named)
+        elif isinstance(node, ast.ImportFrom):
+            base = _absolute(node, module, package)
+            for alias in node.names:
+                if alias.name == "*":
+                    out.append(f"{where}:{node.lineno} imports * from {base}")
+                    continue
+                sub = _submodule(base, alias.name)
+                if sub is not None:
+                    taken = sub.__name__
+                    if not module_allowed(taken):
+                        out.append(f"{where}:{node.lineno} imports {taken}, which is not on "
+                                   "the factory's allowlist")
+                    bound[alias.asname or alias.name] = Binding(sub, frozenset({taken}))
+                    continue
+                if not name_allowed(base, alias.name):
+                    out.append(f"{where}:{node.lineno} takes {alias.name} from {base}, which "
+                               "is not on the factory's allowlist")
+                loaded = _load(base)
+                bound[alias.asname or alias.name] = Binding(
+                    getattr(loaded, alias.name, None) if loaded is not None else None,
+                    frozenset())
+
+    # An inner `a.b` of `a.b.c` is walked as part of the whole chain.
+    inner = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id in REFUSED_NAMES:
+            out.append(f"{where}:{node.lineno} names {node.id}")
+        elif isinstance(node, ast.Attribute):
+            if node.attr in REFUSED_DUNDERS:
+                out.append(f"{where}:{node.lineno} reaches {node.attr}")
+            root, attrs = _chain(node)
+            if isinstance(root, ast.Name) and root.id in bound and id(node) not in inner:
+                for name in _walk_attrs(bound[root.id], attrs):
+                    out.append(f"{where}:{node.lineno} reaches {name} through "
+                               f"{root.id}.{'.'.join(attrs)}")
+        elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+              and node.func.id in _REFLECTION and node.args):
+            target = node.args[0]
+            if isinstance(target, ast.Attribute):
+                root, attrs = _chain(target)
+            else:
+                root, attrs = target, []
+            if isinstance(root, ast.Name) and root.id in bound:
+                binding = bound[root.id]
+                value = binding.value
+                for attr in attrs:
+                    value = getattr(value, attr, None)
+                # A module, or a name an `import` bound that the test could not load.
+                if isinstance(value, types.ModuleType) or (value is None and binding.named):
+                    out.append(f"{where}:{node.lineno} calls {node.func.id} on a module")
         elif isinstance(node, ast.List | ast.Tuple) and node.elts:
-            first = node.elts[0]
-            if (isinstance(first, ast.Constant) and isinstance(first.value, str)
-                    and _GIT_EXE.fullmatch(first.value)):
+            text = _constant_text(node.elts[0])
+            if text is not None and _NAMES_GIT.search(text):
                 out.append(f"{where}:{node.lineno} builds a git command line")
-        if (isinstance(node, ast.Constant) and isinstance(node.value, str)
-                and _GIT_EXE.fullmatch(node.value)):
-            out.append(f"{where}:{node.lineno} names the git executable")
-        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                and node.func.attr == "split"):
-            texts = [node.func.value, *node.args]
-            if any(isinstance(t, ast.Constant) and isinstance(t.value, str)
-                   and _GIT_LINE.fullmatch(t.value) for t in texts):
-                out.append(f"{where}:{node.lineno} splits a git command line")
-    return out
+    return sorted(set(out))
 
 
 def _factory_modules() -> list[Path]:
@@ -266,10 +313,19 @@ def test_the_scan_sees_the_factory_package():
     assert {"gitops.py", "patches.py", "protocol.py"} <= names
 
 
-def test_the_transitive_set_holds_the_modules_that_run_git_and_not_the_door():
-    starting = program_modules()
-    assert {"src.repos.freshness", "src.agent.workspace"} <= starting
-    assert GATE not in starting
+def test_no_excluded_module_is_on_the_safe_list():
+    assert not {m for m in SAFE_STDLIB if _under(m, EXCLUDED_STDLIB)}
+    for name in SAFE_STDLIB:
+        assert name in sys.stdlib_module_names or name.split(".")[0] in sys.stdlib_module_names
+
+
+def test_every_listed_name_exists_and_every_entry_says_why():
+    for module, entry in ALLOWED_SRC.items():
+        loaded = importlib.import_module(module)
+        assert entry.reason
+        for name in entry.names or ():
+            assert hasattr(loaded, name), (module, name)
+    assert all(ALLOWED_THIRD_PARTY.values())
 
 
 @pytest.mark.parametrize("path", _factory_modules(), ids=lambda p: p.name)
@@ -280,71 +336,52 @@ def test_no_factory_module_runs_git_or_a_program_around_safe_git(path):
 
 
 @pytest.mark.parametrize("source", [
+    # (a) a standard-library module off the safe list, whole or in part.
     "import subprocess",
     "def f():\n    import subprocess as sp\n",
-    "from subprocess import run",
-    "import git",
-    "from dulwich import porcelain",
-    "import os\nos.system('git status')",
-    "import os\nos.execvp('git', ['git'])",
-    "from os import popen",
-    "import asyncio\nasyncio.create_subprocess_exec('git')",
-    "cmd = ['git', 'push']",
-    "run(('git', 'push'))",
-    "from src.agent.workspace import commit_and_push",
-    "from src.repos.freshness import _run_ls_remote",
-    # A module that runs git, imported whole or from its package.
-    "import src.agent.workspace",
-    "import src.repos.freshness as f",
-    "from src.agent import workspace",
-    "from src.repos import freshness",
-    # Relative imports, resolved from src/factory/example.py.
-    "from ..agent.workspace import commit_and_push",
-    "from ..agent import workspace",
-    "from ..repos.freshness import _run_ls_remote",
-    # os under another name, or by name.
-    "import os as o\no.system('x')",
-    "import os as o\no.posix_spawn('x', [], {})",
-    "import os\ngetattr(os, 'system')('x')",
-    "import os as o\nf = getattr(o, 'sys' + 'tem')",
-    "import os\nvars(os)['system']('x')",
-    "import os\nos.__dict__['system']('x')",
-    "import sys\nsys.modules['subprocess'].run(['x'])",
-    # asyncio's ways.
-    "from asyncio import create_subprocess_exec",
-    "from asyncio import create_subprocess_shell as c",
+    "from os import system",
+    "import pydoc\npydoc.pipepager('x', 'git log')",
+    "from pydoc import pipepager",
     "import asyncio.subprocess",
-    "from asyncio import subprocess",
-    "async def f(loop):\n    await loop.subprocess_exec(proto, 'x')",
-    "async def f(loop):\n    await loop.subprocess_shell(proto, 'x')",
-    # Dynamic imports.
-    "import importlib\nimportlib.import_module('subprocess')",
+    "import logging.config",
+    "from logging import config",
     "from importlib import import_module",
+    # (c) a src module off the list, a name off its list, or the module whole.
+    "from src import agent",
+    "from src.agent import workspace",
+    "from ..agent import workspace",
+    "from src.agent.workspace import commit_and_push",
+    "import src.repos.freshness",
+    "from src.repos.freshness import subprocess",
+    # A third-party package off the list.
+    "import git",
+    # An attribute walk to a module off the list, through one on it.
+    "import src.factory.gitops\nsrc.repos.freshness.subprocess.run(['x'])",
+    "import tempfile\ntempfile._os.system('x')",
+    "import src.db.models as m\nm.uuid.getnode()",
+    # Reflection and dynamic code.
     "__import__('subprocess')",
-    "m = __import__",
-    "import builtins\nbuiltins.__import__('subprocess')",
-    "import runpy",
-    "exec('import subprocess')",
+    "x = __builtins__",
+    "globals()['x']",
+    "vars(x)",
+    "exec('x')",
     "eval('1')",
-    # A command line under another spelling.
-    "cmd = ['/usr/bin/git', 'push']",
-    "cmd = ('C:\\\\Program Files\\\\Git\\\\bin\\\\git.exe', 'push')",
-    "cmd = 'git push'.split()",
-    "cmd = '/usr/bin/git push --force'.split(' ')",
-    "GIT = 'git'",
-    "import shutil\nshutil.which('git')",
+    "compile('x', 'f', 'exec')",
+    "import tempfile\ngetattr(tempfile, '_os')",
+    "import tempfile\nsetattr(tempfile, 'x', 1)",
+    "f.__globals__",
+    "object.__subclasses__()",
+    "x.__getattribute__('y')",
+    "x.__dict__",
+    "x.__class__",
+    # A git command line, under any spelling of its first item.
+    "cmd = ['git', 'push']",
+    "cmd = ('/usr/bin/git', 'push')",
     "cmd = ['git-upload-pack', '.']",
-    # Other ways to start a program.
-    "import ctypes\nctypes.CDLL(None).system(b'x')",
-    "from ctypes import CDLL",
-    "from concurrent.futures import ProcessPoolExecutor",
-    "import concurrent.futures\nconcurrent.futures.ProcessPoolExecutor()",
-    "import multiprocessing",
-    "from multiprocessing import Process",
-    "import pty",
-    "import webbrowser",
+    "cmd = [b'git', b'push']",
+    "cmd = ['g' + 'it', 'push']",
 ])
-def test_the_scan_catches_each_way_around(source):
+def test_the_scan_refuses_each_rule(source):
     assert findings(source, "example.py")
 
 
@@ -352,17 +389,20 @@ def test_the_scan_catches_each_way_around(source):
     '"""Mentions subprocess and git push in prose."""',
     "args = ['push', '--', url]",
     "msg = 'git push failed'",
+    "kinds = ('github', 'gitlab')",
     "from src.agent.workspace import AGENT_GIT_NAME",
     "from ..agent.workspace import AGENT_GIT_NAME, AGENT_GIT_EMAIL",
     "from src.repos.freshness import _CREDENTIAL_ARGS",
     "from src.factory.gitops import run_checked",
     "from . import gitops",
     "from .gitops import CREDENTIAL_ARGS",
-    "import os\nos.environ.get('X')",
-    "from os import environ",
-    "import asyncio\nasyncio.sleep(1)",
-    "from concurrent.futures import ThreadPoolExecutor",
+    "from src.db import models as m\nm.FactoryAccess",
+    "import email.policy\nemail.policy.default",
+    "from urllib.parse import urlsplit",
     "import re\nre.compile('x')",
+    "import sqlalchemy as sa\nsa.select(x)",
+    "super().__init__(x)",
+    "type(self).__name__",
     "text.split()",
 ])
 def test_the_scan_leaves_what_is_not_a_way_around(source):

@@ -140,7 +140,7 @@ class ProtectedChange(PatchRefused):
     """
 
     def __init__(self, items: Sequence[ProtectedItem], approval_token: str) -> None:
-        listed = "; ".join(f"{i.path}: {', '.join(i.reasons)}" for i in items)
+        listed = "; ".join(f"{i.path}: {', '.join(i.reasons)}{_shown_targets(i)}" for i in items)
         super().__init__(f"the series changes protected paths and needs a person's approval: {listed}")
         self.items = list(items)
         self.approval_token = approval_token
@@ -201,8 +201,15 @@ class FileChange:
 class ProtectedItem:
     path: str
     reasons: tuple[str, ...]
-    #: For a symlink: where it points, read from the blob git wrote.
-    symlink_target: str | None = None
+    #: For a symlink: every place it points, as ``(commit number, target)``
+    #: in series order, read from each blob git wrote. A series that points a
+    #: link at /etc/passwd in commit 1 and back at README.md in commit 2 shows
+    #: both: commit 1 is pushed too.
+    symlink_targets: tuple[tuple[int, str], ...] = ()
+
+
+def _shown_targets(item: ProtectedItem) -> str:
+    return "".join(f" (commit {n} points it at {t!r})" for n, t in item.symlink_targets)
 
 
 _SUMMARY_CREATE = re.compile(r"^ (create|delete) mode (\d{6}) (.+)$")
@@ -417,7 +424,8 @@ def _reasons(path: str, policy_extra: Sequence[str]) -> list[str]:
 
 
 def protected(changes: Iterable[FileChange], policy_extra: Sequence[str] = (),
-              symlink_targets: Mapping[str, str] | None = None) -> list[ProtectedItem]:
+              symlink_targets: Mapping[str, Sequence[tuple[int, str]]] | None = None,
+              ) -> list[ProtectedItem]:
     """Which changed files a person must approve first, and why.
 
     Both names of a rename count: moving `.gitattributes` away changes what
@@ -434,7 +442,7 @@ def protected(changes: Iterable[FileChange], policy_extra: Sequence[str] = (),
                 extra.insert(0, "submodule (mode 160000)")
             reasons.extend(r for r in extra if r not in reasons)
     targets = symlink_targets or {}
-    return [ProtectedItem(path, tuple(reasons), targets.get(path))
+    return [ProtectedItem(path, tuple(reasons), tuple(targets.get(path, ())))
             for path, reasons in found.items() if reasons]
 
 
@@ -442,13 +450,14 @@ def approval_token(series_sha256: str, base_sha: str, items: Sequence[ProtectedI
     """What a person's approval of ``items`` is recorded and passed back as.
 
     A sha256 over the series, the base commit it is applied to and the exact
-    protected list shown (paths, reasons, symlink targets, in order): an
-    approval counts for that list on that base and for nothing else. A
-    different base, a policy that protects one more path or a symlink that
-    now points elsewhere is a list nobody has seen.
+    protected list shown (paths, reasons, every symlink target of every
+    commit, in order): an approval counts for that list on that base and for
+    nothing else. A different base, a policy that protects one more path or a
+    symlink that points elsewhere in any commit is a list nobody has seen.
     """
-    shown = {"v": 1, "series": series_sha256, "base": base_sha,
-             "protected": [[i.path, list(i.reasons), i.symlink_target] for i in items]}
+    shown = {"v": 2, "series": series_sha256, "base": base_sha,
+             "protected": [[i.path, list(i.reasons), [[n, t] for n, t in i.symlink_targets]]
+                           for i in items]}
     canonical = json.dumps(shown, ensure_ascii=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("ascii")).hexdigest()
 
@@ -488,18 +497,31 @@ _TRAILER_LINE = re.compile(r"^.*\b(?:signed-off-by|co-authored-by|agent-run)\b.*
 #:              link the issue and move it along): ref, refs, references,
 #:              part of, contributes to, toward, towards
 #:
-#: Matched in any case and with an optional ``:``; a reference is ``#N``,
-#: ``group/project#N``, ``!N``, ``GH-N``, a tracker key (``ENG-123``,
-#: ``PROJ-42``) or a URL.
+#: The keywords match in any case and take an optional ``:``; a reference is
+#: ``#N``, ``group/project#N``, ``!N``, ``GH-N``, a tracker key or a URL. A
+#: tracker key is matched case-sensitively, as GitLab's Jira pattern
+#: ``[A-Z][A-Z0-9_]+-[0-9]+`` is, so "fix utf-8" is prose. A key that names
+#: a standard (``UTF-8``, ``SHA-256``, ``ISO-8601``, :data:`_STANDARDS`) is
+#: kept when it is all a keyword names: "Fix UTF-8 decoding" says what was
+#: done. A list that names any other key goes whole.
 _KEYWORD = (r"(?:clos(?:e|es|ed|ing)|fix(?:es|ed|ing)?|resolv(?:e|es|ed|ing)"
             r"|implement(?:s|ed|ing)?|complet(?:e|es|ed|ing)|linear\s+issue"
             r"|refs?|references|part\s+of|contributes\s+to|towards?)")
-_REFERENCE = r"(?:(?:[\w.-]+/)*[\w.-]*[#!]\d+|[A-Za-z][A-Za-z0-9_]*-\d+|https?://\S+)"
+_REFERENCE = r"(?:(?:[\w.-]+/)*[\w.-]*[#!]\d+|(?-i:[A-Z][A-Z0-9_]+-\d+)|https?://\S+)"
 _CLOSING = re.compile(
-    rf"\b{_KEYWORD}\b\s*:?\s*(?:issues?\s+)?{_REFERENCE}"
-    rf"(?:\s*,?\s*(?:and\s+)?{_REFERENCE})*",
+    rf"\b{_KEYWORD}\b(?P<refs>\s*:?\s*(?:issues?\s+)?{_REFERENCE}"
+    rf"(?:\s*,?\s*(?:and\s+)?{_REFERENCE})*)",
     re.I,
 )
+_ONE_REFERENCE = re.compile(_REFERENCE, re.I)
+#: Names of standards that read like a tracker key.
+_STANDARDS = re.compile(r"(?:UTF|UCS|SHA|ISO|IEC|RFC|CVE|CWE|PEP|ECMA|IEEE|ANSI|AES|TLS|SSL"
+                        r"|HTTP)-\d+")
+
+
+def _closing(m: re.Match[str]) -> str:
+    named = _ONE_REFERENCE.findall(m["refs"])
+    return m[0] if named and all(_STANDARDS.fullmatch(r) for r in named) else ""
 #: [skip ci], [ci skip], [no ci], [skip actions], ***NO_CI***, skip-checks: true …
 _SKIP_CI = re.compile(
     r"\[[^\[\]\n]{0,40}\bskip\b[^\[\]\n]{0,40}\]|\[\s*no[\s_-]*ci\s*\]"
@@ -519,7 +541,7 @@ def clean_agent_text(text: str, *, limit: int = MAX_QUOTED) -> str:
     for _ in range(20):
         before = text
         text = _TRAILER_LINE.sub("", text)
-        text = _CLOSING.sub("", text)
+        text = _CLOSING.sub(_closing, text)
         text = _SKIP_CI.sub("", text)
         text = _SMART_COMMIT.sub("", text)
         if text == before:
@@ -691,12 +713,15 @@ def build_commits(bare_repo: Path, base_sha: str, patch: PatchFile, data: bytes,
 
 def _apply_series(git: SafeGit, bare_repo: Path, base_sha: str, messages: list[bytes], *,
                   run_id: str, task_key: str, agent_summary: str,
-                  ) -> tuple[list[str], list[FileChange], dict[str, str]]:
-    """Apply each message to a temporary index and commit it. Objects only."""
+                  ) -> tuple[list[str], list[FileChange], dict[str, list[tuple[int, str]]]]:
+    """Apply each message to a temporary index and commit it. Objects only.
+
+    The third value is every symlink target each commit writes, per path.
+    """
     total = len(messages)
     built: list[str] = []
     written: list[FileChange] = []
-    targets: dict[str, str] = {}
+    targets: dict[str, list[tuple[int, str]]] = {}
     parent = base_sha
     parent_tree = run_checked(git, ["rev-parse", "--verify", "--end-of-options",
                                     f"{base_sha}^{{tree}}"],
@@ -719,7 +744,8 @@ def _apply_series(git: SafeGit, bare_repo: Path, base_sha: str, messages: list[b
                 if change.new_mode == SYMLINK:
                     target = run_checked(git, ["cat-file", "blob", blob], git_dir=bare_repo,
                                          timeout=LOCAL_TIMEOUT, what="reading a symlink")
-                    targets[change.path] = target[:500].decode("utf-8", "replace")
+                    targets.setdefault(change.path, []).append(
+                        (index, target[:500].decode("utf-8", "replace")))
             text = compose_message(task_key=task_key, run_id=run_id, index=index, total=total,
                                    agent_text=_agent_text(message),
                                    run_summary=agent_summary if index == total else None)
@@ -791,6 +817,17 @@ def check_remote(url: str, *, schemes: frozenset[str] = PUSH_SCHEMES) -> str:
     if (not isinstance(url, str) or not url or len(url) > 2000 or url.startswith("-")
             or any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in url)):
         raise RemoteRefused("not a remote URL")
+    try:
+        return _check_remote(url, schemes)
+    except RemoteRefused:
+        raise
+    except ValueError:
+        # urlsplit's own refusals (a bracketed host that is not an IP
+        # address, "ssh://[-oProxyCommand=x]/r") are a refusal here too.
+        raise RemoteRefused("not a remote URL") from None
+
+
+def _check_remote(url: str, schemes: frozenset[str]) -> str:
     scheme = "ssh" if "://" not in url else urlsplit(url).scheme.lower()
     if scheme not in schemes:
         raise RemoteRefused(f"a push over {scheme!r} is not accepted here")
@@ -819,15 +856,19 @@ def _check_no_option_in_remote(url: str) -> None:
     """
     if "://" in url:
         parts = urlsplit(url)
-        host = parts.netloc.rpartition("@")[2]
-        user = parts.username or ""
+        userhost = parts.netloc
         try:
             _ = parts.port  # urlsplit checks the port only when asked
         except ValueError:
             raise RemoteRefused("a remote URL's port is a number") from None
     else:
         userhost = url.partition(":")[0]
-        user, _, host = userhost.rpartition("@")
+    # A program on the way may percent-decode a name ("%2DoProxyCommand"), so
+    # none is taken; and a bracketed host is read without its brackets.
+    if "%" in userhost:
+        raise RemoteRefused("a remote's host and user are not percent-encoded")
+    user, _, host = userhost.rpartition("@")
+    host = host.lstrip("[")
     if not host or host.startswith("-") or user.startswith("-"):
         raise RemoteRefused("a remote's host and user never start with '-'")
 

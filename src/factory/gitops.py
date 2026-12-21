@@ -7,10 +7,9 @@ deal of configuration on its own (system and user config, hooks, attribute
 files, filter drivers, the file system monitor), and several of those run
 programs. So nothing in `src/factory/` starts git itself. It asks a
 :class:`SafeGit` for it, and a guard test fails the build on any module there
-that can start a program on its own, imports a module of src/ that can
-(followed through every import, this module excepted), imports by name, or
-writes a git command line of its own
-(tests/factory/test_factory_git_goes_through_safe_git.py).
+that imports anything outside an allowlist of modules that start no program,
+imports by name, reaches into a module's internals, or writes a git command
+line of its own (tests/factory/test_factory_git_goes_through_safe_git.py).
 
 WHAT AN IMPLEMENTATION MUST DO, every call, whatever the caller passes:
 
@@ -28,9 +27,11 @@ WHAT AN IMPLEMENTATION MUST DO, every call, whatever the caller passes:
                   never a ``.git`` found by walking up from it
     args          checked by :func:`check_args` before anything else, so a
                   caller cannot override the options above: before the
-                  subcommand only ``-c`` pairs from :data:`CALLER_CONFIG`, and
-                  nowhere a ``-c``, ``-C``, ``--git-dir``, ``--work-tree``,
-                  ``--exec-path`` or an option that names a program
+                  subcommand only ``-c`` pairs from :data:`CALLER_CONFIG`; the
+                  subcommand one of :data:`SUBCOMMAND_OPTIONS`, and after it
+                  only the options listed there for it (an allowlist, so no
+                  ``-c``, ``-C``, ``--git-dir``, ``--upload-pack`` or any
+                  abbreviation git would expand to one)
     env_extra     only the names in :data:`ENV_EXTRA_ALLOWED`
                   (:func:`check_env_extra`); a credential arrives here and
                   nowhere else, never in ``args``
@@ -101,15 +102,44 @@ CALLER_CONFIG: frozenset[str] = frozenset(
     value for flag, value in zip(CREDENTIAL_ARGS[::2], CREDENTIAL_ARGS[1::2], strict=True)
     if flag == "-c") | frozenset(NETWORK_ARGS[1::2])
 
-#: Options only an implementation sets, refused anywhere in ``args``; with
-#: ``=`` too where git takes one.
-_IMPL_ONLY_EXACT = frozenset({"-c", "-C", "--git-dir", "--work-tree", "--exec-path",
-                              "--namespace", "--config-env", "--super-prefix", "--bare",
-                              "--upload-pack", "--receive-pack", "--exec"})
-_IMPL_ONLY_PREFIX = ("--git-dir=", "--work-tree=", "--exec-path=", "--namespace=",
-                     "--config-env=", "--super-prefix=", "--upload-pack=", "--receive-pack=",
-                     "--exec=")
-_SUBCOMMAND = re.compile(r"[a-z][a-z0-9-]{0,40}")
+_SHA_VALUE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+
+class _Options:
+    """What may follow one subcommand: flags taken as they are, options that
+    take the next argument as their value (each value checked), and the
+    separators after which every argument is an operand."""
+
+    def __init__(self, flags: Iterable[str] = (), valued: Mapping[str, re.Pattern[str]] | None = None,
+                 separators: Iterable[str] = ()) -> None:
+        self.flags = frozenset(flags)
+        self.valued: Mapping[str, re.Pattern[str]] = MappingProxyType(dict(valued or {}))
+        self.separators = frozenset(separators)
+
+
+#: The subcommands factory git runs and, for each, exactly the options
+#: src/factory/patches.py passes it. Nothing else is accepted, so an option
+#: git would read as an abbreviation of one it knows (``--upload-pa=``,
+#: ``--rece=``, ``--exe=``) is refused like any other option nobody listed.
+#: An argument that does not start with ``-`` is an operand; ``-`` alone is
+#: one where a subcommand reads standard input.
+SUBCOMMAND_OPTIONS: Mapping[str, _Options] = MappingProxyType({
+    # inspect(): --numstat --summary -z -; _apply_series(): --cached --whitespace=nowarn -
+    "apply": _Options(flags=("--numstat", "--summary", "-z", "--cached", "--whitespace=nowarn",
+                             "-")),
+    "read-tree": _Options(separators=("--end-of-options",)),
+    "write-tree": _Options(),
+    "commit-tree": _Options(flags=("--no-gpg-sign",),
+                            valued={"-p": _SHA_VALUE, "-F": re.compile("-")},
+                            separators=("--end-of-options",)),
+    "diff-tree": _Options(flags=("-r", "-z", "--no-renames", "--raw"),
+                          separators=("--end-of-options",)),
+    "cat-file": _Options(),
+    "rev-parse": _Options(flags=("--verify", "--quiet"), separators=("--end-of-options",)),
+    "push": _Options(flags=("--porcelain", "--no-verify", "--recurse-submodules=no"),
+                     separators=("--",)),
+    "ls-remote": _Options(separators=("--",)),
+})
 
 NOT_WIRED = "factory git runs only through safe_git, which is not wired in this build"
 
@@ -185,14 +215,15 @@ def check_env_extra(env_extra: Mapping[str, str] | None) -> None:
 
 
 def check_args(args: list[str]) -> None:
-    """Refuse ``args`` that would override what an implementation sets.
+    """Refuse ``args`` that would override what an implementation sets, or
+    ask git for anything the factory does not.
 
     Every implementation calls this first, before it builds argv. Before the
     subcommand: only ``-c <value>`` pairs with a value in
-    :data:`CALLER_CONFIG` (the credential helper, :data:`NETWORK_ARGS`).
-    Anywhere: no ``-c`` or ``-C``, no ``--git-dir``, ``--work-tree``,
-    ``--exec-path`` and their relatives, no option that names a program for
-    the other side to run, and no NUL.
+    :data:`CALLER_CONFIG` (the credential helper, :data:`NETWORK_ARGS`). The
+    subcommand is one of :data:`SUBCOMMAND_OPTIONS`, and after it every
+    option is one listed there for that subcommand, until a listed
+    separator. No NUL anywhere.
     """
     if not isinstance(args, list | tuple) or not all(isinstance(a, str) for a in args):
         raise ValueError("git arguments are a list of strings")
@@ -204,12 +235,26 @@ def check_args(args: list[str]) -> None:
             raise ValueError(f"{args[at]!r} before the subcommand is not an option a caller "
                              "may give factory git")
         at += 2
-    if at >= len(args) or not _SUBCOMMAND.fullmatch(args[at]):
+    if at >= len(args):
         raise ValueError("factory git needs a subcommand")
-    for arg in args[at + 1:]:
-        if arg in _IMPL_ONLY_EXACT or arg.startswith(_IMPL_ONLY_PREFIX):
-            raise ValueError(f"{arg.split('=', 1)[0]!r} is set by the SafeGit "
-                             "implementation, never by a caller")
+    sub = args[at]
+    allowed = SUBCOMMAND_OPTIONS.get(sub)
+    if allowed is None:
+        raise ValueError(f"{sub[:40]!r} is not a subcommand factory git runs")
+    rest = iter(args[at + 1:])
+    for arg in rest:
+        if arg in allowed.separators:
+            return
+        if not arg.startswith("-") or arg in allowed.flags:
+            continue
+        if (pattern := allowed.valued.get(arg)) is not None:
+            value = next(rest, None)
+            if value is None or not pattern.fullmatch(value):
+                raise ValueError(f"{arg!r} of git {sub} needs a value of the form it is "
+                                 "given by the factory")
+            continue
+        raise ValueError(f"{arg.split('=', 1)[0][:40]!r} is not an option factory git passes "
+                         f"to {sub}")
 
 
 def credential_env(username: str, token: str) -> dict[str, str]:
@@ -257,6 +302,7 @@ __all__ = [
     "NOT_WIRED",
     "REQUIRED_CONFIG",
     "REQUIRED_ENV",
+    "SUBCOMMAND_OPTIONS",
     "GitCompleted",
     "GitFailed",
     "SafeGit",
