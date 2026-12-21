@@ -1,42 +1,48 @@
 "use client";
 
-import { use, useState } from "react";
+import { use, useState, useSyncExternalStore } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
 import {
-  ArrowLeftIcon, PlusIcon, TrashIcon, MessagesSquareIcon, GitBranchIcon,
+  ChevronLeftIcon, FolderTreeIcon, GitBranchIcon, MessagesSquareIcon,
+  MoreHorizontalIcon, PlusIcon, TrashIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
-import {
-  chatsApi, projectsApi,
-  type ChatOut, type ProjectOut,
-} from "@/lib/api";
+import { ApiError, chatsApi, projectsApi, type ChatOut, type ProjectOut } from "@/lib/api";
 import { useToken } from "@/lib/use-token";
 import { useQaRepos, type QaRepoOption } from "@/lib/use-qa-repos";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { useT } from "@/lib/i18n";
+import { formatDateTime } from "@/lib/format";
+import { PageHeader, PageShell } from "@/components/page-shell";
+import { ProjectFileScope } from "@/components/project-file-scope";
+import { ProjectMcpTokens } from "@/components/project-mcp-tokens";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import {
+  Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import {
-  Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import { useT } from "@/lib/i18n";
-import { PageShell } from "@/components/page-shell";
-import { ProjectFileScope } from "@/components/project-file-scope";
-import { ProjectMcpTokens } from "@/components/project-mcp-tokens";
-import { useSession } from "next-auth/react";
-import { SectionTabs } from "@/components/section-tabs";
+import { Skeleton, SkeletonRows } from "@/components/ui/skeleton";
+import { StatusPill } from "@/components/ui/status";
+import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { AskComposer } from "../_components/ask-composer";
+import { useRepoNames } from "../_components/repo-names";
 
 export default function ProjectDetailPage({
   params,
 }: { params: Promise<{ id: string }> }) {
-  // React 19 / Next.js 16 — async params, треба unwrap
+  // React 19 / Next.js 16: params are async and must be unwrapped.
   const { id } = use(params);
   const token = useToken();
   const qc = useQueryClient();
@@ -45,18 +51,31 @@ export default function ProjectDetailPage({
   const { confirm, dialog } = useConfirm();
   const { data: session } = useSession();
   const isSuperadmin = Boolean(session?.isSuperadmin);
+  const repoLabel = useRepoNames();
+  const [tab, setTab] = useState("chats");
+  // The file scope is drawn once: in its own column from 768px, under the name below.
+  const wide = useSyncExternalStore(
+    (cb) => {
+      const m = window.matchMedia("(min-width: 768px)");
+      m.addEventListener("change", cb);
+      return () => m.removeEventListener("change", cb);
+    },
+    () => window.matchMedia("(min-width: 768px)").matches,
+    () => true,
+  );
 
   const project = useQuery({
     queryKey: ["projects", id],
     queryFn: () => projectsApi.get(token!, id),
     enabled: !!token,
+    retry: (count, e) => !(e instanceof ApiError && (e.status === 404 || e.status === 403)) && count < 2,
   });
   const chats = useQuery({
     queryKey: ["chats", { project_id: id }],
     queryFn: () => chatsApi.list(token!, { project_id: id }),
     enabled: !!token,
   });
-  // All workspace repos + their vault readiness (not just vault-ready ones).
+  // All workspace repos and whether each has generated documentation.
   const repos = useQaRepos();
 
   const newChatMut = useMutation({
@@ -99,147 +118,294 @@ export default function ProjectDetailPage({
       toast.error(t("projects.detail.failed", { error: e instanceof Error ? e.message : String(e) })),
   });
 
-  if (project.isLoading) {
-    return <div className="p-8 text-center text-muted-foreground">{t("projects.detail.loading")}</div>;
+  const deleteProjectMut = useMutation({
+    mutationFn: () => projectsApi.delete(token!, id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["projects"] });
+      toast.success(t("projects.toastDeleted"));
+      router.push("/projects");
+    },
+    onError: (e) =>
+      toast.error(t("projects.toastDeleteFailed", { error: e instanceof Error ? e.message : String(e) })),
+  });
+
+  const back = (
+    <Link
+      href="/projects"
+      className="mb-2 inline-flex min-h-11 items-center gap-1 rounded-sm text-sm text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] sm:min-h-0"
+    >
+      <ChevronLeftIcon aria-hidden className="size-4" />
+      {t("projects.detail.backToProjects")}
+    </Link>
+  );
+
+  if (project.isError) {
+    const missing = project.error instanceof ApiError && (project.error.status === 404 || project.error.status === 403);
+    return (
+      <PageShell width="wide">
+        {back}
+        {missing ? (
+          <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card)]">
+            <EmptyState
+              icon={FolderTreeIcon}
+              title={t("projects.ask.notFoundTitle")}
+              description={t("projects.ask.notFoundBody")}
+              action={
+                <Link href="/projects" className={buttonVariants({ variant: "outline" })}>
+                  {t("projects.ask.toProjects")}
+                </Link>
+              }
+            />
+          </div>
+        ) : (
+          <Callout tone="danger">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>{t("common.loadError")}: {(project.error as Error).message}</span>
+              <Button size="sm" variant="outline" onClick={() => project.refetch()}>{t("common.retry")}</Button>
+            </div>
+          </Callout>
+        )}
+      </PageShell>
+    );
   }
-  if (project.error) {
-    return <div className="p-8 text-destructive">{(project.error as Error).message}</div>;
+
+  if (!project.data) {
+    return (
+      <PageShell width="wide">
+        {back}
+        <Skeleton className="h-8 w-64" />
+        <SkeletonRows rows={4} />
+      </PageShell>
+    );
   }
-  if (!project.data) return null;
 
   const p = project.data;
   const usedRepoSlugs = new Set(p.repos.map((r) => r.repo_slug));
   const availableForAdd = repos.options.filter((r) => !usedRepoSlugs.has(r.slug));
-  // Undefined while the repo lists load — only an explicit `false` flags "no vault".
-  const vaultBySlug = new Map(repos.options.map((r) => [r.slug, r.hasVault]));
+  // Undefined while the repo lists load: only an explicit `false` flags "no documentation".
+  const docsBySlug = new Map(repos.options.map((r) => [r.slug, r.hasVault]));
+  const docsKnown = p.repos.filter((r) => docsBySlug.has(r.repo_slug));
+  const docsReady = docsKnown.filter((r) => docsBySlug.get(r.repo_slug)).length;
+  const chatCount = chats.data?.length ?? p.chats_count;
+
+  const confirmDeleteChat = async (c: ChatOut) => {
+    const ok = await confirm({
+      title: t("projects.detail.deleteChatConfirm"),
+      confirmLabel: t("common.delete"),
+      danger: true,
+    });
+    if (ok) deleteChatMut.mutate(c.id);
+  };
 
   return (
     <PageShell width="wide">
       <div>
-        <Link
-          href="/projects"
-          className="text-sm text-muted-foreground hover:text-foreground flex items-center gap-1 mb-2"
-        >
-          <ArrowLeftIcon className="h-3 w-3" />
-          {t("projects.detail.backToProjects")}
-        </Link>
-        <h1 className="text-2xl font-semibold">{p.name}</h1>
-        {p.description && (
-          <p className="text-sm text-muted-foreground mt-1">{p.description}</p>
-        )}
-      </div>
-
-      <SectionTabs set="qa" />
-
-      <div className="grid gap-6 lg:grid-cols-3">
-        {/* ─── Left col — repos ────────────────────────────────────── */}
-        <div className="lg:col-span-1">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center justify-between text-base">
-                <span className="flex items-center gap-2">
-                  <GitBranchIcon className="h-4 w-4" />
-                  {t("projects.detail.reposCount", { count: p.repos.length })}
-                </span>
-                <AddRepoDialog
-                  availableRepos={availableForAdd}
-                  onAdd={(repo_slug, role) => addRepoMut.mutate({ repo_slug, role })}
-                />
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              {p.repos.length === 0 && (
-                <p className="text-xs text-muted-foreground py-4 text-center">
-                  {t("projects.detail.noRepos")}
-                </p>
-              )}
-              {p.repos.map((r) => (
-                <div key={r.repo_slug} className="rounded border px-3 py-2">
-                <div className="flex items-center justify-between">
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-medium">{r.repo_slug}</div>
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      {r.role && (
-                        <Badge variant="outline" className="text-2xs">
-                          {r.role}
-                        </Badge>
-                      )}
-                      {vaultBySlug.get(r.repo_slug) === false && (
-                        <Badge variant="outline" className="text-2xs">
-                          {t("projects.repoNoVault")}
-                        </Badge>
-                      )}
-                    </div>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={async () => {
+        {back}
+        <PageHeader
+          title={p.name}
+          description={p.description}
+          actions={
+            <>
+              <Button
+                onClick={() => newChatMut.mutate()}
+                disabled={p.repos.length === 0}
+                loading={newChatMut.isPending}
+              >
+                <PlusIcon aria-hidden />
+                {t("projects.detail.newChat")}
+              </Button>
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="icon" aria-label={t("projects.ask.projectActions")}>
+                    <MoreHorizontalIcon aria-hidden />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    className="gap-2 text-[var(--color-destructive)] focus:text-[var(--color-destructive)]"
+                    onSelect={async () => {
                       const ok = await confirm({
-                        title: t("projects.detail.removeRepoConfirm", { slug: r.repo_slug }),
-                        confirmLabel: t("common.remove"),
+                        title: t("projects.confirmDelete", { name: p.name }),
+                        confirmLabel: t("common.delete"),
                         danger: true,
                       });
-                      if (ok) removeRepoMut.mutate(r.repo_slug);
+                      if (ok) deleteProjectMut.mutate();
                     }}
                   >
-                    <TrashIcon className="h-3 w-3" />
-                  </Button>
-                </div>
-                <ProjectFileScope projectId={id} repo={r} canEdit={isSuperadmin} />
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-          {isSuperadmin && (
-            <div className="mt-6">
-              <ProjectMcpTokens projectId={id} />
-            </div>
-          )}
-        </div>
+                    <TrashIcon aria-hidden className="size-4" />
+                    {t("projects.ask.deleteProject")}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
+          }
+        />
+      </div>
 
-        {/* ─── Right col — chats ───────────────────────────────────── */}
-        <div className="lg:col-span-2">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center justify-between text-base">
-                <span className="flex items-center gap-2">
-                  <MessagesSquareIcon className="h-4 w-4" />
-                  {t("projects.detail.chatsCount", { count: chats.data?.length ?? 0 })}
-                </span>
-                <Button
-                  size="sm"
-                  onClick={() => newChatMut.mutate()}
-                  disabled={p.repos.length === 0 || newChatMut.isPending}
-                >
-                  <PlusIcon className="h-4 w-4 mr-1" />
-                  {t("projects.detail.newChat")}
-                </Button>
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              {chats.data && chats.data.length === 0 && (
-                <p className="text-xs text-muted-foreground py-6 text-center">
-                  {t("projects.detail.noChats", { count: p.repos.length })}
-                </p>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
+        {/* Under the header on a phone, to the right on a desktop. */}
+        <aside className="space-y-3 lg:order-last" aria-label={t("projects.ask.railLabel")}>
+          <ProjectRail
+            project={p}
+            docsReady={docsReady}
+            docsKnown={docsKnown.length}
+            showEditorAccess={isSuperadmin}
+          />
+        </aside>
+
+        <div className="min-w-0 space-y-6">
+          <Tabs value={tab} onValueChange={setTab}>
+            <TabsList>
+              <TabsTrigger value="chats">{t("projects.ask.tabChats", { count: chatCount })}</TabsTrigger>
+              <TabsTrigger value="repos">{t("projects.ask.tabRepos", { count: p.repos.length })}</TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="chats">
+              {chats.isError ? (
+                <Callout tone="danger">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>{t("common.loadError")}</span>
+                    <Button size="sm" variant="outline" onClick={() => chats.refetch()}>{t("common.retry")}</Button>
+                  </div>
+                </Callout>
+              ) : !chats.data ? (
+                <SkeletonRows rows={4} />
+              ) : chats.data.length === 0 ? (
+                <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] p-4 sm:p-6">
+                  {p.repos.length === 0 ? (
+                    <EmptyState
+                      icon={GitBranchIcon}
+                      title={t("projects.detail.noRepos")}
+                      action={
+                        <Button variant="outline" onClick={() => setTab("repos")}>
+                          {t("projects.ask.addRepository")}
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    <div className="mx-auto max-w-xl space-y-3 text-center">
+                      <MessagesSquareIcon aria-hidden className="mx-auto size-5 text-[var(--color-muted-foreground)]" />
+                      <p className="text-sm font-semibold">{t("projects.ask.noChatsTitle")}</p>
+                      <p className="text-sm text-[var(--color-muted-foreground)]">
+                        {t("projects.ask.noChatsBody", { count: p.repos.length })}
+                      </p>
+                      <div className="text-left">
+                        <AskComposer
+                          projects={[p]}
+                          repos={repos.options}
+                          repoLabel={repoLabel}
+                          initialScope={{ kind: "project", id }}
+                          scopeLocked
+                          heading={false}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <ChatsTable chats={chats.data} projectId={id} onDelete={confirmDeleteChat} />
               )}
-              {chats.data?.map((c) => (
-                <ChatRow
-                  key={c.id}
-                  chat={c}
-                  projectId={id}
-                  onDelete={async () => {
-                    const ok = await confirm({
-                      title: t("projects.detail.deleteChatConfirm"),
-                      confirmLabel: t("common.delete"),
-                      danger: true,
-                    });
-                    if (ok) deleteChatMut.mutate(c.id);
-                  }}
-                />
-              ))}
-            </CardContent>
-          </Card>
+            </TabsContent>
+
+            <TabsContent value="repos">
+              <div className="space-y-3">
+                <div className="flex justify-end">
+                  <AddRepoDialog
+                    availableRepos={availableForAdd}
+                    repoLabel={repoLabel}
+                    onAdd={(repo_slug, role) => addRepoMut.mutate({ repo_slug, role })}
+                  />
+                </div>
+                {p.repos.length === 0 ? (
+                  <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card)]">
+                    <EmptyState
+                      icon={GitBranchIcon}
+                      title={t("projects.detail.noRepos")}
+                      description={t("projects.ask.noReposBody")}
+                    />
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card)]">
+                    <Table>
+                      <THead>
+                        <TR>
+                          <TH scope="col" className="px-4">{t("projects.ask.colRepository")}</TH>
+                          <TH scope="col" className="hidden md:table-cell">{t("projects.ask.colDocs")}</TH>
+                          <TH scope="col" className="hidden md:table-cell">{t("projects.ask.colScope")}</TH>
+                          <TH scope="col" className="w-12 px-4"><span className="sr-only">{t("projects.ask.rowActions")}</span></TH>
+                        </TR>
+                      </THead>
+                      <TBody>
+                        {p.repos.map((r) => {
+                          const hasDocs = docsBySlug.get(r.repo_slug);
+                          return (
+                            <TR key={r.repo_slug}>
+                              <TD className="px-4 align-middle">
+                                <span className="block truncate text-sm font-medium">{repoLabel(r.repo_slug)}</span>
+                                {r.role && (
+                                  <span className="block truncate text-xs text-[var(--color-muted-foreground)]">{r.role}</span>
+                                )}
+                                {/* Phone: the dropped columns become the second line. */}
+                                <span className="mt-1 flex flex-wrap items-center gap-2 md:hidden">
+                                  <DocsCell hasDocs={hasDocs} />
+                                </span>
+                                {!wide && (
+                                  <div className="mt-1">
+                                    <ProjectFileScope projectId={id} repo={r} canEdit={isSuperadmin} />
+                                  </div>
+                                )}
+                              </TD>
+                              <TD className="hidden align-middle md:table-cell">
+                                <DocsCell hasDocs={hasDocs} />
+                              </TD>
+                              <TD className="hidden align-middle md:table-cell">
+                                {wide && <ProjectFileScope projectId={id} repo={r} canEdit={isSuperadmin} />}
+                              </TD>
+                              <TD className="px-4 text-right align-middle">
+                                <DropdownMenu modal={false}>
+                                  <DropdownMenuTrigger asChild>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon-sm"
+                                      aria-label={t("projects.ask.rowActionsFor", { name: repoLabel(r.repo_slug) })}
+                                    >
+                                      <MoreHorizontalIcon aria-hidden />
+                                    </Button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent align="end">
+                                    <DropdownMenuItem
+                                      className="gap-2 text-[var(--color-destructive)] focus:text-[var(--color-destructive)]"
+                                      onSelect={async () => {
+                                        const ok = await confirm({
+                                          title: t("projects.detail.removeRepoConfirm", { slug: repoLabel(r.repo_slug) }),
+                                          confirmLabel: t("common.remove"),
+                                          danger: true,
+                                        });
+                                        if (ok) removeRepoMut.mutate(r.repo_slug);
+                                      }}
+                                    >
+                                      <TrashIcon aria-hidden className="size-4" />
+                                      {t("common.remove")}
+                                    </DropdownMenuItem>
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              </TD>
+                            </TR>
+                          );
+                        })}
+                      </TBody>
+                    </Table>
+                  </div>
+                )}
+              </div>
+            </TabsContent>
+          </Tabs>
+
+          {isSuperadmin && (
+            <section id="editor-access" aria-label={t("projects.ask.editorAccess")}>
+              <ProjectMcpTokens projectId={id} />
+            </section>
+          )}
         </div>
       </div>
       {dialog}
@@ -247,43 +413,126 @@ export default function ProjectDetailPage({
   );
 }
 
-function ChatRow({
-  chat, projectId, onDelete,
-}: { chat: ChatOut; projectId: string; onDelete: () => void }) {
+/** Documentation state of one repository, with the way to fix a missing one. */
+function DocsCell({ hasDocs }: { hasDocs: boolean | undefined }) {
   const t = useT();
+  if (hasDocs === undefined) return <span className="text-[var(--color-muted-foreground)]">—</span>;
+  if (hasDocs) return <StatusPill status="success" label={t("projects.ask.docsReady")} />;
   return (
-    <div className="flex items-center justify-between rounded border px-3 py-2 hover:bg-accent">
-      <Link
-        href={`/projects/${projectId}/chats/${chat.id}`}
-        className="flex-1 text-sm"
-      >
-        <div className="font-medium truncate">
-          {chat.name || t("projects.detail.chatNameFallback", { id: chat.id.slice(0, 8) })}
-        </div>
-        <div className="text-xs text-muted-foreground">
-          {t("projects.detail.chatMeta", {
-            count: chat.messages_count,
-            date: new Date(chat.updated_at).toLocaleString(),
-          })}
-        </div>
+    <span className="flex flex-wrap items-center gap-2">
+      <StatusPill status="partial" label={t("projects.ask.noDocs")} />
+      <Link href="/repositories" className="text-xs font-medium text-[var(--color-primary)] underline underline-offset-2">
+        {t("projects.ask.generateDocs")}
       </Link>
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={(e) => {
-          e.preventDefault();
-          onDelete();
-        }}
-      >
-        <TrashIcon className="h-3 w-3" />
-      </Button>
+    </span>
+  );
+}
+
+// Page-local until the shared DetailRail and KeyValueList (F2) land; replace then.
+function ProjectRail({
+  project, docsReady, docsKnown, showEditorAccess,
+}: { project: ProjectOut; docsReady: number; docsKnown: number; showEditorAccess: boolean }) {
+  const t = useT();
+  const rows: Array<[string, React.ReactNode]> = [
+    [t("projects.ask.railRepos"), project.repos.length],
+    [t("projects.ask.railDocs"), docsKnown === project.repos.length ? `${docsReady}/${project.repos.length}` : "—"],
+    [t("projects.ask.railChats"), project.chats_count],
+    [t("projects.ask.railCreated"), formatDateTime(project.created_at)],
+  ];
+  return (
+    <dl className="divide-y divide-[var(--color-border)] rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] text-sm">
+      {rows.map(([k, v]) => (
+        <div key={k} className="flex items-center justify-between gap-3 px-4 py-2.5">
+          <dt className="text-[var(--color-muted-foreground)]">{k}</dt>
+          <dd className="text-right tabular-nums">{v}</dd>
+        </div>
+      ))}
+      {showEditorAccess && (
+        <div className="px-4 py-2.5">
+          <a href="#editor-access" className="font-medium text-[var(--color-primary)] underline underline-offset-2">
+            {t("projects.ask.editorAccess")}
+          </a>
+        </div>
+      )}
+    </dl>
+  );
+}
+
+function ChatsTable({
+  chats, projectId, onDelete,
+}: { chats: ChatOut[]; projectId: string; onDelete: (c: ChatOut) => void }) {
+  const t = useT();
+  const router = useRouter();
+  return (
+    <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card)]">
+      <Table>
+        <THead>
+          <TR>
+            <TH scope="col" className="px-4">{t("projects.ask.colTitle")}</TH>
+            <TH scope="col" className="hidden md:table-cell">{t("projects.ask.colMessages")}</TH>
+            <TH scope="col" className="hidden md:table-cell">{t("projects.ask.colWhen")}</TH>
+            <TH scope="col" className="w-12 px-4"><span className="sr-only">{t("projects.ask.rowActions")}</span></TH>
+          </TR>
+        </THead>
+        <TBody>
+          {chats.map((c) => {
+            const title = c.name || t("projects.detail.chatNameFallback", { id: c.id.slice(0, 8) });
+            return (
+              <TR
+                key={c.id}
+                className="h-14 cursor-pointer md:h-12"
+                onClick={() => router.push(`/projects/${projectId}/chats/${c.id}`)}
+              >
+                <TD className="px-4 align-middle">
+                  <Link
+                    href={`/projects/${projectId}/chats/${c.id}`}
+                    onClick={(e) => e.stopPropagation()}
+                    className="block truncate rounded-sm text-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
+                  >
+                    {title}
+                  </Link>
+                  <span className="block truncate text-xs text-[var(--color-muted-foreground)] md:hidden">
+                    {t("projects.detail.chatMeta", { count: c.messages_count, date: formatDateTime(c.updated_at) })}
+                  </span>
+                </TD>
+                <TD className="hidden align-middle tabular-nums md:table-cell">{c.messages_count}</TD>
+                <TD className="hidden align-middle text-[var(--color-muted-foreground)] md:table-cell">
+                  {formatDateTime(c.updated_at)}
+                </TD>
+                <TD className="px-4 text-right align-middle" onClick={(e) => e.stopPropagation()}>
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" aria-label={t("projects.ask.rowActionsFor", { name: title })}>
+                        <MoreHorizontalIcon aria-hidden />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem
+                        className="gap-2 text-[var(--color-destructive)] focus:text-[var(--color-destructive)]"
+                        onSelect={() => onDelete(c)}
+                      >
+                        <TrashIcon aria-hidden className="size-4" />
+                        {t("common.delete")}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </TD>
+              </TR>
+            );
+          })}
+        </TBody>
+      </Table>
     </div>
   );
 }
 
 function AddRepoDialog({
-  availableRepos, onAdd,
-}: { availableRepos: QaRepoOption[]; onAdd: (slug: string, role?: string) => void }) {
+  availableRepos, repoLabel, onAdd,
+}: {
+  availableRepos: QaRepoOption[];
+  repoLabel: (slug: string) => string;
+  onAdd: (slug: string, role?: string) => void;
+}) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const [slug, setSlug] = useState("");
@@ -292,9 +541,8 @@ function AddRepoDialog({
   // Pick from the real workspace list instead of typing a slug blind.
   const options = availableRepos.map((r) => ({
     value: r.slug,
-    label: r.hasVault
-      ? `${r.slug} · ${t("projects.detail.vaultPoints", { points: r.vaultPoints })}`
-      : `${r.slug} · ${t("projects.repoNoVault")}`,
+    label: repoLabel(r.slug),
+    hint: r.hasVault ? undefined : t("projects.ask.noDocsShort"),
   }));
   const picked = availableRepos.find((r) => r.slug === slug);
 
@@ -309,9 +557,9 @@ function AddRepoDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm">
-          <PlusIcon className="h-3 w-3 mr-1" />
-          {t("projects.detail.add")}
+        <Button variant="outline">
+          <PlusIcon aria-hidden />
+          {t("projects.ask.addRepository")}
         </Button>
       </DialogTrigger>
       <DialogContent>
@@ -320,11 +568,11 @@ function AddRepoDialog({
         </DialogHeader>
         <div className="space-y-3">
           <div className="space-y-1">
-            <Label htmlFor="add-repo-slug">{t("projects.detail.repoSlugLabel")}</Label>
+            <Label htmlFor="add-repo-slug">{t("projects.ask.repositoryLabel")}</Label>
             {options.length === 0 ? (
-              <p className="text-xs text-[var(--color-muted-foreground)]">
+              <p className="text-sm text-[var(--color-muted-foreground)]">
                 {t("projects.detail.noReposToAdd")}{" "}
-                <Link href="/repositories" className="underline">
+                <Link href="/repositories" className="text-[var(--color-primary)] underline underline-offset-2">
                   {t("projects.noReposCta")}
                 </Link>
               </p>
@@ -340,9 +588,9 @@ function AddRepoDialog({
             )}
             {picked && !picked.hasVault && (
               <p className="text-xs text-[var(--color-muted-foreground)]">
-                {t("projects.repoNoVaultHint")}{" "}
-                <Link href="/repositories" className="underline">
-                  {t("projects.noReposCta")}
+                {t("projects.ask.noDocsPicked")}{" "}
+                <Link href="/repositories" className="text-[var(--color-primary)] underline underline-offset-2">
+                  {t("projects.ask.generateDocs")}
                 </Link>
               </p>
             )}
