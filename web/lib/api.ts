@@ -55,7 +55,14 @@ export function publicMcpUrl(path = "/mcp/"): string {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, public body: unknown, message: string) {
+  constructor(
+    public status: number,
+    public body: unknown,
+    message: string,
+    /** The raw Retry-After header of the response (seconds or an HTTP date),
+     *  when it sent one. `retryAfterOf` in ErrorState reads it. */
+    public retryAfter?: string,
+  ) {
     super(message);
   }
 }
@@ -112,7 +119,8 @@ export async function api<T = unknown>(
     }
   }
   if (!resp.ok) {
-    throw new ApiError(resp.status, body, errorMessage(body, `${resp.status} ${resp.statusText}`));
+    throw new ApiError(resp.status, body, errorMessage(body, `${resp.status} ${resp.statusText}`),
+      resp.headers.get("Retry-After") ?? undefined);
   }
   return body as T;
 }

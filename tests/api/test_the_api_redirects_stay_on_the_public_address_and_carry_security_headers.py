@@ -32,10 +32,25 @@ def client() -> TestClient:
                       base_url="http://celmis.example.com")
 
 
+def _settings_fresh() -> None:
+    # The public base is read through the cached settings first
+    # (configured_public_base), so an environment change only counts once the
+    # cache is dropped. Without this the result depended on which test happened
+    # to read the settings first, and a CI shard that ran other files before
+    # this one saw a stale https base.
+    from src.config import get_settings
+
+    get_settings.cache_clear()
+
+
 @pytest.fixture(autouse=True)
 def _public_base(monkeypatch):
     monkeypatch.setenv("PUBLIC_BASE_URL", "https://celmis.example.com")
     monkeypatch.delenv("CELMIS_CSP", raising=False)
+    _settings_fresh()
+    yield
+    monkeypatch.undo()
+    _settings_fresh()
 
 
 @pytest.mark.parametrize("path, expected", [
@@ -77,6 +92,7 @@ def test_a_redirect_to_another_host_is_left_alone():
 
 def test_without_a_proxy_nothing_is_invented(client, monkeypatch):
     monkeypatch.delenv("PUBLIC_BASE_URL", raising=False)
+    _settings_fresh()
     r = client.get("/api/projects/")
     assert r.headers["location"].startswith("http://celmis.example.com/api/projects")
     assert "/backend" not in r.headers["location"]
@@ -101,6 +117,7 @@ def test_an_error_response_has_them_too(client):
 
 def test_hsts_only_over_https(client, monkeypatch):
     monkeypatch.delenv("PUBLIC_BASE_URL", raising=False)
+    _settings_fresh()
     assert "strict-transport-security" not in client.get("/healthz").headers
     r = client.get("/healthz", headers={"X-Forwarded-Proto": "https"})
     assert r.headers["strict-transport-security"].startswith("max-age=")
