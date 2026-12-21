@@ -2292,6 +2292,7 @@
   "deps.detail.to": "to",
   "deps.dev": "dev",
   "deps.emptyTitle": "No audit yet",
+  "deps.emptyBody": "Run an audit to scan every registered repository: manifests, lock files and, where one exists, the ecosystem's own auditor.",
   "deps.exportDocx": "Word (.docx)",
   "deps.exportHelpDocuments": "Word, Markdown and PDF are the same audit as a document to read.",
   "deps.exportMd": "Markdown (.md)",

@@ -446,7 +446,8 @@ function DependenciesView() {
         description={t("deps.subtitle")}
         tabs={<SectionTabs set="sources" />}
         secondary={desktop ? [<ExportMenu key="export" items={items} hasRun={hasDoneRun} />] : []}
-        primary={runButton}
+        // Never audited: the empty state carries the one "Run audit".
+        primary={neverAudited ? undefined : runButton}
         overflow={overflow}
       />
 
@@ -457,13 +458,11 @@ function DependenciesView() {
           variant="first-use"
           icon={PackageSearchIcon}
           title={t("deps.emptyTitle")}
-          description={t("deps.empty")}
+          description={t("deps.emptyBody")}
           action={canRun
             ? <Button onClick={() => setRunOpen(true)}><PlayIcon aria-hidden />{t("deps.runAudit")}</Button>
             : undefined}
-        >
-          <p className="text-xs text-[var(--color-muted-foreground)]">{t("deps.exportNeedRun")}</p>
-        </EmptyState>
+        />
       ) : (
         <>
           {running && live && (

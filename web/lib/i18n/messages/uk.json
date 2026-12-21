@@ -2292,6 +2292,7 @@
   "deps.detail.to": "до",
   "deps.dev": "dev",
   "deps.emptyTitle": "Аудиту ще не було",
+  "deps.emptyBody": "Запустіть аудит, щоб просканувати всі зареєстровані репозиторії: маніфести, lock-файли та, де він є, власний аудитор екосистеми.",
   "deps.exportDocx": "Word (.docx)",
   "deps.exportHelpDocuments": "Word, Markdown і PDF — це той самий аудит як документ для читання.",
   "deps.exportMd": "Markdown (.md)",
