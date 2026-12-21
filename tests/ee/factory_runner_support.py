@@ -114,8 +114,9 @@ def spec(placement: str, repos=(A_REPO,), **over) -> dict:
 def add_run(w, *, ws: str = WS_A, placement: str = "local", accountable: str | None = "owner_a",
             repos=(A_REPO,), engine: str = "claude-code", model_source: str = "api_key",
             stage: str = "plan", status: str = "pending", claim_spec: dict | None = None,
-            task_id: str | None = None) -> str:
-    """A task (unless ``task_id`` names one) and a run of it; returns the run id."""
+            task_id: str | None = None, created_at: datetime | None = None) -> str:
+    """A task (unless ``task_id`` names one) and a run of it; returns the run id.
+    ``created_at`` orders runs exactly (the column's default counts seconds)."""
     from src.db.models import FactoryRun, FactoryTask
 
     with Session(w.engine) as s:
@@ -131,6 +132,8 @@ def add_run(w, *, ws: str = WS_A, placement: str = "local", accountable: str | N
                          placement=placement, engine=engine, model_source=model_source,
                          status=status, repo_slugs=list(repos),
                          claim_spec=claim_spec if claim_spec is not None else spec(placement, repos))
+        if created_at is not None:
+            run.created_at = created_at
         s.add(run)
         s.commit()
         return run.id

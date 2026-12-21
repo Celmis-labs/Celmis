@@ -62,6 +62,7 @@ from pydantic import ValidationError
 from src.factory import engines, run_token
 from src.factory.leases import SeqGap, StaleLease, check_report, lease_hash, new_events, new_lease
 from src.factory.protocol import (
+    EVENTS_ENDING_THE_WAIT,
     EVENTS_NEEDING_A_PERSON,
     MAX_SHORT,
     Claim,
@@ -84,8 +85,12 @@ logger = logging.getLogger(__name__)
 TOKEN_PREFIX = "cfr_"
 #: Live runners one person may have in one workspace.
 MAX_RUNNERS_PER_PERSON = 20
-#: Pending runs looked at per claim attempt, oldest first.
+#: Pending runs read per page of a claim attempt, oldest first, and how many
+#: pages one attempt reads before it answers "nothing for you".
 CANDIDATES = 50
+MAX_PAGES = 20
+#: Pending runs no runner can take, cancelled per claim attempt at most.
+RETIRE_BATCH = 200
 #: Fields of ``factory_runs.claim_spec`` the pipeline may fill. Everything
 #: that says WHICH run this is, where it runs and what pays for it comes from
 #: the run's own columns, never from the spec.
@@ -249,7 +254,8 @@ def revoke_runner(session, *, user, runner_id: str,
     from src.db.models import FactoryRun, FactoryRunner
     from src.factory.access import actor_for, can_grant
 
-    row = session.get(FactoryRunner, runner_id)
+    # Locked: a claim of this runner locks the same row (_lock_live_runner).
+    row = session.get(FactoryRunner, runner_id, with_for_update=True)
     if row is None:
         return None
     mine = row.owner_user_id is not None and row.owner_user_id == user.id
@@ -327,97 +333,345 @@ def build_claim(run, task, lease: str) -> Claim:
     })
 
 
-def _person_may_run(session, user_id: str | None, workspace_id: str) -> bool:
-    if not user_id:
-        return False
-    from src.factory.access import user_has_access
-    from src.users import get_user_store
+class People:
+    """What one request learns about people, asked once each: is the account
+    active, does the person have factory access in this workspace, may they
+    read the code of these repositories (``effective_access_sync``, the rule
+    every other route reads by)."""
 
-    user = get_user_store().get_by_id(user_id)
-    if user is None or not getattr(user, "is_active", True):
-        return False
-    return user_has_access(session, user, workspace_id)
+    def __init__(self, session, workspace_id: str) -> None:
+        self._session, self._ws = session, workspace_id
+        self._users: dict[str, Any] = {}
+        self._runs: dict[str, bool] = {}
+        self._reads: dict[tuple[str, str], bool] = {}
+
+    def user(self, user_id: str | None):  # noqa: ANN201
+        if not user_id:
+            return None
+        if user_id not in self._users:
+            from src.users import get_user_store
+
+            found = get_user_store().get_by_id(user_id)
+            self._users[user_id] = found if found is not None and getattr(
+                found, "is_active", True) else None
+        return self._users[user_id]
+
+    def may_run(self, user_id: str | None) -> bool:
+        if not user_id:
+            return False
+        if user_id not in self._runs:
+            from src.factory.access import user_has_access
+
+            person = self.user(user_id)
+            self._runs[user_id] = person is not None and user_has_access(
+                self._session, person, self._ws)
+        return self._runs[user_id]
+
+    def reads_all(self, user_id: str | None, slugs) -> bool:  # noqa: ANN001
+        person = self.user(user_id)
+        wanted = [str(s) for s in (slugs or [])]
+        if person is None or not wanted:
+            return False
+        unknown = sorted({s for s in wanted if (person.id, s) not in self._reads})
+        if unknown:
+            from src.access.effective import Principal, effective_access_sync
+
+            try:
+                decisions = effective_access_sync(
+                    self._session, Principal(user_id=str(person.id),
+                                             is_admin=bool(getattr(person, "is_admin", False))),
+                    self._ws, unknown)
+            except Exception as exc:  # noqa: BLE001 — an unreadable rule grants nothing
+                logger.warning("factory_repo_access_unreadable ws=%s err=%s", self._ws,
+                               type(exc).__name__)
+                decisions = {}
+            for slug in unknown:
+                d = decisions.get(slug)
+                self._reads[(person.id, slug)] = bool(d is not None and d.code_visible)
+        return all(self._reads[(person.id, s)] for s in wanted)
+
+
+#: Why a run is taken by no runner at all; such a run is cancelled with the
+#: reason rather than left pending, where it would hold its task for ever.
+NO_PERSON = "nobody is accountable for the run's task"
+NO_ACCESS = "the person accountable for the task has no Software Factory access here"
+NO_READ = "the person accountable for the task may not read every repository of the run"
+NO_REPOS = "a run with no repository"
+NOT_A_MEMBER = "the person accountable for the task is not a member of this workspace"
+PEOPLE_GONE = "the person the run works for no longer has Software Factory access"
+
+
+def untakeable(people: People, run, task) -> str | None:
+    """Why NO runner may take ``run``, or None. Independent of who asks."""
+    if run.placement == Placement.SERVER.value and run.model_source == "subscription":
+        return engines.SERVER_NEVER_SUBSCRIPTION
+    try:
+        engines.check(run.engine, run.placement, run.model_source)
+    except engines.EngineNotAllowed as exc:
+        return str(exc)
+    if not run.repo_slugs:
+        return NO_REPOS
+    if not task.accountable_user_id:
+        return NO_PERSON
+    if not people.may_run(task.accountable_user_id):
+        return NO_ACCESS
+    if not people.reads_all(task.accountable_user_id, run.repo_slugs):
+        return NO_READ
+    try:
+        build_claim(run, task, "x" * 32)
+    except (ValidationError, ValueError, TypeError):
+        return INVALID_SPEC_REASON
+    return None
+
+
+def _allowed_cells(placement: str) -> list[tuple[str, str]]:
+    """(engine, model source) pairs the terms allow at ``placement``."""
+    where = Placement(placement)
+    return [(name, source.value) for name, spec in engines.ENGINES.items()
+            if where in spec.launch for source in spec.sources.get(where, ())]
+
+
+def _cell_allowed(placement: str):  # noqa: ANN202
+    from src.db.models import FactoryRun
+
+    cells = _allowed_cells(placement)
+    if not cells:
+        return sa.false()
+    return sa.or_(*[sa.and_(FactoryRun.engine == e, FactoryRun.model_source == m)
+                    for e, m in cells])
+
+
+def _is_member():  # noqa: ANN202
+    from src.db.models import FactoryTask, WorkspaceMember
+
+    return sa.exists().where(WorkspaceMember.workspace_id == FactoryTask.workspace_id,
+                             WorkspaceMember.user_id == FactoryTask.accountable_user_id)
+
+
+def _cancel_pending(session, run_id: str, reason: str, now: datetime) -> bool:
+    from src.db.models import FactoryRun
+
+    done = transition(session, FactoryRun, run_id, expected=RunStatus.PENDING,
+                      target=RunStatus.CANCELLED, where=[FactoryRun.runner_id.is_(None)],
+                      values={"status_reason": reason}, now=now)
+    if done:
+        logger.warning("factory_run_untakeable run=%s reason=%s", run_id, reason)
+    return done
+
+
+def retire_untakeable(session, workspace_id: str, placement: str, now: datetime) -> list[str]:
+    """Cancel the pending runs of this workspace and placement that the
+    candidate query can never return (the terms refuse their engine and model
+    source, nobody is accountable, or the accountable person left the
+    workspace), so none of them holds its task for ever. Commits."""
+    from src.db.models import FactoryRun, FactoryTask
+
+    rows = session.execute(
+        sa.select(FactoryRun, FactoryTask, _is_member().label("member"))
+        .join(FactoryTask, FactoryTask.id == FactoryRun.task_id)
+        .where(FactoryRun.workspace_id == workspace_id,
+               FactoryRun.status == RunStatus.PENDING.value, FactoryRun.runner_id.is_(None),
+               FactoryRun.placement == placement,
+               sa.or_(sa.not_(_cell_allowed(placement)),
+                      FactoryTask.accountable_user_id.is_(None),
+                      FactoryTask.workspace_id != workspace_id,
+                      sa.not_(_is_member())))
+        .order_by(FactoryRun.created_at, FactoryRun.id).limit(RETIRE_BATCH)).all()
+    people = People(session, workspace_id)
+    retired = []
+    for run, task, member in rows:
+        reason = (NOT_A_MEMBER if task.accountable_user_id and not member else None) or (
+            untakeable(people, run, task) or NOT_A_MEMBER)
+        if _cancel_pending(session, run.id, reason, now):
+            retired.append(run.id)
+    session.commit()
+    return retired
+
+
+def _lock_live_runner(session, runner: RunnerRef) -> bool:
+    """Lock the runner's row for the rest of this transaction and say whether
+    it is still live. A revoke locks the same row, so a claim and a revoke of
+    one runner are one after the other, never interleaved."""
+    from src.db.models import FactoryRunner
+
+    revoked = session.execute(sa.select(FactoryRunner.id, FactoryRunner.revoked_at)
+                              .where(FactoryRunner.id == runner.id).with_for_update()).first()
+    return revoked is not None and revoked.revoked_at is None
+
+
+def _held_run(session, runner: RunnerRef):  # noqa: ANN202
+    from src.db.models import FactoryRun
+
+    return session.scalar(sa.select(FactoryRun).where(
+        FactoryRun.runner_id == runner.id,
+        FactoryRun.status.in_([s.value for s in RUN_HELD])))
+
+
+def _never_reported(run) -> bool:
+    """Claimed, and not a word from the runner since: no event, no heartbeat."""
+    started, beat = run.started_at, run.heartbeat_at
+    return (run.status == RunStatus.ACTIVE.value and run.last_seq == -1
+            and started is not None and (beat is None or beat <= started))
+
+
+def _deliver(session, runner: RunnerRef, run, task, lease: str, now: datetime) -> Claim:
+    """Mint the run's MCP token into the open transaction, commit, and return
+    the Claim to send. Refused(503) when the token cannot be signed."""
+    claim = build_claim(run, task, lease)
+    try:
+        mcp, _expires = run_token.mint_run_token(
+            session, run, user_id=task.accountable_user_id,
+            lifetime_seconds=claim.deadline_seconds, now=now)
+    except Exception as exc:
+        session.rollback()
+        logger.warning("factory_run_token_failed run=%s err=%s", run.id, type(exc).__name__)
+        raise Refused(503, "the instance cannot issue the run's MCP token") from None
+    runner_seen(session, runner, now)
+    session.commit()
+    return claim.model_copy(update={"mcp_token": mcp})
+
+
+def redeliver(session, runner: RunnerRef, run, now: datetime) -> Claim | None:
+    """The runner asks for work while it holds a run it never reported on:
+    the answer to its claim was lost (the connection dropped, the process
+    restarted). It gets the same run again under a NEW lease and a new MCP
+    token; the old ones stop working. None if the run moved on meanwhile.
+
+    The people are asked again first, as on a first claim: when the
+    accountable person (or a local runner's owner) may no longer run it, or
+    may no longer read its repositories, the run is cancelled instead."""
+    from src.db.models import FactoryRun, FactoryTask
+
+    task = session.get(FactoryTask, run.task_id)
+    if task is None or not _never_reported(run):
+        return None
+    people = People(session, runner.workspace_id)
+    reason = untakeable(people, run, task)
+    if reason is None and runner.placement == Placement.LOCAL.value and not people.may_run(
+            runner.owner_user_id):
+        reason = PEOPLE_GONE
+    if reason is not None:
+        if transition(session, FactoryRun, run.id, expected=RunStatus.ACTIVE,
+                      target=RunStatus.CANCELLED,
+                      where=[FactoryRun.runner_id == runner.id,
+                             FactoryRun.lease_hash == run.lease_hash],
+                      values={"status_reason": reason}, now=now):
+            tokens = run_token.revoke_run_tokens(session, [run.id], by="factory", now=now)
+            session.commit()
+            run_token.forget(tokens)
+            logger.warning("factory_run_cancelled run=%s reason=%s", run.id, reason)
+        else:
+            session.rollback()
+        return None
+    lease, digest = new_lease()
+    try:
+        build_claim(run, task, lease)
+    except (ValidationError, ValueError, TypeError):
+        return None
+    moved = session.execute(
+        sa.update(FactoryRun)
+        .where(FactoryRun.id == run.id, FactoryRun.runner_id == runner.id,
+               FactoryRun.status == RunStatus.ACTIVE.value, FactoryRun.last_seq == -1,
+               FactoryRun.lease_hash == run.lease_hash,
+               sa.or_(FactoryRun.heartbeat_at.is_(None),
+                      FactoryRun.heartbeat_at <= FactoryRun.started_at))
+        .values(lease_hash=digest)
+        .execution_options(synchronize_session=False)).rowcount
+    if moved != 1:
+        session.rollback()
+        return None
+    old = run_token.revoke_run_tokens(session, [run.id], by=f"runner:{runner.id}", now=now)
+    claim = _deliver(session, runner, run, task, lease, now)
+    run_token.forget(old)
+    logger.info("factory_run_redelivered run=%s runner=%s", run.id, runner.id)
+    return claim
 
 
 def try_claim(session, runner: RunnerRef, engines_ready: list[str], *,
               now: datetime | None = None) -> Claim | None:
     """Take at most one pending run for ``runner`` and return its Claim with
     the lease and the run's MCP token, or None when there is none to take.
-    Commits what it takes."""
+
+    The rules that do not depend on the runner are in the query (workspace,
+    placement, the terms' engine × model source cells, an accountable person
+    who is a member); the rest are checked per run while the query is paged
+    through, oldest first, so runs this runner may not take never hide the
+    ones it may. A run that no runner may take is cancelled with the reason.
+    Commits what it changes."""
     from src.db.models import FactoryRun, FactoryRunner, FactoryTask
 
     now = now or datetime.now(UTC)
-    holding = session.scalar(sa.select(sa.func.count()).select_from(FactoryRun).where(
-        FactoryRun.runner_id == runner.id,
-        FactoryRun.status.in_([s.value for s in RUN_HELD]))) or 0
-    if holding:
-        return None
-    if runner.placement == Placement.LOCAL.value and not _person_may_run(
-            session, runner.owner_user_id, runner.workspace_id):
+    held = _held_run(session, runner)
+    if held is not None:
+        return redeliver(session, runner, held, now)
+    people = People(session, runner.workspace_id)
+    if runner.placement == Placement.LOCAL.value and not people.may_run(runner.owner_user_id):
         raise Refused(403, "the runner's owner has no factory access in this workspace")
+    retire_untakeable(session, runner.workspace_id, runner.placement, now)
     ready = sorted({str(e) for e in engines_ready if e})
     if not ready:
         return None
-    query = (sa.select(FactoryRun, FactoryTask)
-             .join(FactoryTask, FactoryTask.id == FactoryRun.task_id)
-             .where(FactoryRun.workspace_id == runner.workspace_id,
-                    FactoryTask.workspace_id == runner.workspace_id,
-                    FactoryRun.status == RunStatus.PENDING.value,
-                    FactoryRun.runner_id.is_(None),
-                    FactoryRun.placement == runner.placement,
-                    FactoryRun.engine.in_(ready))
-             .order_by(FactoryRun.created_at, FactoryRun.id)
-             .limit(CANDIDATES))
+    base = (sa.select(FactoryRun, FactoryTask)
+            .join(FactoryTask, FactoryTask.id == FactoryRun.task_id)
+            .where(FactoryRun.workspace_id == runner.workspace_id,
+                   FactoryTask.workspace_id == runner.workspace_id,
+                   FactoryRun.status == RunStatus.PENDING.value,
+                   FactoryRun.runner_id.is_(None),
+                   FactoryRun.placement == runner.placement,
+                   FactoryRun.engine.in_(ready),
+                   _cell_allowed(runner.placement),
+                   FactoryTask.accountable_user_id.is_not(None), _is_member()))
     if runner.placement == Placement.LOCAL.value:
-        query = query.where(FactoryTask.accountable_user_id == runner.owner_user_id)
-    for run, task in session.execute(query).all():
-        if unfit(runner, run, task) is not None:
-            continue
-        if not _person_may_run(session, task.accountable_user_id, runner.workspace_id):
-            continue
-        lease, digest = new_lease()
-        try:
-            claim = build_claim(run, task, lease)
-        except (ValidationError, ValueError, TypeError) as exc:
-            # A run nobody can ever take would hold its task for ever.
-            if transition(session, FactoryRun, run.id, expected=RunStatus.PENDING,
-                          target=RunStatus.CANCELLED, where=[FactoryRun.runner_id.is_(None)],
-                          values={"status_reason": INVALID_SPEC_REASON}, now=now):
-                session.commit()
-                logger.warning("factory_run_spec_invalid run=%s err=%s", run.id,
-                               type(exc).__name__)
-            else:
+        base = base.where(FactoryTask.accountable_user_id == runner.owner_user_id)
+    after: tuple[Any, str] | None = None
+    for _page in range(MAX_PAGES):
+        query = base
+        if after is not None:
+            query = query.where(sa.or_(
+                FactoryRun.created_at > after[0],
+                sa.and_(FactoryRun.created_at == after[0], FactoryRun.id > after[1])))
+        rows = session.execute(query.order_by(FactoryRun.created_at, FactoryRun.id)
+                               .limit(CANDIDATES)).all()
+        if not rows:
+            return None
+        after = (rows[-1][0].created_at, rows[-1][0].id)
+        for run, task in rows:
+            reason = untakeable(people, run, task)
+            if reason is not None:
+                if _cancel_pending(session, run.id, reason, now):
+                    session.commit()
+                else:
+                    session.rollback()
+                continue
+            if unfit(runner, run, task) is not None:
+                continue            # another runner's run: paged past, left pending
+            if not _lock_live_runner(session, runner):
                 session.rollback()
-            continue
-        taken = transition(
-            session, FactoryRun, run.id, expected=RunStatus.PENDING, target=RunStatus.ACTIVE,
-            # The runner is read again here, not only when the request came in:
-            # a claim waits up to CLAIM_WAIT_SECONDS, and a runner revoked
-            # meanwhile takes nothing.
-            where=[FactoryRun.runner_id.is_(None), FactoryRun.lease_hash == "",
-                   sa.exists().where(FactoryRunner.id == runner.id,
-                                     FactoryRunner.revoked_at.is_(None))],
-            values={"runner_id": runner.id, "lease_hash": digest, "heartbeat_at": now,
-                    "agent_session_id": sa.func.coalesce(FactoryRun.agent_session_id,
-                                                         FactoryRun.id)},
-            now=now)
-        if not taken:
-            session.rollback()
-            continue
-        try:
-            mcp, _expires = run_token.mint_run_token(
-                session, run, user_id=task.accountable_user_id,
-                lifetime_seconds=claim.deadline_seconds, now=now)
-        except Exception as exc:
-            # The run stays pending for a runner of an instance that can sign.
-            session.rollback()
-            logger.warning("factory_run_token_failed run=%s err=%s", run.id, type(exc).__name__)
-            raise Refused(503, "the instance cannot issue the run's MCP token") from None
-        runner_seen(session, runner, now)
-        session.commit()
-        logger.info("factory_run_claimed run=%s runner=%s placement=%s",
-                    run.id, runner.id, runner.placement)
-        return claim.model_copy(update={"mcp_token": mcp})
+                return None
+            lease, digest = new_lease()
+            try:
+                taken = transition(
+                    session, FactoryRun, run.id, expected=RunStatus.PENDING,
+                    target=RunStatus.ACTIVE,
+                    where=[FactoryRun.runner_id.is_(None), FactoryRun.lease_hash == "",
+                           sa.exists().where(FactoryRunner.id == runner.id,
+                                             FactoryRunner.revoked_at.is_(None))],
+                    values={"runner_id": runner.id, "lease_hash": digest, "heartbeat_at": now,
+                            "agent_session_id": sa.func.coalesce(FactoryRun.agent_session_id,
+                                                                 FactoryRun.id)},
+                    now=now)
+            except sa.exc.IntegrityError:
+                # The runner took another run in a claim running beside this one
+                # (one held run per runner is a unique index).
+                session.rollback()
+                return None
+            if not taken:
+                session.rollback()
+                continue
+            claim = _deliver(session, runner, run, task, lease, now)
+            logger.info("factory_run_claimed run=%s runner=%s placement=%s",
+                        run.id, runner.id, runner.placement)
+            return claim
     return None
 
 
@@ -433,8 +687,13 @@ def _held_by(runner: RunnerRef, lease: str) -> list:
 def own_run(session, runner: RunnerRef, run_id: str, lease: str):
     """The run, if it is ``runner``'s with ``lease`` and not finished.
     Refused(404) when it is not this runner's with this lease (or does not
-    exist), Refused(409) when it is but the run is over."""
-    from src.db.models import FactoryRun
+    exist), Refused(409) when it is but the run is over.
+
+    And the people it works for must still be allowed to: the person
+    accountable for the task, and a local runner's owner, active and with
+    factory access. When one of them is not any more the run is cancelled
+    here, its MCP token revoked, and the runner told the run is over."""
+    from src.db.models import FactoryRun, FactoryTask
 
     run = session.get(FactoryRun, run_id, populate_existing=True)
     if (run is None or run.workspace_id != runner.workspace_id or run.runner_id is None
@@ -447,6 +706,23 @@ def own_run(session, runner: RunnerRef, run_id: str, lease: str):
                      run_lease_hash=run.lease_hash, runner_id=runner.id, lease=lease)
     except StaleLease:
         raise Refused(409, "the run is over", status=run.status) from None
+    task = session.get(FactoryTask, run.task_id)
+    people = People(session, runner.workspace_id)
+    allowed = task is not None and people.may_run(task.accountable_user_id) and (
+        runner.placement != Placement.LOCAL.value or people.may_run(runner.owner_user_id))
+    if not allowed:
+        now = datetime.now(UTC)
+        if transition(session, FactoryRun, run.id, expected=run.status,
+                      target=RunStatus.CANCELLED, where=_held_by(runner, lease),
+                      values={"status_reason": PEOPLE_GONE}, now=now):
+            tokens = run_token.revoke_run_tokens(session, [run.id], by="factory", now=now)
+            session.commit()
+            run_token.forget(tokens)
+            logger.warning("factory_run_cancelled run=%s reason=access", run.id)
+        else:
+            session.rollback()
+        raise Refused(409, "the run is over", status=RunStatus.CANCELLED.value,
+                      reason=PEOPLE_GONE)
     return run
 
 
@@ -458,6 +734,9 @@ def _refuse_after_a_lost_race(session, runner: RunnerRef, run_id: str, lease: st
 
 def heartbeat(session, runner: RunnerRef, run_id: str, lease: str,
               now: datetime | None = None) -> Control:
+    """Keep the lease. TODO(factory pipeline): a person's answer to a question
+    of the agent comes back here as ``Control(action="steer", message=…)``;
+    nothing stores such answers yet, so the answer is always "continue"."""
     from src.db.models import FactoryRun
 
     now = now or datetime.now(UTC)
@@ -475,11 +754,22 @@ def heartbeat(session, runner: RunnerRef, run_id: str, lease: str,
     return Control()
 
 
+def _status_after(status: str, events) -> str:  # noqa: ANN001
+    """A question or permission request puts the run into awaiting_input,
+    ``resolved`` takes it back to active, in the order the events came."""
+    for e in events:
+        if e.type in EVENTS_NEEDING_A_PERSON:
+            status = RunStatus.AWAITING_INPUT.value
+        elif e.type in EVENTS_ENDING_THE_WAIT:
+            status = RunStatus.ACTIVE.value
+    return status
+
+
 def store_events(session, runner: RunnerRef, run_id: str, batch: EventBatch,
                  now: datetime | None = None) -> EventAck:
     """Store the events of ``batch`` not yet stored. A resend is harmless; a
     gap is Refused(409) with ``stored_through``. A question or a permission
-    request puts an active run into awaiting_input."""
+    request puts the run into awaiting_input, ``resolved`` back to active."""
     from src.db.models import AgentSessionEvent, FactoryRun
 
     now = now or datetime.now(UTC)
@@ -507,11 +797,10 @@ def store_events(session, runner: RunnerRef, run_id: str, batch: EventBatch,
             AgentSessionEvent(session_id=stream, event=e.type.value, data={
                 "run_id": run.id, "seq": e.seq, "at": e.at, "text": e.text, "data": dict(e.data)})
             for e in fresh])
-        if run.status == RunStatus.ACTIVE.value and any(
-                e.type in EVENTS_NEEDING_A_PERSON for e in fresh):
-            transition(session, FactoryRun, run.id, expected=RunStatus.ACTIVE,
-                       target=RunStatus.AWAITING_INPUT, where=_held_by(runner, batch.lease),
-                       now=now)
+        target = _status_after(run.status, fresh)
+        if target != run.status:
+            transition(session, FactoryRun, run.id, expected=run.status, target=target,
+                       where=_held_by(runner, batch.lease), now=now)
         session.commit()
         return EventAck(stored_through=fresh[-1].seq)
     raise Refused(409, "the run changed while this report was written; send it again")
@@ -524,7 +813,12 @@ _OUTCOME = {"complete": RunStatus.COMPLETE, "error": RunStatus.ERROR,
 def store_result(session, runner: RunnerRef, run_id: str,
                  result: ServerResult | LocalResult, now: datetime | None = None) -> RunStatus:
     """Check the result against the run's claim, store it with its usage and
-    finish the run. Returns the status the run finished in."""
+    finish the run. Returns the status the run finished in.
+
+    A run waiting on a person may still end complete: the agent finished,
+    so the wait is over (a local developer answers in their own terminal,
+    which the API never hears of). It moves awaiting_input → active →
+    complete in the one transaction, each step a conditional UPDATE."""
     from src.db.models import FactoryRun, FactoryTask
 
     now = now or datetime.now(UTC)
@@ -547,8 +841,14 @@ def store_result(session, runner: RunnerRef, run_id: str,
         "result": result.model_dump(mode="json", exclude={"lease"}),
         "status_reason": "" if target is RunStatus.COMPLETE else result.summary[:MAX_SHORT],
     }
+    current = run.status
+    if current == RunStatus.AWAITING_INPUT.value and target is RunStatus.COMPLETE:
+        if not transition(session, FactoryRun, run.id, expected=current,
+                          target=RunStatus.ACTIVE, where=_held_by(runner, result.lease), now=now):
+            raise _refuse_after_a_lost_race(session, runner, run_id, result.lease)
+        current = RunStatus.ACTIVE.value
     try:
-        moved = transition(session, FactoryRun, run.id, expected=run.status, target=target,
+        moved = transition(session, FactoryRun, run.id, expected=current, target=target,
                            where=_held_by(runner, result.lease), values=values, now=now)
     except IllegalTransition:
         raise Refused(409, f"a run that is {run.status} cannot end as {target.value}") from None
@@ -563,8 +863,9 @@ def store_result(session, runner: RunnerRef, run_id: str,
 
 
 __all__ = [
-    "MAX_RUNNERS_PER_PERSON", "NOT_YOURS", "OPERATOR", "TOKEN_PREFIX", "Refused", "Revoked",
-    "RunnerRef", "authenticate", "build_claim", "heartbeat", "new_runner_token", "own_run",
-    "provision_server_runner", "register_local_runner", "revoke_runner", "runner_seen",
-    "runner_token_hash", "store_events", "store_result", "try_claim", "unfit",
+    "MAX_RUNNERS_PER_PERSON", "NOT_YOURS", "OPERATOR", "TOKEN_PREFIX", "People", "Refused",
+    "Revoked", "RunnerRef", "authenticate", "build_claim", "heartbeat", "new_runner_token",
+    "own_run", "provision_server_runner", "redeliver", "register_local_runner",
+    "retire_untakeable", "revoke_runner", "runner_seen", "runner_token_hash", "store_events",
+    "store_result", "try_claim", "unfit", "untakeable",
 ]

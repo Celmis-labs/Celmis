@@ -183,11 +183,18 @@ def revoke_runner(runner_id: str, request: Request,
 @router.post("/claim", response_model=None)
 async def claim_run(
     payload: ClaimIn,
+    request: Request,
     wait: int = Query(CLAIM_WAIT_SECONDS, ge=0, le=CLAIM_WAIT_SECONDS),
     runner: svc.RunnerRef = Depends(current_runner),
 ) -> Response:
     """At most one run for this runner, with its lease and MCP token; 204
-    when there was none to take within ``wait`` seconds."""
+    when there was none to take within ``wait`` seconds.
+
+    A runner that went away stops the wait: nothing is taken for a client
+    that is no longer listening. If the answer is lost anyway (the
+    connection drops while it travels), the runner's next claim gets the
+    same run again under a new lease (``runner_service.redeliver``), and a
+    runner that never comes back loses it to the lease sweeper."""
 
     def attempt():  # noqa: ANN202
         with _session() as s:
@@ -195,6 +202,8 @@ async def claim_run(
 
     deadline = time.monotonic() + wait
     while True:
+        if await request.is_disconnected():
+            return Response(status_code=204)
         try:
             claim = await asyncio.to_thread(attempt)
         except svc.Refused as exc:

@@ -328,7 +328,10 @@ async def test_a_runner_holds_one_run_at_a_time(fw) -> None:
     _rid, token = await _local(fw)
     add_run(fw)
     add_run(fw)
-    await _claimed(fw, token)
+    body = await _claimed(fw, token)
+    r = await fw.client.post(f"{BASE}/runs/{body['run_id']}/heartbeat",
+                             json={"lease": body["lease"]}, headers=bearer(token))
+    assert r.status_code == 200
     assert (await claim(fw, token)).status_code == 204
 
 
@@ -426,8 +429,8 @@ async def test_a_question_puts_the_run_into_awaiting_input(fw) -> None:
     assert r.json() == {"action": "continue", "message": ""}
     r = await fw.client.post(f"{BASE}/runs/{run_id}/result", json=plan_result(lease),
                              headers=bearer(token))
-    assert r.status_code == 409
-    assert run_row(fw, run_id).status == "awaiting_input"
+    assert r.status_code == 200, r.text
+    assert run_row(fw, run_id).status == "complete"
 
 
 # ─── result ──────────────────────────────────────────────────────────
@@ -513,39 +516,22 @@ async def test_without_a_factory_licence_there_are_no_runner_routes(tmp_path, mo
         assert (await claim(w, "cfr_x")).status_code == 404
 
 
-
-def test_a_runner_revoked_while_its_claim_waits_takes_nothing(tmp_path, monkeypatch) -> None:
+async def test_a_runner_revoked_while_its_claim_waits_takes_nothing(fw) -> None:
     """The claim reads the runner when the request arrives and waits for work;
     the run is taken only while the runner is still live."""
     from datetime import UTC, datetime
 
-    import sqlalchemy as sa
-
-    from src.db.models import FactoryRun, FactoryRunner, FactoryTask, McpToken
+    from src.db.models import FactoryRunner, McpToken
     from src.ee.factory import runner_service as svc
 
-    engine = sa.create_engine(f"sqlite:///{tmp_path}/c.db")
-    for model in (FactoryTask, FactoryRunner, FactoryRun, McpToken):
-        model.__table__.create(engine)
-    with Session(engine) as s:
-        s.add(FactoryRunner(id="r1", workspace_id=WS_A, placement="server", name="s",
-                            token_hash="h", repo_slugs=["*"], capabilities={}))
-        task = FactoryTask(workspace_id=WS_A, source="manual", external_id="m", title="t",
-                           accountable_user_id="u")
-        s.add(task)
-        s.flush()
-        s.add(FactoryRun(id="run1", workspace_id=WS_A, task_id=task.id, stage="plan",
-                         placement="server", engine="claude-code", model_source="api_key",
-                         repo_slugs=[A_REPO], claim_spec={
-                             "repos": [{"slug": A_REPO, "base_sha": "a" * 40,
-                                        "bundle_url": "/b"}], "deadline_seconds": 600}))
+    runner_id, _token = server_runner(fw)
+    run_id = add_run(fw, placement="server")
+    runner = svc.RunnerRef(id=runner_id, workspace_id=WS_A, placement="server",
+                           owner_user_id=None, repo_slugs=("*",))
+    with Session(fw.engine) as s:
+        s.get(FactoryRunner, runner_id).revoked_at = datetime.now(UTC)
         s.commit()
-        runner = svc.RunnerRef(id="r1", workspace_id=WS_A, placement="server",
-                               owner_user_id=None, repo_slugs=("*",))
-        s.get(FactoryRunner, "r1").revoked_at = datetime.now(UTC)
-        s.commit()
-        monkeypatch.setattr(svc, "_person_may_run", lambda *_a: True)
         assert svc.try_claim(s, runner, ["claude-code"]) is None
-        row = s.get(FactoryRun, "run1", populate_existing=True)
-        assert (row.status, row.runner_id) == ("pending", None)
-    engine.dispose()
+        assert s.query(McpToken).count() == 0
+    row = run_row(fw, run_id)
+    assert (row.status, row.runner_id) == ("pending", None)

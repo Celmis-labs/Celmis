@@ -1,4 +1,4 @@
-"""factory runs: one live run per task, the run's repositories, its work and its result
+"""factory runs: one live run per task, one held run per runner, and their work
 
 What the runner protocol (src/ee/factory/runner_api.py) needs on
 ``factory_runs``:
@@ -7,6 +7,10 @@ What the runner protocol (src/ee/factory/runner_api.py) needs on
   ``task_id`` over the statuses that hold a task (pending, active,
   awaiting_input). Two triggers that race to start a task make one run; the
   second insert fails rather than both going ahead (design §17.7 item 3).
+* ``uq_factory_runs_one_held_per_runner``: a partial unique index on
+  ``runner_id`` over the statuses in which a runner holds a run (active,
+  awaiting_input). Two claims by one runner at the same moment take one run;
+  the second UPDATE fails rather than both succeeding.
 * ``repo_slugs``: the run's repositories, fixed when the run is made. The
   run's MCP token reads exactly these.
 * ``claim_spec``: the work as the pipeline prepared it, which the claim
@@ -39,6 +43,8 @@ depends_on: str | Sequence[str] | None = None
 TABLE = "factory_runs"
 ONE_LIVE_RUN = "uq_factory_runs_one_live_per_task"
 LIVE_WHERE = "status IN ('pending', 'active', 'awaiting_input')"
+ONE_HELD_RUN = "uq_factory_runs_one_held_per_runner"
+HELD_WHERE = "status IN ('active', 'awaiting_input')"
 #: In the order they are added. Spelled out again in the loops below, as
 #: literals: tests/db/test_migration_chain.py reads the chain as text.
 COLUMNS = ("repo_slugs", "claim_spec", "result")
@@ -71,9 +77,15 @@ def upgrade() -> None:
         op.create_index(ONE_LIVE_RUN, TABLE, ["task_id"], unique=True,
                         postgresql_where=sa.text(LIVE_WHERE),
                         sqlite_where=sa.text(LIVE_WHERE))
+    if not _has_index(ONE_HELD_RUN):
+        op.create_index(ONE_HELD_RUN, TABLE, ["runner_id"], unique=True,
+                        postgresql_where=sa.text(HELD_WHERE),
+                        sqlite_where=sa.text(HELD_WHERE))
 
 
 def downgrade() -> None:
+    if _has_index(ONE_HELD_RUN):
+        op.drop_index(ONE_HELD_RUN, table_name=TABLE)
     if _has_index(ONE_LIVE_RUN):
         op.drop_index(ONE_LIVE_RUN, table_name=TABLE)
     have = _columns()

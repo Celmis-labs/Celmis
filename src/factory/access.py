@@ -57,7 +57,9 @@ class AccessChange:
     """One change to factory access, for the audit log and for the pipeline.
 
     ``runner_ids`` and ``run_ids`` are what the change revoked and cancelled
-    with it; the pipeline tells the runners to stop on their next heartbeat."""
+    with it (the runs on the person's runners and the unfinished runs of the
+    tasks they answer for); the runner of such a run is refused on its next
+    call. ``token_ids`` are the run MCP tokens it revoked."""
 
     action: str
     workspace_id: str
@@ -65,6 +67,7 @@ class AccessChange:
     by: str
     runner_ids: tuple[str, ...] = ()
     run_ids: tuple[str, ...] = ()
+    token_ids: tuple[str, ...] = ()
     detail: dict = field(default_factory=dict)
 
 
@@ -207,8 +210,10 @@ def _end(session, *, workspace_id: str, user_id: str, by: str, action: str,
          now: datetime | None) -> AccessChange | None:
     import sqlalchemy as sa
 
-    from src.db.models import FactoryAccess, FactoryRun, FactoryRunner
-    from src.factory.states import RUN_FINISHED, RunStatus, move_run
+    from src.db.models import FactoryAccess, FactoryRun, FactoryRunner, FactoryTask
+    from src.factory import run_token
+    from src.factory.states import RUN_LIVE, RunStatus
+    from src.factory.transitions import transition
 
     now = now or datetime.now(UTC)
     row = session.get(FactoryAccess, (workspace_id, user_id))
@@ -220,30 +225,46 @@ def _end(session, *, workspace_id: str, user_id: str, by: str, action: str,
     runners = list(session.scalars(sa.select(FactoryRunner).where(
         FactoryRunner.workspace_id == workspace_id,
         FactoryRunner.owner_user_id == user_id,
-        FactoryRunner.revoked_at.is_(None))))
+        FactoryRunner.revoked_at.is_(None)).with_for_update()))
     for runner in runners:
         runner.revoked_at = now
         runner_ids.append(runner.id)
+    session.flush()
+    # The runs on the person's runners, and every unfinished run of a task the
+    # person answers for, on whichever runner (design §16.7 item 6): work done
+    # in somebody's name stops when their access does.
+    theirs = sa.select(FactoryTask.id).where(FactoryTask.workspace_id == workspace_id,
+                                             FactoryTask.accountable_user_id == user_id)
+    reach = [FactoryRun.task_id.in_(theirs)]
     if runner_ids:
-        open_runs = session.scalars(sa.select(FactoryRun).where(
-            FactoryRun.runner_id.in_(runner_ids),
-            FactoryRun.status.not_in([s.value for s in RUN_FINISHED])))
-        for run in open_runs:
-            run.status = move_run(run.status, RunStatus.CANCELLED).value
-            run.status_reason = "factory access ended"
-            run.finished_at = now
-            run_ids.append(run.id)
-    if not had_grant and not runner_ids:
+        reach.append(FactoryRun.runner_id.in_(runner_ids))
+    open_runs = session.execute(sa.select(FactoryRun.id, FactoryRun.status).where(
+        FactoryRun.workspace_id == workspace_id, sa.or_(*reach),
+        FactoryRun.status.in_([s.value for s in RUN_LIVE]))).all()
+    for run_id, status in open_runs:
+        if transition(session, FactoryRun, run_id, expected=status, target=RunStatus.CANCELLED,
+                      values={"status_reason": "factory access ended"}, now=now):
+            run_ids.append(run_id)
+    token_ids = run_token.revoke_run_tokens(session, run_ids, by=by, now=now)
+    if not had_grant and not runner_ids and not run_ids:
         return None
     session.flush()
     return AccessChange(action, workspace_id, user_id, by,
                         runner_ids=tuple(runner_ids), run_ids=tuple(run_ids),
-                        detail={"had_grant": had_grant})
+                        token_ids=tuple(token_ids), detail={"had_grant": had_grant})
 
 
 def record_access_changes(changes: Iterable[AccessChange | None], *, actor: str | None = None,
                           ip: str | None = None, via: str | None = None) -> None:
-    """Audit committed changes. Call AFTER the commit. Never raises."""
+    """Audit committed changes, and stop trusting the run MCP tokens they
+    revoked in this process's cache. Call AFTER the commit. Never raises."""
+    changes = [c for c in changes if c is not None]
+    try:
+        from src.factory import run_token
+
+        run_token.forget([t for c in changes for t in c.token_ids])
+    except Exception:  # noqa: BLE001 - the rows are revoked; the cache expires on its own
+        pass
     try:
         from src.security.audit import record_action
 

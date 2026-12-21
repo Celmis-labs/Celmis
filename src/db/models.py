@@ -2842,6 +2842,8 @@ class KnowledgePackToken(Base):
 #: The run statuses that hold a task (src/factory/states.py RUN_LIVE), as SQL
 #: for the partial unique index; the migration repeats it.
 FACTORY_RUN_LIVE_WHERE = "status IN ('pending', 'active', 'awaiting_input')"
+#: The statuses in which a runner holds a run (RUN_HELD): one per runner.
+FACTORY_RUN_HELD_WHERE = "status IN ('active', 'awaiting_input')"
 
 
 def _ts(*, nullable: bool = True, now: bool = False):
@@ -2980,7 +2982,8 @@ class FactoryRun(Base):
     deadline); the claim adds the run's identity from the columns and checks
     the whole against the contract (src/factory/protocol.py Claim). `result`
     is what the runner reported. At most one run of a task is live (pending,
-    active, awaiting_input): a partial unique index, not a convention."""
+    active, awaiting_input), and a runner holds at most one run (active,
+    awaiting_input): partial unique indexes, not conventions."""
 
     __tablename__ = "factory_runs"
 
@@ -3022,6 +3025,9 @@ class FactoryRun(Base):
         Index("uq_factory_runs_one_live_per_task", "task_id", unique=True,
               postgresql_where=text(FACTORY_RUN_LIVE_WHERE),
               sqlite_where=text(FACTORY_RUN_LIVE_WHERE)),
+        Index("uq_factory_runs_one_held_per_runner", "runner_id", unique=True,
+              postgresql_where=text(FACTORY_RUN_HELD_WHERE),
+              sqlite_where=text(FACTORY_RUN_HELD_WHERE)),
         UniqueConstraint("task_id", "stage", "attempt", name="uq_factory_runs_attempt"),
         CheckConstraint("placement IN ('local', 'server')", name="placement"),
         CheckConstraint("model_source IN ('subscription', 'api_key', 'local_model')",

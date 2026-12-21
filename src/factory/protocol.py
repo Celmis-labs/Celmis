@@ -299,6 +299,7 @@ class EventType(StrEnum):
     FILE_CHANGE = "file_change"
     QUESTION = "question"          # the agent asks a person → run awaiting_input
     PERMISSION = "permission"      # an engine permission request (ACP) → policy or a person
+    RESOLVED = "resolved"          # the question or permission was answered → run active again
     USAGE = "usage"                # tokens and cost so far
     STATUS = "status"
     ERROR = "error"
@@ -306,6 +307,8 @@ class EventType(StrEnum):
 
 #: Events that put the run into awaiting_input until a person answers.
 EVENTS_NEEDING_A_PERSON: frozenset[EventType] = frozenset({EventType.QUESTION, EventType.PERMISSION})
+#: The event that ends the wait: the agent carries on, the run is active again.
+EVENTS_ENDING_THE_WAIT: frozenset[EventType] = frozenset({EventType.RESOLVED})
 
 
 class Event(_Strict):
@@ -422,6 +425,7 @@ def check_result(claim: Claim, result: ServerResult | LocalResult) -> None:
 __all__ = [
     "BRANCH_PREFIX",
     "CLAIM_WAIT_SECONDS",
+    "EVENTS_ENDING_THE_WAIT",
     "EVENTS_NEEDING_A_PERSON",
     "INT4_MAX",
     "INT8_MAX",

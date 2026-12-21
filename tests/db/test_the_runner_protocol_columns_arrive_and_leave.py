@@ -1,9 +1,11 @@
-"""Migration e5c1a9d47b23: one live run per task, and the run's repositories,
-work and result — executed against SQLite like its siblings.
+"""Migration e5c1a9d47b23: one live run per task, one held run per runner, and
+the run's repositories, work and result — executed against SQLite like its
+siblings.
 
 It chains off the head it was cut from, adds exactly the columns the model
-maps, holds one live run per task with a partial unique index (a finished
-run does not count), and reverses idempotently.
+maps, holds one live run per task and one active-or-waiting run per runner
+with partial unique indexes (a finished run does not count), and reverses
+idempotently.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ REVISION = "e5c1a9d47b23"
 VERSIONS = Path(__file__).resolve().parents[2] / "alembic" / "versions"
 NEW_COLUMNS = {"repo_slugs", "claim_spec", "result"}
 INDEX = "uq_factory_runs_one_live_per_task"
+HELD = "uq_factory_runs_one_held_per_runner"
 
 
 @compiles(JSONB, "sqlite")
@@ -80,6 +83,8 @@ def test_the_runs_table_matches_the_model_after_it(engine) -> None:
     indexes = {i["name"]: i for i in inspector.get_indexes("factory_runs")}
     assert indexes[INDEX]["column_names"] == ["task_id"]
     assert indexes[INDEX]["unique"]
+    assert indexes[HELD]["column_names"] == ["runner_id"]
+    assert indexes[HELD]["unique"]
 
 
 def _task(s):
@@ -123,6 +128,44 @@ def test_finished_runs_do_not_hold_the_task(engine) -> None:
         assert (run.repo_slugs, run.claim_spec, run.result) == ([], {}, {})
 
 
+@pytest.mark.parametrize("second", ["active", "awaiting_input"])
+def test_a_runner_holds_at_most_one_run(engine, second) -> None:
+    _run(engine, "upgrade")
+    with Session(engine) as s:
+        one, two = _task(s), _task_named(s, "m2")
+        s.add(_held(one, 1, "active", "r1"))
+        s.commit()
+        s.add(_held(two, 1, second, "r1"))
+        with pytest.raises(sa.exc.IntegrityError):
+            s.commit()
+
+
+def test_finished_and_unassigned_runs_do_not_hold_the_runner(engine) -> None:
+    _run(engine, "upgrade")
+    with Session(engine) as s:
+        tasks = [_task_named(s, f"t{n}") for n in range(6)]
+        for task, status in zip(tasks, ("stale", "error", "cancelled", "complete", "active"),
+                                strict=False):
+            s.add(_held(task, 1, status, "r1"))
+        s.add(_held(tasks[5], 1, "active", "r2"))
+        s.commit()
+
+
+def _task_named(s, external_id: str):
+    from src.db.models import FactoryTask
+
+    task = FactoryTask(workspace_id="ws", source="manual", external_id=external_id, title="t")
+    s.add(task)
+    s.flush()
+    return task
+
+
+def _held(task, n: int, status: str, runner_id: str):
+    run = _attempt(task, n, status)
+    run.runner_id = runner_id
+    return run
+
+
 def test_it_reverses_idempotently(engine) -> None:
     _run(engine, "upgrade")
     _run(engine, "upgrade")
@@ -130,5 +173,5 @@ def test_it_reverses_idempotently(engine) -> None:
     _run(engine, "downgrade")
     inspector = sa.inspect(engine)
     assert not {c["name"] for c in inspector.get_columns("factory_runs")} & NEW_COLUMNS
-    assert INDEX not in {i["name"] for i in inspector.get_indexes("factory_runs")}
+    assert not {INDEX, HELD} & {i["name"] for i in inspector.get_indexes("factory_runs")}
     assert inspector.has_table("factory_runs")

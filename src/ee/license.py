@@ -195,7 +195,7 @@ ALGORITHM = "EdDSA"
 
 #: Enterprise features this build knows. A licence may name others (a newer
 #: licence on an older build); they are ignored, not refused. A known feature
-#: with nothing to mount yet (``factory``) is granted and mounts nothing.
+#: with nothing to mount yet (``factory_outcomes``) is granted and mounts nothing.
 KNOWN_FEATURES: tuple[str, ...] = ("sso", "analytics", "sharing", "factory",
                                    "factory_outcomes")
 
