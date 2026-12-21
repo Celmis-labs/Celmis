@@ -10,7 +10,8 @@ import { chatsApi, projectsApi, type ChatOut } from "@/lib/api";
 import { useToken } from "@/lib/use-token";
 import { useQaRepos } from "@/lib/use-qa-repos";
 import { useT } from "@/lib/i18n";
-import { formatDateTime } from "@/lib/format";
+import { useFormatWhen } from "@/app/(app)/projects/_components/format-when";
+import { useReturnFocus } from "@/app/(app)/projects/_components/return-focus";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { SectionTabs } from "@/components/section-tabs";
 import { OnecCheckTab } from "@/components/onec-check/onec-check-tab";
@@ -38,6 +39,8 @@ export default function ChatsIndexPage() {
   // reachable from here until that page has it.
   const [onec, setOnec] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
+  const { remember, onCloseAutoFocus } = useReturnFocus();
+  const formatDateTime = useFormatWhen();
   const [query, setQuery] = useState("");
   const [project, setProject] = useState(ALL);
   const searchRef = useRef<HTMLInputElement | null>(null);
@@ -99,7 +102,7 @@ export default function ChatsIndexPage() {
               {onec ? t("chats.ask.backToChats") : t("onecCheck.tab")}
             </Button>
             {!noRepos && (
-              <Button onClick={() => setNewOpen(true)}>
+              <Button onClick={(e) => { remember(e.currentTarget); setNewOpen(true); }}>
                 <PlusIcon aria-hidden />
                 {t("chats.ask.newChat")}
               </Button>
@@ -148,7 +151,7 @@ export default function ChatsIndexPage() {
                   {t("projects.ask.addRepository")}
                 </Link>
               ) : (
-                <Button onClick={() => setNewOpen(true)}>
+                <Button onClick={(e) => { remember(e.currentTarget); setNewOpen(true); }}>
                   <PlusIcon aria-hidden />
                   {t("chats.ask.newChat")}
                 </Button>
@@ -226,7 +229,7 @@ export default function ChatsIndexPage() {
       )}
 
       <Dialog open={newOpen} onOpenChange={setNewOpen}>
-        <DialogContent>
+        <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
           <DialogHeader>
             <DialogTitle>{t("chats.ask.newChat")}</DialogTitle>
             <DialogDescription>{t("chats.ask.newChatBody")}</DialogDescription>

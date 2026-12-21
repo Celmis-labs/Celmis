@@ -26,6 +26,8 @@ import { SourceList } from "@/components/chat/source-list";
 import { buildSources, buildSourcesCached, type SourceEntry } from "@/components/chat/sources";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
+import { draftAfterSend } from "./draft";
+import { useReturnFocus } from "./return-focus";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
@@ -107,6 +109,7 @@ export function ChatView({ projectId, chatId }: { projectId: string | null; chat
   const [statusText, setStatusText] = useState("");
   const [railMsgId, setRailMsgId] = useState<string | null>(null);
   const [sheetMsgId, setSheetMsgId] = useState<string | null>(null);
+  const { remember, onCloseAutoFocus } = useReturnFocus();
 
   const sse = useSSE();
   const sendCount = useRef(0);
@@ -148,7 +151,8 @@ export function ChatView({ projectId, chatId }: { projectId: string | null; chat
   const handleSend = useCallback(async (override?: string) => {
     const content = (override ?? draft).trim();
     if (!content || sse.status === "streaming") return;
-    if (override === undefined) setDraft("");
+    const fromDraft = override === undefined;
+    if (fromDraft) setDraft("");
     setLastQuestion(content);
     stopped.current = false;
     setStreamError(null);
@@ -163,6 +167,7 @@ export function ChatView({ projectId, chatId }: { projectId: string | null; chat
     setRailMsgId(null);
     setStatusText(t("projects.ask.statusAnswering"));
     let failed = false;
+    let completed = false;
 
     await sse.send({
       url: askUrl(chatId),
@@ -189,6 +194,7 @@ export function ChatView({ projectId, chatId }: { projectId: string | null; chat
           buffer.current += (d.text as string) ?? "";
           if (frame.current == null) frame.current = requestAnimationFrame(flush);
         } else if (ev === "done") {
+          completed = true;
           flush();
           setStreamingMsg((prev) => prev && {
             ...prev,
@@ -216,6 +222,11 @@ export function ChatView({ projectId, chatId }: { projectId: string | null; chat
       },
     });
     flush();
+
+    // A send that did not finish gives the question back to the box.
+    if (fromDraft && !completed && !stopped.current) {
+      setDraft((cur) => draftAfterSend(cur, content, false));
+    }
 
     if (failed) setEndNote({ kind: "error", question: content, afterCount: before });
     else if (stopped.current) setEndNote({ kind: "stopped", question: content, afterCount: before });
@@ -329,7 +340,7 @@ export function ChatView({ projectId, chatId }: { projectId: string | null; chat
           variant="outline"
           size="xs"
           className="lg:hidden"
-          onClick={() => setSheetMsgId(id)}
+          onClick={(e) => { remember(e.currentTarget); setSheetMsgId(id); }}
         >
           <FileTextIcon aria-hidden />
           {t("projects.ask.sourcesCount", { count: sources.length })}
@@ -637,7 +648,7 @@ export function ChatView({ projectId, chatId }: { projectId: string | null; chat
       </div>
 
       <Dialog open={sheetMsgId != null} onOpenChange={(o) => { if (!o) setSheetMsgId(null); }}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md" onCloseAutoFocus={onCloseAutoFocus}>
           <DialogHeader>
             <DialogTitle>{t("projects.ask.sourcesCount", { count: sheetSources.length })}</DialogTitle>
           </DialogHeader>

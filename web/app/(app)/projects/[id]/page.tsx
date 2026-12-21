@@ -15,7 +15,7 @@ import { ApiError, chatsApi, projectsApi, type ChatOut, type ProjectOut } from "
 import { useToken } from "@/lib/use-token";
 import { useQaRepos, type QaRepoOption } from "@/lib/use-qa-repos";
 import { useT } from "@/lib/i18n";
-import { formatDateTime } from "@/lib/format";
+import { useFormatWhen } from "../_components/format-when";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { ProjectFileScope } from "@/components/project-file-scope";
 import { ProjectMcpTokens } from "@/components/project-mcp-tokens";
@@ -433,6 +433,7 @@ function ProjectRail({
   project, docsReady, docsKnown, showEditorAccess,
 }: { project: ProjectOut; docsReady: number; docsKnown: number; showEditorAccess: boolean }) {
   const t = useT();
+  const formatDateTime = useFormatWhen();
   const rows: Array<[string, React.ReactNode]> = [
     [t("projects.ask.railRepos"), project.repos.length],
     [t("projects.ask.railDocs"), docsKnown === project.repos.length ? `${docsReady}/${project.repos.length}` : "—"],
@@ -462,6 +463,7 @@ function ChatsTable({
   chats, projectId, onDelete,
 }: { chats: ChatOut[]; projectId: string; onDelete: (c: ChatOut) => void }) {
   const t = useT();
+  const formatDateTime = useFormatWhen();
   const router = useRouter();
   return (
     <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card)]">

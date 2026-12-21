@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { StatusPill } from "@/components/ui/status";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { formatDateTime } from "@/lib/format";
+import { useFormatWhen } from "./format-when";
 import { useT } from "@/lib/i18n";
 import type { ProjectOut } from "@/lib/api";
 
@@ -26,6 +26,7 @@ export function ProjectsTable({
   onDelete: (p: ProjectOut) => void;
 }) {
   const t = useT();
+  const formatDateTime = useFormatWhen();
   const router = useRouter();
   return (
     <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card)]">
