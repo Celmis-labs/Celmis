@@ -287,22 +287,28 @@ def _redact_central(text: str) -> str:
         return ANSWER_WITHHELD
 
 
-def clean_answer(text: str, *, handle: str = "@celmis", limit: int = 6000) -> str:
-    """The model's answer made safe to post as the reviewer.
+def defuse_prose(text: str, *, handle: str | None = None) -> str:
+    """Model-written text made safe to post as the reviewer, line breaks kept.
 
     It read text written by the pull request's author and its commenters, so
     its output is treated as theirs: no marker of ours (a forged one could make
     the bot take the reply for a review comment, or hide it from cleanup), no
     image (a request to a stranger's server), no line that GitLab would run as
-    a quick action, no raw HTML, and no live
-    @-mention (it would notify whoever the text names, the bot included). Code
-    stays as it is. Cut at `limit`.
+    a quick action (`/approve`, `/merge` with the token's rights), no raw HTML,
+    and no live @-mention (it would notify whoever the text names; with
+    `handle`, the bot's own `/name` alias too). Code stays as it is.
+
+    Every text a model wrote goes through this before a provider posts it: a
+    chat answer, and a finding's title, reasoning and body.
     """
-    s = _redact_central(markers.reveal(str(text or "")))
+    s = markers.reveal(str(text or ""))
     s = _HTML_COMMENT.sub("", s)
-    s = _ZERO_WIDTH.sub("", s).replace("\r\n", "\n").strip()
-    name = handle_name(handle)
-    alias = re.compile(rf"(?<![\w`/.\-@]){re.escape('/' + name)}(?![\w\-])", re.IGNORECASE)
+    s = _ZERO_WIDTH.sub("", s).replace("\r\n", "\n")
+    alias = None
+    if handle:
+        name = handle_name(handle)
+        alias = re.compile(rf"(?<![\w`/.\-@]){re.escape('/' + name)}(?![\w\-])",
+                           re.IGNORECASE)
     prose: list[str] = []
     for is_code, piece in _split_code(s):
         if not is_code:
@@ -310,9 +316,17 @@ def clean_answer(text: str, *, handle: str = "@celmis", limit: int = 6000) -> st
             piece = _QUICK_ACTION.sub(lambda m: f"{m.group(1)}`{m.group(2)}`", piece)
             piece = piece.replace("<", "&lt;")
             piece = _MENTION.sub(lambda m: f"`{m.group(0)}`", piece)
-            piece = alias.sub(lambda m: f"`{m.group(0)}`", piece)
+            if alias is not None:
+                piece = alias.sub(lambda m: f"`{m.group(0)}`", piece)
         prose.append(piece)
-    s = "".join(prose).strip()
+    return "".join(prose)
+
+
+def clean_answer(text: str, *, handle: str = "@celmis", limit: int = 6000) -> str:
+    """The model's answer made safe to post as the reviewer (`defuse_prose`),
+    through the central redaction first, cut at `limit`."""
+    s = _redact_central(markers.reveal(str(text or "")))
+    s = defuse_prose(s.strip(), handle=handle).strip()
     if len(s) > limit:
         s = s[: limit - 1].rstrip()
         if len(re.findall(r"^[ \t]*```", s, re.MULTILINE)) % 2:

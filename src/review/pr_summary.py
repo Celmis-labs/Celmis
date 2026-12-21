@@ -414,7 +414,11 @@ def complement_description(
     fence = re.fullmatch(r"\s*```(?:markdown|md)?\s*\n(.*?)\n```\s*", raw, re.DOTALL)
     if fence:
         raw = fence.group(1)
-    text = strip_markers(_IMAGE.sub(r"\1", raw))
+    # Written into the description as us: the chat answer's rules, so a line
+    # `/merge` is no GitLab quick action and an image fetches nothing.
+    from src.review.commands.chat import defuse_prose
+
+    text = strip_markers(defuse_prose(raw)).strip()
     if len(text) > COMPLEMENT_MAX_CHARS:
         text = text[: COMPLEMENT_MAX_CHARS - 1].rstrip() + "…"
     out = ComplementResult(
