@@ -22,6 +22,8 @@
 # Idempotent: a variable that already has a value is never touched. Run it
 # again after pulling new variables and it fills only the new blanks.
 set -euo pipefail
+# Every file this script creates holds or will hold every platform secret.
+umask 077
 
 cd "$(dirname "$0")/.."
 ENV_FILE="${CELMIS_ENV_FILE:-.env}"
@@ -38,6 +40,10 @@ if [[ ! -f "$ENV_FILE" && $CHECK_ONLY -eq 0 ]]; then
   echo "created $ENV_FILE from $EXAMPLE"
 fi
 [[ -f "$ENV_FILE" ]] || { echo "$ENV_FILE not found; run without --check first" >&2; exit 1; }
+# Before anything is written into it, and whether or not anything will be: a
+# .env made by hand or by an older version of this script may be 0644, and
+# the closing line below says it is 600.
+[[ $CHECK_ONLY -eq 1 ]] || chmod 600 "$ENV_FILE"
 
 CHECK_ONLY=$CHECK_ONLY ENV_FILE=$ENV_FILE python3 - <<'PY'
 import os
