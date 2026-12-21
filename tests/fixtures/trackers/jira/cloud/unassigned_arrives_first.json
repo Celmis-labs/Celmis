@@ -1,0 +1,67 @@
+{
+  "timestamp": 1797400062000,
+  "webhookEvent": "jira:issue_updated",
+  "issue_event_type_name": "issue_assigned",
+  "user": {
+    "self": "https://example-factory.atlassian.net/rest/api/2/user?accountId=712020:aaaaaaaa-0000-4000-8000-000000000002",
+    "accountId": "712020:aaaaaaaa-0000-4000-8000-000000000002",
+    "displayName": "Member One",
+    "emailAddress": null,
+    "active": true,
+    "timeZone": "Europe/Kyiv",
+    "accountType": "atlassian"
+  },
+  "issue": {
+    "id": "10042",
+    "self": "https://example-factory.atlassian.net/rest/api/2/10042",
+    "key": "FAC-7",
+    "fields": {
+      "summary": "Export of invoices times out",
+      "labels": [
+        "backend"
+      ],
+      "assignee": null,
+      "status": {
+        "name": "To Do"
+      },
+      "issuetype": {
+        "name": "Bug"
+      },
+      "project": {
+        "key": "FAC"
+      },
+      "creator": {
+        "self": "https://example-factory.atlassian.net/rest/api/2/user?accountId=712020:aaaaaaaa-0000-4000-8000-000000000002",
+        "accountId": "712020:aaaaaaaa-0000-4000-8000-000000000002",
+        "displayName": "Member One",
+        "emailAddress": null,
+        "active": true,
+        "timeZone": "Europe/Kyiv",
+        "accountType": "atlassian"
+      },
+      "reporter": {
+        "self": "https://example-factory.atlassian.net/rest/api/2/user?accountId=712020:aaaaaaaa-0000-4000-8000-000000000002",
+        "accountId": "712020:aaaaaaaa-0000-4000-8000-000000000002",
+        "displayName": "Member One",
+        "emailAddress": null,
+        "active": true,
+        "timeZone": "Europe/Kyiv",
+        "accountType": "atlassian"
+      }
+    }
+  },
+  "changelog": {
+    "id": "20003",
+    "items": [
+      {
+        "field": "assignee",
+        "fieldtype": "jira",
+        "fieldId": "assignee",
+        "from": "712020:0b0700000-0000-4000-8000-000000000001",
+        "fromString": "Celmis Bot",
+        "to": null,
+        "toString": null
+      }
+    ]
+  }
+}

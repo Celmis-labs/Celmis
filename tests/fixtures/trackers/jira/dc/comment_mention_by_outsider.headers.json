@@ -1,0 +1,5 @@
+{
+  "Content-Type": "application/json; charset=UTF-8",
+  "User-Agent": "Atlassian HttpClient 4.2.7 / Jira-10.3.4 (10030004) / Default",
+  "X-Hub-Signature": "sha256=11cff235a9a0902c18f29cda5f20370c9e23b9bf2b2fd7574c0cc4552dcec03f"
+}

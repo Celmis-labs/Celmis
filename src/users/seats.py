@@ -41,8 +41,10 @@ THE LICENCE BOUNDARY
 --------------------
 This module is AGPL and must not import ``src.ee``. The licence code (EE)
 imports THIS module and tells it what the licence in force allows:
-:func:`set_licence_limits` / :func:`clear_licence_limits`. With nothing
-registered, :func:`current_limits` is the community default.
+:func:`set_licence_limits` (one key), :func:`set_licence_grants` (one entry
+per paid key of a set; the most generous key not yet lapsed is in force) /
+:func:`clear_licence_limits`. With nothing registered, :func:`current_limits`
+is the community default.
 
 CONCURRENCY
 -----------
@@ -65,7 +67,7 @@ are on ``/api/admin/seats`` and in the audit row.
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -139,8 +141,14 @@ class SeatLimitReached(Exception):
 # ─── what the licence allows ────────────────────────────────────────
 
 _registry_lock = threading.Lock()
-_registered: SeatLimits | None = None
-_registered_until: datetime | None = None
+#: One entry per licence key that grants seats: (its limits, when it lapses).
+_registered: tuple[tuple[SeatLimits, datetime | None], ...] = ()
+
+
+def _checked(seats: int | None) -> int | None:
+    if seats is not None and (isinstance(seats, bool) or not isinstance(seats, int) or seats <= 0):
+        raise ValueError("seats must be a positive integer or None")
+    return seats
 
 
 def set_licence_limits(
@@ -153,30 +161,45 @@ def set_licence_limits(
     unlimited. ``expires_at`` makes the registration lapse by itself: a
     process outlives its licence, and after expiry the limit is the community
     one again (nobody is disabled — see the module docstring)."""
-    global _registered, _registered_until
-    if seats is not None and (isinstance(seats, bool) or not isinstance(seats, int) or seats <= 0):
-        raise ValueError("seats must be a positive integer or None")
+    global _registered
+    limits = SeatLimits(seats=_checked(seats), licensed=bool(licensed))
     with _registry_lock:
-        _registered = SeatLimits(seats=seats, licensed=bool(licensed))
-        _registered_until = expires_at
+        _registered = ((limits, expires_at),)
+
+
+def set_licence_grants(grants: Iterable[tuple[int | None, datetime | None]]) -> None:
+    """Several licence keys at once: ``(seats, expires_at)`` per key. The
+    limit in force is the most generous of the keys not yet lapsed (``None``
+    — unlimited — wins), so each key's seats lapse with that key and the
+    limit falls back to the next one, and to the community limit after the
+    last. An empty list is :func:`clear_licence_limits`."""
+    global _registered
+    entries = tuple((SeatLimits(seats=_checked(s), licensed=True), until) for s, until in grants)
+    with _registry_lock:
+        _registered = entries
 
 
 def clear_licence_limits() -> None:
     """Called when the licence is removed or refused: back to the community limit."""
-    global _registered, _registered_until
+    global _registered
     with _registry_lock:
-        _registered, _registered_until = None, None
+        _registered = ()
 
 
 def current_limits(now: datetime | None = None) -> SeatLimits:
-    """The limit in force: the registered licence's, or the community default."""
+    """The limit in force: the most generous registered licence key that has
+    not lapsed, or the community default."""
     with _registry_lock:
-        limits, until = _registered, _registered_until
-    if limits is None:
+        entries = _registered
+    moment = now or datetime.now(UTC)
+    live = [limits for limits, until in entries if until is None or moment < until]
+    if not live:
         return COMMUNITY_LIMITS
-    if until is not None and (now or datetime.now(UTC)) >= until:
-        return COMMUNITY_LIMITS
-    return limits
+    if len(live) == 1:
+        return live[0]
+    values = [limits.seats for limits in live]
+    seats = None if any(v is None for v in values) else max(v for v in values if v is not None)
+    return SeatLimits(seats=seats, licensed=any(limits.licensed for limits in live))
 
 
 # ─── counting ───────────────────────────────────────────────────────
@@ -349,6 +372,7 @@ __all__ = [
     "reactivate_person",
     "register_extension",
     "seat_state",
+    "set_licence_grants",
     "set_licence_limits",
     "used_seats",
 ]
