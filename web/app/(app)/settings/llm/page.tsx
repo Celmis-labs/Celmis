@@ -262,7 +262,7 @@ export default function LLMConfigPage() {
       </Suspense>
       <PageHeader
         tour="page-llm"
-        icon={<ZapIcon className="h-6 w-6" />}
+        variant="current"
         title={t("settings.llm.hub.title")}
         description={t("settings.llm.hub.description")}
         tabs={<SectionTabs set="settings" />}

@@ -26,8 +26,13 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-PAGE = (ROOT / "web" / "app" / "(app)" / "reviews" / "page.tsx").read_text(
-    encoding="utf-8")
+# The findings block now lives on the run page ([id]/page.tsx) and its Findings
+# tab; the gate and the branch are read from where they are.
+_REVIEWS = ROOT / "web" / "app" / "(app)" / "reviews"
+PAGE = "\n".join(
+    p.read_text(encoding="utf-8")
+    for p in (_REVIEWS / "[id]" / "page.tsx", _REVIEWS / "_components" / "findings-tab.tsx")
+)
 
 
 def _strip_comments(source: str) -> str:
