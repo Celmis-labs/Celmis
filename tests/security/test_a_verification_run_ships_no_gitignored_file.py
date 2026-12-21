@@ -1,0 +1,85 @@
+"""The verification tarball carried files git ignores.
+
+`_pack` sent the agent's whole workspace to the sandbox, minus .git and a few
+heavy directories. A gitignored file (a `.env`, a key, local credentials the
+agent's tools wrote or a setup step left) is by definition one that is not
+meant to leave its machine, and it travelled with every test run.
+"""
+
+from __future__ import annotations
+
+import io
+import subprocess
+import tarfile
+from pathlib import Path
+
+import pytest
+
+from src.agent import sandbox
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True,
+                   env={"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
+                        "HOME": str(repo), "GIT_CONFIG_NOSYSTEM": "1",
+                        "GIT_CONFIG_GLOBAL": "/dev/null"})
+
+
+def _clone(path: Path) -> Path:
+    path.mkdir(parents=True)
+    _git(path, "init", "-q")
+    (path / ".gitignore").write_text(".env\nsecrets/\n*.pem\n")
+    (path / "app.py").write_text("x = 1\n")
+    _git(path, "add", "-A")
+    _git(path, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "init")
+    (path / ".env").write_text("API_KEY=do-not-ship\n")
+    (path / "secrets").mkdir()
+    (path / "secrets" / "id.json").write_text("{}")
+    (path / "deploy.pem").write_text("-----BEGIN-----")
+    (path / "new_test.py").write_text("def test(): pass\n")   # the agent's new file
+    (path / "_attachments").mkdir()
+    (path / "_attachments" / "prod.log").write_text("log\n")
+    return path
+
+
+def _names(root: Path) -> set[str]:
+    with tarfile.open(fileobj=io.BytesIO(sandbox._pack(root))) as tar:
+        return {n.removeprefix("./") for n in tar.getnames()}
+
+
+@pytest.fixture(autouse=True)
+def _no_upload_record(monkeypatch):
+    import src.repos.upload as upload
+
+    monkeypatch.setattr(upload, "upload_revision", lambda _name: None)
+
+
+def test_one_clone_ships_its_files_and_not_what_it_ignores(tmp_path) -> None:
+    names = _names(_clone(tmp_path / "repo"))
+    assert {"app.py", "new_test.py", ".gitignore", "_attachments/prod.log"} <= names
+    assert not {".env", "deploy.pem", "secrets", "secrets/id.json"} & names
+
+
+def test_several_clones_each_keep_their_own_rules(tmp_path) -> None:
+    root = tmp_path / "repos"
+    _clone(root / "a")
+    _clone(root / "b")
+    names = _names(root)
+    assert {"a/app.py", "b/new_test.py"} <= names
+    assert not {"a/.env", "b/.env", "a/secrets/id.json", "b/deploy.pem"} & names
+
+
+def test_a_clone_git_cannot_read_is_not_shipped_blind(tmp_path, monkeypatch) -> None:
+    import src.repos.safe_git as safe_git
+
+    repo = _clone(tmp_path / "repo")
+
+    def broken(*_a, **_k):
+        raise subprocess.CalledProcessError(128, "git")
+
+    monkeypatch.setattr(safe_git, "run_git", broken)
+    with pytest.raises(subprocess.CalledProcessError):
+        sandbox._pack(repo)
+    monkeypatch.setattr(sandbox, "SANDBOX_TOKEN", "t")
+    result = sandbox.run(repo, "true")
+    assert not result.ok, "nothing is sent when the ignored files cannot be told apart"

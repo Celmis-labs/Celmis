@@ -121,15 +121,60 @@ def available() -> bool:
         return False
 
 
+def _ignored_paths(root: Path) -> set[str]:
+    """What git ignores in the checkout(s) under ``root``, relative to ``root``.
+
+    A gitignored file is by definition one that is not meant to leave the
+    machine it is on: a `.env`, a key, a local credentials file. The agent's
+    tools can write one into the workspace, and the verification tarball
+    carried it to the sandbox along with everything else. ``root`` is one
+    clone, or (several repositories in one session) a directory of clones.
+    Raises when a clone's git cannot say: shipping the tree without knowing is
+    what this prevents.
+    """
+    from src.repos.safe_git import git_allowed, run_git
+
+    def _is_clone(path: Path) -> bool:
+        # A `.git` without a HEAD is not a repository to git either.
+        return (path / ".git").is_dir() and (path / ".git" / "HEAD").is_file()
+
+    clones = [root] if _is_clone(root) else [
+        child for child in sorted(root.iterdir())
+        if child.is_dir() and not child.is_symlink() and _is_clone(child)
+    ]
+    ignored: set[str] = set()
+    for clone in clones:
+        if not git_allowed(clone):
+            continue
+        listed = run_git(clone, ["ls-files", "-z", "--others", "--ignored",
+                                 "--exclude-standard", "--directory"], timeout=60)
+        prefix = "" if clone == root else clone.name + "/"
+        for name in listed.stdout.split("\0"):
+            if name:
+                ignored.add(prefix + name.rstrip("/"))
+    return ignored
+
+
 def _pack(directory: Path) -> bytes:
-    """Tar a checkout, without the directories nobody needs and the one
-    directory that must not travel."""
+    """Tar a checkout, without the directories nobody needs, the one
+    directory that must not travel, and anything git ignores."""
     buf = io.BytesIO()
     root = directory.resolve()
+    ignored = _ignored_paths(root)
+
+    def _is_ignored(rel: str) -> bool:
+        while rel:
+            if rel in ignored:
+                return True
+            rel = rel.rpartition("/")[0]
+        return False
 
     def _filter(info: tarfile.TarInfo) -> tarfile.TarInfo | None:
         parts = Path(info.name).parts
         if any(part in _EXCLUDE_DIRS for part in parts):
+            return None
+        rel = "/".join(p for p in parts if p != ".")
+        if rel and _is_ignored(rel):
             return None
         # A symlink can point outside the tree; the sandbox refuses them on
         # unpack, so drop them here rather than send a payload it will reject.
