@@ -14,7 +14,8 @@
  */
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { toast } from "sonner";
@@ -120,6 +121,17 @@ const TAB_IDS: TabId[] = ["providers", "choices", "prices", "catalogue"];
 /** Anchors other pages link to (review runs, the tour): they live in Model choices. */
 const CHOICES_ANCHORS = ["review-fallback", "review-agents"];
 
+/** Follows ?tab= when the address changes without a reload (the guided tour and
+ *  in-app links push a new URL while this page stays mounted). */
+function TabFromUrl({ onTab }: { onTab: (tab: TabId) => void }) {
+  const q = useSearchParams().get("tab");
+  useEffect(() => {
+    onTab(q && TAB_IDS.includes(q as TabId) ? (q as TabId) : "providers");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q]);
+  return null;
+}
+
 export default function LLMConfigPage() {
   const token = useToken();
   const qc = useQueryClient();
@@ -160,13 +172,29 @@ export default function LLMConfigPage() {
     url.hash = "";
     window.history.replaceState(null, "", url);
   };
-  const anchored = useRef(false);
+  // An anchor other pages link to (#review-agents) is scrolled to once its tab
+  // is on screen. It is read at load and again whenever the hash changes, so a
+  // link followed while the page is already open on another tab still lands.
+  const pendingAnchor = useRef<string>(
+    typeof window === "undefined" ? "" : window.location.hash.slice(1),
+  );
   useEffect(() => {
-    if (anchored.current || tab !== "choices" || !config.data) return;
-    anchored.current = true;
-    const id = window.location.hash.slice(1);
-    if (id) document.getElementById(id)?.scrollIntoView();
+    if (!pendingAnchor.current || tab !== "choices" || !config.data) return;
+    const id = pendingAnchor.current;
+    pendingAnchor.current = "";
+    document.getElementById(id)?.scrollIntoView();
   }, [tab, config.data]);
+  useEffect(() => {
+    const onHash = () => {
+      const id = window.location.hash.slice(1);
+      if (!CHOICES_ANCHORS.includes(id)) return;
+      pendingAnchor.current = id;
+      if (tab === "choices") document.getElementById(id)?.scrollIntoView();
+      else setTabState("choices");
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [tab]);
 
   const onKeysSaved = () => {
     void qc.invalidateQueries({ queryKey: ["llm-config"] });
@@ -174,7 +202,10 @@ export default function LLMConfigPage() {
   };
 
   return (
-    <PageShell className="max-w-[1200px]">
+    <PageShell width="wide">
+      <Suspense fallback={null}>
+        <TabFromUrl onTab={(next) => setTabState(next)} />
+      </Suspense>
       <PageHeader
         icon={<ZapIcon className="h-6 w-6" />}
         title={t("settings.llm.hub.title")}
@@ -254,9 +285,12 @@ export default function LLMConfigPage() {
             <VectorStoreCard globalAdmin={Boolean(session?.isAdmin)} />
           </TabsContent>
 
-          <TabsContent value="prices" className="mt-0">
-            <PricesTab config={config.data} isAdmin={isAdmin} onGoProviders={() => setTab("providers")} />
-          </TabsContent>
+          {/* Not a TabsContent: it stays mounted while another tab is open, so
+              price edits that are not saved yet survive a tab switch. */}
+          <div role="tabpanel" hidden={tab !== "prices"}>
+            <PricesTab config={config.data} isAdmin={isAdmin} active={tab === "prices"}
+              onGoProviders={() => setTab("providers")} />
+          </div>
 
           <TabsContent value="catalogue" className="mt-0">
             <CatalogueTab isAdmin={isAdmin} />

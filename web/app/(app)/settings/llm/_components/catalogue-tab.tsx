@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
@@ -105,7 +106,11 @@ export function CatalogueTab({ isAdmin }: { isAdmin: boolean }) {
             onChange={(e) => { setSearch(e.target.value); setLimit(PAGE); }}
           />
         </div>
+        <Label htmlFor="catalogue-provider" className="sr-only">
+          {t("settings.llm.hub.catalogue.provider")}
+        </Label>
         <Select
+          id="catalogue-provider"
           className="w-full sm:w-52"
           value={provider}
           onChange={(v) => { setProvider(v); setLimit(PAGE); }}

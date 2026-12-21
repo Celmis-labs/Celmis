@@ -22,7 +22,7 @@ import { SaveBar } from "./save-bar";
 
 const MAX_PER_MTOK = 1000;
 
-type Draft = { input: string; output: string; remove: boolean };
+type Draft = { input: string; output: string; remove: boolean; orig: { input: string; output: string } };
 
 const SOURCE_VARIANT: Record<ModelPriceSource, "brand" | "outline" | "default" | "warning"> = {
   manual: "brand",
@@ -44,13 +44,15 @@ function parsePrice(raw: string): number | null {
   return Number.isFinite(n) && n >= 0 && n <= MAX_PER_MTOK ? n : null;
 }
 
-/** An opened editor with nothing typed and nothing to remove is not a change. */
-const isChange = (d: Draft) => d.remove || d.input.trim() !== "" || d.output.trim() !== "";
+/** An opened editor is a change only when it differs from what is saved: an
+ *  empty one, or a manual price opened and left as it is, is not. */
+const isChange = (d: Draft) =>
+  d.remove || d.input.trim() !== d.orig.input || d.output.trim() !== d.orig.output;
 const isValid = (d: Draft) => d.remove || (parsePrice(d.input) !== null && parsePrice(d.output) !== null);
 
 export function PricesTab({
-  config, isAdmin, onGoProviders,
-}: { config: LLMConfig; isAdmin: boolean; onGoProviders: () => void }) {
+  config, isAdmin, onGoProviders, active = true,
+}: { config: LLMConfig; isAdmin: boolean; onGoProviders: () => void; active?: boolean }) {
   const token = useToken();
   const t = useT();
   const qc = useQueryClient();
@@ -103,7 +105,7 @@ export function PricesTab({
   // ⌘S / Ctrl+S saves the tab while it has changes.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && changed.length > 0) {
+      if (active && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && changed.length > 0) {
         e.preventDefault();
         doSave();
       }
@@ -111,6 +113,15 @@ export function PricesTab({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  // Leaving the page with unsaved prices asks first.
+  const dirty = changed.length > 0;
+  useEffect(() => {
+    if (!dirty) return;
+    const onLeave = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
+  }, [dirty]);
 
   if (!connected) {
     return (
@@ -136,6 +147,10 @@ export function PricesTab({
         input: r.manual ? String(r.manual.input_per_mtok) : "",
         output: r.manual ? String(r.manual.output_per_mtok) : "",
         remove: false,
+        orig: {
+          input: r.manual ? String(r.manual.input_per_mtok) : "",
+          output: r.manual ? String(r.manual.output_per_mtok) : "",
+        },
       },
     }));
   };

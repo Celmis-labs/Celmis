@@ -4656,6 +4656,7 @@
   "settings.llm.hub.saveBar.discard": "Скасувати зміни",
   "settings.llm.hub.saveBar.save": "Зберегти",
   "settings.llm.hub.catalogue.allProviders": "Усі провайдери",
+  "settings.llm.hub.catalogue.provider": "Провайдер",
   "settings.llm.hub.catalogue.count": "Моделей: {shown}, провайдерів: {providers}.",
   "settings.llm.hub.catalogue.showing": "Показано {shown} з {total}",
   "settings.llm.hub.catalogue.showMore": "Показати ще {count}",
