@@ -91,8 +91,8 @@ def claude_docs_available(workspace_id: str = "default",
         return False, "claude_agent_sdk is not installed"
 
     if _auth_env(workspace_id, user_id) is None:
-        return False, ("no Claude subscription connected and no Anthropic API "
-                       "key for this workspace")
+        return False, ("no Anthropic API key on /claude or for this workspace "
+                       "(documentation does not run on a subscription token)")
     return True, ""
 
 
@@ -106,7 +106,10 @@ def _auth_env(workspace_id: str, user_id: str | None = None) -> dict | None:
         try:
             from src.agent.connection import resolve_connection
 
-            conn = resolve_connection(user_id, workspace_id)
+            # A vault build is a background job nobody starts by hand per
+            # document, so it never runs on a subscription token; without a
+            # key, build_engine falls back to the api engine.
+            conn = resolve_connection(user_id, workspace_id, allow_subscription=False)
             if conn is not None:
                 return dict(conn.env)
         except Exception as exc:  # noqa: BLE001

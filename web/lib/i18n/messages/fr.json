@@ -1822,7 +1822,7 @@
   "settings.llm.engineApiHint": "Les revues exécutent le pipeline à 5 agents sur votre clé fournisseur et les modèles ci-dessous.",
   "settings.llm.engineClaude": "Claude Code (abonnement)",
   "settings.llm.engineClaudeHint": "Les revues s'exécutent en un seul passage de Claude Code. Celmis utilise le compte Claude que vous avez connecté sur /claude. S'il n'y en a pas, Celmis utilise la clé Anthropic de cet espace de travail. Les paramètres de modèle ci-dessous ne s'appliquent pas.",
-  "settings.llm.engineClaudeTermsWarning": "Votre compte sur /claude est un jeton d'abonnement Claude, et les revues ne s'exécutent pas dessus. Elles utilisent à la place une clé API Anthropic (connectée sur /claude, ou la clé Anthropic de cet espace de travail sur cette page), facturée au jeton à son titulaire.",
+  "settings.llm.engineClaudeTermsWarning": "Votre compte sur /claude est un jeton d'abonnement Claude, et les revues ne s'exécutent pas dessus. Avec une clé API Anthropic (connectée sur /claude, ou la clé Anthropic de cet espace de travail sur cette page), elles passent par Claude Code, facturées au jeton à son titulaire ; sans clé, elles passent par le pipeline standard.",
   "settings.llm.engineLabel": "Moteur",
   "settings.llm.engineSaved": "Moteur de revue enregistré.",
   "settings.llm.error": "Erreur : {message}",

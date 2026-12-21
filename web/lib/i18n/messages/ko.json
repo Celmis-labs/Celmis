@@ -1822,7 +1822,7 @@
   "settings.llm.engineApiHint": "리뷰가 본인 제공자 키와 아래 모델로 5개 에이전트 파이프라인을 실행합니다.",
   "settings.llm.engineClaude": "Claude Code (구독)",
   "settings.llm.engineClaudeHint": "리뷰는 Claude Code 한 번의 패스로 실행됩니다. Celmis는 /claude에서 연결한 Claude 계정을 사용합니다. 연결이 없으면 Celmis는 이 워크스페이스의 Anthropic 키를 사용합니다. 아래 모델 설정은 적용되지 않습니다.",
-  "settings.llm.engineClaudeTermsWarning": "/claude의 계정은 Claude 구독 토큰이며, 리뷰는 이것으로 실행되지 않습니다. 대신 Anthropic API 키(/claude에서 연결한 키 또는 이 페이지의 워크스페이스 Anthropic 키)를 사용하며, 토큰 단위로 소유자에게 청구됩니다.",
+  "settings.llm.engineClaudeTermsWarning": "/claude의 계정은 Claude 구독 토큰이며, 리뷰는 이것으로 실행되지 않습니다. Anthropic API 키(/claude에서 연결한 키 또는 이 페이지의 워크스페이스 Anthropic 키)가 있으면 Claude Code로 실행되고 토큰 단위로 소유자에게 청구되며, 키가 없으면 표준 파이프라인으로 실행됩니다.",
   "settings.llm.engineLabel": "엔진",
   "settings.llm.engineSaved": "리뷰 엔진을 저장했습니다.",
   "settings.llm.error": "오류: {message}",

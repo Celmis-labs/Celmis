@@ -1822,7 +1822,7 @@
   "settings.llm.engineApiHint": "Przeglądy uruchamiają potok 5 agentów na Twoim kluczu dostawcy i poniższych modelach.",
   "settings.llm.engineClaude": "Claude Code (subskrypcja)",
   "settings.llm.engineClaudeHint": "Przeglądy działają jako jedno przejście Claude Code. Celmis używa konta Claude połączonego w /claude. Jeśli go nie ma, Celmis używa klucza Anthropic tej przestrzeni roboczej. Poniższe ustawienia modelu nie obowiązują.",
-  "settings.llm.engineClaudeTermsWarning": "Twoje konto na /claude to token subskrypcji Claude, a przeglądy na nim nie działają. Używają zamiast tego klucza API Anthropic (podłączonego na /claude lub klucza Anthropic tej przestrzeni roboczej na tej stronie), rozliczanego za tokeny u właściciela.",
+  "settings.llm.engineClaudeTermsWarning": "Twoje konto na /claude to token subskrypcji Claude, a przeglądy na nim nie działają. Z kluczem API Anthropic (podłączonym na /claude lub kluczem Anthropic tej przestrzeni roboczej na tej stronie) działają na Claude Code, rozliczane za tokeny u właściciela; bez niego działają na standardowym potoku.",
   "settings.llm.engineLabel": "Silnik",
   "settings.llm.engineSaved": "Silnik przeglądu zapisany.",
   "settings.llm.error": "Błąd: {message}",

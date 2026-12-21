@@ -1822,7 +1822,7 @@
   "settings.llm.engineApiHint": "İncelemeler, sizin sağlayıcı anahtarınız ve aşağıdaki modellerle 5 ajanlı hattı çalıştırır.",
   "settings.llm.engineClaude": "Claude Code (abonelik)",
   "settings.llm.engineClaudeHint": "İncelemeler tek bir Claude Code geçişi olarak çalışır. Celmis, /claude sayfasında bağladığınız Claude hesabını kullanır. Hesap yoksa Celmis bu çalışma alanının Anthropic anahtarını kullanır. Aşağıdaki model ayarları geçerli olmaz.",
-  "settings.llm.engineClaudeTermsWarning": "/claude üzerindeki hesabınız bir Claude abonelik belirteci ve incelemeler onunla çalışmaz. Bunun yerine bir Anthropic API anahtarı kullanırlar (/claude üzerinde bağlanan ya da bu sayfadaki çalışma alanı Anthropic anahtarı), belirteç başına sahibine faturalanır.",
+  "settings.llm.engineClaudeTermsWarning": "/claude üzerindeki hesabınız bir Claude abonelik belirteci ve incelemeler onunla çalışmaz. Bir Anthropic API anahtarıyla (/claude üzerinde bağlanan ya da bu sayfadaki çalışma alanı Anthropic anahtarı) Claude Code ile çalışır ve belirteç başına sahibine faturalanır; anahtar yoksa standart işlem hattıyla çalışır.",
   "settings.llm.engineLabel": "Motor",
   "settings.llm.engineSaved": "İnceleme motoru kaydedildi.",
   "settings.llm.error": "Hata: {message}",

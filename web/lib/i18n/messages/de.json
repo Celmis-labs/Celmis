@@ -1822,7 +1822,7 @@
   "settings.llm.engineApiHint": "Reviews laufen über die 5-Agenten-Pipeline mit Ihrem Anbieter-Schlüssel und den untenstehenden Modellen.",
   "settings.llm.engineClaude": "Claude Code (Abonnement)",
   "settings.llm.engineClaudeHint": "Reviews laufen als ein Claude-Code-Durchgang. Celmis verwendet das Claude-Konto, das Sie auf /claude verbunden haben. Falls es keins gibt, verwendet Celmis den Anthropic-Schlüssel dieses Workspaces. Die Modelleinstellungen unten gelten nicht.",
-  "settings.llm.engineClaudeTermsWarning": "Ihr Konto auf /claude ist ein Claude-Abo-Token, und Reviews laufen nicht darüber. Sie verwenden stattdessen einen Anthropic-API-Schlüssel (einen auf /claude verbundenen oder den Anthropic-Schlüssel dieses Workspace auf dieser Seite), abgerechnet pro Token beim Inhaber.",
+  "settings.llm.engineClaudeTermsWarning": "Ihr Konto auf /claude ist ein Claude-Abo-Token, und Reviews laufen nicht darüber. Mit einem Anthropic-API-Schlüssel (auf /claude verbunden oder der Anthropic-Schlüssel dieses Workspace auf dieser Seite) laufen sie über Claude Code, pro Token beim Inhaber abgerechnet; ohne ihn laufen sie über die Standard-Pipeline.",
   "settings.llm.engineLabel": "Engine",
   "settings.llm.engineSaved": "Review-Engine gespeichert.",
   "settings.llm.error": "Fehler: {message}",

@@ -1822,7 +1822,7 @@
   "settings.llm.engineApiHint": "Review beží ako pipeline s 5 agentmi na vašom kľúči poskytovateľa a modeloch nižšie.",
   "settings.llm.engineClaude": "Claude Code (predplatné)",
   "settings.llm.engineClaudeHint": "Review bežia ako jeden priechod Claude Code. Celmis používa účet Claude, ktorý ste pripojili v /claude. Ak žiadny nie je, Celmis používa kľúč Anthropic tohto pracovného priestoru. Nastavenia modelu nižšie sa neuplatňujú.",
-  "settings.llm.engineClaudeTermsWarning": "Váš účet na /claude je token predplatného Claude a revízie na ňom nebežia. Namiesto toho používajú kľúč API Anthropic (pripojený na /claude alebo kľúč Anthropic tohto pracovného priestoru na tejto stránke), účtovaný za tokeny jeho vlastníkovi.",
+  "settings.llm.engineClaudeTermsWarning": "Váš účet na /claude je token predplatného Claude a revízie na ňom nebežia. S kľúčom API Anthropic (pripojeným na /claude alebo kľúčom Anthropic tohto pracovného priestoru na tejto stránke) bežia na Claude Code, účtované za tokeny vlastníkovi; bez neho bežia na štandardnej pipeline.",
   "settings.llm.engineLabel": "Engine",
   "settings.llm.engineSaved": "Engine pre review uložený.",
   "settings.llm.error": "Chyba: {message}",

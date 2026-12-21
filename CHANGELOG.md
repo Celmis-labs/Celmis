@@ -20,6 +20,26 @@ derives it from there.
 
 ## [Unreleased]
 
+### Changed for reviews on the Claude Code engine — read before updating
+
+- **Reviews and documentation builds no longer run on a Claude subscription token.** A review runs
+  as the review config's owner, mostly from a webhook, so on an installation whose Claude account
+  was a personal subscription token it spent that person's subscription on every pull request
+  without them doing anything; a documentation build is a background job in the same position.
+  Both now skip a subscription token, whoever starts them.
+  - With an Anthropic API key (the workspace slot on `/claude`, a personal key there, or the
+    workspace's Anthropic key on LLM Setup) a review still runs on Claude Code, **billed per token**
+    to the key's owner.
+  - Without one, a review **runs on the standard pipeline** with the workspace's configured
+    provider, and the run's stages say why ("Claude Code engine skipped: …"); a documentation
+    build uses the API engine. A Claude Code review with no Claude credential at all fails as it
+    always did.
+  - **Before updating:** to keep reviewing with Claude Code, add an Anthropic API key in one of the
+    places above. To accept the standard pipeline, do nothing.
+  - Agent sessions and dependency reports, which a person starts, are unchanged.
+  - A run on an API key held in a connection slot is now booked as billed per token; it was filed
+    as a free subscription run.
+
 ### Changed
 
 - **The personal Claude slot takes a subscription token only after a named warning.** Anthropic's
@@ -28,15 +48,9 @@ derives it from there.
   Anthropic may block such use without notice. The workspace slot already refused one. Saving one
   in the personal slot now returns 422 (`detail.code` `subscription_terms_required`) unless the
   request carries `acknowledge_subscription_terms: true`; the page asks for it with a checkbox, and
-  the audit log records who acknowledged and when, never the token. While such a token is stored,
-  the connection card keeps saying so (`GET /api/claude/connection` reports `personal_kind`). An
-  Anthropic API key is unaffected.
-- **Reviews on the Claude Code engine no longer run on a subscription token.** A review runs as
-  the review config's owner, mostly from a webhook, so it spent that person's subscription on
-  every pull request without them doing anything. The personal slot is now skipped for reviews
-  when it holds a subscription token; the review uses the workspace API key slot or the
-  workspace's Anthropic key, **billed per token**, and fails with a message naming both when
-  neither is set. Agent sessions and dependency reports, which a person starts, are unchanged.
+  the audit log records who stored one after acknowledging, and when, never the token. While such
+  a token is stored, the connection card keeps saying so (`GET /api/claude/connection` reports
+  `personal_kind`). An Anthropic API key is unaffected.
 - **Help, README and the in-app assistant lead with an Anthropic API key.** They described the
   subscription token as the way to connect, "the way Cursor does it". Celmis will stop using
   stored subscription tokens on the server; a subscription belongs in your own `claude` on your

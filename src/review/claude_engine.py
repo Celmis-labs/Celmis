@@ -66,8 +66,16 @@ LEDGER_COST_SOURCE_API_KEY = "sdk_actual"
 NO_AUTH_MESSAGE = (
     "Claude Code engine selected but no credential is configured for this "
     "workspace. Fix it either way: connect an Anthropic API key on /claude, "
-    "or add one on LLM Setup (provider 'anthropic'). Reviews do not run on a "
-    "Claude subscription token."
+    "or add one on LLM Setup (provider 'anthropic'). Reviews never run on a "
+    "Claude subscription token, whoever starts them."
+)
+
+#: The stage note when a review leaves this engine for the standard pipeline
+#: because the only Claude credential is a subscription token.
+SUBSCRIPTION_SKIPPED = (
+    "Claude Code engine skipped: reviews do not run on a Claude subscription "
+    "token. Add an Anthropic API key (on /claude or LLM Setup) to review with "
+    "Claude Code; until then the standard pipeline reviews."
 )
 
 _PROMPT = """You are performing a professional pull-request review.
@@ -312,6 +320,35 @@ def resolve_auth(
     return ClaudeAuth(env={"ANTHROPIC_API_KEY": key}, source="api_key")
 
 
+def subscription_skip_reason(user_id: str, workspace_id: str) -> str | None:
+    """Why a review should leave this engine for the standard pipeline, or None.
+
+    Only for the case a review created by refusing subscriptions: the one
+    Claude credential there is is a personal subscription token, and no API
+    key would take its place. Such a review used to run on that token, so
+    failing it outright would stop every automatic review on an update. With
+    no Claude credential at all the engine still refuses, as it always did.
+    """
+    from src.agent.connection import KIND_OAUTH, resolve_connection
+
+    try:
+        if resolve_connection(user_id, workspace_id, allow_subscription=False) is not None:
+            return None
+        try:
+            from src.llm.keys import resolve_api_key
+            resolve_api_key("anthropic", workspace_id=workspace_id)
+            return None
+        except Exception:  # noqa: BLE001 — no key is the case being asked about
+            pass
+        held = resolve_connection(user_id, workspace_id)
+    except Exception as exc:  # noqa: BLE001 — a store problem keeps today's path
+        logger.warning("claude_subscription_check_failed err=%s", type(exc).__name__)
+        return None
+    if held is not None and held.kind == KIND_OAUTH:
+        return SUBSCRIPTION_SKIPPED
+    return None
+
+
 def _resolve_env(user_id: str, workspace_id: str) -> dict | None:
     """Back-compat shim returning the env mapping alone.
 
@@ -500,6 +537,8 @@ __all__ = [
     "LEDGER_COST_SOURCE_API_KEY",
     "LEDGER_COST_SOURCE_SUBSCRIPTION",
     "NO_AUTH_MESSAGE",
+    "SUBSCRIPTION_SKIPPED",
+    "subscription_skip_reason",
     "RUN_COST_SOURCE_API_KEY",
     "RUN_COST_SOURCE_SUBSCRIPTION",
     "ClaudeAuth",

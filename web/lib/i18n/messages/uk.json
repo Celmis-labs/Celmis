@@ -1822,7 +1822,7 @@
   "settings.llm.engineApiHint": "Рев'ю йде 5-агентним пайплайном на твоєму ключі провайдера й моделях нижче.",
   "settings.llm.engineClaude": "Claude Code (підписка)",
   "settings.llm.engineClaudeHint": "Рев'ю виконуються одним проходом Claude Code. Celmis використовує обліковий запис Claude, який ви підключили на /claude. Якщо його немає, Celmis використовує ключ Anthropic цього воркспейсу. Налаштування моделей нижче не діють.",
-  "settings.llm.engineClaudeTermsWarning": "На /claude у вас підключено токен підписки Claude, а рев'ю на ньому не виконуються. Вони використовують API-ключ Anthropic (підключений на /claude або ключ Anthropic цього воркспейсу на цій сторінці) з оплатою за токени його власником.",
+  "settings.llm.engineClaudeTermsWarning": "На /claude у вас підключено токен підписки Claude, а рев'ю на ньому не виконуються. З API-ключем Anthropic (підключеним на /claude або ключем Anthropic цього воркспейсу на цій сторінці) вони йдуть рушієм Claude Code з оплатою за токени власником ключа; без нього виконуються стандартним конвеєром.",
   "settings.llm.engineLabel": "Рушій",
   "settings.llm.engineSaved": "Рушій рев'ю збережено.",
   "settings.llm.error": "Помилка: {message}",

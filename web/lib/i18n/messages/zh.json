@@ -1822,7 +1822,7 @@
   "settings.llm.engineApiHint": "审查会用你的提供方密钥和下面的模型运行 5 智能体流水线。",
   "settings.llm.engineClaude": "Claude Code（订阅）",
   "settings.llm.engineClaudeHint": "审查会作为一次 Claude Code 运行来执行。Celmis 使用你在 /claude 页面连接的 Claude 账户。如果没有，Celmis 使用此工作区的 Anthropic 密钥。下面的模型设置不适用。",
-  "settings.llm.engineClaudeTermsWarning": "你在 /claude 上连接的是 Claude 订阅令牌,评审不会在其上运行。评审改用 Anthropic API 密钥(在 /claude 上连接的密钥,或本页上此工作区的 Anthropic 密钥),按令牌计费给其所有者。",
+  "settings.llm.engineClaudeTermsWarning": "你在 /claude 上连接的是 Claude 订阅令牌,评审不会在其上运行。有 Anthropic API 密钥(在 /claude 上连接的密钥,或本页上此工作区的 Anthropic 密钥)时,评审在 Claude Code 上运行,按令牌计费给其所有者;没有密钥时,评审在标准流水线上运行。",
   "settings.llm.engineLabel": "引擎",
   "settings.llm.engineSaved": "审查引擎已保存。",
   "settings.llm.error": "错误：{message}",

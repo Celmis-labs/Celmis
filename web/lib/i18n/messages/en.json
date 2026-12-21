@@ -1822,7 +1822,7 @@
   "settings.llm.engineApiHint": "Reviews run the 5-agent pipeline on your provider key and the models below.",
   "settings.llm.engineClaude": "Claude Code (subscription)",
   "settings.llm.engineClaudeHint": "Reviews run as one Claude Code pass. Celmis uses the Claude account that you connected on /claude. If there is none, Celmis uses the Anthropic key of this workspace. The model settings below do not apply.",
-  "settings.llm.engineClaudeTermsWarning": "Your account on /claude is a Claude subscription token, and reviews do not run on one. They use an Anthropic API key instead (one connected on /claude, or this workspace's Anthropic key on this page), billed per token to its owner.",
+  "settings.llm.engineClaudeTermsWarning": "Your account on /claude is a Claude subscription token, and reviews do not run on one. With an Anthropic API key (connected on /claude, or this workspace's Anthropic key on this page) they run on Claude Code, billed per token to its owner; without one they run on the standard pipeline.",
   "settings.llm.engineLabel": "Engine",
   "settings.llm.engineSaved": "Review engine saved.",
   "settings.llm.error": "Error: {message}",

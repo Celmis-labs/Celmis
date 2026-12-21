@@ -551,8 +551,9 @@ may block such use without notice
 ([Claude Code: legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)).
 The workspace slot refuses one outright. The personal slot takes one only after
 you confirm that warning, and keeps showing it while the token is stored.
-Automatic reviews never use one: they run with nobody at the keyboard, so they
-take an Anthropic API key. Celmis will stop using stored subscription tokens on
+Reviews and documentation builds never use one: they run with nobody at the
+keyboard. With an Anthropic API key a review runs on Claude Code, billed per
+token; without one it runs on the standard pipeline and says why. Celmis will stop using stored subscription tokens on
 the server; your own `claude`, signed in on your own computer, is the place for
 a subscription.
 

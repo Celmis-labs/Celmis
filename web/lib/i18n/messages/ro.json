@@ -1822,7 +1822,7 @@
   "settings.llm.engineApiHint": "Review-urile rulează pipeline-ul cu 5 agenți, pe cheia furnizorului tău și pe modelele de mai jos.",
   "settings.llm.engineClaude": "Claude Code (abonament)",
   "settings.llm.engineClaudeHint": "Review-urile rulează ca o singură trecere Claude Code. Celmis folosește contul Claude pe care l-ai conectat la /claude. Dacă nu există, Celmis folosește cheia Anthropic a acestui spațiu de lucru. Setările modelului de mai jos nu se aplică.",
-  "settings.llm.engineClaudeTermsWarning": "Contul tău de pe /claude este un token de abonament Claude, iar review-urile nu rulează pe el. Folosesc în schimb o cheie API Anthropic (conectată pe /claude sau cheia Anthropic a acestui spațiu de lucru de pe această pagină), facturată per token proprietarului.",
+  "settings.llm.engineClaudeTermsWarning": "Contul tău de pe /claude este un token de abonament Claude, iar review-urile nu rulează pe el. Cu o cheie API Anthropic (conectată pe /claude sau cheia Anthropic a acestui spațiu de lucru de pe această pagină) rulează pe Claude Code, facturate per token proprietarului; fără ea, rulează pe pipeline-ul standard.",
   "settings.llm.engineLabel": "Motor",
   "settings.llm.engineSaved": "Motorul de review a fost salvat.",
   "settings.llm.error": "Eroare: {message}",

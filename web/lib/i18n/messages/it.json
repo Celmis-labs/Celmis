@@ -1822,7 +1822,7 @@
   "settings.llm.engineApiHint": "Le revisioni eseguono la pipeline a 5 agenti sulla tua chiave provider e sui modelli qui sotto.",
   "settings.llm.engineClaude": "Claude Code (abbonamento)",
   "settings.llm.engineClaudeHint": "Le revisioni girano come un solo passaggio di Claude Code. Celmis usa l'account Claude che hai collegato in /claude. Se non c'è, Celmis usa la chiave Anthropic di questo workspace. Le impostazioni del modello qui sotto non si applicano.",
-  "settings.llm.engineClaudeTermsWarning": "Il tuo account su /claude è un token di abbonamento Claude, e le review non girano su di esso. Usano invece una chiave API Anthropic (collegata su /claude, o la chiave Anthropic di questo workspace in questa pagina), addebitata per token al titolare.",
+  "settings.llm.engineClaudeTermsWarning": "Il tuo account su /claude è un token di abbonamento Claude, e le review non girano su di esso. Con una chiave API Anthropic (collegata su /claude, o la chiave Anthropic di questo workspace in questa pagina) girano su Claude Code, addebitate per token al titolare; senza, girano sulla pipeline standard.",
   "settings.llm.engineLabel": "Motore",
   "settings.llm.engineSaved": "Motore di revisione salvato.",
   "settings.llm.error": "Errore: {message}",
