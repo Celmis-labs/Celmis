@@ -14,7 +14,7 @@
  * name; the product calls these "findings".)
  */
 
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useCallback, useMemo, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ExternalLinkIcon, PanelRightOpenIcon, RefreshCwIcon } from "lucide-react";
@@ -41,6 +41,7 @@ import { ErrorState } from "@/components/ui/error-state";
 import { FilterBar, type FilterDef } from "@/components/ui/filter-bar";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { SidePanel } from "@/components/ui/side-panel";
+import { SeverityBadge, toSeverity } from "@/components/ui/status";
 
 import { FindingBody, FindingFooter, FindingHeaderStatus, actionLabel } from "./_components/finding-panel";
 import { FindingsFooter } from "./_components/findings-footer";
@@ -48,7 +49,6 @@ import {
   CATEGORIES, ISSUE_FILTER_SCHEMA, SEVERITY_WORDS, SORTS, STATUSES,
   age, bulkTargets, fileLabel, showRepoColumn, statusTargets, toScope, toSort, toStatus,
 } from "./_components/issues-logic";
-import { SeverityMark } from "./_components/severity-mark";
 import { useSearchText } from "./_components/use-search-text";
 
 const PAGE = 50;
@@ -132,7 +132,7 @@ function Findings() {
     },
     onSuccess: ({ ok, total, error }) => {
       refresh();
-      if (ok === total) toast.success(t("issues.findings.bulkSaved", { n: ok }));
+      if (ok === total) toast.success(t("issues.findings.bulkDone", { n: ok }));
       else toast.error(t("issues.findings.bulkPartial", { ok, total }) + (error?.message ? `: ${error.message}` : ""));
     },
     onError: (e) => toast.error((e as Error).message),
@@ -160,6 +160,9 @@ function Findings() {
   const narrowed = Boolean(q || severity || category || repo || scope || resolution || outcome || repeats);
   // Nothing was ever found: no state has a finding and no filter is on.
   const firstUse = !narrowed && totalAll === 0;
+  // Only the default state is narrowing (Open, with no open finding while
+  // others exist): "clear filters" would change nothing, so offer All.
+  const nothingInState = !narrowed && status !== "" && (totalAll ?? 0) > 0;
   const resetAll = () => {
     clear();
     setOffset(0);
@@ -207,6 +210,11 @@ function Findings() {
     },
   ];
 
+  const ageLabel = useCallback(
+    (iso: string) => age(iso, Date.now(), (unit, n) => t(`issues.findings.age.${unit}`, { n })),
+    [t],
+  );
+
   const showRepo = showRepoColumn(repo, items.map((i) => i.pr_repo || i.repo_slug));
 
   const columns: DataTableColumn<ReviewIssue>[] = useMemo(() => {
@@ -214,14 +222,14 @@ function Findings() {
       {
         id: "severity", header: t("issues.col.severity"), priority: 3, cards: "hide",
         className: "w-px whitespace-nowrap",
-        cell: (i) => <SeverityMark severity={i.severity} label={t(`issues.severity.${i.severity}`)} />,
+        cell: (i) => <SeverityBadge severity={toSeverity(i.severity)} label={t(`issues.severity.${i.severity}`)} />,
       },
       {
         id: "title", header: t("issues.findings.col.finding"), priority: 1,
         className: "w-full min-w-[14rem] max-w-0",
         cell: (i) => (
           <span className="flex min-w-0 items-center gap-2">
-            <SeverityMark severity={i.severity} label={t(`issues.severity.${i.severity}`)} className="md:hidden" />
+            <SeverityBadge severity={toSeverity(i.severity)} label={t(`issues.severity.${i.severity}`)} className="md:hidden" />
             <span className="min-w-0 truncate font-medium" title={i.title}>{i.title}</span>
             {i.duplicates_count > 0 && (
               <Tag>{t("issues.dupBadge", { n: i.duplicates_count })}</Tag>
@@ -269,11 +277,11 @@ function Findings() {
       {
         id: "age", header: t("issues.col.age"), priority: 8, mono: true, numeric: true,
         className: "whitespace-nowrap text-[var(--color-muted-foreground)]",
-        cell: (i) => <span title={formatDateTime(i.first_seen_at)}>{age(i.first_seen_at)}</span>,
+        cell: (i) => <span title={formatDateTime(i.first_seen_at)}>{ageLabel(i.first_seen_at)}</span>,
       },
     );
     return cols;
-  }, [t, status, showRepo]);
+  }, [t, status, showRepo, ageLabel]);
 
   const rowMenu = (i: ReviewIssue): RowMenuItem[] => {
     const menu: RowMenuItem[] = [
@@ -340,7 +348,7 @@ function Findings() {
         onValueChange={(v) => pick("status")(v === "all" ? "" : v)}
         segments={[...STATUSES, "all" as const].map((s) => ({
           value: s,
-          label: s === "all" ? t("issues.all") : t(`issues.status.${s}`),
+          label: s === "all" ? t("issues.findings.all") : t(`issues.status.${s}`),
           count: s === "all" ? totalAll : counts?.[s],
         }))}
         className="self-start"
@@ -389,7 +397,7 @@ function Findings() {
           <>
             <span title={i.line ? `${i.file_path}:${i.line}` : i.file_path}>{fileLabel(i.file_path, i.line)}</span>
             <span>#{i.pr_number}</span>
-            <span>{age(i.first_seen_at)}</span>
+            <span>{ageLabel(i.first_seen_at)}</span>
           </>
         )}
         loading={list.isPending}
@@ -402,7 +410,17 @@ function Findings() {
             <NoReviewsYetHint />
           </EmptyState>
         )}
-        filteredEmpty={(
+        filteredEmpty={nothingInState ? (
+          <div
+            data-state="empty-compact"
+            className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-4 py-6 text-center text-sm text-[var(--color-muted-foreground)]"
+          >
+            <span>{t("issues.findings.nothingInState", { state: t(`issues.status.${status}`).toLowerCase() })}</span>
+            <Button type="button" variant="ghost" size="xs" onClick={() => pick("status")("")}>
+              {t("issues.findings.showAll")}
+            </Button>
+          </div>
+        ) : (
           <EmptyState variant="compact" title={t("issues.findings.noMatch")} onClearFilters={resetAll} />
         )}
         pagination={items.length > 0 ? {
@@ -432,7 +450,16 @@ function Findings() {
             issue={selected}
             canEdit={canEdit}
             busy={setIssueStatus.isPending}
-            onStatus={(next) => setIssueStatus.mutate({ id: selected.id, next })}
+            onStatus={(next) => {
+              // The finding leaves this list when the state filter no longer
+              // fits it: carry on with its neighbour (or close the panel).
+              const leaves = status !== "" && status !== next;
+              const neighbour = ids[at + 1] ?? ids[at - 1] ?? null;
+              setIssueStatus.mutate(
+                { id: selected.id, next },
+                { onSuccess: () => { if (leaves) setOpenId(neighbour); } },
+              );
+            }}
           />
         ) : undefined}
       >

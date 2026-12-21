@@ -29,6 +29,7 @@ describe("age", () => {
     expect(age("2026-12-20T11:48:00Z", now)).toBe("12m");
     expect(age("2026-12-20T07:00:00Z", now)).toBe("5h");
     expect(age("2026-10-27T12:00:00Z", now)).toBe("54d");
+    expect(age("2026-12-20T07:00:00Z", now, (u, n) => `${n} ${u}-x`)).toBe("5 h-x");
   });
   it("is a dash for the future or nonsense", () => {
     expect(age("2027-01-01T00:00:00Z", now)).toBe("—");

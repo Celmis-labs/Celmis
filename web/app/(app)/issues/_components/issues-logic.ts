@@ -47,14 +47,18 @@ export function statusTargets(current: IssueStatus): IssueStatus[] {
 }
 
 /** "3d", "5h", "12m": the age column, short on purpose. */
-export function age(iso: string, now: number = Date.now()): string {
+export function age(
+  iso: string,
+  now: number = Date.now(),
+  format: (unit: "m" | "h" | "d", n: number) => string = (unit, n) => `${n}${unit}`,
+): string {
   const ms = now - new Date(iso).getTime();
   if (!Number.isFinite(ms) || ms < 0) return "—";
   const m = Math.floor(ms / 60_000);
-  if (m < 60) return `${m}m`;
+  if (m < 60) return format("m", m);
   const h = Math.floor(m / 60);
-  if (h < 48) return `${h}h`;
-  return `${Math.floor(h / 24)}d`;
+  if (h < 48) return format("h", h);
+  return format("d", Math.floor(h / 24));
 }
 
 /** The last path segment, so a row reads `refunds.py:13`; the full path is

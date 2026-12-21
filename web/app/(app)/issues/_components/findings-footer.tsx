@@ -29,7 +29,7 @@ export function FindingsFooter({ repo }: { repo: string }) {
       aria-label={t("issues.findings.footerLabel")}
       className="m-0 flex flex-wrap gap-x-8 gap-y-1 border-t border-[var(--color-border)] pt-3 text-sm text-[var(--color-muted-foreground)]"
     >
-      <div className="flex items-baseline gap-1.5" title={t("issues.summary.rateHint", { days: SUMMARY_DAYS })}>
+      <div className="flex items-baseline gap-1.5" title={t("issues.findings.rateHint", { days: SUMMARY_DAYS })}>
         <dt>{t("issues.findings.footerRate", { days: SUMMARY_DAYS })}</dt>
         <dd className="m-0 font-medium tabular-nums text-[var(--color-foreground)]">
           {pending ? "—" : rate ?? (

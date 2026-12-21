@@ -16,15 +16,15 @@ import { useT } from "@/lib/i18n";
 import { IssueResolutionBadge } from "@/components/issue-resolution-badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Tag } from "@/components/ui/badge";
+import { SeverityBadge, toSeverity } from "@/components/ui/status";
 import { CodeBlock } from "@/components/ui/code-block";
 import { KeyValueList, type KeyValueItem } from "@/components/ui/key-value";
 import { cn } from "@/lib/utils";
 import { statusTargets } from "./issues-logic";
-import { SeverityMark } from "./severity-mark";
 
 export function FindingHeaderStatus({ issue }: { issue: ReviewIssue }) {
   const t = useT();
-  return <SeverityMark severity={issue.severity} label={t(`issues.severity.${issue.severity}`)} />;
+  return <SeverityBadge severity={toSeverity(issue.severity)} label={t(`issues.severity.${issue.severity}`)} />;
 }
 
 const ACTION_KEY: Record<IssueStatus, string> = {
@@ -112,7 +112,7 @@ export function FindingBody({ issue: i }: { issue: ReviewIssue }) {
   if (i.pr_state && i.pr_state !== "open") {
     facts.push({ key: t("issues.findings.prState"), value: t(`prs.state.${i.pr_state}`) });
   }
-  if (i.agent) facts.push({ key: t("issues.findings.agent"), value: i.agent });
+  if (i.agent) facts.push({ key: t("issues.findings.foundBy"), value: i.agent });
   if (i.rule_id) facts.push({ key: t("issues.findings.rule"), value: i.rule_id, mono: true });
 
   // What the pipeline saw of this finding across the pushes of its pull request.

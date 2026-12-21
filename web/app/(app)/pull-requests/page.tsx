@@ -260,7 +260,7 @@ function PullRequests() {
       hint: t("prs.card.awaitingHint") + (awaitingPartial
         ? ` ${t("prs.card.partialHint", { repos: (stats.data?.missing_repos ?? []).join(", ") })}`
         : ""),
-      note: awaitingPartial ? t("prs.card.lowerBound") : undefined,
+      note: awaitingPartial ? t("prs.card.lowerBoundNote") : undefined,
     },
     {
       bucket: "attention", label: t("prs.card.attention"),
