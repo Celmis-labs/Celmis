@@ -453,6 +453,13 @@ def mint_internal(*, user_id: str, workspace_id: str, ttl_seconds: int,
     ceiling (like a self-service token, never wider). It lives ``ttl_seconds``;
     expired internal rows are swept on the next mint.
     """
+    return mint_internal_grant(user_id=user_id, workspace_id=workspace_id,
+                               ttl_seconds=ttl_seconds, label=label)[0]
+
+
+def mint_internal_grant(*, user_id: str, workspace_id: str, ttl_seconds: int,
+                        label: str = "celmis-internal") -> tuple[str, str]:
+    """:func:`mint_internal`, and the row's id, to revoke it when the work ends."""
     from sqlalchemy import delete
     from sqlalchemy.orm import Session
 
@@ -474,7 +481,15 @@ def mint_internal(*, user_id: str, workspace_id: str, ttl_seconds: int,
         )
         s.add(row)
         s.commit()
-        return sign(row)
+        return sign(row), row.id
+
+
+def revoke_internal(token_id: str, by: str = "internal") -> None:
+    """End an internal grant now, rather than when its lifetime runs out."""
+    from sqlalchemy.orm import Session
+
+    with Session(_engine()) as s:
+        revoke(s, token_id, by)
 
 
 def list_rows(session, *, user_id: str | None = None, workspace_id: str | None = None,  # noqa: ANN001
@@ -666,7 +681,9 @@ def active_grant(session, *, user_id: str, workspace_id: str):  # noqa: ANN001, 
 __all__ = [
     "CACHE_TTL_SECONDS", "INTERNAL_KIND", "TokenError", "TokenView", "active_grant", "clamp_days",
     "create_row", "invalidate", "legacy_tokens_accepted", "list_rows", "lookup",
-    "max_days", "may_issue", "mint", "mint_internal", "normalise_patterns",
-    "normalise_shares", "revoke", "revoke_held", "self_service_enabled", "sign", "touch",
+    "max_days", "may_issue", "mint", "mint_internal", "mint_internal_grant",
+    "normalise_patterns",
+    "normalise_shares", "revoke", "revoke_held", "revoke_internal", "self_service_enabled",
+    "sign", "touch",
     "update_row",
 ]
