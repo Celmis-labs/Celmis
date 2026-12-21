@@ -228,9 +228,12 @@ def _regenerate_notes_sync(
     reembed_paths: list[str] = []
     process_notes: dict[str, dict] = {}
 
+    from src.vault.reader import note_file
+
     for note_path in note_paths:
-        full = vault_root / note_path
-        if not full.exists():
+        # Only a note of this repository's vault: the paths come from a request.
+        full = note_file(vault_root, note_path)
+        if full is None:
             continue
         try:
             post = frontmatter.load(full)
@@ -248,7 +251,14 @@ def _regenerate_notes_sync(
             # sync queues this job without one, and a push must not spend model
             # calls on every process it touches: those notes are re-embedded and
             # their staleness check (src/kb/processes.py) says they need review.
-            process_notes[str(kb_meta["id"])] = kb_meta
+            from src.kb.processes import usable_id
+
+            # The id comes from the note's front matter, which the repository's
+            # author can write: it names the file the new note goes to.
+            if usable_id(str(kb_meta["id"])):
+                process_notes[str(kb_meta["id"])] = kb_meta
+            else:
+                logger.warning("regen_process_id_refused repo=%s", repo_slug)
         else:
             reembed_paths.append(note_path)
 
