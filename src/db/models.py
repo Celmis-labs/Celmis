@@ -3094,3 +3094,30 @@ class TrackerDelivery(Base):
     delivery_id: Mapped[str] = mapped_column(Text, primary_key=True)
     workspace_id: Mapped[str] = mapped_column(Text, nullable=False)
     received_at: Mapped[datetime] = _ts(nullable=False, now=True)
+
+
+class Installation(Base):
+    """This installation's id: one row, a UUID created once (by the migration
+    that made the table, or on first read) and never changed. A trial licence
+    key is issued for it and refused anywhere else (src/ee/installation.py)."""
+
+    __tablename__ = "installation"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(),
+    )
+
+
+class LicenseTrial(Base):
+    """Every trial licence key ever accepted on an installation, by its `jti`.
+    Removing the key leaves the row: it is how a second trial is refused."""
+
+    __tablename__ = "license_trials"
+
+    jti: Mapped[str] = mapped_column(Text, primary_key=True)
+    installation_id: Mapped[str] = mapped_column(Text, nullable=False)
+    accepted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(),
+    )
+    tasks_used: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")

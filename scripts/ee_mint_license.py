@@ -14,7 +14,9 @@ src/ee/license.py, which is the only place a licence is verified).
 
 The claims are exactly what `src.ee.license.verify` requires: iss
 "celmis-licensing", sub (the customer), features, iat, exp, and nbf when
-`--not-before` is given. `--seats` and `--sso-seats` add the optional `seats`
+`--not-before` is given. Each licence also gets a `jti` — a fresh random id,
+or `--jti` — which is how an installation that holds several keys lists and
+removes this one. `--seats` and `--sso-seats` add the optional `seats`
 and `sso_seats` claims; leave them out for "no limit" (what every licence
 minted before they existed means).
 
@@ -25,7 +27,9 @@ run it — a token signed with any key but the owner's does not verify.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
+import uuid
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -38,9 +42,11 @@ ISSUER = "celmis-licensing"
 #: Kept in step with src/ee/license.py KNOWN_FEATURES by
 #: tests/ee/test_the_licence_gate.py, rather than imported: this script must
 #: run on a machine that has only the script and the key.
-KNOWN_FEATURES = ("sso", "analytics", "sharing")
+KNOWN_FEATURES = ("sso", "analytics", "sharing", "factory", "factory_outcomes")
 #: Kept in step with src/ee/license.py MAX_SEATS by the same test.
 MAX_SEATS = 1_000_000
+#: The shape of a `jti` the verifier uses as the key's id (src/ee/license.py).
+_JTI_RE = re.compile(r"[A-Za-z0-9._:-]{1,64}")
 
 
 def mint(
@@ -53,6 +59,7 @@ def mint(
     not_before: datetime | None = None,
     seats: int | None = None,
     sso_seats: int | None = None,
+    jti: str | None = None,
 ) -> str:
     """Sign a licence. Raises ValueError on input that could not verify."""
     customer = customer.strip()
@@ -77,6 +84,10 @@ def mint(
     }
     if not_before is not None:
         claims["nbf"] = int(not_before.timestamp())
+    jti = uuid.uuid4().hex if jti is None else jti
+    if not _JTI_RE.fullmatch(jti):
+        raise ValueError("--jti must be 1-64 letters, digits or . _ : -")
+    claims["jti"] = jti
     for name, value in (("seats", seats), ("sso_seats", sso_seats)):
         if value is None:
             continue
@@ -108,6 +119,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="people the installation may hold (omit: unlimited)")
     ap.add_argument("--sso-seats", type=int, dest="sso_seats",
                     help="people who may sign in through SSO (omit: unlimited)")
+    ap.add_argument("--jti", help="the key's id (omit: a random one)")
     args = ap.parse_args(argv)
     try:
         nbf = datetime.fromisoformat(args.not_before) if args.not_before else None
@@ -115,7 +127,8 @@ def main(argv: list[str] | None = None) -> int:
             nbf = nbf.replace(tzinfo=UTC)
         token = mint(_load_key(args.key), customer=args.customer,
                      features=args.features.split(","), days=args.days,
-                     not_before=nbf, seats=args.seats, sso_seats=args.sso_seats)
+                     not_before=nbf, seats=args.seats, sso_seats=args.sso_seats,
+                     jti=args.jti)
     except (OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

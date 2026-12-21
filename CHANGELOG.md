@@ -90,6 +90,11 @@ derives it from there.
   the theme's shadow token, which has a value for each theme. White text on the primary and on the
   danger button is the matching `-foreground` token; on the dashboard's step counter that is
   dark text on the light teal of the dark theme, where it was white.
+- **Seats come from the paid keys only, the most generous of them.** An unlimited key wins, a paid
+  key without a `seats` claim stays unlimited as before, and with no paid key the community
+  limits apply. Each key's seats and features lapse with that key, so a key that runs out while
+  the process runs takes only what it gave (`set_licence_grants` in `src/users/seats.py`,
+  `publish_grants` in `src/ee/sso/allowance.py`).
 
 ### Added
 
@@ -127,6 +132,28 @@ derives it from there.
   lease is an unguessable token kept as a hash; events arrive without gaps; and an approved
   tracker comment is pinned by its content, so an edit after the approval is held back again. No
   route reads or writes any of it until the licence grants `factory`.
+- **An installation holds several licence keys at once.** Paid modules can be bought one by one
+  and a trial can sit beside a paid licence. `PUT /api/license` now adds a key to the set (a key
+  with the same id replaces itself), `DELETE /api/license/{id}` removes one, and
+  `DELETE /api/license` still removes every key entered in the UI. `CELMIS_LICENSE_KEY` and
+  `CELMIS_LICENSE_FILE` take several keys separated by commas or whitespace, and still outrank
+  the UI. Each key is verified on its own: one that does not verify or has expired is listed with
+  its id and reason and takes away only its own features. The features in force are the union of
+  the valid keys; a key is named by its `jti` (the mint script now adds one), or by a hash of the
+  token for an older key, never by the token. The licence card on `/admin/health` lists every key
+  with its own state and a remove button.
+- **Trial keys.** A key whose header `kid` starts with `trial-` and that claims `trial: true` is
+  verified against a separate set of trial public keys (`TRIAL_PUBLIC_KEYS` in
+  `src/ee/license.py`, empty in the repository, so every trial is refused until the owner adds
+  one), never against the main licensing key, and a key with only one of the two marks is refused.
+  A trial is bound to this installation's id, shown on `/admin/health`; an installation takes one
+  trial, recorded in the new `license_trials` table, and removing the key does not reset that. A
+  trial never grants seats, whatever it claims. Its `limits` are kept and shown; nothing enforces
+  them yet.
+- **`factory` and `factory_outcomes` are licence features this build knows.** They are granted
+  and shown; nothing is mounted for them yet.
+- **An installation id.** A new `installation` table (migration `b8e4f1a6c2d7`) holds one UUID,
+  created by the migration and read by `src/ee/installation.py`.
 
 ### Fixed
 

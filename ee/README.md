@@ -150,14 +150,17 @@ nothing is stored. A valid one is stored encrypted in the credential store
 the workspace volume — it survives restarts and container rebuilds) and
 applied **at once**: the features it grants are mounted, `/api/capabilities`
 reports `enterprise` on the next request, and the Analytics tab appears (and
-the seat limits change) without a reload. **Remove licence** (`DELETE /api/license`)
-takes them away just as fast: their routes are unmounted, and every
+the seat limits change) without a reload. An installation holds a **set** of
+keys — modules bought separately, a trial beside a paid licence — so a second
+key is *added*, not swapped in (the same key again replaces itself), and the
+card lists every key with its own state. **Remove key** (`DELETE
+/api/license/{id}`; `DELETE /api/license` removes every key entered in the UI)
+takes its features away just as fast, unless another key grants them: their routes are unmounted, and every
 enterprise route re-checks the licence in force per request, so a request
 already in flight is refused with 403. A *new* request to an unmounted route
 gets **404**, not 403 — deliberately: it is what a restart without the licence
 gives, and it keeps `/api/capabilities` (which reads the route table) telling
-the truth. Replacing a licence with one that drops
-a feature does the same for that feature. Saves and removals are serialised,
+the truth. Saves and removals are serialised,
 so two admins acting at once cannot leave one licence in force while another,
 or none, is stored. If the stored licence cannot be read at start-up (a
 changed master key, a locked store), the card says so
@@ -173,6 +176,12 @@ CELMIS_LICENSE_KEY=eyJhbGciOiJFZERTQSIs...        # the token itself
 CELMIS_LICENSE_FILE=/workspace/data/celmis.license  # or a file holding it
 ```
 
+Several keys go in either one, separated by commas or newlines. Each is
+verified on its own: one that does not verify is logged (`license_invalid
+key=<id> reason=...`) and takes away only its own features. The features in
+force are the union of the valid keys; the seat limits come from the paid
+keys only, the most generous of them. A trial key never grants seats.
+
 A file must be somewhere the API container can see. The shipped
 `docker-compose.yml` mounts only the `workspace_data` volume at
 `/workspace/data` (and the vault), so put the file there — a path like
@@ -184,8 +193,9 @@ environment*: the Edition card shows it read-only, and `PUT`/`DELETE
 /api/license` answer 409 rather than store a key the variable would silently
 shadow. The variable wins even when what it holds does not verify. Restart
 the API after changing it; the log says `license_valid source=env_key
-customer=... features=... expires_at=...`, and `/admin/health` shows the
-edition. SSO additionally needs the `AUTH_OIDC_*` variables, which the shipped
+key=... customer=... features=... expires_at=...` for each key, and `/admin/health` shows the
+edition, every key, and this installation's id (what a trial key is issued
+for). SSO additionally needs the `AUTH_OIDC_*` variables, which the shipped
 compose forwards to both the web and the API container — see `.env.example`.
 (The API also accepts bare `OIDC_ISSUER` / `OIDC_CLIENT_ID`, but compose does
 not forward those names, so under it they never arrive.)

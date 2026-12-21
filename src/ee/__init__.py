@@ -19,6 +19,9 @@ is reported off and the frontend hides it — no second list to keep in step.
 
 What it leaves on the app for others to read is ``app.state.celmis_license``:
 the licence SUMMARY (customer, expiry, features) or None. Never the token.
+With several keys (src/ee/license.py, "A SET OF KEYS") it is the summary of
+the aggregate: the union of the features of the valid keys, and the seats of
+the paid ones.
 
 APPLIED AT START-UP, AND AGAIN AT RUNTIME
 -----------------------------------------
@@ -77,8 +80,8 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
-from src.ee import license_store
-from src.ee.license import License, Loaded, load
+from src.ee import installation, license_store
+from src.ee.license import KeyState, License, Loaded, load
 from src.ee.sso import allowance
 from src.users import seats
 
@@ -108,6 +111,8 @@ class Runtime:
     source: str | None = None
     #: Why a licence that was given is not in force, e.g. "expired".
     problem: str | None = None
+    #: Every key of the set, valid or not (src/ee/license.py KeyState).
+    keys: tuple[KeyState, ...] = ()
     #: feature → the route objects its mount added to `app.router.routes`.
     mounted: dict[str, list[Any]] = field(default_factory=dict)
     license_router_mounted: bool = False
@@ -170,7 +175,10 @@ def _still_licensed(feature: str) -> Callable[..., None]:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="This feature needs a Celmis Enterprise licence that grants it",
             )
-        if lic.expired(datetime.now(UTC)):
+        now = datetime.now(UTC)
+        # The aggregate's own expiry is the last key's; the feature lapses
+        # with the last key that grants it.
+        if lic.expired(now) or now >= lic.expires_for(feature):
             logger.warning("license_expired_at_runtime feature=%s", feature)
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -205,18 +213,21 @@ def _mount_license_router(app: Any, rt: Runtime) -> None:
 
 def _publish_seat_limits(lic: License | None) -> None:
     """Tell the seat code and the single sign-on check what the licence in
-    force allows. None: back to the community limits. The registration lapses
-    with the licence, so a process that outlives it falls back by itself —
-    and, as always, nobody who already has an account is switched off by it."""
-    if lic is None:
+    force allows. None, or no paid key (a trial never grants seats): back to
+    the community limits. Each paid key is registered with its own expiry,
+    so a key that lapses while the process runs takes only its own seats
+    away — and, as always, nobody who already has an account is switched off
+    by it."""
+    sources = lic.seat_sources() if lic is not None else ()
+    if not sources:
         seats.clear_licence_limits()
         allowance.clear()
         return
-    seats.set_licence_limits(lic.seats, True, expires_at=lic.expires_at)
-    allowance.publish(
-        lic.sso_allowance(allowance.FREE_SSO_SEATS),
-        from_licence=lic.grants("sso"), expires_at=lic.expires_at,
-    )
+    seats.set_licence_grants([(k.seats, k.expires_at) for k in sources])
+    allowance.publish_grants([
+        (k.sso_allowance(allowance.FREE_SSO_SEATS), k.grants("sso"), k.expires_at)
+        for k in sources
+    ])
 
 
 def apply_license(app: Any, loaded: Loaded) -> Runtime:
@@ -228,6 +239,7 @@ def apply_license(app: Any, loaded: Loaded) -> Runtime:
         _mount_license_router(app, rt)
         lic = loaded.license
         rt.license, rt.source, rt.problem = lic, loaded.source, loaded.problem
+        rt.keys = loaded.keys
         wanted = (set(lic.features) if lic is not None else set()) | set(ALLOWANCE_FEATURES)
         _publish_seat_limits(lic)
         changed = False
@@ -238,7 +250,8 @@ def apply_license(app: Any, loaded: Loaded) -> Runtime:
         for feature in sorted(wanted - set(rt.mounted)):
             try:
                 rt.mounted[feature] = _mount_feature(app, feature)
-            except KeyError:  # pragma: no cover — KNOWN_FEATURES and this agree
+            except KeyError:
+                # A feature granted with nothing to mount yet (`factory`).
                 continue
             logger.info("enterprise_feature_mounted feature=%s", feature)
             changed = True
@@ -249,10 +262,20 @@ def apply_license(app: Any, loaded: Loaded) -> Runtime:
     return rt
 
 
+def load_configured(env: dict[str, str] | None = None) -> Loaded:
+    """Read the keys from their sources (the environment, else the UI store)
+    and verify them, with this installation's id and trial ledger
+    (src/ee/installation.py) — which are only touched when a trial key is
+    among them. May block on the database: call it off the event loop."""
+    return load(env, stored=license_store.read_token,
+                installation_id=installation.installation_id,
+                trial_gate=installation.admit_trial)
+
+
 def reload_license(app: Any) -> Runtime:
     """Read the licence again from its sources and apply it."""
     rt = runtime(app)
-    return apply_license(app, load(rt.env, stored=license_store.read_token))
+    return apply_license(app, load_configured(rt.env))
 
 
 def publish_seat_limits(env: dict[str, str] | None = None) -> License | None:
@@ -261,7 +284,7 @@ def publish_seat_limits(env: dict[str, str] | None = None) -> License | None:
     but has no app to mount a licence on, such as the command line. Mounts
     nothing. Never raises for a licence problem: no valid licence is the
     community limits. Returns the licence, or None."""
-    lic = load(env, stored=license_store.read_token).license
+    lic = load_configured(env).license
     _publish_seat_limits(lic)
     return lic
 
@@ -279,4 +302,5 @@ def mount_enterprise(app: Any, *, env: dict[str, str] | None = None) -> License 
 
 
 __all__ = ["ALLOWANCE_FEATURES", "RUNTIME_ATTR", "STATE_ATTR", "Runtime", "apply_license",
-           "mount_enterprise", "publish_seat_limits", "reload_license", "runtime"]
+           "load_configured", "mount_enterprise", "publish_seat_limits", "reload_license",
+           "runtime"]

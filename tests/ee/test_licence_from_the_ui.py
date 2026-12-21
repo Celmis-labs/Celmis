@@ -11,7 +11,8 @@ What is pinned, in the order it would hurt:
 * only a global admin may read or change it;
 * the environment outranks the UI, and the UI says so (409) instead of
   storing something the variable would shadow;
-* removing or replacing it takes features away at once;
+* a key is ADDED to the set (several keys at once), and removing one takes
+  away at once exactly the features no other key grants;
 * applying is idempotent — no route is ever mounted twice;
 * the token is in no response, no log line and no audit row.
 
@@ -157,10 +158,12 @@ def test_get_reports_what_is_in_force(store):
     app = _app()
     client = TestClient(app)
     body = client.get("/api/license").json()
+    installation_id = body.pop("installation_id")
     assert body == {
         "edition": "community", "source": None, "managed_by_env": False,
-        "env_variable": None, "problem": None, "license": None,
+        "env_variable": None, "problem": None, "license": None, "keys": [],
     }
+    assert isinstance(installation_id, str) and len(installation_id) == 36
     client.put("/api/license", json={"token": mint_test_license(["analytics"])})
     body = client.get("/api/license").json()
     assert body["edition"] == "enterprise"
@@ -327,20 +330,56 @@ def test_a_request_routed_before_the_removal_is_refused_by_the_guard(store):
     assert refused.value.status_code == 403
 
 
-def test_replacing_it_with_one_that_drops_a_feature_unmounts_that_feature(store, audit):
+def test_a_second_key_is_added_and_removing_one_unmounts_only_its_own_features(
+        store, audit):
     app = _app()
     client = TestClient(app)
-    client.put("/api/license", json={"token": mint_test_license(["sso", "analytics"])})
+    both = mint_test_license(["sso", "analytics"], jti="paid-both")
+    sso_only = mint_test_license(["sso"], jti="paid-sso")
+    client.put("/api/license", json={"token": both})
     assert _analytics_status(app) == 401
 
-    r = client.put("/api/license", json={"token": mint_test_license(["sso"])})
+    r = client.put("/api/license", json={"token": sso_only})
 
     assert r.status_code == 200
+    body = r.json()
+    assert [k["id"] for k in body["keys"]] == ["paid-both", "paid-sso"]
+    assert body["license"]["features"] == ["analytics", "sso"]
+    assert _analytics_status(app) == 401, "adding a key took nothing away"
+    assert license_store.read_tokens() == [both, sso_only]
+
+    r = client.delete("/api/license/paid-both")
+
+    assert r.status_code == 200, r.text
+    assert [k["id"] for k in r.json()["keys"]] == ["paid-sso"]
     assert r.json()["license"]["features"] == ["sso"]
     assert _analytics_status(app) == 404
     assert _capabilities(app).features["review_analytics"].available is False
     assert _capabilities(app).features["sso"].available is True
+    assert license_store.read_tokens() == [sso_only]
+    assert [row["action"] for row in audit] == ["license.saved", "license.saved",
+                                                "license.removed"]
+    assert audit[2]["detail"]["key_id"] == "paid-both"
+    assert client.delete("/api/license/paid-both").status_code == 404
+
+
+def test_the_same_key_again_replaces_itself_rather_than_adding_a_copy(store, audit):
+    app = _app()
+    client = TestClient(app)
+    token = mint_test_license(["analytics"], jti="paid-1")
+    client.put("/api/license", json={"token": token})
+    r = client.put("/api/license", json={"token": token})
+    assert [k["id"] for k in r.json()["keys"]] == ["paid-1"]
+    assert license_store.read_tokens() == [token]
     assert [row["action"] for row in audit] == ["license.saved", "license.replaced"]
+
+
+def test_one_key_at_a_time(store):
+    two = mint_test_license(["sso"]) + "," + mint_test_license(["analytics"])
+    r = TestClient(_app()).put("/api/license", json={"token": two})
+    assert r.status_code == 422
+    assert "one licence key at a time" in r.json()["detail"]
+    assert license_store.read_token() is None
 
 
 # ─── idempotence ─────────────────────────────────────────────────────
@@ -467,19 +506,19 @@ def test_nothing_stored_is_still_plain_community_with_no_problem(store):
 
 
 def _held_save(monkeypatch):
-    """`save_token` that writes, then stalls before returning — the thread
+    """`save_tokens` that writes, then stalls before returning — the thread
     being preempted after the write. Returns (written, release) events."""
     import threading
 
     written, release = threading.Event(), threading.Event()
-    real = license_store.save_token
+    real = license_store.save_tokens
 
-    def save(token, *, metadata):
-        real(token, metadata=metadata)
+    def save(tokens, *, metadata):
+        real(tokens, metadata=metadata)
         written.set()
         assert release.wait(5)
 
-    monkeypatch.setattr(license_store, "save_token", save)
+    monkeypatch.setattr(license_store, "save_tokens", save)
     return written, release
 
 
@@ -540,9 +579,9 @@ def test_two_puts_at_once_leave_in_force_what_is_stored(store, audit, monkeypatc
     )
 
     assert (a.status_code, b.status_code) == (200, 200)
-    assert license_store.read_token() == second
+    # Serialised: the second write read the set the first one stored, so
+    # neither key is lost.
+    assert license_store.read_tokens() == [first, second]
     assert runtime(app).license is not None
-    assert sorted(runtime(app).license.features) == ["sso"]
-    # The second write's audit row names the first as what it replaced.
-    assert [row["action"] for row in audit] == ["license.saved", "license.replaced"]
-    assert audit[1]["detail"]["previous_features"] == ["analytics"]
+    assert sorted(runtime(app).license.features) == ["analytics", "sso"]
+    assert [row["action"] for row in audit] == ["license.saved", "license.saved"]
