@@ -74,10 +74,6 @@ derives it from there.
 
 ### Changed
 
-- **Appearance and language and Notifications to me are in the Settings navigation.** Both
-  navigations list them under the personal pages, between Account and Editor access in the new
-  one and after Account in the classic tab row, and the breadcrumb and the command palette name
-  them. The two pages no longer carry their own back link to Account.
 - **The personal Claude slot takes a subscription token only after a named warning.** Anthropic's
   terms do not allow a third-party product to store a Claude subscription token (`claude
   setup-token`, `sk-ant-oat…`) or to send requests on a subscription on its user's behalf, and
