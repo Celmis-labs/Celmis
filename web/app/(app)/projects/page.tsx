@@ -14,6 +14,7 @@ import { PageHeader, PageShell } from "@/components/page-shell";
 import { SectionTabs } from "@/components/section-tabs";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { withReturnFocus } from "./_components/return-focus";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { QueryState } from "@/components/ui/query-state";
@@ -27,7 +28,8 @@ export default function ProjectsPage() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const t = useT();
-  const { confirm, dialog } = useConfirm();
+  const { confirm: confirmRaw, dialog } = useConfirm();
+  const confirm = withReturnFocus(confirmRaw);
   const repoLabel = useRepoNames();
 
   const projects = useQuery({

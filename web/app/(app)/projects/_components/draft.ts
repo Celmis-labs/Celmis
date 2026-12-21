@@ -7,3 +7,11 @@ export function draftAfterSend(current: string, sent: string, finished: boolean)
   if (finished) return current;
   return current.trim() === "" ? sent : current;
 }
+
+/**
+ * The server sends `done` after an `error` too (it saves the question either
+ * way), so `done` alone does not mean the answer arrived.
+ */
+export function sendFinished(sawDone: boolean, sawError: boolean): boolean {
+  return sawDone && !sawError;
+}

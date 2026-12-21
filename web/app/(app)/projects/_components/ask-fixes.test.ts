@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { draftAfterSend } from "./draft";
+import { draftAfterSend, sendFinished } from "./draft";
 import { formatWhen } from "./format-when";
-import { focusTarget } from "./return-focus";
+import { confirmOpener, focusTarget } from "./return-focus";
 
 describe("draftAfterSend", () => {
   it("gives the text back when the send did not finish", () => {
@@ -35,5 +35,34 @@ describe("focusTarget", () => {
     expect(focusTarget(live)).toBe(live);
     expect(focusTarget({ isConnected: false, focus: vi.fn() })).toBeNull();
     expect(focusTarget(null)).toBeNull();
+  });
+});
+
+describe("sendFinished", () => {
+  it("is not finished when done follows an error", () => {
+    // Server order for a failed send: error, then done.
+    const finished = sendFinished(true, true);
+    expect(finished).toBe(false);
+    expect(draftAfterSend("", "why?", finished)).toBe("why?");
+  });
+  it("is finished on done alone", () => {
+    expect(sendFinished(true, false)).toBe(true);
+    expect(sendFinished(false, false)).toBe(false);
+  });
+});
+
+describe("confirmOpener", () => {
+  const el = (connected = true) => ({ isConnected: connected, focus: vi.fn() });
+  it("uses the focused element when it is not in a menu", () => {
+    const a = { ...el(), closest: () => null };
+    expect(confirmOpener(a, () => null)).toBe(a);
+  });
+  it("uses the menu trigger for a menu item", () => {
+    const trigger = el();
+    const item = { ...el(), closest: () => ({ getAttribute: () => "t1" }) };
+    expect(confirmOpener(item, (id) => (id === "t1" ? trigger : null))).toBe(trigger);
+  });
+  it("handles nothing focused", () => {
+    expect(confirmOpener(null, () => null)).toBeNull();
   });
 });

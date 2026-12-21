@@ -22,6 +22,7 @@ import { ProjectMcpTokens } from "@/components/project-mcp-tokens";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { withReturnFocus } from "../_components/return-focus";
 import {
   Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog";
@@ -48,7 +49,8 @@ export default function ProjectDetailPage({
   const qc = useQueryClient();
   const router = useRouter();
   const t = useT();
-  const { confirm, dialog } = useConfirm();
+  const { confirm: confirmRaw, dialog } = useConfirm();
+  const confirm = withReturnFocus(confirmRaw);
   const { data: session } = useSession();
   const isSuperadmin = Boolean(session?.isSuperadmin);
   const repoLabel = useRepoNames();

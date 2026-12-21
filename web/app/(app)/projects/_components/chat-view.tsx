@@ -26,9 +26,9 @@ import { SourceList } from "@/components/chat/source-list";
 import { buildSources, buildSourcesCached, type SourceEntry } from "@/components/chat/sources";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
-import { draftAfterSend } from "./draft";
-import { useReturnFocus } from "./return-focus";
+import { draftAfterSend, sendFinished } from "./draft";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { useReturnFocus, withReturnFocus } from "./return-focus";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
@@ -70,7 +70,8 @@ export function ChatView({ projectId, chatId }: { projectId: string | null; chat
   const token = useToken();
   const qc = useQueryClient();
   const t = useT();
-  const { confirm, dialog } = useConfirm();
+  const { confirm: confirmRaw, dialog } = useConfirm();
+  const confirm = withReturnFocus(confirmRaw);
   const repoLabel = useRepoNames();
   const repos = useQaRepos();
   const canManage = useCanManageWorkspace();
@@ -224,8 +225,8 @@ export function ChatView({ projectId, chatId }: { projectId: string | null; chat
     flush();
 
     // A send that did not finish gives the question back to the box.
-    if (fromDraft && !completed && !stopped.current) {
-      setDraft((cur) => draftAfterSend(cur, content, false));
+    if (fromDraft && !sendFinished(completed, failed) && !stopped.current) {
+      setDraft((cur) => draftAfterSend(cur, content, sendFinished(completed, failed)));
     }
 
     if (failed) setEndNote({ kind: "error", question: content, afterCount: before });
