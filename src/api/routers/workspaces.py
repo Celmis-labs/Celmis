@@ -272,6 +272,11 @@ async def delete_workspace(
         return ended, repo_shares.owner_workspaces(s, ended)
 
     ended_shares, share_owners = await session.run_sync(_end_shares)
+    # Its Software Factory rows go too, runner token hashes included: a live
+    # runner of a deleted workspace would still authenticate.
+    from src.factory import access as factory_access
+
+    await session.run_sync(lambda s: factory_access.delete_workspace_sync(s, ws_id))
     # A personal workspace deleted on purpose stays deleted: sign-in would
     # otherwise create it again (src/api/workspace_provision.py).
     from src.api.workspace_provision import personal_owner_id

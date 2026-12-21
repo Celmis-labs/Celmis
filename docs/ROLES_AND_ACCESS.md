@@ -23,6 +23,8 @@ admin (the instance operator) passes every workspace check.
 | See the repositories that other workspaces share with this workspace and that you read now (`GET /api/sharing/received`) | yes | yes | yes | yes | yes |
 | Members and invitations (who may grant which role: see Workspace roles in the README) | no | no | no | yes | yes |
 | Deleting the workspace | no | no | no | no | yes |
+| Software Factory (needs the `factory` licence claim): use it | with a grant | with a grant | with a grant | with a grant | yes |
+| Software Factory: give or take away a person's access | no | no | no | no | yes |
 
 "Readable repositories" means the repositories the person may read through the
 workspace, a team grant or the provider itself. Owners and admins hold every
@@ -38,6 +40,15 @@ gates in the table still apply on top. How rules, grants, MCP tokens and the
 audit work: [MCP access](mcp-access.md).
 
 ## Rules worth knowing
+
+- Software Factory access is a grant to a person in one workspace, not a
+  consequence of a role: an admin or an editor without a grant has none and
+  cannot give it. The workspace's owner gives and takes it away there; the
+  superadmin (the master account; a global admin from SSO is not it) in any
+  workspace. A grant does not outlive the membership: removing the person,
+  deleting their account or deleting the workspace ends it with their runners
+  and runs, and inviting them back brings nothing back. Every grant and revoke
+  is in the audit log with who made it.
 
 - Codebase packs have two layers. The role decides who may read the section at
   all (any role) and who may create a pack (editor and above). What a person
