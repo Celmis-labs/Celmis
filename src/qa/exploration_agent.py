@@ -655,7 +655,9 @@ class ExplorationAgent:
 
         if classify(file) == "keys_only":
             text = mask_env_values(text)
-        matches: list[dict[str, Any]] = []
+        from src.mcp_server.dev_profile.safe_regex import RegexTimeout, matching_indexes
+
+        shown: list[tuple[int, str]] = []
         for i, line in enumerate(text.splitlines(), 1):
             # What this tool returns goes straight into the model loop, so a
             # line with a secret literal never leaves unredacted. The pattern
@@ -666,7 +668,16 @@ class ExplorationAgent:
                 redacted, _ = redact_for_mcp_floored(line.strip()[:200], source_hint=file)
             except Exception:  # noqa: BLE001 — unchecked text is not matched
                 continue
-            if rx.search(redacted):
+            shown.append((i, redacted))
+        # The pattern is the model's, steered by whatever it read: run where a
+        # backtracking one cannot hold the process (see safe_regex).
+        try:
+            hit = matching_indexes(rx.pattern, 0, [t for _i, t in shown])
+        except RegexTimeout:
+            return {"error": "bad_regex: the pattern took too long; simplify it"}
+        matches: list[dict[str, Any]] = []
+        for n, (i, redacted) in enumerate(shown):
+            if n in hit:
                 matches.append({"line": i, "text": redacted})
                 if len(matches) >= max_matches:
                     break

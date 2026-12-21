@@ -619,12 +619,15 @@ def _match_survives_redaction(
     if shown == hit.text:
         return True
     flags = re.IGNORECASE if ignore_case else 0
+    from src.mcp_server.dev_profile.safe_regex import RegexTimeout, matching_indexes
+
+    # The caller's pattern, so never in this process: see safe_regex.
     try:
-        rx = re.compile(pattern if regex else re.escape(pattern), flags)
+        rx = pattern if regex else re.escape(pattern)
         if word:
-            rx = re.compile(rf"\b(?:{rx.pattern})\b", flags)
-        return rx.search(shown) is not None
-    except re.error:
+            rx = rf"\b(?:{rx})\b"
+        return bool(matching_indexes(rx, flags, [shown]))
+    except (re.error, RegexTimeout):
         return False
 
 

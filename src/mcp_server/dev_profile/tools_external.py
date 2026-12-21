@@ -254,15 +254,27 @@ def grep(pattern: str, repo: str, path_glob: str = "", regex: bool = False,
         rx = re.compile(pat if regex else re.escape(pat), flags)
     except re.error as exc:
         return emit.error(entries, f"invalid regex: {exc}")
+    from src.mcp_server.dev_profile.safe_regex import RegexTimeout, matching_indexes
+
+    # Both the pattern and the text are the caller's (an archive they
+    # uploaded), so the search runs where it cannot hold this process: see
+    # safe_regex.
+    lines_in: list[tuple[str, int, str]] = [
+        (p_path, i, ln)
+        for p_path, lines in sorted(_tree(ext).items())
+        if not (path_glob and not fnmatch.fnmatch(p_path, path_glob))
+        for i, ln in enumerate(lines)
+    ]
+    try:
+        matched = matching_indexes(rx.pattern, flags, [ln for _p, _i, ln in lines_in])
+    except RegexTimeout:
+        return emit.error(entries, "the pattern took too long; simplify it")
     hits = []
-    for p_path, lines in sorted(_tree(ext).items()):
-        if path_glob and not fnmatch.fnmatch(p_path, path_glob):
-            continue
-        for i, ln in enumerate(lines):
-            if rx.search(ln):
-                hits.append(f"{slug} {p_path}:{i + 1} {ln.strip()[:200]}")
-                if len(hits) >= _GREP_HITS:
-                    break
+    for n, (p_path, i, ln) in enumerate(lines_in):
+        if n in matched:
+            hits.append(f"{slug} {p_path}:{i + 1} {ln.strip()[:200]}")
+            if len(hits) >= _GREP_HITS:
+                break
     off = int(cursor) if cursor.strip().isdigit() else 0
     size = max(1, min(int(limit or 20), 100))
     page = hits[off:off + size]
