@@ -201,6 +201,22 @@ derives it from there.
   Claude Code on its own path rather than ACP, and on the server points each engine at the LiteLLM
   proxy with the run's virtual key. Its docstring lists which of those settings each vendor's
   documentation confirms and which are still to be checked on a real install.
+- **Linear, GitHub issues and GitLab issues as factory trackers, not wired to any route yet.**
+  `src/factory/linear.py` speaks to Linear as the customer's own OAuth app (`actor=app`,
+  `app:assignable`, `app:mentionable`): it verifies `Linear-Signature`, refuses a delivery more
+  than a minute old, deduplicates on `Linear-Delivery`, and turns agent sessions, delegation,
+  assignment, the trigger label, mentions, updates and removals into signals.
+  `src/factory/issues_github.py` and `src/factory/issues_gitlab.py` reuse review's signature
+  checks and provider clients and key an issue by the numeric repository or project id plus
+  its number, so a rename keeps the key. Each adapter reads the issue again before anything is
+  decided, marks every fragment as member, external or unknown by an explicit account link
+  (never an e-mail address), drops the bot's own comments, polls for instances with no public
+  webhook address, and comments and links back as the bot. Linear trusts a description only
+  when its creator and everybody who edited it are linked members. All five adapters, Jira's
+  included, raise the same errors from `src/factory/trackers.py`: `WriteBackRejected` for a
+  refused comment or link, `TrackerAuthError` for a refused token on a read, `TrackerIssueGone`,
+  `TrackerRateLimited` with `retry_after`, and `TrackerAPIError` with no status when no answer
+  came, none of them quoting the token or the tracker's answer.
 
 ### Fixed
 
