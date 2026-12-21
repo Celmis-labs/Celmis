@@ -1,52 +1,60 @@
 "use client";
 
 /**
- * /onboarding — a guided first-run wizard done inline (no bouncing between
- * pages). Six steps, each reads real system state so it is always truthful
- * and re-visitable:
- *   1. Create your own workspace (the shared "default" one is read-only for
- *      keys, so a fresh admin needs a workspace they own).
- *   2. Connect an LLM provider — with a "Test" button that actually calls it.
- *   3. Connect a git account — with a "Verify" button that checks the token
- *      works and shows its scopes.
- *   4-5. Add + index a repo, then generate its vault (both happen on other
- *      pages — the "show me where" buttons spotlight the exact control).
- *   6. Optional: connect Claude Code — counts as done when connected OR
- *      explicitly skipped, so the progress bar can always reach 6/6.
+ * Home › Setup — the seven steps from an empty install to a working platform,
+ * one open at a time.
+ *
+ *   1. Workspace          a workspace of your own (the shared "default" one is
+ *                         read-only for keys); only the superadmin creates one.
+ *   2. Model provider     a key, tested before it is saved.
+ *   3. Code host          a token, verified (and its permissions listed).
+ *   4. Repository         added and indexed here, with progress.
+ *   5. Documentation      generated here, for the repository from step 4.
+ *   6. Claude Code        optional: done when connected OR skipped.
+ *   7. First finding      the dependency audit, ending with something to check.
+ *
+ * Each step reads live state (use-setup-progress) so the page is always true
+ * and can be revisited. A done step is one line with what was set and a
+ * "Change" link to the page that owns the value: this page writes a setting
+ * for the first time and never keeps a second copy of its form.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
-import {
-  AlertTriangleIcon, ArrowRightIcon, BotIcon, BuildingIcon,
-  CheckCircle2Icon, CircleIcon, CompassIcon, DatabaseIcon, FolderGit2Icon,
-  KeyIcon, Loader2Icon, MapPinIcon, RocketIcon, ShieldCheckIcon, ZapIcon,
-} from "lucide-react";
+import { CheckIcon, ChevronRightIcon, MapPinIcon, ShieldCheckIcon } from "lucide-react";
 
 import {
-  api, claudeApi, depsApi, llmApi, qaApi, workspacesApi,
-  isGitConnection, type AvailableRepo, type ConnectionStatus, type ConnectionVerifyResult,
-  type RepoOut,
+  api, llmApi, workspacesApi,
+  type RepoAddRequest, type RepoOut, type ScopeCatalogue, type ConnectionVerifyResult,
 } from "@/lib/api";
 import { FirstProofStep } from "@/components/first-proof-step";
+import { ScenarioCards } from "@/components/scenario-cards";
 import { useToken } from "@/lib/use-token";
 import { useT } from "@/lib/i18n";
 import { invalidateWorkspaceLists } from "@/lib/workspace-cache";
+import { useCanManageWorkspace } from "@/lib/use-workspace-role";
 import { SPOTLIGHT_KEY } from "@/lib/tour";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { SectionTabs } from "@/components/section-tabs";
-import { TokenScopes, missingLabels } from "@/components/token-scopes";
-import {
-  Card, CardContent, CardDescription, CardHeader, CardTitle,
-} from "@/components/ui/card";
+import { cn } from "@/lib/utils";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { ProgressLine } from "@/components/ui/progress";
+import { SecretField } from "@/components/ui/secret-field";
 import { Select } from "@/components/ui/select";
+import { SkeletonRows } from "@/components/ui/skeleton";
+import { Stepper, type StepItem } from "@/components/ui/stepper";
+import { TokenScopes, type TokenScope } from "@/components/ui/token-scopes";
+import { PageHeader, PageShell } from "@/components/page-shell";
+import { SectionTabs } from "@/components/section-tabs";
+import {
+  ADMIN_STEPS, CHANGE_HREF, SETUP_STEPS, newlyDone, providerSummary, type SetupStepId,
+} from "./_components/setup-logic";
+import { useSetupProgress } from "./_components/use-setup-progress";
 
 const LLM_PROVIDERS = [
   { value: "google", label: "Google Gemini" },
@@ -63,94 +71,50 @@ const GIT_PROVIDERS = [
   { value: "gitlab", label: "GitLab" },
   { value: "bitbucket", label: "Bitbucket" },
 ];
+const providerLabel = (list: { value: string; label: string }[], v: string) =>
+  list.find((p) => p.value === v)?.label ?? v;
 
 const slugify = (s: string) =>
   s.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
 
-const CLAUDE_SKIP_KEY = "celmis:onboarding-claude-skipped";
+/** The submit of the open step is the page's one accent button; on a phone it
+ *  spans the row so the thumb finds it. */
+const SUBMIT = "w-full sm:w-auto";
 
 export default function OnboardingPage() {
-  const token = useToken();
   const t = useT();
   const router = useRouter();
+  const qc = useQueryClient();
+  const p = useSetupProgress();
+  const canManage = useCanManageWorkspace();
 
-  const ws = useQuery({
-    queryKey: ["workspaces"],
-    queryFn: () => workspacesApi.me(token!),
-    enabled: !!token,
-  });
-  const llm = useQuery({
-    queryKey: ["llm-config"],
-    queryFn: () => llmApi.getConfig(token!),
-    enabled: !!token,
-  });
-  const conns = useQuery({
-    queryKey: ["connections"],
-    queryFn: () => api<ConnectionStatus[]>("/api/connections", { token }),
-    enabled: !!token,
-  });
+  // The Guides disclosure opens from a link (`/onboarding?guides=open`), which
+  // is where /capabilities is expected to land.
+  const guidesFromUrl = useSyncExternalStore(
+    () => () => {},
+    () => new URLSearchParams(window.location.search).get("guides") === "open",
+    () => false,
+  );
+  const [guidesToggled, setGuidesToggled] = useState<boolean | null>(null);
+  const guidesOpen = guidesToggled ?? guidesFromUrl;
+  const setGuidesOpen = (f: (o: boolean) => boolean) => setGuidesToggled(f(guidesOpen));
 
-  const repos = useQuery({
-    queryKey: ["repos"],
-    queryFn: () => api<RepoOut[]>("/api/repos", { token }),
-    enabled: !!token,
-  });
-  const qaRepos = useQuery({
-    queryKey: ["qa-available-repos"],
-    queryFn: () => qaApi.availableRepos(token!) as Promise<AvailableRepo[]>,
-    enabled: !!token,
-  });
-  const claude = useQuery({
-    queryKey: ["claude-connection"],
-    queryFn: () => claudeApi.connection(token!),
-    enabled: !!token,
-  });
-
-  const workspaces = ws.data?.workspaces ?? [];
-  const active = workspaces.find((w) => w.id === ws.data?.active_id);
-  const hasOwnWorkspace = workspaces.some((w) => w.slug !== "default");
-  const keySet = (llm.data?.provider_keys ?? []).some((k) => k.connected);
-  const gitConnected = (conns.data ?? []).some(isGitConnection);
-  const repoAdded = (repos.data ?? []).length > 0;
-  const repoIndexed = (repos.data ?? []).some((r) => r.indexed);
-  const vaultReady = (qaRepos.data ?? []).some((r) => r.is_ready);
-  const claudeConnected = Boolean(claude.data?.personal || claude.data?.workspace);
-
-  // Claude is optional: the step counts as done when connected OR explicitly
-  // skipped. Skipping is persisted so the wizard stays 6/6 on revisits.
-  const [claudeSkipped, setClaudeSkipped] = useState(false);
+  // Progress is announced when a step completes: a polite live region, written
+  // only when the set of done steps gained a member.
+  const before = useRef<boolean[] | null>(null);
+  const [announcement, setAnnouncement] = useState("");
   useEffect(() => {
-    try {
-      setClaudeSkipped(localStorage.getItem(CLAUDE_SKIP_KEY) === "1");
-    } catch { /* private mode etc. */ }
-  }, []);
-  const skipClaude = () => {
-    try { localStorage.setItem(CLAUDE_SKIP_KEY, "1"); } catch {}
-    setClaudeSkipped(true);
-  };
-  const claudeDone = claudeConnected || claudeSkipped;
-
-  // Step 7 reads the same live state as the rest: it is done once an audit has
-  // actually finished, not once the card has been looked at. Same query key as
-  // the step's own component, so the two share one request.
-  const depsRun = useQuery({
-    queryKey: ["deps-latest-onboarding"],
-    queryFn: () => depsApi.latest(token!),
-    enabled: !!token,
-  });
-  // "done" is not "worked". The auditor writes done even when every
-  // repository failed to clone, and step 7's own card says so — while the
-  // header ticked complete and counted toward allDone above a card explaining
-  // that nothing had been read.
-  const proofScanned =
-    ((depsRun.data?.summary as { repos_scanned?: number } | undefined)
-      ?.repos_scanned ?? 0) > 0;
-  const proofDone = depsRun.data?.status === "done" && proofScanned;
-
-  const steps = [hasOwnWorkspace, keySet, gitConnected, repoIndexed, vaultReady,
-                 claudeDone, proofDone];
-  const doneCount = steps.filter(Boolean).length;
-  const allDone = doneCount === steps.length;
+    if (p.loading) return;
+    const finished = newlyDone(before.current, p.steps);
+    if (finished) {
+      setAnnouncement(t("onboarding.setup.announce", {
+        step: t(`onboarding.setup.step.${finished}`), done: p.doneCount, total: p.total,
+      }));
+    }
+    before.current = p.steps;
+    // `p.steps` is a new array each render; its content is what matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.loading, p.steps.join(",")]);
 
   // "Show me where": stash the spotlight target (already translated) and
   // navigate — the destination page reads the key and highlights the control.
@@ -163,181 +127,167 @@ export default function OnboardingPage() {
     } catch { /* still navigate — worst case, no spotlight */ }
     router.push(path);
   };
+  const whereLink = (path: string, el: string, titleKey: string, descKey: string) => (
+    <Button type="button" size="sm" variant="ghost"
+      onClick={() => showWhere(path, el, titleKey, descKey)}>
+      <MapPinIcon aria-hidden /> {t("onboarding.showWhere")}
+    </Button>
+  );
 
-  return (
-    <div className="mx-auto w-full p-8 max-w-4xl space-y-6">
-      <div>
-        <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
-          <RocketIcon className="h-6 w-6" /> {t("onboarding.title")}
-        </h1>
-        <p className="mt-1 text-sm text-[var(--color-muted-foreground)]">
-          {t("onboarding.wizardSubtitle")}
-        </p>
-        <SectionTabs set="dashboard" />
-        <div className="mt-3 flex items-center gap-3">
-          <div className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--color-muted)]">
-            <div className="h-full rounded-full bg-[var(--color-primary)] transition-all"
-                 style={{ width: `${(doneCount / steps.length) * 100}%` }} />
-          </div>
-          <span className="shrink-0 text-xs tabular-nums text-[var(--color-muted-foreground)]">
-            {doneCount}/{steps.length}
-          </span>
-        </div>
-      </div>
+  const doneById = Object.fromEntries(SETUP_STEPS.map((id, i) => [id, p.steps[i]])) as Record<SetupStepId, boolean>;
+  // A person who cannot write a workspace key sees that step locked, with who
+  // to ask, instead of a form the server would refuse.
+  const needsAdmin = (id: SetupStepId) => ADMIN_STEPS.includes(id) && canManage === false && !doneById[id];
+  // The open step is the first one not done that this person can act on.
+  const current: SetupStepId =
+    SETUP_STEPS.find((id) => !doneById[id] && !needsAdmin(id)) ?? "proof";
 
-      {allDone && (
-        <Card className="border-[var(--color-primary)]/40 bg-[var(--color-primary-soft)]">
-          <CardContent className="flex items-center justify-between gap-4 pt-6">
-            <div>
-              <div className="font-medium">{t("onboarding.readyTitle")}</div>
-              <div className="text-sm text-[var(--color-muted-foreground)]">
-                {t("onboarding.readyBody")}
-              </div>
-            </div>
-            <Link href="/projects">
-              <Button>{t("onboarding.readyCta")} <ArrowRightIcon className="ml-1 h-4 w-4" /></Button>
-            </Link>
-          </CardContent>
-        </Card>
-      )}
+  const reposList = p.repos.data ?? [];
+  const indexedRepo = reposList.find((r) => r.indexed);
+  const readySlugs = new Set((p.qaRepos.data ?? []).filter((r) => r.is_ready).map((r) => r.repo_slug));
+  const audit = p.depsRun.data?.summary as { repos_scanned?: number } | undefined;
 
-      <WorkspaceStep done={hasOwnWorkspace} activeName={active?.name}
-        activeSlug={active?.slug} onDone={() => ws.refetch()} />
-      <LlmStep done={keySet} onDone={() => llm.refetch()} />
-      <GitStep done={gitConnected} onDone={() => conns.refetch()} />
+  const lock = (id: SetupStepId): string | undefined => {
+    if (needsAdmin(id)) return t("onboarding.setup.askAdmin");
+    if (doneById[id]) return undefined;
+    if (id === "docs" && !p.repoIndexed) return t("onboarding.setup.needIndexed");
+    if (id === "proof" && !p.repoAdded) return t("onboarding.setup.needRepo");
+    return undefined;
+  };
+  const summaryOf: Record<SetupStepId, string | undefined> = {
+    workspace: p.active?.name,
+    llm: providerSummary(p.llm.data?.provider_keys ?? [], (v) => providerLabel(LLM_PROVIDERS, v)),
+    git: (p.conns.data ?? [])
+      .filter((c) => c.connected && c.provider !== "jira")
+      .map((c) => [providerLabel(GIT_PROVIDERS, c.provider), c.account_label].filter(Boolean).join(" · "))
+      .join(", "),
+    repo: indexedRepo
+      ? t("onboarding.setup.sum.repo", { name: indexedRepo.full_name, count: reposList.filter((r) => r.indexed).length })
+      : undefined,
+    docs: readySlugs.size > 0 ? [...readySlugs].join(", ") : undefined,
+    claude: p.claudeConnected ? t("onboarding.setup.sum.claudeOn") : t("onboarding.setup.sum.claudeSkipped"),
+    proof: t("onboarding.setup.sum.proof", { count: audit?.repos_scanned ?? 0 }),
+  };
 
-      <StepShell n={4} done={repoIndexed} icon={<FolderGit2Icon className="h-4 w-4" />}
-        title={t("onboarding.repo.title")} body={t("onboarding.repo.body")}>
-        <ol className="list-decimal space-y-1 pl-5 text-sm text-[var(--color-muted-foreground)]">
-          <li>{t("onboarding.repo.tip1")}</li>
-          <li>{t("onboarding.repo.tip2")}</li>
-        </ol>
+  const body: Record<SetupStepId, React.ReactNode> = {
+    workspace: (
+      <WorkspaceStep done={doneById.workspace} activeName={p.active?.name} activeSlug={p.active?.slug}
+        onDone={() => p.ws.refetch()} />
+    ),
+    llm: <LlmStep onDone={() => p.llm.refetch()} />,
+    git: <GitStep onDone={() => p.conns.refetch()} />,
+    repo: (
+      <RepoStep repos={reposList} refetch={() => qc.invalidateQueries({ queryKey: ["repos"] })}
+        where={whereLink("/repositories", '[data-tour="add-repo"]', "tour.spot.addRepo.title", "tour.spot.addRepo.desc")} />
+    ),
+    docs: (
+      <DocsStep repos={reposList} ready={readySlugs} docsLanguage={p.llm.data?.docs_language}
+        docsEngine={p.llm.data?.docs_engine}
+        refetch={() => qc.invalidateQueries({ queryKey: ["qa-available-repos"] })}
+        where={whereLink("/repositories", '[data-tour="generate-vault"]', "tour.spot.vault.title", "tour.spot.vault.desc")} />
+    ),
+    claude: (
+      <div className="space-y-3">
+        <p className="text-sm text-[var(--color-muted-foreground)]">{t("onboarding.claude.body")}</p>
         <div className="flex flex-wrap items-center gap-2">
-          <Link href="/repositories">
-            <Button size="sm" variant={repoIndexed ? "outline" : "default"}>
-              {repoAdded && !repoIndexed
-                ? t("onboarding.repo.ctaIndex")
-                : t("onboarding.repo.cta")}
-              <ArrowRightIcon className="ml-1 h-3.5 w-3.5" />
-            </Button>
+          <Link href="/claude" className={buttonVariants({ variant: "outline", size: "sm" })}>
+            {t("onboarding.claude.cta")}
           </Link>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() =>
-              showWhere("/repositories", '[data-tour="add-repo"]',
-                "tour.spot.addRepo.title", "tour.spot.addRepo.desc")}
-          >
-            <MapPinIcon className="mr-1 h-3.5 w-3.5" /> {t("onboarding.showWhere")}
-          </Button>
-        </div>
-      </StepShell>
-
-      <StepShell n={5} done={vaultReady} icon={<DatabaseIcon className="h-4 w-4" />}
-        title={t("onboarding.vault.title")} body={t("onboarding.vault.body")}>
-        <ol className="list-decimal space-y-1 pl-5 text-sm text-[var(--color-muted-foreground)]">
-          <li>{t("onboarding.vault.tip1")}</li>
-          <li>{t("onboarding.vault.tip2")}</li>
-        </ol>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link href="/repositories">
-            <Button size="sm" variant={vaultReady ? "outline" : "default"} disabled={!repoIndexed}>
-              {t("onboarding.vault.cta")} <ArrowRightIcon className="ml-1 h-3.5 w-3.5" />
-            </Button>
-          </Link>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() =>
-              showWhere("/repositories", '[data-tour="generate-vault"]',
-                "tour.spot.vault.title", "tour.spot.vault.desc")}
-          >
-            <MapPinIcon className="mr-1 h-3.5 w-3.5" /> {t("onboarding.showWhere")}
-          </Button>
-        </div>
-      </StepShell>
-
-      <StepShell n={6} done={claudeDone} icon={<BotIcon className="h-4 w-4" />}
-        title={t("onboarding.claude.title")} body={t("onboarding.claude.body")}>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link href="/claude">
-            <Button size="sm" variant="outline">
-              {t("onboarding.claude.cta")} <ArrowRightIcon className="ml-1 h-3.5 w-3.5" />
-            </Button>
-          </Link>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() =>
-              showWhere("/claude", '[data-tour="claude-connect"]',
-                "tour.spot.claude.title", "tour.spot.claude.desc")}
-          >
-            <MapPinIcon className="mr-1 h-3.5 w-3.5" /> {t("onboarding.showWhere")}
-          </Button>
-          {!claudeDone && (
-            <Button size="sm" variant="ghost" onClick={skipClaude}>
+          {whereLink("/claude", '[data-tour="claude-connect"]', "tour.spot.claude.title", "tour.spot.claude.desc")}
+          {!p.claudeDone && (
+            <Button type="button" size="sm" variant="ghost" onClick={p.skipClaude}>
               {t("onboarding.claude.skip")}
             </Button>
           )}
         </div>
-      </StepShell>
+      </div>
+    ),
+    proof: (
+      <div className="space-y-3">
+        <p className="text-sm text-[var(--color-muted-foreground)]">{t("onboarding.proof.body")}</p>
+        <FirstProofStep hasRepo={p.repoAdded} />
+      </div>
+    ),
+  };
 
-      {/* Last, and the only one that shows rather than asks. Six steps of
-          configuration is a long time to spend on a tool that has not yet
-          demonstrated anything, so this one ends the wizard with a finding on
-          screen and the SBOM beside it. */}
-      <StepShell n={7} done={proofDone} icon={<ShieldCheckIcon className="h-4 w-4" />}
-        title={t("onboarding.proof.title")} body={t("onboarding.proof.body")}>
-        <FirstProofStep hasRepo={repoAdded} />
-      </StepShell>
+  const items: StepItem[] = SETUP_STEPS.map((id) => ({
+    id,
+    title: t(`onboarding.setup.step.${id}`),
+    summary: summaryOf[id],
+    optional: id === "claude",
+    lockedReason: lock(id),
+    body: body[id],
+  }));
 
-      {/* The 19 scenario cards moved to their own /capabilities reference. */}
-      <Link href="/capabilities" className="block">
-        <Card className="transition-colors hover:bg-[var(--color-accent)]/40">
-          <CardContent className="flex items-center justify-between gap-4 pt-6">
-            <div className="flex items-start gap-3">
-              <CompassIcon className="mt-0.5 h-5 w-5 shrink-0 text-[var(--color-primary)]" />
-              <div>
-                <div className="font-medium">{t("onboarding.capabilitiesLink")}</div>
-                <div className="text-sm text-[var(--color-muted-foreground)]">
-                  {t("onboarding.capabilitiesLinkDesc")}
-                </div>
-              </div>
-            </div>
-            <ArrowRightIcon className="h-4 w-4 shrink-0 text-[var(--color-muted-foreground)]" />
-          </CardContent>
-        </Card>
-      </Link>
-    </div>
-  );
-}
-
-function StepShell({
-  n, done, icon, title, body, children,
-}: {
-  n: number; done: boolean; icon: React.ReactNode;
-  title: string; body: string; children?: React.ReactNode;
-}) {
-  const t = useT();
   return (
-    // A finished step is marked by its check and the "Done" badge. It used to
-    // be faded as well, and at 80% opacity the muted text of the dark theme
-    // fell below 4.5:1.
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          {done
-            ? <CheckCircle2Icon className="h-5 w-5 text-[var(--color-primary)]" />
-            : <CircleIcon className="h-5 w-5 text-[var(--color-muted-foreground)]" />}
-          <span className="flex items-center gap-1.5">
-            <span className="text-[var(--color-muted-foreground)]">{n}.</span> {icon} {title}
-          </span>
-          {done && <Badge variant="outline" className="ml-1 text-2xs">{t("onboarding.done")}</Badge>}
-        </CardTitle>
-        <CardDescription>{body}</CardDescription>
-      </CardHeader>
-      {children && <CardContent className="space-y-3">{children}</CardContent>}
-    </Card>
+    <PageShell width="wide" className="pb-24 sm:pb-8">
+      <PageHeader
+        variant="current"
+        title={t("onboarding.setup.title")}
+        description={t("onboarding.setup.description")}
+        tabs={<SectionTabs set="dashboard" />}
+      />
+
+      {/* One column: a checklist is read top to bottom, and a 1,600px line
+          of form is not a better form. The header and tabs keep the page's
+          width so the tabs do not move between Overview and Setup. */}
+      <div className="max-w-3xl space-y-8">
+        <ProgressLine
+          sentence={t("onboarding.setup.progress", { done: p.doneCount, total: p.total })}
+          value={p.doneCount}
+          max={p.total}
+        />
+        <p role="status" aria-live="polite" className="sr-only">{announcement}</p>
+
+        {p.allDone && (
+          <Callout
+            tone="success"
+            variant="soft"
+            action={
+              <Link href="/projects" className={buttonVariants({ size: "sm" })}>
+                {t("onboarding.readyCta")}
+              </Link>
+            }
+          >
+            <strong className="font-semibold">{t("onboarding.readyTitle")}</strong>{" "}
+            {t("onboarding.readyBody")}
+          </Callout>
+        )}
+
+        {p.loading ? (
+          <SkeletonRows rows={7} />
+        ) : (
+          <Stepper
+            steps={items}
+            current={current}
+            label={t("onboarding.setup.title")}
+            onChange={(id) => router.push(CHANGE_HREF[id as SetupStepId])}
+          />
+        )}
+
+        {/* The scenario cards of the old "What you can do" page, folded away
+            at the foot: a reference, not a step. */}
+        <section aria-labelledby="setup-guides" className="border-t border-[var(--color-border)] pt-4">
+          <h2 id="setup-guides" className="text-sm font-semibold">
+            <button
+              type="button"
+              aria-expanded={guidesOpen}
+              aria-controls="setup-guides-panel"
+              onClick={() => setGuidesOpen((o) => !o)}
+              className="flex min-h-11 w-full items-center gap-2 rounded-md py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] sm:min-h-9"
+            >
+              <ChevronRightIcon aria-hidden
+                className={cn("size-4 shrink-0 text-[var(--color-muted-foreground)] transition-transform duration-150 motion-reduce:transition-none", guidesOpen && "rotate-90")} />
+              {t("onboarding.guides.title")}
+              <span className="font-normal text-[var(--color-muted-foreground)]">{t("onboarding.guides.hint")}</span>
+            </button>
+          </h2>
+          <div id="setup-guides-panel" hidden={!guidesOpen} className="pt-3">
+            {guidesOpen && <ScenarioCards heading={false} />}
+          </div>
+        </section>
+      </div>
+    </PageShell>
   );
 }
 
@@ -368,33 +318,35 @@ function WorkspaceStep({
   });
 
   return (
-    <StepShell n={1} done={done} icon={<BuildingIcon className="h-4 w-4" />}
-      title={t("onboarding.ws.title")} body={t("onboarding.ws.body")}>
+    <div className="space-y-3">
+      <p className="text-sm text-[var(--color-muted-foreground)]">{t("onboarding.ws.body")}</p>
       {activeName && (
-        <div className="text-xs text-[var(--color-muted-foreground)]">
+        <p className="text-xs text-[var(--color-muted-foreground)]">
           {t("onboarding.ws.current")}: <span className="font-medium text-[var(--color-foreground)]">{activeName}</span>
           {activeSlug === "default" && <> · <span className="text-[var(--color-warning)]">{t("onboarding.ws.defaultWarn")}</span></>}
-        </div>
+        </p>
       )}
       {!done && !isSuperadmin && (
-        <p className="text-xs text-[var(--color-muted-foreground)]">{t("onboarding.ws.askSuperadmin")}</p>
+        <Callout tone="info" variant="soft">{t("onboarding.ws.askSuperadmin")}</Callout>
       )}
       {!done && isSuperadmin && (
-        <div className="flex items-end gap-2">
-          <div className="flex-1">
-            <Label>{t("onboarding.ws.nameLabel")}</Label>
+        <form
+          className="flex flex-col gap-3 sm:flex-row sm:items-end"
+          onSubmit={(e) => { e.preventDefault(); if (name.trim() && !create.isPending) create.mutate(); }}
+        >
+          <Field label={t("onboarding.ws.nameLabel")} className="sm:flex-1">
             <Input value={name} placeholder={t("onboarding.ws.namePlaceholder")} onChange={(e) => setName(e.target.value)} />
-          </div>
-          <Button disabled={!name.trim() || create.isPending} onClick={() => create.mutate()}>
-            {create.isPending ? <Loader2Icon className="h-4 w-4 animate-spin" /> : t("onboarding.ws.createBtn")}
+          </Field>
+          <Button type="submit" className={SUBMIT} disabled={!name.trim()} loading={create.isPending}>
+            {t("onboarding.ws.createBtn")}
           </Button>
-        </div>
+        </form>
       )}
-    </StepShell>
+    </div>
   );
 }
 
-function LlmStep({ done, onDone }: { done: boolean; onDone: () => void }) {
+function LlmStep({ onDone }: { onDone: () => void }) {
   const token = useToken();
   const t = useT();
   const qc = useQueryClient();
@@ -412,49 +364,78 @@ function LlmStep({ done, onDone }: { done: boolean; onDone: () => void }) {
     onSuccess: () => {
       toast.success(t("onboarding.llm.saved"));
       qc.invalidateQueries({ queryKey: ["llm-config"] });
+      setKey("");
       onDone();
     },
     onError: (e) => toast.error((e as Error).message),
   });
 
   return (
-    <StepShell n={2} done={done} icon={<ZapIcon className="h-4 w-4" />}
-      title={t("onboarding.llm.title")} body={t("onboarding.llm.body")}>
-      {!done && (
-        <>
-          <div className="grid gap-3 sm:grid-cols-[auto_1fr]">
-            <div className="flex flex-col gap-1.5">
-              <Label>{t("onboarding.llm.provider")}</Label>
-              <Select value={provider} options={LLM_PROVIDERS} className="min-w-44"
-                onChange={(v) => { setProvider(v); setTested(null); }} />
-            </div>
-            <div>
-              <Label>{t("onboarding.llm.keyLabel")}</Label>
-              <Input type="password" value={key} placeholder="sk-..." autoComplete="off"
-                onChange={(e) => { setKey(e.target.value); setTested(null); }} />
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" disabled={!key.trim() || test.isPending}
-              onClick={() => test.mutate()}>
-              {test.isPending ? <Loader2Icon className="h-4 w-4 animate-spin" /> : t("onboarding.llm.test")}
-            </Button>
-            <Button size="sm" disabled={!key.trim() || save.isPending} onClick={() => save.mutate()}>
-              {save.isPending ? <Loader2Icon className="h-4 w-4 animate-spin" /> : t("onboarding.llm.save")}
-            </Button>
-            {tested && (
-              <span className={`text-xs ${tested.ok ? "text-[var(--color-primary)]" : "text-[var(--color-destructive)]"}`}>
-                {tested.ok ? "✓ " : "✗ "}{tested.detail}
-              </span>
-            )}
-          </div>
-        </>
+    <form
+      className="space-y-4"
+      onSubmit={(e) => { e.preventDefault(); if (key.trim() && !save.isPending) save.mutate(); }}
+    >
+      <p className="text-sm text-[var(--color-muted-foreground)]">{t("onboarding.llm.body")}</p>
+      <div className="grid gap-4 sm:grid-cols-[14rem_minmax(0,1fr)]">
+        <Field label={t("onboarding.llm.provider")}>
+          {(c) => (
+            <Select id={c.id} value={provider} options={LLM_PROVIDERS} className="w-full"
+              onChange={(v) => { setProvider(v); setTested(null); }} />
+          )}
+        </Field>
+        <SecretField
+          label={t("onboarding.llm.keyLabel")}
+          value={key}
+          placeholder="sk-..."
+          onChange={(v) => { setKey(v); setTested(null); }}
+          error={tested && !tested.ok ? tested.detail : undefined}
+        />
+      </div>
+      {tested?.ok && (
+        <p role="status" className="flex items-center gap-1.5 text-xs font-medium text-[var(--color-success)]">
+          <CheckIcon aria-hidden className="size-3.5" /> {tested.detail}
+        </p>
       )}
-    </StepShell>
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+        <Button type="button" variant="outline" disabled={!key.trim()} loading={test.isPending}
+          onClick={() => test.mutate()}>
+          {t("onboarding.llm.test")}
+        </Button>
+        <Button type="submit" className={SUBMIT} disabled={!key.trim()} loading={save.isPending}>
+          {t("onboarding.llm.save")}
+        </Button>
+      </div>
+    </form>
   );
 }
 
-function GitStep({ done, onDone }: { done: boolean; onDone: () => void }) {
+/** The permissions the chosen token needs, from the server's own catalogue
+ *  (the same one Connections reads), in the shared disclosure table. */
+function GitTokenScopes({ provider, kind }: { provider: string; kind?: string | null }) {
+  const token = useToken();
+  const t = useT();
+  const cat = useQuery({
+    queryKey: ["connection-scopes"],
+    queryFn: () => api<ScopeCatalogue>("/api/connections/scopes", { token }),
+    enabled: !!token,
+    staleTime: 10 * 60 * 1000,
+  });
+  if (!cat.data) return null;
+  const effective = kind && cat.data.kinds[kind] ? kind : cat.data.default_kind[provider];
+  const needs = (effective && cat.data.kinds[effective]) || [];
+  if (needs.length === 0) return null;
+  const scopes: TokenScope[] = needs.map((n) => {
+    const purpose = t(`connections.scope.${n.key}`);
+    return {
+      scope: n.label,
+      required: n.required,
+      purpose: purpose === `connections.scope.${n.key}` ? n.purpose : purpose,
+    };
+  });
+  return <TokenScopes scopes={scopes} title={t("onboarding.setup.scopesTitle")} />;
+}
+
+function GitStep({ onDone }: { onDone: () => void }) {
   const token = useToken();
   const t = useT();
   const qc = useQueryClient();
@@ -479,80 +460,228 @@ function GitStep({ done, onDone }: { done: boolean; onDone: () => void }) {
       if (r.ok) {
         if (r.missing_scopes?.length) {
           toast.warning(t("connections.scopesMissingToast", {
-            name: GIT_PROVIDERS.find((g) => g.value === provider)?.label ?? provider, scopes: missingLabels(r.missing_scopes),
+            name: providerLabel(GIT_PROVIDERS, provider),
+            scopes: r.missing_scopes.map((m) => m.label).join(", "),
           }));
         } else {
           toast.success(t("onboarding.git.connected"));
         }
         qc.invalidateQueries({ queryKey: ["connections"] });
+        setTok("");
         onDone();
       }
     },
     onError: (e) => setResult({ ok: false, provider, error: (e as Error).message }),
   });
+  const failed = result && !result.ok ? (result.error || t("onboarding.git.failed")) : undefined;
 
   return (
-    <StepShell n={3} done={done} icon={<KeyIcon className="h-4 w-4" />}
-      title={t("onboarding.git.title")} body={t("onboarding.git.body")}>
-      {!done && (
-        <>
-          <div className="grid gap-3 sm:grid-cols-[auto_1fr]">
-            <div className="flex flex-col gap-1.5">
-              <Label>{t("onboarding.git.provider")}</Label>
-              <Select value={provider} options={GIT_PROVIDERS} className="min-w-44"
-                onChange={(v) => { setProvider(v); setResult(null); }} />
-            </div>
-            <div>
-              <Label>{t("onboarding.git.tokenLabel")}</Label>
-              <Input type="password" value={tok} placeholder="ghp_... / glpat-..." autoComplete="off"
-                onChange={(e) => { setTok(e.target.value); setResult(null); }} />
-            </div>
-          </div>
-          {provider === "bitbucket" && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div><Label>{t("onboarding.git.email")}</Label>
-                <Input value={email} onChange={(e) => setEmail(e.target.value)} /></div>
-              <div><Label>{t("onboarding.git.workspace")}</Label>
-                <Input value={workspace} onChange={(e) => setWorkspace(e.target.value)} /></div>
-            </div>
+    <form
+      className="space-y-4"
+      onSubmit={(e) => { e.preventDefault(); if (tok.trim() && !verify.isPending) verify.mutate(); }}
+    >
+      <p className="text-sm text-[var(--color-muted-foreground)]">{t("onboarding.git.body")}</p>
+      <div className="grid gap-4 sm:grid-cols-[14rem_minmax(0,1fr)]">
+        <Field label={t("onboarding.git.provider")}>
+          {(c) => (
+            <Select id={c.id} value={provider} options={GIT_PROVIDERS} className="w-full"
+              onChange={(v) => { setProvider(v); setResult(null); }} />
           )}
-          <TokenScopes
-            provider={provider}
-            kind={result?.token_kind}
-            missing={result ? { required: result.missing_scopes, optional: result.missing_optional_scopes } : undefined}
-            scopesChecked={result?.ok ? result.scopes_checked : undefined}
-          />
-          <Button size="sm" disabled={!tok.trim() || verify.isPending} onClick={() => verify.mutate()}>
-            {verify.isPending ? <Loader2Icon className="h-4 w-4 animate-spin" /> : <ShieldCheckIcon className="mr-1 h-4 w-4" />}
-            {t("onboarding.git.verify")}
-          </Button>
+        </Field>
+        <SecretField
+          label={t("onboarding.git.tokenLabel")}
+          value={tok}
+          placeholder="ghp_... / glpat-..."
+          onChange={(v) => { setTok(v); setResult(null); }}
+          error={failed}
+        />
+      </div>
+      {provider === "bitbucket" && (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={t("onboarding.git.email")}>
+            <Input value={email} onChange={(e) => setEmail(e.target.value)} />
+          </Field>
+          <Field label={t("onboarding.git.workspace")}>
+            <Input value={workspace} onChange={(e) => setWorkspace(e.target.value)} />
+          </Field>
+        </div>
+      )}
+      <GitTokenScopes provider={provider} kind={result?.token_kind} />
+      <div>
+        <Button type="submit" className={SUBMIT} disabled={!tok.trim()} loading={verify.isPending}>
+          <ShieldCheckIcon aria-hidden /> {t("onboarding.setup.verifySave")}
+        </Button>
+      </div>
+    </form>
+  );
+}
 
-          {result && !result.ok && (
-            <div className="flex items-start gap-1.5 text-xs text-[var(--color-destructive)]">
-              <AlertTriangleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{result.error || t("onboarding.git.failed")}</span>
-            </div>
+/** What adding a repository did about its graph (same wording as the
+ *  Repositories page, which owns these messages). */
+function addedKey(r: RepoOut): string {
+  switch (r.index_status) {
+    case "queued": return "repositories.addedIndexing";
+    case "already_queued": return "repositories.addedIndexPending";
+    case "already_indexed": return "repositories.addedIndexed";
+    default: return "repositories.addedNotIndexed";
+  }
+}
+const indexInFlight = (r: RepoOut) => r.index_status === "queued" || r.index_status === "already_queued";
+
+/** Poll `refetch` every `ms` while `active`. */
+function usePoll(active: boolean, refetch: () => unknown, ms: number) {
+  const fn = useRef(refetch);
+  useEffect(() => { fn.current = refetch; });
+  useEffect(() => {
+    if (!active) return;
+    const id = window.setInterval(() => { void fn.current(); }, ms);
+    return () => window.clearInterval(id);
+  }, [active, ms]);
+}
+
+function RepoStep({
+  repos, refetch, where,
+}: {
+  repos: RepoOut[]; refetch: () => unknown; where: React.ReactNode;
+}) {
+  const token = useToken();
+  const t = useT();
+  const [url, setUrl] = useState("");
+  // The repository whose index job is known to be running; the list is polled
+  // until its badge flips.
+  const [indexing, setIndexing] = useState<string | null>(null);
+  const repo = repos.find((r) => !r.indexed) ?? repos[0];
+
+  const add = useMutation({
+    mutationFn: (u: string) => {
+      const body: RepoAddRequest = { url: u, auto_review: false, branch: null };
+      return api<RepoOut>("/api/repos", { method: "POST", token, json: body });
+    },
+    onSuccess: async (r) => {
+      const name = r.full_name;
+      (indexInFlight(r) || r.index_status === "already_indexed" ? toast.success : toast.info)(t(addedKey(r), { name }));
+      setUrl("");
+      await refetch();
+      if (indexInFlight(r)) setIndexing(r.slug);
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const indexNow = useMutation({
+    mutationFn: () => api<RepoOut>(`/api/repos/${repo!.slug}/index`, { method: "POST", token }),
+    onMutate: () => setIndexing(repo!.slug),
+    onSuccess: async () => { toast.success(t("repositories.indexedSuccess")); await refetch(); },
+    onError: (e: Error) => toast.error(t("repositories.indexFailed", { message: e.message })),
+    onSettled: () => setIndexing(null),
+  });
+
+  const running = !!repo && !repo.indexed && (indexNow.isPending || indexing === repo.slug);
+  usePoll(running && !indexNow.isPending, refetch, 5000);
+
+  if (!repo) {
+    return (
+      <form
+        className="space-y-4"
+        onSubmit={(e) => { e.preventDefault(); const u = url.trim(); if (u && !add.isPending) add.mutate(u); }}
+      >
+        <p className="text-sm text-[var(--color-muted-foreground)]">{t("onboarding.repo.body")}</p>
+        <Field label={t("repositories.urlOrSlug")} hint={t("repositories.urlHint")}>
+          <Input value={url} placeholder="https://github.com/owner/repo" autoComplete="off"
+            onChange={(e) => setUrl(e.target.value)} />
+        </Field>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="submit" className={SUBMIT} disabled={!url.trim()} loading={add.isPending}>
+            {t("onboarding.setup.addRepo")}
+          </Button>
+          {where}
+        </div>
+      </form>
+    );
+  }
+  return (
+    <div className="space-y-3">
+      <p className="text-sm">
+        <span className="font-mono text-xs">{repo.full_name}</span>{" "}
+        <span className="text-[var(--color-muted-foreground)]">{t("onboarding.setup.repoAdded")}</span>
+      </p>
+      {running ? (
+        <ProgressLine
+          sentence={t("onboarding.setup.indexing", { name: repo.full_name })}
+          estimate={t("onboarding.setup.mayLeave")}
+          link={{ href: "/repositories", label: t("onboarding.setup.openRepos") }}
+        />
+      ) : (
+        <>
+          {repo.last_index_error && (
+            <Callout tone="danger" variant="soft">
+              <span className="break-words">{repo.last_index_error}</span>
+            </Callout>
           )}
-          {result?.ok && (
-            <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-muted)]/40 p-3 text-xs">
-              <div className="font-medium text-[var(--color-primary)]">✓ {result.username}</div>
-              {result.scopes && result.scopes.length > 0 ? (
-                <div className="mt-1">
-                  <span className="text-[var(--color-muted-foreground)]">{t("onboarding.git.scopes")}: </span>
-                  {result.scopes.map((s) => (
-                    <Badge key={s} variant="outline" className="ml-1 text-2xs">{s}</Badge>
-                  ))}
-                  {provider === "github" && !result.scopes.includes("repo") && (
-                    <div className="mt-1 text-[var(--color-warning)]">{t("onboarding.git.scopeWarn")}</div>
-                  )}
-                </div>
-              ) : (
-                <div className="mt-1 text-[var(--color-muted-foreground)]">{t("onboarding.git.noScopes")}</div>
-              )}
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" className={SUBMIT} onClick={() => indexNow.mutate()}>
+              {t("onboarding.setup.indexNow")}
+            </Button>
+            {where}
+          </div>
         </>
       )}
-    </StepShell>
+    </div>
+  );
+}
+
+function DocsStep({
+  repos, ready, docsLanguage, docsEngine, refetch, where,
+}: {
+  repos: RepoOut[]; ready: Set<string>; docsLanguage?: string; docsEngine?: string;
+  refetch: () => unknown; where: React.ReactNode;
+}) {
+  const token = useToken();
+  const t = useT();
+  const [generating, setGenerating] = useState<string | null>(null);
+  // The repository from step 4: the first indexed one without documentation.
+  const repo = repos.find((r) => r.indexed && !ready.has(r.slug));
+
+  const generate = useMutation({
+    mutationFn: () =>
+      api<{ detail: string; language?: string; queued?: boolean }>(
+        `/api/repos/${repo!.slug}/generate-vault`,
+        { method: "POST", token, json: { language: docsLanguage ?? "uk", engine: docsEngine ?? "api" } },
+      ),
+    onSuccess: (r) => {
+      // A deduped request is not a started one; say so and keep the button.
+      if (r.queued === false) { toast.info(r.detail); return; }
+      toast.success(r.detail);
+      setGenerating(repo!.slug);
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const running = !!repo && generating === repo.slug;
+  usePoll(running, refetch, 6000);
+
+  if (!repo) return <p className="text-sm text-[var(--color-muted-foreground)]">{t("onboarding.setup.needIndexed")}</p>;
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-[var(--color-muted-foreground)]">{t("onboarding.vault.body")}</p>
+      <p className="text-sm">
+        <span className="font-mono text-xs">{repo.full_name}</span>
+      </p>
+      {running ? (
+        <ProgressLine
+          sentence={t("onboarding.setup.generating", { name: repo.full_name })}
+          estimate={t("onboarding.setup.mayLeave")}
+          link={{ href: "/repositories", label: t("onboarding.setup.openRepos") }}
+        />
+      ) : (
+        <>
+          <Callout tone="info" variant="soft">{t("onboarding.setup.callsModel")}</Callout>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" className={SUBMIT} loading={generate.isPending} onClick={() => generate.mutate()}>
+              {t("onboarding.setup.generate")}
+            </Button>
+            {where}
+          </div>
+        </>
+      )}
+    </div>
   );
 }

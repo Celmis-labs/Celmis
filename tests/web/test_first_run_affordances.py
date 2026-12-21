@@ -26,6 +26,13 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "web"
 DASHBOARD = (WEB / "app" / "(app)" / "dashboard" / "page.tsx").read_text()
+# The Overview was redesigned: its setup summary and its "waiting" block are
+# components of their own, and what is done in Setup is read by a hook that
+# the Setup page shares.
+STRIP = (WEB / "app" / "(app)" / "dashboard" / "_components" / "setup-strip.tsx").read_text()
+WAITING = (WEB / "app" / "(app)" / "dashboard" / "_components" / "waiting-list.tsx").read_text()
+PROGRESS = (WEB / "app" / "(app)" / "onboarding" / "_components" / "use-setup-progress.ts").read_text()
+SETUP_LOGIC = (WEB / "app" / "(app)" / "onboarding" / "_components" / "setup-logic.ts").read_text()
 DEPENDENCIES = (WEB / "app" / "(app)" / "dependencies" / "page.tsx").read_text()
 MESSAGES = WEB / "lib" / "i18n" / "messages"
 EN = json.loads((MESSAGES / "en.json").read_text(encoding="utf-8"))
@@ -43,41 +50,45 @@ def _strip_comments(source: str) -> str:
     return re.sub(r"^\s*//.*$", "", source, flags=re.M)
 
 
-# ─── the three zeros ─────────────────────────────────────────────────
+# ─── the empty workspace ─────────────────────────────────────────────
+#
+# The three zero cards, each with its own button, are gone: an empty
+# workspace now shows the setup strip and ONE empty state with ONE verb.
 
 
-def test_a_zero_offers_the_verb_rather_than_the_count_alone():
+def test_an_empty_workspace_offers_one_verb_not_three():
+    """A zero is not a measurement, it is a question. Three cards asking it at
+    once was a wall with no door; the page now asks it once."""
     body = _strip_comments(DASHBOARD)
-    assert "count === 0" in body, "no zero state — every card reads the same at 0"
-    for key in ("dash.zero.connectionsCta", "dash.zero.reposCta", "dash.zero.reviewsCta"):
-        assert key in body, f"{key} is not rendered"
+    assert "emptyWorkspace" in body, "no empty-workspace state"
+    assert 'variant="first-use"' in body
+    assert 'href="/onboarding"' in body and "dashboard.empty.cta" in body
+    assert body.count("<EmptyState") == 2  # the empty workspace, and an empty table
+    # No tile carries its own accent button any more.
+    assert "<Button" not in body, "a tile or block grew its own button again"
 
 
-def test_the_empty_card_reads_as_empty_before_it_is_read():
-    """A dashed border says "nothing here yet" from across the room, which is
-    how somebody skims three cards without reading any of them."""
-    assert "border-dashed" in _strip_comments(DASHBOARD)
+def test_nothing_waiting_is_one_quiet_line():
+    """An empty block that looked like a missing one invited a bug report."""
+    body = _strip_comments(WAITING)
+    assert "dashboard.waiting.none" in body
+    assert "border-dashed" in body
 
 
-def test_every_metric_card_goes_through_the_same_component():
-    """Three hand-rolled cards is how they drifted apart in the first place —
-    one grew a footnote, one grew a different button, none grew a zero state."""
+def test_every_tile_goes_through_the_same_link_component():
+    """Hand-rolled tiles is how the old cards drifted apart."""
     body = _strip_comments(DASHBOARD)
-    assert body.count("<MetricCard") == 3
-    # Only the metrics row — the reviews list below it is a different kind of
-    # card and builds its own header quite correctly.
-    grid = body[body.find('className="grid gap-4 md:grid-cols-3"'):]
-    grid = grid[:grid.find("</div>")]
-    assert "<CardHeader" not in grid, "a metric card is still hand-rolled"
+    assert body.count("<TileLink") == 4
+    assert len(re.findall(r"<StatTile(?!Grid)", body)) == 4, "a tile is not a StatTile"
 
 
-def test_the_zero_state_cta_leads_somewhere_specific():
+def test_every_tile_leads_to_the_list_it_counts():
     """"Get started" pointing at a hub is a second decision, not a first step."""
-    for href in ('href="/connections"', 'href="/repositories"', 'href="/reviews"'):
+    for href in ('href="/issues"', 'href="/reviews"', 'href="/dependencies"', 'href="/admin/usage"'):
         assert href in DASHBOARD
 
 
-# ─── the banner ──────────────────────────────────────────────────────
+# ─── the setup strip ─────────────────────────────────────────────────
 
 
 def test_the_banner_no_longer_recites_the_sidebar():
@@ -91,26 +102,24 @@ def test_the_banner_no_longer_recites_the_sidebar():
 
 def test_the_steps_are_ticked_from_live_data():
     """A checklist that does not know what you have done is a poster. These
-    read the same queries the cards above them do."""
-    body = _strip_comments(DASHBOARD)
-    assert "connectedCount > 0" in body
-    assert "repoCount > 0" in body
-    assert "history.data?.length ?? 0) > 0" in body
+    read the same queries the pages that own the data do."""
+    body = _strip_comments(PROGRESS)
+    for read in ("gitConnected", "repoIndexed", "vaultReady", "keySet", "hasOwnWorkspace"):
+        assert read in body, f"{read} is not read from live data"
+    assert "const steps = [" in body
 
 
 def test_a_finished_step_stays_visible():
     """Removing it silently shortens the list and loses the one thing that
     makes a checklist feel like progress."""
-    assert "line-through" in _strip_comments(DASHBOARD)
+    body = _strip_comments(STRIP)
+    assert '"done"' in body and "SETUP_STEPS.map" in body
 
 
-def test_each_step_is_the_link_to_the_step():
-    body = _strip_comments(DASHBOARD)
-    start = body.find("const steps = [")
-    assert start > 0, "the step list is gone"
-    steps = body[start:body.find("];", start)]
-    for href in ('"/connections"', '"/repositories"', '"/reviews"'):
-        assert href in steps, f"step {href} is not clickable"
+def test_the_strip_leads_to_setup_and_each_step_to_its_own_page():
+    assert 'href="/onboarding"' in _strip_comments(STRIP)
+    for href in ('"/connections"', '"/repositories"', '"/settings/llm"'):
+        assert href in SETUP_LOGIC, f"step {href} has no page to change it on"
 
 
 # ─── help where the question is asked ────────────────────────────────

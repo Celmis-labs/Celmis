@@ -119,25 +119,24 @@ def test_the_buttons_explain_themselves_when_disabled():
 
 
 def test_the_capability_recipe_covers_the_artefacts():
-    """It had four steps — table, CVEs, filter, fix-with-Claude — and stopped
-    exactly before the part a non-developer comes to this page for."""
-    match = re.search(r'\{ key: "deps",[^}]*nSteps: (\d+)', SCENARIOS)
-    assert match, "the deps recipe card is gone"
-    assert int(match.group(1)) >= 6, "the recipe still stops before the SBOM"
-
-    for step in ("onboarding.g.deps.s5", "onboarding.g.deps.s6"):
-        assert step in EN, f"{step} has no text"
-    assert "SBOM" in EN["onboarding.g.deps.s5"]
+    """The dependency guide had four steps — table, CVEs, filter, fix-with-
+    Claude — and stopped exactly before the part a non-developer comes to this
+    page for. It is two sentences now, and one of them has to be the SBOM."""
+    assert re.search(r'\{ key: "deps",', SCENARIOS), "the deps guide card is gone"
+    text = EN["onboarding.guide.deps.text"]
+    assert "SBOM" in text, "the dependency guide stops before the SBOM"
+    assert "evidence" in text.lower(), "the dependency guide never mentions the evidence pack"
 
 
-def test_every_recipe_step_the_card_promises_has_text():
-    """`nSteps` drives a loop over s1..sN. A number raised without adding the
-    strings renders the raw key as a bullet."""
-    match = re.search(r'\{ key: "deps",[^}]*nSteps: (\d+)', SCENARIOS)
-    n = int(match.group(1))
-    missing = [f"onboarding.g.deps.s{i}" for i in range(1, n + 1)
-               if f"onboarding.g.deps.s{i}" not in EN]
-    assert not missing, f"the card renders {missing} as raw keys"
+def test_every_guide_card_has_its_text():
+    """Each card renders `onboarding.guide.{key}.title / .text / .cta`. A card
+    added to the list without its strings renders the raw keys."""
+    cards = re.findall(r'\{ key: "(\w+)", href:', SCENARIOS)
+    assert len(cards) >= 15, "the guide list is gone"
+    missing = [f"onboarding.guide.{c}.{part}" for c in cards
+               for part in ("title", "text", "cta")
+               if f"onboarding.guide.{c}.{part}" not in EN]
+    assert not missing, f"the cards render {missing} as raw keys"
 
 
 # ─── the strings ─────────────────────────────────────────────────────

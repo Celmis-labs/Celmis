@@ -28,6 +28,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "web"
 ONBOARDING = (WEB / "app" / "(app)" / "onboarding" / "page.tsx").read_text()
+# The seven steps' live state moved out of the page into a hook that the
+# Overview's setup strip shares; what these tests guard is in it.
+PROGRESS = (WEB / "app" / "(app)" / "onboarding" / "_components" / "use-setup-progress.ts").read_text()
 STEP = (WEB / "components" / "first-proof-step.tsx").read_text()
 DEPENDENCIES = (WEB / "app" / "(app)" / "dependencies" / "page.tsx").read_text()
 API = (WEB / "lib" / "api.ts").read_text()
@@ -54,18 +57,20 @@ def _strip_comments(source: str) -> str:
 def test_the_step_is_counted_by_the_progress_bar():
     """Rendering a seventh card while `steps` still holds six reads as 6/6
     "all done" with an unfinished step below it."""
-    body = _strip_comments(ONBOARDING)
+    body = _strip_comments(PROGRESS)
     start = body.find("const steps = [")
     assert start > 0, "the step list is gone"
     steps = body[start:body.find("];", start)]
     assert "proofDone" in steps, "step 7 is not counted in the progress bar"
-    assert "<StepShell n={7}" in body
+    page = _strip_comments(ONBOARDING)
+    assert "proof: (" in page, "step 7 has no body in the checklist"
+    assert "<FirstProofStep" in page
 
 
 def test_done_is_read_from_a_finished_audit_and_not_from_a_visit():
     """The other six read live system state, so this one must too — a step
     that ticks itself because the card was scrolled past is a poster."""
-    body = _strip_comments(ONBOARDING)
+    body = _strip_comments(PROGRESS)
     assert 'depsRun.data?.status === "done"' in body
     assert "localStorage" not in body[body.find("const proofDone"):
                                       body.find("const proofDone") + 200]
@@ -74,7 +79,8 @@ def test_done_is_read_from_a_finished_audit_and_not_from_a_visit():
 def test_the_step_and_the_page_share_one_request():
     """Two query keys for the same run is two audits' worth of polling and a
     card that can disagree with the tick beside it."""
-    assert ONBOARDING.count('"deps-latest-onboarding"') == 1
+    assert PROGRESS.count('"deps-latest-onboarding"') == 1
+    assert '"deps-latest-onboarding"' not in ONBOARDING
     assert STEP.count('"deps-latest-onboarding"') >= 1
 
 
@@ -227,7 +233,7 @@ def test_the_wording_does_not_promise_a_line_that_is_not_there():
 
 def test_the_subtitle_agrees_with_the_step_count():
     """It sat directly above a counter reading 6/7 and said "Six steps"."""
-    page = _strip_comments(ONBOARDING)
+    page = _strip_comments(PROGRESS)
     start = page.find("const steps = [")
     count = page[start:page.find("];", start)].count(",") + 1
     assert count == 7, f"the step list has {count} entries"
