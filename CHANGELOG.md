@@ -90,11 +90,19 @@ derives it from there.
   the theme's shadow token, which has a value for each theme. White text on the primary and on the
   danger button is the matching `-foreground` token; on the dashboard's step counter that is
   dark text on the light teal of the dark theme, where it was white.
-- **Seats come from the paid keys only, the most generous of them.** An unlimited key wins, a paid
-  key without a `seats` claim stays unlimited as before, and with no paid key the community
-  limits apply. Each key's seats and features lapse with that key, so a key that runs out while
-  the process runs takes only what it gave (`set_licence_grants` in `src/users/seats.py`,
-  `publish_grants` in `src/ee/sso/allowance.py`).
+- **Seats come from the paid keys only, the most generous of them.** An unlimited key wins, and
+  with no paid key the community limits apply. Each key's seats and features lapse with that key,
+  so a key that runs out while the process runs takes only what it gave (`set_licence_grants` in
+  `src/users/seats.py`, `publish_grants` in `src/ee/sso/allowance.py`).
+- **A paid key without a `seats` claim is unlimited only if it was minted before this release.**
+  Such a key has no `kid` in its header and was issued before 2026-12-22
+  (`LEGACY_UNLIMITED_SEATS_BEFORE` in `src/ee/license.py`); every licence you hold today keeps
+  working unchanged. `scripts/ee_mint_license.py` now writes `kid: celmis-main-1` on every key,
+  and a key minted since that has no `seats` adds no seats, so buying one module (say `factory`)
+  does not lift the installation's limit of five people. Mint `--seats 1000000` for no practical
+  limit.
+- **A key taken out of `CELMIS_LICENSE_KEY` / `CELMIS_LICENSE_FILE` stays in force until the API
+  restarts**, as a single key always did; a key removed on `/admin/health` goes at once.
 
 ### Added
 
@@ -146,14 +154,24 @@ derives it from there.
   verified against a separate set of trial public keys (`TRIAL_PUBLIC_KEYS` in
   `src/ee/license.py`, empty in the repository, so every trial is refused until the owner adds
   one), never against the main licensing key, and a key with only one of the two marks is refused.
-  A trial is bound to this installation's id, shown on `/admin/health`; an installation takes one
-  trial, recorded in the new `license_trials` table, and removing the key does not reset that. A
+  What the trial signing key may sign is fixed in the verifier, so a leaked issuer key is worth
+  little: `features` exactly `["factory"]`, at most 14 days from `iat` to `exp`, and `limits`
+  naming `tasks` and `repos` with no more than 2 and 1. A trial is bound to this installation's
+  id (claim `installation_id`), shown on `/admin/health`; an installation takes one trial,
+  recorded in the new `license_trials` table (one row per installation, held by a unique index
+  even when two API processes accept a trial at once), and removing the key does not reset that.
+  The trial is recorded only once the key is saved, so a failed save does not use it up. A clock
+  set back more than a day behind the latest time the trial check has seen turns trials off. A
   trial never grants seats, whatever it claims. Its `limits` are kept and shown; nothing enforces
-  them yet.
+  them yet (the Software Factory pipeline will).
+  "One trial per installation" is as strong as the database it is recorded in: a copy of the
+  database carries the same installation id and record, so the same trial key works on the copy.
+  `scripts/ee_mint_license.py --trial` mints a trial key in exactly the accepted format.
 - **`factory` and `factory_outcomes` are licence features this build knows.** They are granted
   and shown; nothing is mounted for them yet.
-- **An installation id.** A new `installation` table (migration `b8e4f1a6c2d7`) holds one UUID,
-  created by the migration and read by `src/ee/installation.py`.
+- **An installation id.** A new `installation` table (migration `b8e4f1a6c2d7`, after the
+  factory tables' `7bc2258e35b5`, idempotent both ways) holds one UUID, created by the migration
+  and read by `src/ee/installation.py`.
 
 ### Fixed
 

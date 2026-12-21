@@ -12,8 +12,13 @@ this repository. Its claims:
     features  the enterprise features it grants, e.g. ["sso", "analytics", "sharing"]
     iat, exp  required; nbf optional
     seats     optional, a positive integer — how many people the installation
-              may hold. Absent: unlimited (a licence issued before seats
-              existed keeps working unchanged). Without a licence the limit is
+              may hold. Absent: unlimited ONLY on a key issued before modules
+              were sold one by one (:func:`is_legacy_key`: no ``kid`` in its
+              header and ``iat`` before :data:`LEGACY_UNLIMITED_SEATS_BEFORE`),
+              so every licence issued before seats existed keeps working
+              unchanged. On any newer key an absent claim adds NO seats (the
+              key gives FREE_SEATS), so buying one module does not lift the
+              installation's seat limit. Without a licence the limit is
               FREE_SEATS (src/users/seats.py). A licence never gives LESS than
               that: the limit in force is the larger of the claim and
               FREE_SEATS.
@@ -26,6 +31,11 @@ this repository. Its claims:
 Both limits only ever refuse ADDING a person (src/users/seats.py); nobody who
 already has an account is disabled by a limit or by the end of a licence.
 
+    kid       (JWT header) optional; ``trial-…`` marks a trial key (below).
+              ``scripts/ee_mint_license.py`` writes :data:`MAIN_KID` on every
+              paid key it mints, which is what tells a new key from a legacy
+              one for the seats rule above.
+    trial     optional on a paid key: absent, false or null.
     jti       optional, the key's id: how the UI names it and removes it from the
               set. A key without one (minted before it existed) is named by
               the first 16 hex digits of the sha256 of the token instead —
@@ -37,7 +47,7 @@ community limit, and logged at ERROR by claim name — never by token, never by
 value. A malformed limit must not be the way to unlimited seats; refusing the
 whole licence for it would instead take SSO and analytics away from somebody
 who paid for them, so the rest of the licence stays in force. A claim that is
-absent is the only unlimited.
+absent is the only unlimited (for ``seats``: only on a legacy key).
 
 It is verified here, against :data:`PUBLIC_KEY_PEM`, and nowhere else. There
 is no call home and no revocation list: self-hosting has to work in a closed
@@ -60,17 +70,36 @@ is the AGGREGATE (:func:`combine`):
 A TRIAL KEY
 -----------
 A key whose JWT header ``kid`` starts with ``trial-`` and that claims
-``trial: true``. It also carries ``installation_id`` (the installation it was
-issued for, src/ee/installation.py), ``jti`` and ``limits`` (an object of
-non-negative integers, e.g. ``{"tasks": 7, "repos": 4}``, exposed for the
-module that enforces it). It is verified against :data:`TRIAL_PUBLIC_KEYS`
-selected by ``kid`` — never against :data:`PUBLIC_KEY_PEM` — and a ``trial-``
-kid without ``trial: true``, or ``trial: true`` under any other kid, is
-refused. A trial never grants seats: whatever it claims, its seats and
-sso_seats are the free limits and it is left out of the seat aggregate. A
-trial issued for another installation is refused, and so is a second trial
-on an installation that already used one (src/ee/installation.py records
-every trial accepted).
+``trial: true``. It is verified against :data:`TRIAL_PUBLIC_KEYS` selected by
+``kid`` — never against :data:`PUBLIC_KEY_PEM` — and a ``trial-`` kid without
+``trial: true``, or ``trial: true`` under any other kid, is refused.
+
+The trial issuer is an online service, so its signing key is the one more
+likely to leak; what that key can sign is therefore pinned HERE, not trusted
+from the token. Anything else signed with it is refused:
+
+    features        exactly ["factory"] (:data:`TRIAL_FEATURES`)
+    exp - iat       at most TRIAL_MAX_DAYS (14) days, plus LEEWAY_SECONDS
+    installation_id the installation it was issued for (src/ee/installation.py)
+    jti             its id
+    limits          exactly the names of :data:`TRIAL_MAX_LIMITS`, each a whole
+                    number no larger than that: {"tasks": 2, "repos": 1}
+
+(The design document draft names the installation claim ``inst`` and the
+limits ``factory_limits``; this verifier, and the mint script's trial mode
+that pins the format from the issuer's side, use ``installation_id`` and
+``limits``.) The limits are carried and shown here; the Software Factory
+pipeline enforces them, with ``license_trials.tasks_used``, when it exists —
+TODO(factory pipeline): nothing enforces them yet.
+
+A trial never grants seats: whatever it claims, its seats and sso_seats are
+the free limits and it is left out of the seat aggregate. A trial issued for
+another installation is refused, and so is a second trial on an installation
+that already used one, and every trial while the clock is more than a day
+behind the latest time seen (src/ee/installation.py). "One per installation"
+is as strong as the database it is recorded in: a copy of the database
+carries the same installation id and the same record, so the same trial
+works on the copy too. Nothing offline can tell the two apart.
 
 WHERE IT COMES FROM
 -------------------
@@ -81,6 +110,12 @@ tokens are separated by commas and/or whitespace (a JWT holds neither). The
 variable wins over the file — it is the one a container orchestrator injects,
 and a stale file left in a volume must not outrank it — and either
 environment source wins over the UI, which refuses to save while one is set.
+
+The environment is read at start-up only. A key taken out of
+``CELMIS_LICENSE_KEY`` / ``CELMIS_LICENSE_FILE`` stays in force in a running
+process until it restarts: the per-request check in src/ee/__init__.py asks
+the set read at start-up (and each key's expiry), not the variable. A key
+removed in the UI is taken out at once.
 
 WHAT IT IS NOT
 --------------
@@ -138,6 +173,22 @@ TRIAL_PUBLIC_KEYS: dict[str, str] = {}
 
 #: The ``kid`` prefix that marks a trial key.
 TRIAL_KID_PREFIX = "trial-"
+#: The ``kid`` scripts/ee_mint_license.py writes on every paid key. Any kid
+#: that is not a trial kid is checked against PUBLIC_KEY_PEM; its presence is
+#: what makes a key "new" for the seats rule (:func:`is_legacy_key`).
+MAIN_KID = "celmis-main-1"
+
+#: What a trial key may grant, at most (see "A TRIAL KEY"): the features,
+#: exactly; the lifetime; and each limit, by name, exactly these names.
+TRIAL_FEATURES: frozenset[str] = frozenset({"factory"})
+TRIAL_MAX_DAYS = 14
+TRIAL_MAX_LIMITS: dict[str, int] = {"tasks": 2, "repos": 1}
+
+#: A paid key without a ``seats`` claim is unlimited only when it was issued
+#: before this date AND carries no ``kid`` — i.e. it was minted before keys
+#: were sold one module at a time (release after 3.2.10). Every key minted
+#: since carries MAIN_KID, and without ``seats`` it adds no seats.
+LEGACY_UNLIMITED_SEATS_BEFORE = datetime(2026, 12, 22, tzinfo=UTC)
 
 ISSUER = "celmis-licensing"
 ALGORITHM = "EdDSA"
@@ -176,6 +227,7 @@ TRIAL_KEYS_NOT_CONFIGURED = "trial keys are not accepted by this build"
 TRIAL_ALREADY_USED = "a trial was already used on this installation"
 TRIAL_OTHER_INSTALLATION = "the trial was issued for another installation"
 TRIAL_INSTALLATION_UNKNOWN = "this installation's id could not be read"
+TRIAL_CLOCK_BEHIND = "the clock is more than a day behind the latest time seen"
 
 
 class LicenseError(Exception):
@@ -268,16 +320,19 @@ def _ts(value: Any) -> datetime:
     return datetime.fromtimestamp(int(value), tz=UTC)
 
 
-def _seat_claim(claims: dict[str, Any], name: str, free: int) -> int | None:
+def _seat_claim(claims: dict[str, Any], name: str, free: int, *,
+                absent: int | None = None) -> int | None:
     """`seats` / `sso_seats`: the limit this claim puts in force.
 
-    ABSENT is unlimited (None). A positive integer up to MAX_SEATS is that
-    number, but never below ``free`` — a licence does not take away what the
-    community edition has. PRESENT and anything else (a float, a string, a
-    boolean, zero, a negative, null, a huge number) fails closed to ``free``,
-    logged at ERROR BY NAME: never the token, never the value."""
+    ABSENT is `absent`: unlimited (None), except `seats` on a key that is not
+    legacy (:func:`is_legacy_key`), where it is ``free``. A positive integer
+    up to MAX_SEATS is that number, but never below ``free`` — a licence
+    does not take away what the community edition has. PRESENT and anything
+    else (a float, a string, a boolean, zero, a negative, null, a huge
+    number) fails closed to ``free``, logged at ERROR BY NAME: never the
+    token, never the value."""
     if name not in claims:
-        return None
+        return absent
     raw = claims[name]
     if type(raw) is not int or not 1 <= raw <= MAX_SEATS:
         logger.error("license_claim_malformed claim=%s — not a positive integer up "
@@ -324,6 +379,13 @@ def is_trial_token(token: str) -> bool:
     return isinstance(kid, str) and kid.startswith(TRIAL_KID_PREFIX)
 
 
+def is_legacy_key(header: dict[str, Any], issued_at: datetime) -> bool:
+    """A paid key minted before modules were sold one by one: no ``kid`` in
+    its header and issued before :data:`LEGACY_UNLIMITED_SEATS_BEFORE`. Only
+    such a key is unlimited without a ``seats`` claim."""
+    return header.get("kid") is None and issued_at < LEGACY_UNLIMITED_SEATS_BEFORE
+
+
 def _trial_limits(raw: Any) -> tuple[tuple[str, int], ...]:
     if not isinstance(raw, dict):
         raise LicenseError("trial limits must be an object")
@@ -334,6 +396,12 @@ def _trial_limits(raw: Any) -> tuple[tuple[str, int], ...]:
         if type(value) is not int or not 0 <= value <= _MAX_LIMIT:
             raise LicenseError("trial limits must be whole numbers")
         out.append((name, value))
+    if {n for n, _ in out} != set(TRIAL_MAX_LIMITS):
+        raise LicenseError("trial limits must name exactly "
+                           + ", ".join(sorted(TRIAL_MAX_LIMITS)))
+    for name, value in out:
+        if value > TRIAL_MAX_LIMITS[name]:
+            raise LicenseError(f"trial limit {name} above {TRIAL_MAX_LIMITS[name]}")
     return tuple(sorted(out))
 
 
@@ -387,7 +455,9 @@ def verify(token: str, *, installation_id: str | None = None) -> License:
     trial_claim = claims.get("trial", False)
     if trial_kid and trial_claim is not True:
         raise LicenseError("a trial key without the trial claim")
-    if not trial_kid and trial_claim is not False:
+    # A paid key may leave the claim out or say false or null; only a trial
+    # kid may say anything else (and then only true, above).
+    if not trial_kid and trial_claim is not False and trial_claim is not None:
         raise LicenseError("a trial claim on a key not signed as a trial")
 
     try:
@@ -422,13 +492,21 @@ def verify(token: str, *, installation_id: str | None = None) -> License:
             issued_at=issued_at,
             expires_at=expires_at,
             not_before=not_before,
-            seats=_seat_claim(claims, "seats", FREE_SEATS),
+            seats=_seat_claim(claims, "seats", FREE_SEATS,
+                              absent=None if is_legacy_key(header, issued_at) else FREE_SEATS),
             sso_seats=_seat_claim(claims, "sso_seats", FREE_SSO_SEATS),
             key_id=jti or _fingerprint(token),
         )
 
     if jti is None:
         raise LicenseError("a trial key without an id (jti)")
+    # What the trial signing key may sign is pinned here, not taken from the
+    # token: a leaked issuer key must not be a year of every module.
+    if set(raw) != TRIAL_FEATURES:
+        raise LicenseError("a trial key may grant only "
+                           + ", ".join(sorted(TRIAL_FEATURES)))
+    if (expires_at - issued_at).total_seconds() > TRIAL_MAX_DAYS * 86_400 + LEEWAY_SECONDS:
+        raise LicenseError(f"a trial key may last at most {TRIAL_MAX_DAYS} days")
     bound = claims.get("installation_id")
     if not isinstance(bound, str) or not bound.strip():
         raise LicenseError("a trial key without an installation_id")
@@ -602,10 +680,11 @@ def verify_set(
     trial_gate: TrialGate | None = None,
 ) -> list[KeyState]:
     """Verify each token on its own. The installation id is asked for once,
-    and only when a trial key is in the set. Duplicates (by id) count once;
-    beyond MAX_KEYS the rest are reported and not verified."""
-    states: list[KeyState] = []
-    seen: set[str] = set()
+    and only when a trial key is in the set. Duplicates count once, by the
+    id of a VERIFIED key: a token that does not verify never hides a valid
+    key that claims the same id (it is listed only when no key with its id
+    is); beyond MAX_KEYS the rest are reported and not verified."""
+    by_id: dict[str, KeyState] = {}
     inst: list[str | None] = []
 
     def this_installation() -> str | None:
@@ -617,13 +696,12 @@ def verify_set(
                 inst.append(None)
         return inst[0]
 
-    for token in tokens:
-        kid = key_id(token)
-        if kid in seen:
-            continue
-        seen.add(kid)
-        if len(states) >= MAX_KEYS:
-            states.append(_unverified_state(token, f"more than {MAX_KEYS} keys"))
+    def refused(state: KeyState) -> None:
+        by_id.setdefault(state.key_id, state)
+
+    for verified, token in enumerate(tokens):
+        if verified >= MAX_KEYS:
+            refused(_unverified_state(token, f"more than {MAX_KEYS} keys"))
             continue
         try:
             trial = is_trial_token(token)
@@ -633,11 +711,15 @@ def verify_set(
                     raise LicenseError(TRIAL_INSTALLATION_UNKNOWN)
                 trial_gate(lic)
         except LicenseError as exc:
-            states.append(_unverified_state(token, str(exc)))
+            refused(_unverified_state(token, str(exc)))
             continue
-        states.append(KeyState(lic.key_id, lic, None, kind=lic.kind,
-                               customer=lic.customer, expires_at=lic.expires_at))
-    return states
+        held = by_id.get(lic.key_id)
+        if held is not None and held.license is not None:
+            continue  # the same key again
+        # A valid key takes its id over from a refused token that claimed it.
+        by_id[lic.key_id] = KeyState(lic.key_id, lic, None, kind=lic.kind,
+                                     customer=lic.customer, expires_at=lic.expires_at)
+    return list(by_id.values())
 
 
 def _problem(states: Sequence[KeyState]) -> str | None:
@@ -722,6 +804,8 @@ __all__ = [
     "ALGORITHM",
     "ISSUER",
     "KNOWN_FEATURES",
+    "LEGACY_UNLIMITED_SEATS_BEFORE",
+    "MAIN_KID",
     "MAX_KEYS",
     "MAX_SEATS",
     "PUBLIC_KEY_PEM",
@@ -730,9 +814,13 @@ __all__ = [
     "SOURCE_UI",
     "STORED_UNREADABLE",
     "TRIAL_ALREADY_USED",
+    "TRIAL_CLOCK_BEHIND",
+    "TRIAL_FEATURES",
     "TRIAL_INSTALLATION_UNKNOWN",
     "TRIAL_KEYS_NOT_CONFIGURED",
     "TRIAL_KID_PREFIX",
+    "TRIAL_MAX_DAYS",
+    "TRIAL_MAX_LIMITS",
     "TRIAL_OTHER_INSTALLATION",
     "TRIAL_PUBLIC_KEYS",
     "KeyState",
@@ -743,6 +831,7 @@ __all__ = [
     "combine",
     "configured_token",
     "env_source",
+    "is_legacy_key",
     "is_trial_token",
     "key_id",
     "load",

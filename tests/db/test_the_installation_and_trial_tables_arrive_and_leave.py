@@ -3,8 +3,9 @@
 `tests/db/test_migration_chain.py` holds the chain as text. This runs the
 revision itself: both tables arrive, the installation gets exactly one id
 (created by the migration, so every process of the installation reads the
-same one), the models describe the same columns, and the downgrade removes
-both.
+same one), the models describe the same columns, one trial per installation
+is held by a unique index, both directions are idempotent (a second upgrade
+never gives the installation a second id), and the downgrade removes both.
 """
 
 from __future__ import annotations
@@ -51,10 +52,11 @@ def _run(engine, direction: str) -> None:
         getattr(module, direction)()
 
 
-def test_it_follows_the_head_it_was_written_on():
+def test_it_follows_the_factory_schema():
+    """Written after #10's migration, so the chain keeps one head."""
     module = _migration()
     assert module.revision == REVISION
-    assert module.down_revision == "c4d9a7e1b3f6"
+    assert module.down_revision == "7bc2258e35b5"
 
 
 def test_both_tables_arrive_with_one_installation_id_and_leave(engine):
@@ -79,3 +81,41 @@ def test_both_tables_arrive_with_one_installation_id_and_leave(engine):
     _run(engine, "downgrade")
     left = set(sa.inspect(engine).get_table_names())
     assert "installation" not in left and "license_trials" not in left
+
+
+def _installation_ids(engine) -> list[str]:
+    with engine.connect() as conn:
+        return [r[0] for r in conn.execute(sa.text("SELECT id FROM installation")).all()]
+
+
+def test_it_runs_twice_both_ways_and_keeps_the_one_id(engine):
+    _run(engine, "upgrade")
+    first = _installation_ids(engine)
+    _run(engine, "upgrade")
+    assert _installation_ids(engine) == first, "a second upgrade must not add an id"
+    assert {i["name"] for i in sa.inspect(engine).get_indexes("license_trials")} == {
+        "uq_license_trials_installation"}
+    _run(engine, "downgrade")
+    _run(engine, "downgrade")
+    left = set(sa.inspect(engine).get_table_names())
+    assert "installation" not in left and "license_trials" not in left
+
+
+def test_an_upgrade_over_a_table_that_already_holds_an_id_keeps_it(engine):
+    with engine.begin() as conn:
+        Installation.__table__.create(conn)
+        conn.execute(sa.text("INSERT INTO installation (id, created_at) "
+                             "VALUES ('kept', CURRENT_TIMESTAMP)"))
+    _run(engine, "upgrade")
+    assert _installation_ids(engine) == ["kept"]
+
+
+def test_an_installation_records_one_trial_only(engine):
+    _run(engine, "upgrade")
+    (inst,) = _installation_ids(engine)
+    insert = sa.text("INSERT INTO license_trials (jti, installation_id, accepted_at) "
+                     "VALUES (:j, :i, CURRENT_TIMESTAMP)")
+    with engine.begin() as conn:
+        conn.execute(insert, {"j": "t-1", "i": inst})
+    with pytest.raises(sa.exc.IntegrityError), engine.begin() as conn:
+        conn.execute(insert, {"j": "t-2", "i": inst})

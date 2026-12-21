@@ -3107,11 +3107,17 @@ class Installation(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(),
     )
+    #: The latest time the trial check has seen. A clock more than a day
+    #: behind it turns trial access off (src/ee/installation.py).
+    clock_high_water: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
 
 
 class LicenseTrial(Base):
-    """Every trial licence key ever accepted on an installation, by its `jti`.
-    Removing the key leaves the row: it is how a second trial is refused."""
+    """Every trial licence key ever accepted on an installation, by its `jti`,
+    and at most one per installation (the unique index). Removing the key
+    leaves the row: it is how a second trial is refused."""
 
     __tablename__ = "license_trials"
 
@@ -3120,4 +3126,10 @@ class LicenseTrial(Base):
     accepted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(),
     )
+    #: Written by the Software Factory pipeline when it starts a trial task,
+    #: and checked against the trial's `limits` there; nothing writes it yet.
     tasks_used: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+
+    __table_args__ = (
+        Index("uq_license_trials_installation", "installation_id", unique=True),
+    )

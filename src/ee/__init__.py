@@ -160,6 +160,11 @@ def _still_licensed(feature: str) -> Callable[..., None]:
     outlive it — or have it removed or replaced from the UI. Without this a
     router mounted on day 364 would keep serving on day 400, and a request
     routed just before a removal would still be served.
+
+    It asks the set of keys applied last (at start-up, or by a change in the
+    UI) and each key's expiry; it does not read the environment again. A key
+    taken out of CELMIS_LICENSE_KEY / CELMIS_LICENSE_FILE therefore stays in
+    force until the process restarts.
     """
 
     def dependency(request: Request) -> None:

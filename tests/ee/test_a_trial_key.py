@@ -11,6 +11,13 @@ What is pinned:
 * it is bound to this installation's id, and an installation takes one trial:
   the same trial again is accepted, a different one is refused, and removing
   the key does not reset that;
+* what the trial signing key may sign is pinned by the verifier, not taken
+  from the token: features exactly ["factory"], at most 14 days, limits no
+  more than {"tasks": 2, "repos": 1} (Review of #13, B1);
+* the mint script's trial mode signs exactly that format;
+* a clock set back more than a day behind the latest time seen turns trials
+  off (I4); two processes cannot both take the installation's trial (I2); a
+  failed save does not use it up;
 * it never grants seats, whatever it claims;
 * its limits are kept and shown, its token never.
 """
@@ -30,7 +37,9 @@ from src.ee.sso import allowance
 from src.users import User, seats
 from tests.ee.licensing import (
     TEST_KEY,
+    TRIAL_KEY,
     TRIAL_KID,
+    mint_legacy_license,
     mint_test_license,
     mint_test_trial,
     trust_test_key,
@@ -115,7 +124,7 @@ def test_a_trial_key_is_accepted_against_its_own_public_key(trusted_trials, here
     assert got.trial and got.kind == "trial"
     assert got.key_id == "t-1"
     assert got.features == frozenset({"factory"})
-    assert dict(got.limits) == {"tasks": 7, "repos": 4}
+    assert dict(got.limits) == {"tasks": 2, "repos": 1}
     assert got.installation_id == here
 
 
@@ -144,15 +153,120 @@ def test_the_trial_claim_on_a_key_not_signed_as_a_trial_is_refused(trusted_trial
         _verify(token, here)
 
 
-def test_a_paid_key_may_say_trial_false():
+@pytest.mark.parametrize("claim", [False, None])
+def test_a_paid_key_may_say_trial_false_or_null(claim):
     import time
 
     import jwt
 
     now = int(time.time())
-    token = jwt.encode({"iss": lic.ISSUER, "sub": "Acme", "features": ["sso"], "trial": False,
+    token = jwt.encode({"iss": lic.ISSUER, "sub": "Acme", "features": ["sso"], "trial": claim,
                         "iat": now, "exp": now + 3600}, TEST_KEY, algorithm="EdDSA")
     assert lic.verify(token).trial is False
+
+
+# ─── what a trial key may grant (Review of #13, B1) ──────────────────
+
+
+@pytest.mark.parametrize("features", [
+    ["factory", "sso", "analytics", "sharing"],
+    ["sso"],
+    ["factory", "factory_outcomes"],
+    ["factory", "from-a-newer-build"],
+])
+def test_a_trial_may_grant_only_factory(trusted_trials, here, features):
+    with pytest.raises(lic.LicenseError, match="may grant only factory"):
+        _verify(mint_test_trial(here, features=features), here)
+
+
+def test_a_trial_may_last_at_most_fourteen_days(trusted_trials, here):
+    assert _verify(mint_test_trial(here, days=14), here).trial
+    with pytest.raises(lic.LicenseError, match="at most 14 days"):
+        _verify(mint_test_trial(here, days=365), here)
+    with pytest.raises(lic.LicenseError, match="at most 14 days"):
+        _verify(mint_test_trial(here, days=15), here)
+
+
+@pytest.mark.parametrize("limits, reason", [
+    ({"tasks": 3, "repos": 1}, "tasks above 2"),
+    ({"tasks": 2, "repos": 2}, "repos above 1"),
+    ({"tasks": 1_000_000, "repos": 1_000_000}, "above"),
+    ({"tasks": 2}, "name exactly"),
+    ({"tasks": 2, "repos": 1, "seats": 1}, "name exactly"),
+    ({}, "name exactly"),
+])
+def test_a_trial_may_not_raise_its_limits(trusted_trials, here, limits, reason):
+    with pytest.raises(lic.LicenseError, match=reason):
+        _verify(mint_test_trial(here, limits=limits), here)
+
+
+def test_a_trial_may_carry_lower_limits(trusted_trials, here):
+    got = _verify(mint_test_trial(here, limits={"tasks": 1, "repos": 0}), here)
+    assert dict(got.limits) == {"tasks": 1, "repos": 0}
+
+
+# ─── the issuer's side: the mint script's trial mode ─────────────────
+
+
+def test_a_trial_minted_by_the_script_verifies(trusted_trials, here):
+    from scripts import ee_mint_license
+
+    token = ee_mint_license.mint_trial(TRIAL_KEY, customer="acme.example",
+                                       installation_id=here, kid=TRIAL_KID, jti="t-mint")
+    import jwt
+
+    assert jwt.get_unverified_header(token)["kid"] == TRIAL_KID
+    claims = jwt.decode(token, options={"verify_signature": False})
+    assert claims == {
+        "iss": lic.ISSUER, "sub": "acme.example", "features": ["factory"],
+        "iat": claims["iat"], "exp": claims["iat"] + 14 * 86_400, "jti": "t-mint",
+        "trial": True, "installation_id": here, "limits": {"tasks": 2, "repos": 1},
+    }
+    got = _verify(token, here)
+    assert got.trial and got.key_id == "t-mint" and got.features == frozenset({"factory"})
+
+
+def test_the_mint_script_refuses_a_trial_the_verifier_would_refuse(here):
+    from scripts import ee_mint_license
+
+    ok = dict(customer="acme.example", installation_id=here, kid=TRIAL_KID)
+    for bad in ({"days": 15}, {"kid": "main-1"}, {"installation_id": ""},
+                {"limits": {"tasks": 3, "repos": 1}}, {"limits": {"tasks": 2}}):
+        with pytest.raises(ValueError):
+            ee_mint_license.mint_trial(TRIAL_KEY, **{**ok, **bad})
+    with pytest.raises(ValueError, match="trial"):
+        ee_mint_license.mint(TEST_KEY, customer="Acme", features=["sso"], days=30,
+                             kid=TRIAL_KID)
+
+
+def test_the_mint_command_line_mints_a_trial(trusted_trials, here, tmp_path, capsys):
+    from cryptography.hazmat.primitives.serialization import (
+        Encoding,
+        NoEncryption,
+        PrivateFormat,
+    )
+
+    from scripts import ee_mint_license
+
+    key = tmp_path / "trial.pem"
+    key.write_bytes(TRIAL_KEY.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()))
+    code = ee_mint_license.main(["--trial", "--customer", "acme.example", "--key", str(key),
+                                 "--installation-id", here, "--kid", TRIAL_KID])
+    assert code == 0
+    assert _verify(capsys.readouterr().out.strip(), here).trial
+    assert ee_mint_license.main(["--trial", "--customer", "acme.example", "--key", str(key),
+                                 "--installation-id", here, "--kid", TRIAL_KID,
+                                 "--days", "30"]) == 2
+
+
+def test_the_mint_script_and_the_verifier_agree_on_the_trial_format():
+    from scripts import ee_mint_license
+
+    assert ee_mint_license.TRIAL_KID_PREFIX == lic.TRIAL_KID_PREFIX
+    assert frozenset(ee_mint_license.TRIAL_FEATURES) == lic.TRIAL_FEATURES
+    assert ee_mint_license.TRIAL_MAX_DAYS == lic.TRIAL_MAX_DAYS
+    assert ee_mint_license.TRIAL_MAX_LIMITS == lic.TRIAL_MAX_LIMITS
+    assert ee_mint_license.MAIN_KID == lic.MAIN_KID
 
 
 @pytest.mark.parametrize("extra, reason", [
@@ -226,6 +340,155 @@ def test_a_trial_is_refused_when_the_ledger_cannot_be_read(trusted_trials, here,
     assert loaded.keys[0].problem == installation.LEDGER_UNREADABLE
 
 
+def test_two_processes_cannot_both_take_the_installation_s_trial(trusted_trials, here,
+                                                                  monkeypatch):
+    """Review of #13, I2: the read said "no trial yet" in both processes; the
+    unique index lets only one insert through, and the loser is refused."""
+    import sqlalchemy as sa
+
+    with installation._engine().begin() as conn:  # the other process won
+        conn.execute(sa.text("INSERT INTO license_trials (jti, installation_id, accepted_at) "
+                             "VALUES ('t-other', :i, CURRENT_TIMESTAMP)"), {"i": here})
+    real = installation._recorded
+    calls: list[int] = []
+
+    def stale(conn, inst, jti):
+        calls.append(1)
+        return (set(), False) if len(calls) == 1 else real(conn, inst, jti)
+
+    monkeypatch.setattr(installation, "_recorded", stale)
+    lic_ = _verify(mint_test_trial(here, jti="t-mine"), here)
+    with pytest.raises(lic.LicenseError, match=lic.TRIAL_ALREADY_USED):
+        installation.admit_trial(lic_)
+    assert installation.trials_used() == ["t-other"]
+
+
+def test_the_same_trial_admitted_by_two_processes_at_once_is_accepted(trusted_trials, here,
+                                                                       monkeypatch):
+    import sqlalchemy as sa
+
+    with installation._engine().begin() as conn:
+        conn.execute(sa.text("INSERT INTO license_trials (jti, installation_id, accepted_at) "
+                             "VALUES ('t-1', :i, CURRENT_TIMESTAMP)"), {"i": here})
+    real = installation._recorded
+    calls: list[int] = []
+
+    def stale(conn, inst, jti):
+        calls.append(1)
+        return (set(), False) if len(calls) == 1 else real(conn, inst, jti)
+
+    monkeypatch.setattr(installation, "_recorded", stale)
+    installation.admit_trial(_verify(mint_test_trial(here, jti="t-1"), here))
+
+
+def test_a_failed_save_does_not_use_up_the_trial(trusted_trials, here, monkeypatch):
+    def broken(*_a, **_k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(license_store, "save_tokens", broken)
+    client = TestClient(_app(), raise_server_exceptions=False)
+    r = client.put("/api/license", json={"token": mint_test_trial(here, jti="t-1")})
+    assert r.status_code == 500
+    assert installation.trials_used() == []
+
+
+def test_a_trial_taken_elsewhere_between_the_check_and_the_record_is_not_kept(
+        trusted_trials, here, monkeypatch):
+    """The key is saved, then recording it loses to another process: the store
+    is put back and the administrator is told."""
+    real = installation.admit_trial
+
+    def other_process_won(lic_, *, record=True):
+        if record:
+            raise lic.LicenseError(lic.TRIAL_ALREADY_USED)
+        real(lic_, record=False)
+
+    monkeypatch.setattr(installation, "admit_trial", other_process_won)
+    r = TestClient(_app()).put("/api/license", json={"token": mint_test_trial(here)})
+    assert r.status_code == 422
+    assert "already used" in r.json()["detail"]
+    assert license_store.read_tokens() == []
+
+
+# ─── the clock (Review of #13, I4) ───────────────────────────────────
+
+
+class _Clock:
+    def __init__(self) -> None:
+        from datetime import UTC, datetime
+
+        self.now = datetime.now(UTC)
+
+    def __call__(self):
+        return self.now
+
+
+@pytest.fixture()
+def clock(monkeypatch) -> _Clock:
+    c = _Clock()
+    monkeypatch.setattr(installation, "_now", c)
+    return c
+
+
+def test_a_clock_set_back_more_than_a_day_turns_trials_off(trusted_trials, here, clock):
+    from datetime import timedelta
+
+    trial = _verify(mint_test_trial(here, jti="t-1"), here)
+    installation.admit_trial(trial)
+    clock.now += timedelta(days=5)
+    installation.admit_trial(trial)  # read again at a later start-up: the mark moves
+    clock.now -= timedelta(days=3)
+    with pytest.raises(lic.LicenseError, match=lic.TRIAL_CLOCK_BEHIND):
+        installation.admit_trial(trial)
+    with pytest.raises(lic.LicenseError, match=lic.TRIAL_CLOCK_BEHIND):
+        installation.observe_clock()
+
+
+def test_a_clock_a_few_hours_behind_is_tolerated(trusted_trials, here, clock):
+    from datetime import timedelta
+
+    trial = _verify(mint_test_trial(here, jti="t-1"), here)
+    installation.admit_trial(trial)
+    clock.now -= timedelta(hours=20)
+    installation.admit_trial(trial)
+
+
+def test_the_acceptance_of_the_trial_is_itself_a_time_seen(trusted_trials, here, clock):
+    """Even with no mark stored yet, a clock behind the day the trial was
+    accepted is caught."""
+    from datetime import timedelta
+
+    import sqlalchemy as sa
+
+    trial = _verify(mint_test_trial(here, jti="t-1"), here)
+    installation.admit_trial(trial)
+    with installation._engine().begin() as conn:
+        conn.execute(sa.text("UPDATE installation SET clock_high_water = NULL"))
+    clock.now -= timedelta(days=2)
+    with pytest.raises(lic.LicenseError, match=lic.TRIAL_CLOCK_BEHIND):
+        installation.admit_trial(trial)
+
+
+def test_the_page_says_the_clock_is_behind(trusted_trials, here, clock):
+    from datetime import timedelta
+
+    installation.observe_clock()
+    clock.now -= timedelta(days=2)
+    r = TestClient(_app()).put("/api/license", json={"token": mint_test_trial(here)})
+    assert r.status_code == 422
+    assert "clock" in r.json()["detail"]
+    assert installation.trials_used() == []
+
+
+def test_a_clock_behind_never_touches_a_paid_key(trusted_trials, here, clock):
+    from datetime import timedelta
+
+    installation.observe_clock()
+    clock.now -= timedelta(days=30)
+    r = TestClient(_app()).put("/api/license", json={"token": mint_test_license(["sso"])})
+    assert r.status_code == 200, r.text
+
+
 def test_a_paid_licence_without_factory_after_a_used_trial_leaves_factory_off(
         trusted_trials, here):
     app = _app()
@@ -242,7 +505,7 @@ def test_a_paid_licence_without_factory_after_a_used_trial_leaves_factory_off(
 
 
 def test_a_trial_never_grants_seats_whatever_it_claims(trusted_trials, here):
-    token = mint_test_trial(here, features=["factory", "sso"], seats=500, sso_seats=500)
+    token = mint_test_trial(here, seats=500, sso_seats=500)
     got = _verify(token, here)
     assert (got.seats, got.sso_seats) == (seats.FREE_SEATS, allowance.FREE_SSO_SEATS)
 
@@ -265,7 +528,7 @@ def test_a_trial_beside_a_paid_key_adds_features_and_no_seats(trusted_trials, he
 
 
 def test_a_trial_beside_an_unlimited_paid_key_leaves_it_unlimited(trusted_trials, here):
-    loaded = lic.load({lic.ENV_KEY: mint_test_license(["sso"]) + "," + mint_test_trial(here)},
+    loaded = lic.load({lic.ENV_KEY: mint_legacy_license(["sso"]) + "," + mint_test_trial(here)},
                       installation_id=lambda: here, trial_gate=installation.admit_trial)
     apply_license(FastAPI(), loaded)
     assert seats.current_limits().seats is None
@@ -275,7 +538,7 @@ def test_a_trial_beside_an_unlimited_paid_key_leaves_it_unlimited(trusted_trials
 
 
 def test_the_page_shows_the_trial_its_limits_and_the_installation_id(trusted_trials, here):
-    token = mint_test_trial(here, jti="t-1", limits={"tasks": 7, "repos": 4})
+    token = mint_test_trial(here, jti="t-1", limits={"tasks": 2, "repos": 1})
     app = _app()
     r = TestClient(app).put("/api/license", json={"token": token})
     assert r.status_code == 200, r.text
@@ -284,7 +547,7 @@ def test_the_page_shows_the_trial_its_limits_and_the_installation_id(trusted_tri
     assert body["installation_id"] == here
     (key,) = body["keys"]
     assert key["type"] == "trial"
-    assert key["limits"] == {"tasks": 7, "repos": 4}
+    assert key["limits"] == {"tasks": 2, "repos": 1}
     assert key["features"] == ["factory"]
     assert key["seats"] == seats.FREE_SEATS
     assert key["removable"] is True

@@ -46,7 +46,13 @@ id, customer, features and expiry — never the token.
 
 A note on scale: this applies to the process that answered the request. A
 deployment running several API replicas applies a UI change on the others at
-their next restart; the shipped compose runs one.
+their next restart; the shipped compose runs one. A key taken out of
+CELMIS_LICENSE_KEY / CELMIS_LICENSE_FILE likewise stays in force until the
+restart that reads the variable again.
+
+A trial key is recorded as this installation's one trial only after it is
+saved. "One per installation" holds within one database: a copy of the
+database carries the same installation id and record (src/ee/installation.py).
 """
 
 from __future__ import annotations
@@ -69,6 +75,7 @@ from src.ee.license import (
     SOURCE_ENV_KEY,
     SOURCE_UI,
     TRIAL_ALREADY_USED,
+    TRIAL_CLOCK_BEHIND,
     TRIAL_INSTALLATION_UNKNOWN,
     TRIAL_KEYS_NOT_CONFIGURED,
     TRIAL_OTHER_INSTALLATION,
@@ -125,6 +132,9 @@ _MESSAGES = {
     "several": "Paste one licence key at a time.",
     TRIAL_KEYS_NOT_CONFIGURED: "This version of Celmis does not accept trial keys.",
     TRIAL_ALREADY_USED: "A trial was already used on this installation.",
+    TRIAL_CLOCK_BEHIND:
+        "This server's clock is more than a day behind a time it has already "
+        "seen, so trial keys are off. Correct the clock and try again.",
     TRIAL_OTHER_INSTALLATION:
         "This trial key was issued for another installation. Ask for one for "
         "the installation id shown on this page.",
@@ -332,19 +342,30 @@ async def put_license(body: LicenseIn, request: Request,
         raise _refused(str(exc), user) from None
 
     async with _write_lock():
-        # Read under the lock, so the audit row's "previous" is what this
-        # write actually replaced.
+        # A trial is only ASKED about here, and recorded once the key is
+        # saved: a save that fails must not use up the installation's trial.
         try:
             if lic.trial:
-                await asyncio.to_thread(installation.admit_trial, lic)
+                await asyncio.to_thread(installation.admit_trial, lic, record=False)
         except LicenseError as exc:
             raise _refused(str(exc), user) from None
+        # Read under the lock, so the audit row's "previous" is what this
+        # write actually replaced.
         stored = await asyncio.to_thread(license_store.read_tokens)
         previous = next((s.license for s in runtime(app).keys if s.key_id == lic.key_id), None)
         replaced = any(_same_key(t, lic.key_id) for t in stored)
         kept = [t for t in stored if not _same_key(t, lic.key_id)]
         tokens = [*kept, token]
         await asyncio.to_thread(license_store.save_tokens, tokens, metadata=_metadata(tokens))
+        if lic.trial:
+            try:
+                await asyncio.to_thread(installation.admit_trial, lic)
+            except LicenseError as exc:
+                # Another process took the installation's trial in between:
+                # put the store back as it was, and say so.
+                await asyncio.to_thread(license_store.save_tokens, stored,
+                                        metadata=_metadata(stored))
+                raise _refused(str(exc), user) from None
         await _apply_stored(app)
     logger.info("license_ui_saved key=%s type=%s customer=%s features=%s expires_at=%s "
                 "actor=%s", lic.key_id, lic.kind, lic.customer,

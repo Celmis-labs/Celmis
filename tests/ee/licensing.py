@@ -61,6 +61,33 @@ def mint_test_license(
                 jti=jti)
 
 
+def mint_legacy_license(
+    features: Iterable[str] = ("sso", "analytics"),
+    *,
+    days: int = 30,
+    customer: str = CUSTOMER,
+    seats: int | None = None,
+    sso_seats: int | None = None,
+    key: Ed25519PrivateKey = TEST_KEY,
+) -> str:
+    """A paid key as minted before keys were sold one module at a time: no
+    `kid` in the header and `iat` before LEGACY_UNLIMITED_SEATS_BEFORE, so it
+    is unlimited without a `seats` claim. It expires `days` from NOW, so the
+    test does not depend on today's date."""
+    from src.ee.license import LEGACY_UNLIMITED_SEATS_BEFORE
+
+    issued = int(LEGACY_UNLIMITED_SEATS_BEFORE.timestamp()) - 30 * 86_400
+    claims: dict[str, Any] = {
+        "iss": "celmis-licensing", "sub": customer, "features": sorted(set(features)),
+        "iat": issued, "exp": int(time.time()) + days * 86_400,
+    }
+    if seats is not None:
+        claims["seats"] = seats
+    if sso_seats is not None:
+        claims["sso_seats"] = sso_seats
+    return jwt.encode(claims, key, algorithm="EdDSA")
+
+
 def mint_test_trial(
     installation_id: str,
     *,
@@ -82,7 +109,7 @@ def mint_test_trial(
         "iss": "celmis-licensing", "sub": "Trial Org", "features": list(features),
         "iat": issued, "exp": issued + days * 86_400, "jti": jti,
         "installation_id": installation_id,
-        "limits": {"tasks": 7, "repos": 4} if limits is None else limits,
+        "limits": {"tasks": 2, "repos": 1} if limits is None else limits,
         **extra,
     }
     if trial is not None:

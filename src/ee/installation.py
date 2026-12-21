@@ -6,8 +6,9 @@ A trial licence key (src/ee/license.py, "A TRIAL KEY") is issued for ONE
 installation and only once per installation. Both facts live in Postgres,
 in two tables the migration ``b8e4f1a6c2d7`` creates:
 
-    installation     one row: id (a UUID, created once), created_at
-    license_trials   jti, installation_id, accepted_at, tasks_used
+    installation     one row: id (a UUID, created once), created_at,
+                     clock_high_water (the latest time the trial check saw)
+    license_trials   jti, installation_id (unique), accepted_at, tasks_used
 
 :func:`installation_id` reads the id, creating it when the row is missing
 (the migration already creates it; this covers a database built another
@@ -18,30 +19,58 @@ issued for it.
 recorded for this installation is accepted again (the same key re-entered,
 or read again at start-up); the FIRST trial is recorded and accepted; any
 other trial on an installation that already recorded one is refused. Removing
-a key never removes its row.
+a key never removes its row. The unique index on ``installation_id`` holds
+the rule when two processes admit two trials at the same moment: the second
+insert fails, and that is read as "already used".
 
-Both go through the process-wide synchronous engine (src/llm/budget.py), so
-they block: the API calls them off the event loop. A database that cannot be
-read fails CLOSED for a trial — it is refused, with a reason — and never
-stops the process or touches a paid key, which needs neither table.
+THE CLOCK
+---------
+A trial ends at the ``exp`` signed into it, read against this machine's
+clock, so setting the clock back would stretch it. :func:`observe_clock`
+keeps the latest time seen (``installation.clock_high_water``, and every
+``accepted_at``): a clock more than :data:`CLOCK_TOLERANCE` (a day) behind it
+turns trial access off, with :data:`~src.ee.license.TRIAL_CLOCK_BEHIND`. The
+mark moves forward each time a trial is admitted, which is at start-up and on
+every change in the UI; TODO(factory pipeline): call :func:`observe_clock`
+when a trial task starts, so a long-running process moves it too.
+
+WHAT "ONE PER INSTALLATION" CAN AND CANNOT MEAN
+-----------------------------------------------
+Everything here lives in the installation's own database, and the check is
+offline. So a COPY of the database (a second server restored from a dump)
+carries the same installation id and the same record, and the same trial
+key works on the copy too; restoring a backup taken before the trial was
+accepted forgets the record. Nothing offline can tell a copy from the
+original. What the key itself carries — the installation id, at most 14
+days, only ``factory`` — is what holds regardless.
+
+Everything goes through the process-wide synchronous engine
+(src/llm/budget.py), so it blocks: the API calls it off the event loop. A
+database that cannot be read fails CLOSED for a trial — it is refused, with
+a reason — and never stops the process or touches a paid key, which needs
+neither table.
 """
 
 from __future__ import annotations
 
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import insert, select
+from sqlalchemy import func, insert, or_, select, update
+from sqlalchemy.exc import IntegrityError
 
 from src.db.models import Installation, LicenseTrial
-from src.ee.license import TRIAL_ALREADY_USED, License, LicenseError
+from src.ee.license import TRIAL_ALREADY_USED, TRIAL_CLOCK_BEHIND, License, LicenseError
 
 logger = logging.getLogger(__name__)
 
 #: `LicenseError` reason when the ledger could not be read or written.
 LEDGER_UNREADABLE = "the trial ledger could not be read"
+#: How far behind the latest time seen the clock may be before trial access
+#: is turned off. Covers a clock corrected by NTP or a time-zone mistake.
+CLOCK_TOLERANCE = timedelta(days=1)
 
 
 def _engine() -> Any:
@@ -90,37 +119,124 @@ def try_installation_id() -> str | None:
         return None
 
 
-def admit_trial(lic: License) -> None:
-    """May the trial `lic` be in force here? Records it the first time.
+def _now() -> datetime:
+    """The clock. A function, so tests set it back."""
+    return datetime.now(UTC)
 
-    Raises LicenseError — "a trial was already used on this installation"
-    when another trial was recorded for this installation, or
-    :data:`LEDGER_UNREADABLE` when the ledger cannot be read or written."""
-    if not lic.trial or not lic.installation_id:
-        raise LicenseError("not a trial key")
-    table = LicenseTrial.__table__
+
+def _aware(value: datetime) -> datetime:
+    # SQLite hands back naive datetimes; everything here is written in UTC.
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+def _high_water(conn: Any) -> datetime | None:
+    """The latest time recorded: the mark, or a trial's acceptance."""
+    inst, trials = Installation.__table__, LicenseTrial.__table__
+    seen = [conn.execute(select(func.max(inst.c.clock_high_water))).scalar(),
+            conn.execute(select(func.max(trials.c.accepted_at))).scalar()]
+    values = [_aware(v) for v in seen if isinstance(v, datetime)]
+    return max(values) if values else None
+
+
+def _check_clock(conn: Any, now: datetime) -> None:
+    mark = _high_water(conn)
+    if mark is not None and now < mark - CLOCK_TOLERANCE:
+        logger.warning("license_trial_clock_behind now=%s high_water=%s",
+                       now.isoformat(), mark.isoformat())
+        raise LicenseError(TRIAL_CLOCK_BEHIND)
+
+
+def _advance_clock(conn: Any, now: datetime) -> None:
+    table = Installation.__table__
+    conn.execute(update(table)
+                 .where(or_(table.c.clock_high_water.is_(None),
+                            table.c.clock_high_water < now))
+                 .values(clock_high_water=now))
+
+
+def observe_clock() -> None:
+    """Refuse trial access while the clock is more than a day behind the
+    latest time seen; otherwise move that mark forward to now. Raises
+    LicenseError (:data:`TRIAL_CLOCK_BEHIND`, or :data:`LEDGER_UNREADABLE`)."""
+    now = _now()
     try:
         with _engine().begin() as conn:
-            rows = conn.execute(
-                select(table.c.jti).where(table.c.installation_id == lic.installation_id)
-            ).all()
-            used = {r[0] for r in rows}
-            if lic.key_id in used:
-                return
-            if used:
-                raise LicenseError(TRIAL_ALREADY_USED)
-            if conn.execute(select(table.c.jti).where(table.c.jti == lic.key_id)).first():
-                # Recorded under another installation id: still used.
-                raise LicenseError(TRIAL_ALREADY_USED)
-            conn.execute(insert(table).values(
-                jti=lic.key_id, installation_id=lic.installation_id,
-                accepted_at=datetime.now(UTC), tasks_used=0))
+            _check_clock(conn, now)
+            _advance_clock(conn, now)
     except LicenseError:
         raise
     except Exception as exc:  # noqa: BLE001 — fails closed: the trial is refused
         logger.warning("license_trial_ledger_unreadable err=%s", type(exc).__name__)
         raise LicenseError(LEDGER_UNREADABLE) from None
-    logger.info("license_trial_recorded key=%s", lic.key_id)
+
+
+def _recorded(conn: Any, inst: str, jti: str) -> tuple[set[str], bool]:
+    """The trial ids recorded for installation `inst`, and whether `jti` is
+    recorded at all (under any installation id)."""
+    table = LicenseTrial.__table__
+    rows = conn.execute(select(table.c.jti).where(table.c.installation_id == inst)).all()
+    anywhere = conn.execute(select(table.c.jti).where(table.c.jti == jti)).first() is not None
+    return {r[0] for r in rows}, anywhere
+
+
+def admit_trial(lic: License, *, record: bool = True) -> None:
+    """May the trial `lic` be in force here? Records it the first time.
+
+    With ``record=False`` only asks: the licence router asks before it saves
+    the key and records only once the key is saved, so a failed save does
+    not use up the installation's trial.
+
+    Raises LicenseError — :data:`TRIAL_ALREADY_USED` when another trial was
+    recorded for this installation (also when another process recorded one
+    a moment ago), :data:`TRIAL_CLOCK_BEHIND` when the clock was set back,
+    or :data:`LEDGER_UNREADABLE` when the ledger cannot be read or written."""
+    if not lic.trial or not lic.installation_id:
+        raise LicenseError("not a trial key")
+    table = LicenseTrial.__table__
+    now = _now()
+    inserted = False
+    try:
+        with _engine().begin() as conn:
+            _check_clock(conn, now)
+            used, anywhere = _recorded(conn, lic.installation_id, lic.key_id)
+            if lic.key_id not in used:
+                if used or anywhere:
+                    # Another trial here; or this one, recorded under another
+                    # installation id: still used.
+                    raise LicenseError(TRIAL_ALREADY_USED)
+                if record:
+                    conn.execute(insert(table).values(
+                        jti=lic.key_id, installation_id=lic.installation_id,
+                        accepted_at=now, tasks_used=0))
+                    inserted = True
+            if record:
+                _advance_clock(conn, now)
+    except LicenseError:
+        raise
+    except IntegrityError:
+        # Another process recorded a trial for this installation (or this
+        # same one) between the read and the write: the unique index decided.
+        _after_a_race(lic)
+        return
+    except Exception as exc:  # noqa: BLE001 — fails closed: the trial is refused
+        logger.warning("license_trial_ledger_unreadable err=%s", type(exc).__name__)
+        raise LicenseError(LEDGER_UNREADABLE) from None
+    if inserted:
+        logger.info("license_trial_recorded key=%s", lic.key_id)
+
+
+def _after_a_race(lic: License) -> None:
+    """The insert lost to another process: accepted only when what that
+    process recorded is this very trial."""
+    try:
+        with _engine().connect() as conn:
+            used, _ = _recorded(conn, lic.installation_id or "", lic.key_id)
+    except Exception as exc:  # noqa: BLE001 — fails closed
+        logger.warning("license_trial_ledger_unreadable err=%s", type(exc).__name__)
+        raise LicenseError(LEDGER_UNREADABLE) from None
+    if used != {lic.key_id}:
+        logger.warning("license_trial_race_lost key=%s", lic.key_id)
+        raise LicenseError(TRIAL_ALREADY_USED)
 
 
 def trials_used() -> list[str]:
@@ -135,5 +251,5 @@ def trials_used() -> list[str]:
     return [r[0] for r in rows]
 
 
-__all__ = ["LEDGER_UNREADABLE", "admit_trial", "installation_id", "trials_used",
-           "try_installation_id"]
+__all__ = ["CLOCK_TOLERANCE", "LEDGER_UNREADABLE", "admit_trial", "installation_id",
+           "observe_clock", "trials_used", "try_installation_id"]

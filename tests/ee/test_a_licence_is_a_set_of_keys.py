@@ -33,7 +33,12 @@ from src.ee import apply_license, mount_enterprise, runtime
 from src.ee import license as lic
 from src.ee.sso import allowance
 from src.users import User, seats
-from tests.ee.licensing import TEST_KEY, mint_test_license, trust_test_key
+from tests.ee.licensing import (
+    TEST_KEY,
+    mint_legacy_license,
+    mint_test_license,
+    trust_test_key,
+)
 
 ADMIN = User(id="u-admin", email="admin@example.com", is_admin=True)
 
@@ -181,16 +186,18 @@ def test_seats_are_the_most_generous_paid_key():
 
 
 def test_an_unlimited_paid_key_wins():
-    loaded = _loaded(mint_test_license(["sso"], seats=10), mint_test_license(["analytics"]))
+    loaded = _loaded(mint_test_license(["sso"], seats=10), mint_legacy_license(["analytics"]))
     assert loaded.license.seats is None
     apply_license(FastAPI(), loaded)
     assert seats.current_limits().seats is None
 
 
-def test_a_paid_key_without_a_seats_claim_stays_unlimited():
+def test_a_legacy_paid_key_without_a_seats_claim_stays_unlimited():
     """Pinned: every licence minted before seats existed has no claim, and
-    holding it beside another key must not turn it into a limit."""
-    loaded = _loaded(mint_test_license(["analytics"]))
+    holding it beside another key must not turn it into a limit. (A key
+    minted since adds no seats without the claim: Review of #13, I5, in
+    test_a_licence_can_carry_a_seat_limit.py.)"""
+    loaded = _loaded(mint_legacy_license(["analytics"]))
     assert loaded.license.seats is None
     apply_license(FastAPI(), loaded)
     assert seats.current_limits() == seats.SeatLimits(seats=None, licensed=True)
@@ -275,3 +282,29 @@ def test_deleting_every_key_still_works():
 def test_deleting_one_key_is_refused_while_the_environment_manages_them():
     app = _app({lic.ENV_KEY: mint_test_license(["sso"], jti="env-1")})
     assert TestClient(app).delete("/api/license/env-1").status_code == 409
+
+
+# ─── duplicates ──────────────────────────────────────────────────────
+
+
+def _forged(jti: str, features=("sso", "analytics", "sharing")) -> str:
+    """Claims a valid key's jti, signed by somebody else."""
+    return mint_test_license(features, jti=jti, key=Ed25519PrivateKey.generate())
+
+
+def test_a_token_that_does_not_verify_never_hides_a_valid_key_with_its_id():
+    """Review of #13: duplicates are dropped by the id of a VERIFIED key, so a
+    forged or broken token listed first cannot shadow the real one."""
+    real = mint_test_license(["analytics"], jti="k-1")
+    loaded = lic.load({lic.ENV_KEY: _forged("k-1") + "," + real})
+    assert loaded.license is not None
+    assert loaded.license.features == frozenset({"analytics"})
+    (key,) = loaded.keys
+    assert key.key_id == "k-1" and key.problem is None
+
+
+def test_the_same_valid_key_twice_counts_once_and_a_refused_one_is_listed_once():
+    real = mint_test_license(["analytics"], jti="k-1")
+    loaded = lic.load({lic.ENV_KEY: ",".join([real, real, _forged("k-2"), _forged("k-2")])})
+    assert [(k.key_id, k.problem is None) for k in loaded.keys] == [("k-1", True),
+                                                                     ("k-2", False)]
