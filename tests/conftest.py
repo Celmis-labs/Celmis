@@ -234,8 +234,14 @@ def _review_model_preflight_off(monkeypatch):
 # Files go to shards by test count, largest first, each to the lightest shard
 # so far (ties by name), so every job sees the same split from the same
 # collection and the shards come out about even. Unset, nothing changes.
-def pytest_collection_modifyitems(config, items):  # noqa: ARG001 - pytest hook signature
-    spec = os.environ.get("CELMIS_TEST_SHARD", "").strip()
+# The variable is taken out of the environment as this file loads, so a test
+# that starts pytest in a subprocess (several do, to watch a guard fire) runs
+# its child suite whole instead of deselecting it down to nothing.
+_SHARD_SPEC = os.environ.pop("CELMIS_TEST_SHARD", "").strip()
+
+
+def pytest_collection_modifyitems(config, items):
+    spec = _SHARD_SPEC
     if not spec:
         return
     index, total = (int(part) for part in spec.split("/", 1))
