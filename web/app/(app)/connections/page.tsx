@@ -47,6 +47,7 @@ export default function ConnectionsPage() {
   const header = (
     <PageHeader
       tour="page-connections"
+      variant="current"
       title={t("connections.title")}
       description={t("connections.pageIntro")}
       tabs={<SectionTabs set="settings" />}

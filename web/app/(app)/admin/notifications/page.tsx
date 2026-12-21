@@ -95,11 +95,11 @@ export default function NotificationsPage() {
     <PageShell width="wide">
       <PageHeader
         tour="page-notifications"
-        icon={<BellIcon className="h-6 w-6" />}
+        variant="current"
         title={t("admin.notifications.pageTitle")}
         description={t("admin.notifications.pageIntro")}
         tabs={<SectionTabs set="monitoring" />}
-        actions={
+        primary={
           // With no channels the empty state carries the one New channel button.
           (channels.data?.length ?? 0) > 0 ? (
             <Button ref={newChannelRef} data-tour="notifications-channel" onClick={() => setDialog({ kind: "new" })}>
