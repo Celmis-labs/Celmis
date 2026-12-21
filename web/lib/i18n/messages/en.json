@@ -4874,7 +4874,7 @@
   "repositories.accessVisibility": "Visibility",
   "repositories.accessManage": "Manage access rules",
   "repositories.purgeBody": "Deletes the clone, the code graph, documentation notes, vectors, group memberships, project links and review history. It frees disk space and removes the repository from questions and answers. This cannot be undone.",
-  "repositories.confirmPurge": "Delete everything Celmis holds for {name}?",
+  "repositories.purgeQuestion": "Delete everything Celmis holds for {name}?",
   "repositories.checkNotApplicable": "An uploaded repository has no remote to compare with. Upload a new version to update it.",
   "repositories.restrictedTeams": "Restricted · teams: {count}",
   "palette.title": "Search and go to",

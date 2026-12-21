@@ -169,7 +169,7 @@ export function RemoveDialog({
           </DialogTitle>
           <DialogDescription>
             {purge
-              ? t("repositories.confirmPurge", { name: target?.name ?? "" })
+              ? t("repositories.purgeQuestion", { name: target?.name ?? "" })
               : t("repositories.confirmRemove", { name: target?.name ?? "" })}
           </DialogDescription>
         </DialogHeader>

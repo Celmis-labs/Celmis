@@ -4874,7 +4874,7 @@
   "repositories.accessVisibility": "Видимість",
   "repositories.accessManage": "Керувати правилами доступу",
   "repositories.purgeBody": "Видаляє клон, граф коду, нотатки документації, вектори, членство в групах, зв'язки з проєктами та історію рев'ю. Це звільняє місце на диску й прибирає репозиторій із запитань і відповідей. Скасувати не можна.",
-  "repositories.confirmPurge": "Видалити все, що Celmis зберігає для {name}?",
+  "repositories.purgeQuestion": "Видалити все, що Celmis зберігає для {name}?",
   "repositories.checkNotApplicable": "Завантажений репозиторій не має віддаленого джерела для порівняння. Щоб оновити його, завантажте нову версію.",
   "repositories.restrictedTeams": "Обмежено · команд: {count}",
   "palette.title": "Пошук і перехід",
