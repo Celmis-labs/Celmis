@@ -3445,7 +3445,7 @@
   "nav.more": "Ще",
   "nav.sectionTabs": "Розділ",
   "reviewSettings.title": "Налаштування code review",
-  "reviewSettings.description": "Типові налаштування робочого простору та перевизначення для кожного репозиторію, в одному місці.",
+  "reviewSettings.description": "Типові налаштування робочого простору й винятки для репозиторіїв.",
   "reviewSettings.section.general": "Загальні",
   "reviewSettings.section.categories": "Категорії рев'ю",
   "reviewSettings.section.filters": "Фільтри рев'ю",
