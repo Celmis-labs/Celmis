@@ -491,7 +491,7 @@ export function RailAccount({ expanded = false }: {
   const { data } = useSession();
   const t = useT();
   const [open, setOpen] = useState(false);
-  const [anchor, setAnchor] = useState<{ bottom: number; left: number } | null>(null);
+  const [anchor, setAnchor] = useState<{ bottom: number; left: number; width?: number } | null>(null);
   const boxRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -516,7 +516,9 @@ export function RailAccount({ expanded = false }: {
     const r = boxRef.current?.getBoundingClientRect();
     if (r) {
       setAnchor(expanded
-        ? { bottom: window.innerHeight - r.top + 4, left: r.left }
+        // Above the row and exactly as wide: a fixed 240px from the row's
+        // inset stuck out past the sidebar's edge.
+        ? { bottom: window.innerHeight - r.top + 4, left: r.left, width: r.width }
         : { bottom: window.innerHeight - r.bottom, left: r.right + 8 });
     }
     setOpen((v) => !v);
@@ -564,7 +566,7 @@ export function RailAccount({ expanded = false }: {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.12 }}
-          style={{ position: "fixed", bottom: anchor.bottom, left: anchor.left }}
+          style={{ position: "fixed", bottom: anchor.bottom, left: anchor.left, width: anchor.width }}
           className="z-50 w-60 rounded-lg border border-[var(--color-border)] bg-[var(--color-popover)] p-1 shadow-[var(--shadow-lg)]"
         >
           <div className="px-2.5 py-2 text-xs">

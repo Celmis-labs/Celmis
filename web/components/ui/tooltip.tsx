@@ -72,9 +72,13 @@ export function FloatingTooltip({
   shortcut,
   side = "right",
   disabled = false,
+  className,
   children,
 }: {
   label: string;
+  /** The wrapper's layout. `inline-flex` by default; a row that must fill
+   *  its column (a sidebar link) passes "flex w-full". */
+  className?: string;
   /** Rendered as a <kbd> beside the label, e.g. "⌘B". */
   shortcut?: string;
   side?: "right" | "bottom";
@@ -98,7 +102,7 @@ export function FloatingTooltip({
   return (
     <span
       ref={ref}
-      className="inline-flex"
+      className={className ?? "inline-flex"}
       onPointerEnter={show}
       onPointerLeave={hide}
       onFocus={show}
