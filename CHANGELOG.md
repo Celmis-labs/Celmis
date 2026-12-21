@@ -152,6 +152,9 @@ derives it from there.
   screen width. At the top-right a "Rule saved" sat on the panel's title, previous / next and
   Close buttons until it timed out; the lift keeps a toast above the panel's footer buttons and the
   agent button on a phone.
+- **A key/value list keeps its gap to the next heading.** In a side panel the last row ("Added by")
+  touched the heading after it ("Instructions") and read like another key; the list's own `m-0`
+  overrode the spacing of the panel around it.
 
 ### Removed
 

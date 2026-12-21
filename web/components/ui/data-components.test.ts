@@ -262,6 +262,12 @@ describe("KeyValueList", () => {
     expect(count(out, /<dd/g)).toBe(3);
   });
 
+  it("sets no margin of its own, so the gap its parent spaces sections with stays", () => {
+    const dl = html(h(KeyValueList, { items })).match(/<dl class="([^"]*)"/)?.[1] ?? "";
+    expect(dl).toContain("space-y-2");
+    expect(dl).not.toMatch(/(^|\s)-?m[trblxyse]?-/);
+  });
+
   it("gives copy buttons to the identifiers that ask for it, named by their key", () => {
     const out = html(h(KeyValueList, { items }));
     expect(out).toContain('aria-label="Copy Commit"');
