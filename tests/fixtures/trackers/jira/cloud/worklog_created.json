@@ -1,0 +1,18 @@
+{
+  "timestamp": 1797400007000,
+  "webhookEvent": "worklog_created",
+  "worklog": {
+    "id": "40001",
+    "issueId": "10042",
+    "timeSpentSeconds": 3600,
+    "author": {
+      "self": "https://example-factory.atlassian.net/rest/api/2/user?accountId=712020:aaaaaaaa-0000-4000-8000-000000000002",
+      "accountId": "712020:aaaaaaaa-0000-4000-8000-000000000002",
+      "displayName": "Member One",
+      "emailAddress": null,
+      "active": true,
+      "timeZone": "Europe/Kyiv",
+      "accountType": "atlassian"
+    }
+  }
+}

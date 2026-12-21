@@ -13,6 +13,19 @@
  * Everything else (padding, vertical rhythm) is fixed on purpose.
  */
 
+import Link from "next/link";
+import { ArrowLeftIcon, EllipsisIcon } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 const WIDTHS = {
@@ -54,8 +67,73 @@ export function PageShell({
  * The breadcrumb bar already says *where* you are, so this says *what this
  * page does* — one sentence, present tense, no marketing. `tabs` takes a
  * <SectionTabs> row that renders full-width under the title block.
+ *
+ * Two looks, chosen by `variant`:
+ *
+ *   "legacy"   (default) the header every page has today: icon and badge
+ *              allowed, `actions` on the right. Nothing about it changes.
+ *   "current"  the new rules: an optional back link and mono identifier above
+ *              the title, no icon and no badge, an optional status pill after
+ *              the title, a one-line description that hides below 768px,
+ *              up to two `secondary` actions + one `primary` + an `overflow`
+ *              menu, then the tabs. At most 88px tall before the tabs. A page
+ *              that builds an object (a repository, a run) passes `loading`
+ *              until the title is known.
+ *
+ * The switch is a prop on the one component, not a second export, so that a
+ * page changes look by adding `variant="current"` and the legacy branch can be
+ * deleted in one place once the last page has moved. The new props are ignored
+ * by the legacy look, and `icon` / `badge` by the new one, so a half-migrated
+ * page cannot show both.
  */
-export function PageHeader({
+export function PageHeader(props: PageHeaderProps) {
+  if (props.variant === "current") return <CurrentPageHeader {...props} />;
+  return <LegacyPageHeader {...props} />;
+}
+
+export interface PageHeaderMenuItem {
+  key: string;
+  label: string;
+  onSelect?: () => void;
+  /** A link instead of a command. */
+  href?: string;
+  /** Drawn in the danger colour, after a separator. */
+  danger?: boolean;
+  disabled?: boolean;
+}
+
+export interface PageHeaderProps {
+  /** `data-tour` id of the page (src/automation/ui_catalogue.py). */
+  tour?: string;
+  title: React.ReactNode;
+  description?: React.ReactNode;
+  /** Small inline marker next to the title, e.g. <WorkspaceBadge/>. */
+  badge?: React.ReactNode;
+  icon?: React.ReactNode;
+  actions?: React.ReactNode;
+  /** A <SectionTabs> row rendered under the title block. */
+  tabs?: React.ReactNode;
+  /** Which look. Default "legacy". */
+  variant?: "legacy" | "current";
+  /** `current`: link back to the list this page belongs to. */
+  backHref?: string;
+  /** `current`: its text, e.g. "Repositories". */
+  backLabel?: string;
+  /** `current`: an id or slug in the mono face, e.g. "PROJ-123". */
+  identifier?: string;
+  /** `current`: a <StatusPill> after the title. */
+  status?: React.ReactNode;
+  /** `current`: up to two quieter Buttons (outline), left of the primary. A third is dropped. */
+  secondary?: React.ReactNode[];
+  /** `current`: the one Button this page exists for. */
+  primary?: React.ReactNode;
+  /** `current`: everything else, in a "More actions" menu. */
+  overflow?: PageHeaderMenuItem[];
+  /** `current`: show a title skeleton (object pages, while the object loads). */
+  loading?: boolean;
+}
+
+function LegacyPageHeader({
   title,
   description,
   icon,
@@ -63,18 +141,7 @@ export function PageHeader({
   actions,
   tabs,
   tour,
-}: {
-  /** `data-tour` id of the page (src/automation/ui_catalogue.py). */
-  tour?: string;
-  title: React.ReactNode;
-  description?: React.ReactNode;
-  icon?: React.ReactNode;
-  /** Small inline marker next to the title, e.g. <WorkspaceBadge/>. */
-  badge?: React.ReactNode;
-  actions?: React.ReactNode;
-  /** A <SectionTabs> row rendered under the title block. */
-  tabs?: React.ReactNode;
-}) {
+}: PageHeaderProps) {
   return (
     <div data-tour={tour}>
       {/* One column on a phone. 390px cannot hold a title that already needs
@@ -123,5 +190,128 @@ export function PageHeader({
       </div>
       {tabs && <div className="mt-4">{tabs}</div>}
     </div>
+  );
+}
+
+/** Secondary actions a header shows; the rest of the rule ("beyond three go to
+ *  overflow") is the caller's, which owns the menu items. */
+export const MAX_SECONDARY_ACTIONS = 2;
+
+function CurrentPageHeader({
+  title,
+  description,
+  actions,
+  tabs,
+  tour,
+  backHref,
+  backLabel,
+  identifier,
+  status,
+  secondary,
+  primary,
+  overflow,
+  loading = false,
+}: PageHeaderProps) {
+  const t = useT();
+  const shownSecondary = (secondary ?? []).slice(0, MAX_SECONDARY_ACTIONS);
+  const hasActions = shownSecondary.length > 0 || !!primary || !!actions || (overflow?.length ?? 0) > 0;
+  const hasTopLine = !!backHref || !!identifier;
+
+  return (
+    <div data-tour={tour} data-header="current">
+      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between md:gap-4">
+        <div className="min-w-0 max-w-full">
+          {hasTopLine && (
+            <div className="flex min-w-0 items-center gap-2 text-xs leading-5 text-[var(--color-muted-foreground)]">
+              {backHref && (
+                <Link
+                  href={backHref}
+                  className="-ml-1 inline-flex min-w-0 items-center gap-1 rounded-md px-1 hover:text-[var(--color-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
+                >
+                  <ArrowLeftIcon aria-hidden className="size-3.5 shrink-0" />
+                  <span className="truncate">{backLabel ?? t("ui.frame.header.back")}</span>
+                </Link>
+              )}
+              {backHref && identifier && <span aria-hidden>/</span>}
+              {identifier && <span className="min-w-0 truncate font-mono">{identifier}</span>}
+            </div>
+          )}
+          <div className="flex min-w-0 items-center gap-2">
+            {loading ? (
+              <h1 aria-busy="true" className="flex h-7 items-center">
+                <span className="sr-only">{t("ui.frame.header.loading")}</span>
+                <Skeleton className="h-6 w-56 max-w-full" />
+              </h1>
+            ) : (
+              <h1
+                title={typeof title === "string" ? title : undefined}
+                className="min-w-0 break-words text-xl font-semibold leading-7 tracking-tight md:truncate"
+              >
+                {title}
+              </h1>
+            )}
+            {!loading && status && <span className="shrink-0">{status}</span>}
+          </div>
+          {description && !loading && (
+            // Hidden on a phone. Between 768 and 1279px the header buttons
+            // leave the description little room, so it may take two lines
+            // there; from 1280px it is one line, cut with an ellipsis, and
+            // the full text is in the tooltip.
+            <p
+              title={typeof description === "string" ? description : undefined}
+              className="hidden text-sm leading-5 text-[var(--color-muted-foreground)] md:line-clamp-2 xl:block xl:truncate"
+            >
+              {description}
+            </p>
+          )}
+        </div>
+        {hasActions && (
+          <div className="flex shrink-0 flex-wrap items-center gap-2 md:justify-end">
+            {shownSecondary.map((node, i) => (
+              <span key={i} className="inline-flex">{node}</span>
+            ))}
+            {actions}
+            {primary}
+            {overflow && overflow.length > 0 && <OverflowMenu items={overflow} />}
+          </div>
+        )}
+      </div>
+      {tabs && <div className="mt-4">{tabs}</div>}
+    </div>
+  );
+}
+
+function OverflowMenu({ items }: { items: PageHeaderMenuItem[] }) {
+  const t = useT();
+  const normal = items.filter((i) => !i.danger);
+  const danger = items.filter((i) => i.danger);
+  const render = (item: PageHeaderMenuItem) => {
+    const cls = item.danger ? "text-[var(--color-destructive)] focus:text-[var(--color-destructive)]" : undefined;
+    if (item.href) {
+      return (
+        <DropdownMenuItem key={item.key} asChild disabled={item.disabled} className={cls}>
+          <Link href={item.href}>{item.label}</Link>
+        </DropdownMenuItem>
+      );
+    }
+    return (
+      <DropdownMenuItem key={item.key} disabled={item.disabled} onSelect={() => item.onSelect?.()} className={cls}>
+        {item.label}
+      </DropdownMenuItem>
+    );
+  };
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="icon" aria-label={t("ui.frame.header.moreActions")}>
+          <EllipsisIcon aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {normal.map(render)}
+        {normal.length > 0 && danger.length > 0 && <DropdownMenuSeparator />}
+        {danger.map(render)}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

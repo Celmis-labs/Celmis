@@ -1,0 +1,67 @@
+{
+  "timestamp": 1797400001000,
+  "webhookEvent": "comment_created",
+  "comment": {
+    "id": "50001",
+    "author": {
+      "self": "https://jira.example.test/rest/api/2/user?username=contractor.x",
+      "name": "contractor.x",
+      "key": "JIRAUSER10900",
+      "emailAddress": null,
+      "displayName": "Outside Contractor",
+      "active": true,
+      "timeZone": "Europe/Kyiv"
+    },
+    "updateAuthor": {
+      "self": "https://jira.example.test/rest/api/2/user?username=contractor.x",
+      "name": "contractor.x",
+      "key": "JIRAUSER10900",
+      "emailAddress": null,
+      "displayName": "Outside Contractor",
+      "active": true,
+      "timeZone": "Europe/Kyiv"
+    },
+    "body": "[~celmis-bot] can you also rotate the {color:red}deploy keys{color}?",
+    "created": "2026-12-20T10:00:01.000+0000"
+  },
+  "issue": {
+    "id": "20077",
+    "self": "https://jira.example.test/rest/api/2/issue/20077",
+    "key": "OPS-12",
+    "fields": {
+      "summary": "Nightly report is empty",
+      "labels": [],
+      "assignee": {
+        "self": "https://jira.example.test/rest/api/2/user?username=celmis-bot",
+        "name": "celmis-bot",
+        "key": "JIRAUSER10500",
+        "emailAddress": null,
+        "displayName": "Celmis Bot",
+        "active": true,
+        "timeZone": "Europe/Kyiv"
+      },
+      "status": {
+        "name": "Open"
+      },
+      "description": "h2. Steps\n* run the report\n* see nothing",
+      "creator": {
+        "self": "https://jira.example.test/rest/api/2/user?username=m.one",
+        "name": "m.one",
+        "key": "JIRAUSER10101",
+        "emailAddress": null,
+        "displayName": "Member One",
+        "active": true,
+        "timeZone": "Europe/Kyiv"
+      },
+      "reporter": {
+        "self": "https://jira.example.test/rest/api/2/user?username=m.one",
+        "name": "m.one",
+        "key": "JIRAUSER10101",
+        "emailAddress": null,
+        "displayName": "Member One",
+        "active": true,
+        "timeZone": "Europe/Kyiv"
+      }
+    }
+  }
+}

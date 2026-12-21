@@ -170,6 +170,47 @@ def test_the_invite_landing_page_is_a_breadcrumb_not_a_sidebar_entry():
     assert '{ href: "/codebase/join", labelKey: "codebase.join.crumb" }' in unlisted
 
 
+# ─── the new navigation ──────────────────────────────────────────────
+#
+# The second shell has no Codebase section: the two pages sit under Code. What
+# the classic lists guarantee about them holds there too.
+
+NAVIGATION = WEB / "lib" / "navigation.ts"
+
+
+def _model_entries() -> list[str]:
+    return re.findall(r'\{ href: "/codebase[^"]*"[^}]*\}', _code(NAVIGATION))
+
+
+def test_the_new_navigation_holds_both_pages_and_each_needs_the_feature():
+    entries = _model_entries()
+    listed = [e for e in entries if 'labelKey: "codebase.join.crumb"' not in e]
+    assert [re.search(r'href: "([^"]+)"', e).group(1) for e in listed] == [
+        "/codebase", "/codebase/search"]
+    for entry in listed:
+        assert 'requiresFeature: "codebase"' in entry, entry
+
+
+def test_the_new_navigation_keeps_the_pack_page_under_packs():
+    first = _model_entries()[0]
+    assert "exact: true" in first
+    assert 'alsoUnder: ["/codebase/packs"]' in first
+
+
+def test_the_new_navigation_files_the_pages_under_code():
+    code = _code(NAVIGATION)
+    block = code[code.index('id: "code"'):]
+    block = block[:block.index("\n  },")]
+    assert 'href: "/codebase"' in block and 'href: "/codebase/search"' in block
+
+
+def test_the_invite_landing_page_is_unlisted_in_the_new_navigation_too():
+    code = _code(NAVIGATION)
+    unlisted = code[code.index("export const UNLISTED_PAGES"):]
+    unlisted = unlisted[:unlisted.index("];")]
+    assert '{ href: "/codebase/join", labelKey: "codebase.join.crumb" }' in unlisted
+
+
 # ─── the pages ───────────────────────────────────────────────────────
 
 

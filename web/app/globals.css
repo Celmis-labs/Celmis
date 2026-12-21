@@ -31,34 +31,91 @@
 
 /* ── Colour system ────────────────────────────────────────────────────────
  *
- * OKLCH, so lightness steps are even and a hue keeps its character between
- * the two themes. Every pair a person reads was measured (WCAG 2.x) when it
- * was set; the numbers are next to the roles that carry text.
+ * The values are the Celmis design tokens (one brand with the site: green
+ * accent, green-grey neutrals, Archivo and IBM Plex Mono). The variable NAMES
+ * are the ones this app has always used, because hundreds of call sites read
+ * them; the token each one carries is in the table below. A colour is written
+ * as OKLCH with the token's hex after it, and `scripts/web_contrast.py`
+ * (run by tests/web/test_the_theme_keeps_its_contrast.py) converts every one
+ * back and fails when the two disagree, or when a pair a person reads falls
+ * under 4.5:1 (text) or 3:1 (control edge, focus ring). The ratios in the
+ * comments are that script's output.
+ *
+ * VARIABLE                         TOKEN
+ *   background                     bg-canvas
+ *   card                           bg-surface
+ *   popover                        bg-raised
+ *   muted                          bg-sunken      LIGHT: a well (a shade under
+ *                                                 the card). DARK: a RAISED
+ *                                                 fill, a shade ABOVE the card
+ *   accent, secondary,             bg-hover       hover ground; NOT the action
+ *     neutral-soft                                colour, despite the name
+ *   selected                       bg-selected
+ *   border                         border-subtle
+ *   border-strong                  border-default
+ *   input                          border-control
+ *   foreground                     text-primary
+ *   supporting-foreground (new)    text-secondary
+ *   muted-foreground,              text-muted     the two old ranks are one
+ *     subtle-foreground                           token now; a call site that
+ *                                                 needs the middle rank moves
+ *                                                 to supporting-foreground
+ *   primary (= brand)              accent
+ *   primary-hover                  accent-hover
+ *   primary-foreground             accent-contrast
+ *   primary-soft (= brand-muted)   accent-soft
+ *   primary-soft-foreground        accent-soft-text
+ *   ring                           focus-ring
+ *   info, success, warning,        info, success, warning, attention, danger
+ *     attention, destructive         (each with its -soft ground)
+ *   danger-solid                   danger-solid
+ *   sev-critical / -error /        sev-critical / sev-high / sev-medium /
+ *     -warning / -info               sev-low
+ *   status-queued / -running /     status-queued / -running / -passed /
+ *     -success / -partial / -failed  -partial / -failed
+ *   shadow-sm / -md / -lg          shadow-sm / -md / -lg
+ *   spacing-control-sm/-md/-lg,    size tokens (control-*, row, topbar,
+ *     spacing-row, -topbar, ...      sidebar, rail, detail-rail)
+ *   container-content              content-max
+ *
+ * NOT IN THE TOKENS, derived here: danger-solid-hover (one step from
+ * danger-solid that keeps white text above 4.5:1), destructive-foreground
+ * (white, the text on danger-solid), shadow-xs, status-skipped (as queued).
+ * `status-waiting` is not a variable yet: nothing reads it, and its token is
+ * an alias of `attention`.
+ *
+ * `--color-muted` IN DARK IS A RAISED FILL, NOT A WELL. The design token is
+ * "sunken", and in light that is what it is (#f3f6f4 under a #ffffff card).
+ * In dark the token's value (#0b0e0d) is darker than the card (#0f1412), and
+ * every use of `bg-muted` in this app is a fill that has to be SEEN on a card:
+ * a Skeleton, a hover wash, an inline code chip, a progress track. Against the
+ * card that value was 1.04:1, so a loading list looked empty and a chip had no
+ * edge. The dark value is therefore a step lighter than the card (1.2:1 on it,
+ * 1.3:1 on the page) with muted-foreground still 5.3:1 on it. A true well in
+ * dark (code or log blocks that want to look recessed) should use
+ * `--color-background`, not this variable.
  *
  * ROLES, NOT SWATCHES
- *   primary    the ONE action a view exists for (Save, Run review, Add).
- *              Celmis teal: the brand's green family moved toward cyan, so
- *              it can no longer be mistaken for `success`. In a review tool
- *              green means "passed / merged / fixed"; a Save button in that
- *              same green read as a status, and a Success pill read as a
- *              button. Teal (h 186) and success (h 152) are now 34° and a
- *              clear chroma step apart, and the warm hues stay free for
- *              severity.
+ *   primary    the ONE action a view exists for (Save, Run review, Add), and
+ *              links, the active marker, focus. Never a status.
  *   brand      alias of primary. No call site says "brand" any more; the
- *              three names stay defined for one release so a branch cut
- *              before the rename still paints, and then go.
+ *              three names stay defined for one release, and then go.
  *   selected   where you ARE (active nav row, chosen segment): a neutral
  *              lift, not the action colour, so "current" and "do this"
  *              stop competing.
- *   attention  warm copper for "changed from the default" (Overridden) and
- *              other things that want a second look without being an error.
- *   info / success / warning / destructive
- *              text-capable on the card AND on their own -soft tint (≥4.5:1
- *              both themes). `destructive` is the danger TEXT colour;
- *              buttons fill with `danger-solid`, which carries white text.
+ *   success    a yellower green than primary on purpose (h 144 against 160,
+ *              and lighter in light, more chromatic in dark), so "passed"
+ *              never reads as a button.
+ *   attention  copper: a person is needed, or something changed from the
+ *              default and wants a second look without being an error.
+ *   info / success / warning / attention / destructive
+ *              text-capable on the card, on the page AND on their own -soft
+ *              tint (>= 4.5:1 in both themes). `destructive` is the danger
+ *              TEXT colour; buttons fill with `danger-solid`, which carries
+ *              white text.
  *
  * SCALES (use these, never raw Tailwind palette classes)
- *   severity   critical → error → warning → info   (red, orange, amber, blue)
+ *   severity   critical → error → warning → info   (red, copper, amber, blue)
  *   status     queued, running, success, partial, skipped, failed
  *   Each has a -soft background for pills.
  *
@@ -76,56 +133,57 @@
  * build on a raw palette class or an arbitrary font size.
  */
 @theme {
-  /* Neutrals: a faint cool-teal undertone so they sit with the brand. */
-  --color-background: oklch(0.982 0.004 195);        /* #f6fafa */
-  --color-foreground: oklch(0.21 0.016 210);         /* 16.8:1 on background */
-  --color-card: oklch(1 0 0);
+  /* Neutrals: the site's green-grey undertone (h 145-175, very low chroma). */
+  --color-background: oklch(0.99 0.0017 145.56);          /* #fbfcfb */
+  --color-foreground: oklch(0.1741 0.0115 175.47);        /* #0b1210  18.4:1 background, 18.9:1 card */
+  --color-card: oklch(1 0 0);                             /* #ffffff */
   --color-card-foreground: var(--color-foreground);
-  --color-popover: oklch(1 0 0);
+  --color-popover: oklch(1 0 0);                          /* #ffffff */
   --color-popover-foreground: var(--color-foreground);
-  --color-secondary: oklch(0.955 0.006 200);
+  --color-secondary: oklch(0.9573 0.0058 153.77);         /* #eef2ef */
   --color-secondary-foreground: var(--color-foreground);
-  --color-muted: oklch(0.962 0.006 195);
-  --color-muted-foreground: oklch(0.47 0.018 210);   /* 6.8:1 card, 6.1:1 muted */
-  --color-subtle-foreground: oklch(0.54 0.016 210);  /* 5.0:1 card: tertiary meta */
+  --color-muted: oklch(0.9703 0.0041 157.18);             /* #f3f6f4 */
+  --color-supporting-foreground: oklch(0.3747 0.0176 161.62); /* #39443e  10.1:1 card, 9.3:1 muted */
+  --color-muted-foreground: oklch(0.495 0.0174 157.8);    /* #5a655e  6.1:1 card, 5.6:1 muted, 5.0:1 selected */
+  --color-subtle-foreground: oklch(0.495 0.0174 157.8);   /* #5a655e  the same token as muted-foreground */
   /* Hover surface for rows and quiet controls. Neutral on purpose: a green
    * wash on every hovered row was part of "green means everything". */
-  --color-accent: oklch(0.955 0.007 200);
+  --color-accent: oklch(0.9573 0.0058 153.77);            /* #eef2ef */
   --color-accent-foreground: var(--color-foreground);
-  --color-border: oklch(0.912 0.007 200);            /* hairline, decorative */
-  --color-border-strong: oklch(0.85 0.009 205);
-  /* A field's edge must identify it (WCAG 1.4.11): 3.0:1 on the card. */
-  --color-input: oklch(0.665 0.012 205);
-  --color-ring: oklch(0.56 0.10 186);                /* 4.2:1 on background */
+  --color-border: oklch(0.9374 0.0083 157.08);            /* #e6ece8  hairline, decorative */
+  --color-border-strong: oklch(0.8859 0.0126 156.97);     /* #d3dcd6 */
+  /* A field's edge must identify it (WCAG 1.4.11). */
+  --color-input: oklch(0.5934 0.0195 158.78);             /* #75827a  4.0:1 card, 3.9:1 background */
+  --color-ring: oklch(0.5025 0.1072 159.05);              /* #17764d  5.6:1 card, 5.2:1 muted */
 
-  --color-primary: oklch(0.49 0.092 186);            /* #007168 */
-  --color-primary-hover: oklch(0.44 0.088 186);
-  --color-primary-foreground: oklch(0.99 0.004 190); /* 5.8:1 on primary */
-  --color-primary-soft: oklch(0.955 0.03 185);
-  --color-primary-soft-foreground: oklch(0.40 0.08 186); /* 7.7:1 on soft */
+  --color-primary: oklch(0.3994 0.0843 159.6);            /* #0e5537  8.8:1 card, 8.1:1 muted */
+  --color-primary-hover: oklch(0.3369 0.0714 158.64);     /* #0a4229 */
+  --color-primary-foreground: oklch(1 0 0);               /* #ffffff  8.8:1 on primary, 11.5:1 on hover */
+  --color-primary-soft: oklch(0.9427 0.0175 164.65);      /* #e2f0e9 */
+  --color-primary-soft-foreground: oklch(0.3994 0.0843 159.6); /* #0e5537  7.5:1 on soft */
 
   /* Deprecated aliases, unused in web/. Remove in the release after this one. */
   --color-brand: var(--color-primary);
   --color-brand-foreground: var(--color-primary-foreground);
   --color-brand-muted: var(--color-primary-soft);
 
-  --color-selected: oklch(0.935 0.008 200);
+  --color-selected: oklch(0.9336 0.0092 161.34);          /* #e4ebe7 */
   --color-selected-foreground: var(--color-foreground);
 
-  --color-success: oklch(0.50 0.13 152);             /* 5.6:1 card, 5.0:1 soft */
-  --color-success-soft: oklch(0.955 0.035 152);
-  --color-warning: oklch(0.53 0.115 68);             /* 5.4:1 card, 4.8:1 soft */
-  --color-warning-soft: oklch(0.96 0.05 88);
-  --color-destructive: oklch(0.52 0.19 27);          /* 6.1:1 card, 5.3:1 soft */
-  --color-destructive-soft: oklch(0.955 0.025 22);
-  --color-destructive-foreground: oklch(0.99 0 0);
-  --color-danger-solid: oklch(0.55 0.20 27);         /* white text 5.4:1 */
-  --color-danger-solid-hover: oklch(0.50 0.19 27);
-  --color-info: oklch(0.50 0.15 258);                /* 6.1:1 card, 5.3:1 soft */
-  --color-info-soft: oklch(0.955 0.025 258);
-  --color-attention: oklch(0.535 0.15 47);           /* 5.5:1 card, 4.7:1 soft */
-  --color-attention-soft: oklch(0.955 0.035 55);
-  --color-neutral-soft: oklch(0.94 0.006 210);       /* muted-fg on it: 5.7:1 */
+  --color-success: oklch(0.5076 0.1345 144.1);            /* #29782d  5.5:1 card, 4.8:1 soft, 4.5:1 selected */
+  --color-success-soft: oklch(0.9503 0.0242 141.52);      /* #e6f3e4 */
+  --color-warning: oklch(0.4932 0.1052 72.75);            /* #855600  6.3:1 card, 5.6:1 soft */
+  --color-warning-soft: oklch(0.9577 0.0325 85.48);       /* #fbf0d9 */
+  --color-destructive: oklch(0.5013 0.1783 28.7);         /* #b3261e  6.5:1 card, 5.6:1 soft */
+  --color-destructive-soft: oklch(0.9478 0.0199 25.17);   /* #fbe9e7 */
+  --color-destructive-foreground: oklch(1 0 0);           /* #ffffff */
+  --color-danger-solid: oklch(0.5013 0.1783 28.7);        /* #b3261e  white text 6.5:1 */
+  --color-danger-solid-hover: oklch(0.4475 0.1578 28.36); /* #99201a  white text 8.2:1 */
+  --color-info: oklch(0.4784 0.1645 261.96);              /* #2456b8  6.8:1 card, 5.9:1 soft */
+  --color-info-soft: oklch(0.9504 0.0178 261.34);         /* #e8effb */
+  --color-attention: oklch(0.5175 0.1099 58.3);           /* #96561b  5.8:1 card, 5.0:1 soft */
+  --color-attention-soft: oklch(0.9493 0.0244 71.47);     /* #f9ecdd */
+  --color-neutral-soft: oklch(0.9573 0.0058 153.77);      /* #eef2ef  muted-fg on it: 5.4:1 */
 
   /* Severity — the order of alarm, one hue step per level. */
   --color-sev-critical: var(--color-destructive);
@@ -155,11 +213,11 @@
   /* Provider marks: the vendor's own colour behind a two-letter tile. These
    * are the values the tiles were painted with as raw palette classes
    * (zinc-900, orange-600, blue-600) and are the same in both themes. */
-  --color-provider-github: oklch(0.21 0.006 285.885);
-  --color-provider-gitlab: oklch(0.646 0.222 41.116);
-  --color-provider-bitbucket: oklch(0.546 0.245 262.881);
-  --color-provider-jira: oklch(0.546 0.245 262.881);
-  --color-provider-foreground: oklch(1 0 0);
+  --color-provider-github: oklch(0.21 0.006 285.885);  /* #18181b */
+  --color-provider-gitlab: oklch(0.646 0.222 41.116);  /* #f54900 */
+  --color-provider-bitbucket: oklch(0.546 0.245 262.881);  /* #155dfc */
+  --color-provider-jira: oklch(0.546 0.245 262.881);  /* #155dfc */
+  --color-provider-foreground: oklch(1 0 0);  /* #ffffff */
 
   /* Type sizes below and between the Tailwind scale. A size carries its line
    * height; a `leading-*` class beside it still wins. */
@@ -168,9 +226,37 @@
   --text-dense: 0.8125rem;                           /* 13px */
   --text-dense--line-height: calc(1.25 / 0.8125);    /* 20px */
 
-  --radius: 0.625rem;
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  /* Radius. The tokens are 4px (chips), 6px (controls) and 10px (cards,
+   * dialogs). The primitives were written against Tailwind 4's scale, where
+   * controls say `rounded-lg` (Button, Input, Select, Textarea) and cards and
+   * dialogs say `rounded-xl`, so those two steps are set to the token values
+   * here instead of editing every component: `lg` is the control radius and
+   * `xl` the card radius. Tailwind 4 derives bare `rounded` from `--radius`
+   * (and `rounded-sm` and `-md` are its own 4px and 6px), so `--radius` is the
+   * CHIP radius, 4px: chips and code boxes say `rounded`. It is no longer the
+   * card radius; anything in this file that wants a card corner reads
+   * `--radius-xl`. */
+  --radius: 0.25rem;
+  --radius-lg: 0.375rem;
+  --radius-xl: 0.625rem;
+
+  /* Sizes from the tokens, as spacing steps so `h-control-md`, `w-sidebar`
+   * and the like exist. Nothing reads them yet. */
+  --spacing-control-sm: 1.75rem;
+  --spacing-control-md: 2rem;
+  --spacing-control-lg: 2.5rem;
+  --spacing-row: 2.5rem;
+  --spacing-topbar: 2.75rem;
+  --spacing-sidebar: 14.5rem;
+  --spacing-rail: 3.25rem;
+  --spacing-detail-rail: 20rem;
+  --container-content: 75rem;
+
+  /* Archivo and IBM Plex Mono, served from this app (app/layout.tsx,
+   * app/fonts). Archivo has no Cyrillic, Greek or CJK: those scripts come
+   * from the system fonts that follow it in the stack. */
+  --font-sans: var(--font-archivo);
+  --font-mono: var(--font-plex-mono);
 
   /* Motion. Arrivals decelerate; routine state changes stay under 250ms. */
   --ease-out-quint: cubic-bezier(0.23, 1, 0.32, 1);
@@ -178,56 +264,59 @@
   --animate-shimmer: celmis-shimmer 1.6s linear infinite;
   --animate-pulse-dot: celmis-pulse-dot 1.4s ease-in-out infinite;
 
-  /* Elevation — soft and tinted to the canvas hue, never pure black. */
-  --shadow-xs: 0 1px 2px 0 oklch(0.25 0.02 210 / 0.05);
-  --shadow-sm: 0 1px 3px 0 oklch(0.25 0.02 210 / 0.07), 0 1px 2px -1px oklch(0.25 0.02 210 / 0.06);
-  --shadow-md: 0 4px 12px -2px oklch(0.25 0.02 210 / 0.09), 0 2px 6px -2px oklch(0.25 0.02 210 / 0.05);
-  --shadow-lg: 0 12px 28px -6px oklch(0.25 0.02 210 / 0.14), 0 6px 12px -6px oklch(0.25 0.02 210 / 0.08);
+  /* Elevation — tinted to the text colour (#0b1210), never pure black.
+   * sm, md and lg are the tokens; xs is a fainter sm for the controls and
+   * cards that already ask for it. */
+  --shadow-xs: 0 1px 1px 0 rgb(11 18 16 / 0.04);
+  --shadow-sm: 0 1px 2px 0 rgb(11 18 16 / 0.06);
+  --shadow-md: 0 8px 24px -6px rgb(11 18 16 / 0.12), 0 2px 6px -2px rgb(11 18 16 / 0.06);
+  --shadow-lg: 0 24px 48px -12px rgb(11 18 16 / 0.18);
 }
 
 .dark {
-  --color-background: oklch(0.165 0.007 210);        /* #0b0f10 */
-  --color-foreground: oklch(0.955 0.006 200);        /* 16.9:1 */
-  --color-card: oklch(0.198 0.008 210);              /* #121718 */
-  --color-popover: oklch(0.225 0.009 210);
-  --color-secondary: oklch(0.265 0.009 210);
-  --color-muted: oklch(0.245 0.009 210);
-  --color-muted-foreground: oklch(0.76 0.014 205);   /* 8.5:1 card, 7.6:1 muted */
-  --color-subtle-foreground: oklch(0.66 0.014 205);  /* 5.9:1 card */
-  --color-accent: oklch(0.255 0.01 210);
-  --color-border: oklch(0.285 0.009 210);
-  --color-border-strong: oklch(0.36 0.01 210);
-  --color-input: oklch(0.50 0.012 210);              /* 3.0:1 on card */
-  --color-ring: oklch(0.78 0.11 182);
+  --color-background: oklch(0.1418 0.0042 165.18);        /* #080a09 */
+  --color-foreground: oklch(0.9384 0.0067 160.07);        /* #e7ece9  16.6:1 background, 15.6:1 card */
+  --color-card: oklch(0.1851 0.0088 169.2);               /* #0f1412 */
+  --color-popover: oklch(0.2191 0.0107 163.8);            /* #161c19 */
+  --color-secondary: oklch(0.2396 0.0117 167.56);         /* #1a211e */
+  --color-muted: oklch(0.26 0.013 166);                   /* #1e2623  1.2:1 card, 5.3:1 muted-foreground */
+  --color-supporting-foreground: oklch(0.7912 0.0147 162.37); /* #b3beb8  9.7:1 card */
+  --color-muted-foreground: oklch(0.6719 0.0162 158.06);  /* #8e9992  6.3:1 card, 5.1:1 selected */
+  --color-subtle-foreground: oklch(0.6719 0.0162 158.06); /* #8e9992 */
+  --color-accent: oklch(0.2396 0.0117 167.56);            /* #1a211e */
+  --color-border: oklch(0.2513 0.0128 170.52);            /* #1c2421 */
+  --color-border-strong: oklch(0.317 0.0173 165.97);      /* #2a3530 */
+  --color-input: oklch(0.5339 0.021 165.79);              /* #62716a  3.6:1 card, 3.4:1 popover */
+  --color-ring: oklch(0.764 0.1318 161.16);               /* #57cc97  9.3:1 card */
 
-  --color-primary: oklch(0.80 0.115 182);            /* #57d6c3 */
-  --color-primary-hover: oklch(0.85 0.105 182);
-  --color-primary-foreground: oklch(0.21 0.035 195); /* 9.9:1 on primary */
-  --color-primary-soft: oklch(0.29 0.045 190);
-  --color-primary-soft-foreground: oklch(0.86 0.09 182);
+  --color-primary: oklch(0.7165 0.1421 159.31);           /* #3dbe83  7.9:1 card */
+  --color-primary-hover: oklch(0.764 0.1318 161.16);      /* #57cc97 */
+  --color-primary-foreground: oklch(0.1733 0.029 161.4);  /* #04140c  8.0:1 on primary, 9.4:1 on hover */
+  --color-primary-soft: oklch(0.2499 0.0363 161.4);       /* #10271c */
+  --color-primary-soft-foreground: oklch(0.8222 0.114 161.88); /* #7bdcae  9.5:1 on soft */
 
-  --color-selected: oklch(0.285 0.01 210);
+  --color-selected: oklch(0.2696 0.0168 163.39);          /* #1f2924 */
 
-  --color-success: oklch(0.79 0.15 152);             /* 9.9:1 card, 7.8:1 soft */
-  --color-success-soft: oklch(0.28 0.05 155);
-  --color-warning: oklch(0.84 0.13 82);              /* 11:1 card, 8.6:1 soft */
-  --color-warning-soft: oklch(0.29 0.045 80);
-  --color-destructive: oklch(0.74 0.15 24);          /* 7.4:1 card, 6.0:1 soft */
-  --color-destructive-soft: oklch(0.285 0.06 24);
-  --color-danger-solid: oklch(0.58 0.19 26);         /* white text 4.7:1 */
-  --color-danger-solid-hover: oklch(0.62 0.19 26);
-  --color-info: oklch(0.78 0.11 252);                /* 9.1:1 card, 7.3:1 soft */
-  --color-info-soft: oklch(0.28 0.05 258);
-  --color-attention: oklch(0.78 0.14 55);            /* 8.7:1 card, 6.9:1 soft */
-  --color-attention-soft: oklch(0.29 0.055 50);
-  --color-neutral-soft: oklch(0.27 0.009 210);
+  --color-success: oklch(0.7803 0.1533 140.15);           /* #7fcf6e  9.8:1 card, 8.3:1 soft */
+  --color-success-soft: oklch(0.25 0.0314 151.49);        /* #16261a */
+  --color-warning: oklch(0.785 0.1247 82.65);             /* #e0b152  9.4:1 card, 8.0:1 soft */
+  --color-warning-soft: oklch(0.2535 0.0317 82.37);       /* #2a2110 */
+  --color-destructive: oklch(0.7223 0.1394 26.89);        /* #f08075  7.1:1 card, 6.5:1 soft */
+  --color-destructive-soft: oklch(0.2338 0.0395 25.56);   /* #2e1614 */
+  --color-danger-solid: oklch(0.5478 0.1724 28.69);       /* #c13b30  white text 5.3:1 */
+  --color-danger-solid-hover: oklch(0.5797 0.1719 28.61); /* #cc463a  white text 4.7:1 */
+  --color-info: oklch(0.7259 0.1176 259.77);              /* #7aa7f0  7.6:1 card, 6.9:1 soft */
+  --color-info-soft: oklch(0.2303 0.0362 260.65);         /* #131d2e */
+  --color-attention: oklch(0.7425 0.115 61.11);           /* #e09a5c  7.9:1 card, 6.9:1 soft */
+  --color-attention-soft: oklch(0.2462 0.0316 59.26);     /* #2c1d11 */
+  --color-neutral-soft: oklch(0.2396 0.0117 167.56);      /* #1a211e  muted-fg on it: 5.6:1 */
 
   /* Provider marks keep the vendor's colour in the dark theme too. */
-  --color-provider-github: oklch(0.21 0.006 285.885);
-  --color-provider-gitlab: oklch(0.646 0.222 41.116);
-  --color-provider-bitbucket: oklch(0.546 0.245 262.881);
-  --color-provider-jira: oklch(0.546 0.245 262.881);
-  --color-provider-foreground: oklch(1 0 0);
+  --color-provider-github: oklch(0.21 0.006 285.885);  /* #18181b */
+  --color-provider-gitlab: oklch(0.646 0.222 41.116);  /* #f54900 */
+  --color-provider-bitbucket: oklch(0.546 0.245 262.881);  /* #155dfc */
+  --color-provider-jira: oklch(0.546 0.245 262.881);  /* #155dfc */
+  --color-provider-foreground: oklch(1 0 0);  /* #ffffff */
 
   /* The aliases again. A custom property that points at another one is
    * resolved on the element that declares it, so the copies in @theme
@@ -264,10 +353,10 @@
   --color-status-failed: var(--color-destructive);
   --color-status-failed-soft: var(--color-destructive-soft);
 
-  --shadow-xs: 0 1px 2px 0 oklch(0 0 0 / 0.35);
-  --shadow-sm: 0 1px 3px 0 oklch(0 0 0 / 0.4), 0 1px 2px -1px oklch(0 0 0 / 0.4);
-  --shadow-md: 0 4px 12px -2px oklch(0 0 0 / 0.5), 0 2px 6px -2px oklch(0 0 0 / 0.4);
-  --shadow-lg: 0 16px 32px -8px oklch(0 0 0 / 0.6), 0 6px 12px -6px oklch(0 0 0 / 0.5);
+  --shadow-xs: 0 1px 1px 0 rgb(0 0 0 / 0.4);
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.5);
+  --shadow-md: 0 8px 24px -6px rgb(0 0 0 / 0.6), 0 2px 6px -2px rgb(0 0 0 / 0.5);
+  --shadow-lg: 0 24px 48px -12px rgb(0 0 0 / 0.7);
 }
 
 @keyframes celmis-shimmer {
@@ -295,6 +384,12 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+  }
+  /* Headings take Archivo's wider cut (the tokens say width 108 to 112).
+   * Here and nowhere else, so no component names an axis. A system font that
+   * stands in for a script Archivo lacks has no such axis and ignores it. */
+  :where(h1, h2, h3) {
+    font-variation-settings: "wdth" 110;
   }
   ::selection {
     background-color: color-mix(in oklab, var(--color-primary) 28%, transparent);
@@ -356,7 +451,7 @@
   background-color: var(--color-card);
   color: var(--color-foreground);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-xl);
   box-shadow: var(--shadow-lg);
   font-family: var(--font-sans);
   max-width: 340px;
@@ -405,7 +500,7 @@
   box-sizing: border-box;
   cursor: pointer;
   border: 1px solid transparent;
-  border-radius: calc(var(--radius) - 0.25rem);
+  border-radius: var(--radius-lg);
   padding: 0.3rem 0.75rem;
   font-family: var(--font-sans);
   font-size: 0.8rem;
@@ -557,7 +652,7 @@ html [data-sonner-toaster][data-sonner-theme] {
   --normal-bg: var(--color-popover);
   --normal-text: var(--color-popover-foreground);
   --normal-border: var(--color-border-strong);
-  --border-radius: 0.75rem;
+  --border-radius: var(--radius-xl);
   font-family: var(--font-sans);
 }
 html [data-sonner-toast][data-styled="true"] {
