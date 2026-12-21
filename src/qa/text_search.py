@@ -120,6 +120,16 @@ def _read_text(path: Path) -> str | None:
     return decode(data)
 
 
+def _shown(raw: str, rel: str) -> str | None:
+    """``raw`` redacted as a tool's output is, or None when redaction fails."""
+    try:
+        from src.security.mcp_redact import redact_for_mcp_floored
+
+        return redact_for_mcp_floored(raw, source_hint=rel)[0]
+    except Exception:  # noqa: BLE001 — fail closed: no hit
+        return None
+
+
 @dataclass(frozen=True)
 class TextHit:
     path: str
@@ -168,7 +178,19 @@ def search_text(
             score = (3 if phrase in line else 0) + sum(1 for w in words if w in line)
             if not score:
                 continue
-            hits.append(TextHit(rel, n, raw.strip()[:SNIPPET_CHARS], score + name_bonus))
+            # Matched and scored on the line as the caller will see it. The
+            # snippet is redacted on the way out, but the hit and its score
+            # were computed on the raw line, so a query that guessed the next
+            # character of a masked secret scored higher than a wrong guess.
+            shown = _shown(raw, rel)
+            if shown is None:
+                continue
+            if shown != raw:
+                seen = norm(shown)
+                score = (3 if phrase in seen else 0) + sum(1 for w in words if w in seen)
+                if not score:
+                    continue
+            hits.append(TextHit(rel, n, shown.strip()[:SNIPPET_CHARS], score + name_bonus))
             taken += 1
             if taken >= per_file:
                 break
