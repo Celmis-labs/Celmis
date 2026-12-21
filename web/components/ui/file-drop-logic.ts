@@ -8,7 +8,8 @@ export type FileProblem =
 /** Does a file satisfy an `accept` string the way <input accept> reads it:
  *  comma-separated extensions (".zip"), exact types ("application/zip") and
  *  wildcards ("image/*"). No `accept` accepts everything. Matching is
- *  case-insensitive. A file with no reported type is judged by extension. */
+ *  case-insensitive. A file with no reported type passes a MIME or wildcard token (the browser
+ *  often cannot tell) and is judged by name against extension tokens. */
 export function matchesAccept(file: FileLike, accept: string | undefined): boolean {
   const tokens = (accept ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
   if (tokens.length === 0) return true;
@@ -16,6 +17,9 @@ export function matchesAccept(file: FileLike, accept: string | undefined): boole
   const type = (file.type ?? "").toLowerCase();
   return tokens.some((tok) => {
     if (tok.startsWith(".")) return name.endsWith(tok);
+    // The browser leaves `type` empty for many files (.zip, .md) that the
+    // native picker's own filter let through; with nothing to compare, trust it.
+    if (type === "") return true;
     if (tok.endsWith("/*")) return type.startsWith(tok.slice(0, -1));
     return type === tok;
   });

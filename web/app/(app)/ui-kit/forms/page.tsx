@@ -508,7 +508,7 @@ export default function UiKitFormsPage() {
             <Meter label={t("uiKit.forms.meter.chars")} value={1200} limit={3000} unit={t("uiKit.forms.meter.charsUnit")} />
           </Specimen>
           <Specimen name={t("uiKit.forms.state.warning")}>
-            <Meter label={t("uiKit.forms.meter.budget")} value={412} limit={500} unit="USD" />
+            <Meter label={t("uiKit.forms.meter.budget")} value={412} limit={500} unit={t("uiKit.forms.meter.budgetUnit")} />
           </Specimen>
           <Specimen name={t("uiKit.forms.state.limit")}>
             <Meter label={t("uiKit.forms.meter.seats")} value={25} limit={25} unit={t("uiKit.forms.meter.seatsUnit")} />

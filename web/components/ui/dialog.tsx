@@ -58,13 +58,15 @@ type DialogContentProps = React.ComponentPropsWithoutRef<typeof DialogPrimitive.
    *  focus trap. For a gallery of dialog states; pair it with `modal={false}`
    *  on the Dialog. */
   inline?: boolean;
+  /** Spoken name of the corner X; callers with a translation pass it. */
+  closeLabel?: string;
 };
 
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   DialogContentProps
 >(({
-  className, children, size = "default", dismissible = true, inline = false,
+  className, children, size = "default", dismissible = true, inline = false, closeLabel = "Close",
   onEscapeKeyDown, onPointerDownOutside, onInteractOutside, onOpenAutoFocus, ...props
 }, ref) => {
   const content = (
@@ -112,7 +114,7 @@ const DialogContent = React.forwardRef<
       {dismissible && (
         <DialogPrimitive.Close className="absolute right-3 top-3 grid size-8 place-items-center rounded-md text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]">
           <X className="h-4 w-4" />
-          <span className="sr-only">Close</span>
+          <span className="sr-only">{closeLabel}</span>
         </DialogPrimitive.Close>
       )}
     </DialogPrimitive.Content>

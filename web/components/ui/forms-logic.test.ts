@@ -215,7 +215,12 @@ describe("file validation", () => {
   });
   it("judges a file with no reported type by its extension", () => {
     expect(matchesAccept({ name: "x.zip", size: 3 }, ".zip")).toBe(true);
-    expect(matchesAccept({ name: "x.zip", size: 3 }, "application/zip")).toBe(false);
+    expect(matchesAccept({ name: "x.exe", size: 3 }, ".zip")).toBe(false);
+  });
+  it("lets a file with an empty type through a MIME or wildcard accept", () => {
+    expect(matchesAccept({ name: "x.zip", size: 3, type: "" }, "application/zip")).toBe(true);
+    expect(matchesAccept({ name: "notes.md", size: 3, type: "" }, "image/*")).toBe(true);
+    expect(matchesAccept({ name: "x.zip", size: 3, type: "image/png" }, "application/zip")).toBe(false);
   });
   it("reports the wrong type before the size", () => {
     expect(validateFile({ name: "a.exe", size: 9e9 }, { accept: ".zip", maxSize: 10 })).toEqual({ code: "type", accept: ".zip" });

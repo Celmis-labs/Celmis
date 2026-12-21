@@ -92,6 +92,7 @@ export function FormDialog({
     >
       <DialogContent
         inline={inline}
+        closeLabel={t("ui.forms.dialog.close")}
         size={size}
         dismissible={!oneTimeSecret}
         className="flex flex-col"

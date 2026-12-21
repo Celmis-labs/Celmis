@@ -31,11 +31,18 @@ export function CodeBlock({
 }) {
   const t = useT();
   const [copied, setCopied] = React.useState(defaultCopied);
+  const [failed, setFailed] = React.useState(false);
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   React.useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
   const copy = async () => {
-    if (!(await copyText(code))) return;
+    if (!(await copyText(code))) {
+      setFailed(true);
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => setFailed(false), 4000);
+      return;
+    }
+    setFailed(false);
     setCopied(true);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => setCopied(false), 2000);
@@ -50,12 +57,18 @@ export function CodeBlock({
       <div className="relative">
         <pre
           tabIndex={0}
+          role="group"
           aria-label={label}
           className="overflow-x-auto whitespace-pre rounded-lg bg-[var(--color-muted)] py-3 pl-3 pr-12 font-mono text-dense leading-relaxed text-[var(--color-foreground)] ring-1 ring-inset ring-[var(--color-border)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
         >
           <code>{code}</code>
         </pre>
         <div className="absolute right-1 top-1 flex items-center gap-1 rounded-md bg-[var(--color-muted)]">
+          {failed && !copied && (
+            <span className="pl-1 text-xs font-medium text-[var(--color-destructive)]">
+              {t("ui.forms.code.failed")}
+            </span>
+          )}
           {copied && (
             <span className="pl-1 text-xs font-medium text-[var(--color-success)]">
               {t("ui.forms.code.copied")}
@@ -74,7 +87,7 @@ export function CodeBlock({
         </div>
         {/* A live region that is always on the page, so its change is spoken. */}
         <span role="status" aria-live="polite" className="sr-only">
-          {copied ? t("ui.forms.code.copied") : ""}
+          {copied ? t("ui.forms.code.copied") : failed ? t("ui.forms.code.failed") : ""}
         </span>
       </div>
       {shownOnce && (

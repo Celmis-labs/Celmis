@@ -96,7 +96,7 @@ export function Stepper({
               className="relative flex min-w-0 flex-1 flex-col items-center gap-1.5 px-1 text-center"
             >
               {i > 0 && (
-                <span aria-hidden className="absolute right-1/2 top-3 -z-0 h-px w-full bg-[var(--color-border-strong)]" />
+                <span aria-hidden className="absolute right-1/2 top-3 -z-0 h-px w-full bg-[var(--color-border)]" />
               )}
               <span className="relative z-10 rounded-full bg-[var(--color-popover)]">
                 <StepDot status={st} index={i + 1} />
@@ -132,7 +132,7 @@ export function Stepper({
           >
             <span className="absolute left-0 top-0"><StepDot status={st} index={i + 1} /></span>
             {!last && (
-              <span aria-hidden className="absolute bottom-0 left-3 top-7 w-px bg-[var(--color-border-strong)]" />
+              <span aria-hidden className="absolute bottom-0 left-3 top-7 w-px bg-[var(--color-border)]" />
             )}
             <div className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-0.5">
               <span

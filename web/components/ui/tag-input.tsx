@@ -67,7 +67,9 @@ export function TagInput({
     setSaid(t("ui.forms.tags.removed", { tag }));
     box.current?.focus();
   };
-  const offered = presets.filter((p) => !value.includes(p));
+  const keyOf = (s: string) => (caseInsensitive ? s.toLowerCase() : s);
+  const taken = new Set(value.map(keyOf));
+  const offered = presets.filter((p) => !taken.has(keyOf(p)));
 
   return (
     <div className={cn("space-y-2", className)}>
@@ -146,7 +148,7 @@ export function TagInput({
               size="xs"
               disabled={disabled || (max !== undefined && value.length >= max)}
               aria-label={t("ui.forms.tags.addNamed", { tag: p })}
-              onClick={() => commit(p)}
+              onClick={() => { commit(p); box.current?.focus(); }}
               className={cn("border border-dashed border-[var(--color-border-strong)]", mono && "font-mono")}
             >
               <PlusIcon />

@@ -45,6 +45,15 @@ export function SecretField({
   const hasSaved = !!savedLast4;
   const mode = secretMode(hasSaved, replacing);
   const toggle = showRevealToggle(mode, value);
+  // A new saved value (a Replace that was saved, or Remove and a later save)
+  // brings the field back to its "Saved" face. Adjusted while rendering, the
+  // way React advises for state that follows a prop.
+  const [seenLast4, setSeenLast4] = React.useState(savedLast4);
+  if (seenLast4 !== savedLast4) {
+    setSeenLast4(savedLast4);
+    setReplacing(false);
+    setRevealed(false);
+  }
   const inputRef = React.useRef<HTMLInputElement>(null);
   const focusInput = React.useRef(false);
   React.useEffect(() => {

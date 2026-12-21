@@ -109,6 +109,7 @@ export function ConfirmDialog({
   onCancel: () => void;
   inline?: boolean;
 }) {
+  const t = useT();
   // A plain question keeps the width it always had; the longer form (a named
   // object, consequences, typing) gets the 480px dialog.
   const extended = !!(options?.subject || options?.consequences?.length || options?.typedConfirmation !== undefined);
@@ -116,6 +117,7 @@ export function ConfirmDialog({
     <Dialog open={open} modal={!inline} onOpenChange={(o) => { if (!o) onCancel(); }}>
       <DialogContent
         inline={inline}
+        closeLabel={t("ui.forms.dialog.close")}
         size={extended ? "sm" : "default"}
         className={extended ? undefined : "max-w-md"}
       >

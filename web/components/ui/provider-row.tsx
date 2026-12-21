@@ -130,9 +130,9 @@ export function ProviderRow({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            {menu.map((m) => (
+            {menu.map((m, i) => (
               <DropdownMenuItem
-                key={m.label}
+                key={`${i}-${m.label}`}
                 onSelect={m.onSelect}
                 className={m.danger ? "text-[var(--color-destructive)]" : undefined}
               >
