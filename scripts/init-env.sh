@@ -81,6 +81,7 @@ GENERATORS = {
     # The gateway refuses a master key without this prefix.
     "LITELLM_MASTER_KEY":      lambda: "sk-" + secrets.token_hex(24),
     "LITELLM_SALT_KEY":        lambda: secrets.token_hex(24),
+    "LITELLM_DB_PASSWORD":     lambda: secrets.token_hex(24),
     "REVIEW_WEBHOOK_SECRET":   lambda: secrets.token_hex(24),
     "REVIEW_GITLAB_TOKEN":     lambda: secrets.token_hex(24),
     "REVIEW_BITBUCKET_SECRET": lambda: secrets.token_hex(24),
