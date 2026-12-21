@@ -1351,6 +1351,7 @@
   "login.signupFailed": "Sign-up failed. Email may already be taken.",
   "login.tagline": "Code intelligence + auto PR review",
   "login.tokensNote": "Token connections are stored encrypted on this server and never leave it unless you enable webhooks.",
+  "login.tooManyAttempts": "Sign-in is paused after too many attempts: try again later (up to an hour), and if the attempts were not yours, tell your administrator.",
   "login.welcome": "Welcome back. Sign in with your email and password.",
   "login.welcomeGoogle": "Welcome back. Sign in with email or Google.",
   "login.welcomeToast": "Welcome back.",

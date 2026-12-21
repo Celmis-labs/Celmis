@@ -1350,6 +1350,7 @@
   "login.signupFailed": "Rejestracja nie powiodła się. E-mail może być już zajęty.",
   "login.tagline": "Analiza kodu + automatyczny przegląd PR",
   "login.tokensNote": "Połączenia tokenów są przechowywane zaszyfrowane na tym serwerze i nigdy go nie opuszczają, chyba że włączysz webhooki.",
+  "login.tooManyAttempts": "Logowanie wstrzymano po zbyt wielu próbach: spróbuj później (do godziny), a jeśli to nie były twoje próby, powiadom administratora.",
   "login.welcome": "Witamy z powrotem. Zaloguj się e-mailem i hasłem.",
   "login.welcomeGoogle": "Witamy z powrotem. Zaloguj się e-mailem lub przez Google.",
   "login.welcomeToast": "Witamy z powrotem.",

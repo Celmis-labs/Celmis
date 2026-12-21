@@ -1350,6 +1350,7 @@
   "login.signupFailed": "Registrierung fehlgeschlagen. E-Mail wird möglicherweise bereits verwendet.",
   "login.tagline": "Code-Intelligence + automatisches PR-Review",
   "login.tokensNote": "Token-Verbindungen werden verschlüsselt auf diesem Server gespeichert und verlassen ihn nie, außer Sie aktivieren Webhooks.",
+  "login.tooManyAttempts": "Die Anmeldung ist nach zu vielen Versuchen pausiert: Versuchen Sie es später erneut (bis zu einer Stunde), und wenn die Versuche nicht von Ihnen stammen, informieren Sie Ihren Administrator.",
   "login.welcome": "Willkommen zurück. Melden Sie sich mit E-Mail und Passwort an.",
   "login.welcomeGoogle": "Willkommen zurück. Melden Sie sich mit E-Mail oder Google an.",
   "login.welcomeToast": "Willkommen zurück.",

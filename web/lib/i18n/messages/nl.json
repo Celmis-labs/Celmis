@@ -1350,6 +1350,7 @@
   "login.signupFailed": "Registratie mislukt. Het e-mailadres is mogelijk al in gebruik.",
   "login.tagline": "Code-intelligence + automatische PR-review",
   "login.tokensNote": "Tokenverbindingen worden versleuteld op deze server opgeslagen en verlaten deze nooit, tenzij je webhooks inschakelt.",
+  "login.tooManyAttempts": "Inloggen is gepauzeerd na te veel pogingen: probeer het later opnieuw (binnen een uur), en als de pogingen niet van jou waren, laat het je beheerder weten.",
   "login.welcome": "Welkom terug. Log in met je e-mailadres en wachtwoord.",
   "login.welcomeGoogle": "Welkom terug. Log in met e-mail of Google.",
   "login.welcomeToast": "Welkom terug.",

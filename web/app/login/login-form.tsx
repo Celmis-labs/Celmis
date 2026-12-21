@@ -11,6 +11,7 @@ import { CredentialsForm, type Credentials } from "./_components/credentials-for
 import { isInAppHref } from "@/lib/in-app-href";
 import { useT } from "@/lib/i18n";
 import { SEAT_LIMIT_MESSAGE_KEY, isSeatLimitCode, type SeatLimitCode } from "@/lib/seats";
+import { TOO_MANY_ATTEMPTS } from "@/lib/sign-in-refusal";
 import { SsoButton } from "@/ee/sso/sso-button";
 import { forgetAgentSession } from "@/lib/agent-session";
 
@@ -111,6 +112,11 @@ function LoginInner({ passwordLogin, ssoName }: { passwordLogin: boolean; ssoNam
         if (isSeatLimitCode(res.code)) {
           setRefusedCode(res.code);
           toast.error(t(SEAT_LIMIT_MESSAGE_KEY[res.code]));
+          return;
+        }
+        // Paused after too many attempts: the right password will not help yet.
+        if (res.code === TOO_MANY_ATTEMPTS) {
+          setFormError(t("login.tooManyAttempts"));
           return;
         }
         setFormError(

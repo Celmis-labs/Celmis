@@ -1350,6 +1350,7 @@
   "login.signupFailed": "Error en el registro. Es posible que el correo ya esté en uso.",
   "login.tagline": "Inteligencia de código + revisión automática de PR",
   "login.tokensNote": "Las conexiones por token se almacenan cifradas en este servidor y nunca salen de él salvo que habilites webhooks.",
+  "login.tooManyAttempts": "El inicio de sesión está en pausa tras demasiados intentos: inténtalo más tarde (hasta una hora) y, si los intentos no fueron tuyos, avisa a tu administrador.",
   "login.welcome": "Bienvenido de nuevo. Inicia sesión con tu correo electrónico y contraseña.",
   "login.welcomeGoogle": "Bienvenido de nuevo. Inicia sesión con correo electrónico o Google.",
   "login.welcomeToast": "Bienvenido de nuevo.",
