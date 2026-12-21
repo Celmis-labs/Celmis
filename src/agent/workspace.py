@@ -80,6 +80,12 @@ AGENT_GIT_NAME = "Celmis Agent"
 AGENT_GIT_EMAIL = "agent@celmis.local"
 _AGENT_GIT_USER = ["-c", f"user.name={AGENT_GIT_NAME}", "-c", f"user.email={AGENT_GIT_EMAIL}"]
 
+#: A clone or a push never reads a local path as a remote. A session's address
+#: is built from the parsed repository (an https URL on the provider), so a
+#: local path here could only come from somewhere it should not, and git would
+#: read it as a repository: another tenant's clone lives under repos_dir.
+_NO_LOCAL_REMOTE = ["-c", "protocol.file.allow=never"]
+
 
 def agent_workspaces_root() -> Path:
     from src.config import get_settings
@@ -289,6 +295,15 @@ def _prepare_upload_workspace(session_id: str, repo_url: str) -> AgentWorkspace:
     )
 
 
+def _clone_address(parsed) -> str:
+    """The provider's https URL for a GitHub or Bitbucket repository: the only
+    address a session clones it from (tests that clone a local bare repository
+    replace this, and lift `_NO_LOCAL_REMOTE`, for themselves)."""
+    from src.sync.git_providers import build_clone_url
+
+    return build_clone_url(parsed)
+
+
 def prepare_workspace(
     session_id: str, repo_url: str, workspace_id: str,
     branch: str | None = None,
@@ -305,15 +320,24 @@ def prepare_workspace(
         return _prepare_upload_workspace(session_id, repo_url)
 
     from src.credentials import resolve_git_credential
-    from src.sync.git_providers import build_authenticated_url, parse_repo_url
+    from src.sync.git_providers import (
+        NotARemoteRepository,
+        build_authenticated_url,
+        build_clone_url,
+        check_remote_identifier,
+        parse_repo_url,
+    )
 
+    try:
+        check_remote_identifier(repo_url)
+    except NotARemoteRepository as exc:
+        raise RuntimeError(f"This repository has no usable address: {exc}") from None
     gitlab_base: str | None = None
     clone_cred: dict[str, str] | None = None
     gl = _gitlab_target(repo_url, workspace_id)
     if gl is not None:
         from src.http import allowed_hosts
         from src.security.egress import assert_url_allowed
-        from src.sync.git_providers import build_clone_url
 
         parsed, inst = gl
         gitlab_base = None if inst.is_default else inst.base_url
@@ -323,6 +347,9 @@ def prepare_workspace(
         assert_url_allowed(repo_url, allowed_hosts(() if inst.is_default else (inst.host,)))
     else:
         parsed = parse_repo_url(repo_url)
+        # Never the stored string itself: what git clones is the provider's
+        # https URL for this owner/name, whatever the registration said.
+        repo_url = _clone_address(parsed)
     creds = resolve_git_credential(
         parsed.provider.value, workspace_id=workspace_id,
     )
@@ -362,17 +389,18 @@ def prepare_workspace(
     # GitLab: the plain URL plus the env credential helper, so the token is
     # never in argv (ps) — and the instance's address pin / CA bundle.
     if clone_cred is not None:
-        base_clone = (_GIT_BASE + _PUSH_CREDENTIAL + _instance_args(gitlab_base)
-                      + ["clone", "--depth", "50"])
+        base_clone = (_GIT_BASE + _NO_LOCAL_REMOTE + _PUSH_CREDENTIAL
+                      + _instance_args(gitlab_base) + ["clone", "--depth", "50"])
         clone_from = clean_url
     else:
-        base_clone = _GIT_BASE + _instance_args(gitlab_base) + ["clone", "--depth", "50"]
+        base_clone = (_GIT_BASE + _NO_LOCAL_REMOTE + _instance_args(gitlab_base)
+                      + ["clone", "--depth", "50"])
         clone_from = push_url
     wanted = (branch or "").strip()
     try:
         _run(
             base_clone + (["--branch", wanted] if wanted else [])
-            + [clone_from, str(repo_dir)],
+            + ["--", clone_from, str(repo_dir)],
             cwd=root, timeout=600, env_extra=clone_cred,
         )
     except RuntimeError:
@@ -386,7 +414,7 @@ def prepare_workspace(
             session_id, parsed.slug, wanted,
         )
         shutil.rmtree(repo_dir, ignore_errors=True)
-        _run(base_clone + [clone_from, str(repo_dir)], cwd=root, timeout=600,
+        _run(base_clone + ["--", clone_from, str(repo_dir)], cwd=root, timeout=600,
              env_extra=clone_cred)
     # Immediately scrub the credentialed URL out of .git/config.
     _run(_GIT_BASE + ["remote", "set-url", "origin", clean_url], cwd=repo_dir)
@@ -759,15 +787,16 @@ def commit_and_push(ws: AgentWorkspace, *, summary: str = "",
         gl_base = getattr(repo, "gitlab_base", None)
         if cred is None:
             # No credential to move out of the way — a public remote, or a
-            # local path in a test. `push_url` is still WHERE to push, so it
+            # local path in a test (which lifts `_NO_LOCAL_REMOTE` for itself;
+            # nothing else may). `push_url` is still WHERE to push, so it
             # is used unchanged; substituting `clean_url` here would send a
             # local bare repo's push to github.com.
-            _run(_GIT_BASE + _instance_args(gl_base)
+            _run(_GIT_BASE + _NO_LOCAL_REMOTE + _instance_args(gl_base)
                  + ["push", repo.push_url, f"HEAD:refs/heads/{branch}"],
                  cwd=repo.path, timeout=300)
         else:
             clean, user, secret = cred
-            _run(_GIT_BASE + _PUSH_CREDENTIAL + _instance_args(gl_base)
+            _run(_GIT_BASE + _NO_LOCAL_REMOTE + _PUSH_CREDENTIAL + _instance_args(gl_base)
                  + ["push", clean, f"HEAD:refs/heads/{branch}"],
                  cwd=repo.path, timeout=300,
                  env_extra={"CELMIS_GIT_USER": user, "CELMIS_GIT_PW": secret})

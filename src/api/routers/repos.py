@@ -66,7 +66,12 @@ from src.credentials import resolve_git_credential
 from src.db.session import get_async_session
 from src.http import build_client
 from src.security.audit import record_action
-from src.sync.git_providers import GitProvider, parse_repo_url
+from src.sync.git_providers import (
+    GitProvider,
+    NotARemoteRepository,
+    check_remote_identifier,
+    parse_repo_url,
+)
 from src.users import User
 
 logger = logging.getLogger(__name__)
@@ -270,6 +275,12 @@ def add_repo(
     # fix is the same defect wearing the fix's name: one place corrected, the
     # stored value left alone, two derivations disagreeing.
     qualified = _qualify_with_connected_provider(req.url, workspace_id, user.id)
+    # A server path is no repository address: it would be cloned as given, and
+    # another tenant's clone lives under one (src/sync/git_providers.py).
+    try:
+        check_remote_identifier(qualified)
+    except NotARemoteRepository as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     gitlab_base = _workspace_gitlab_base(workspace_id, user.id)
     parsed = parse_repo_url(qualified, gitlab_base_url=gitlab_base)
     requested_branch = (req.branch or "").strip() or None
