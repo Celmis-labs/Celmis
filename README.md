@@ -4,9 +4,9 @@
 
 **Understand, review, secure and fix your code, in one self-hosted place.**
 One machine. Your model, your network. The code never leaves the company.
-Free for up to five people; [published prices](https://celmis-labs.github.io/pricing/) above that.
+Free for up to five people; [published prices](https://celmis.app/pricing/) above that.
 
-[**Website**](https://celmis-labs.github.io) · [Documentation](https://celmis-labs.github.io/docs/) · [Pricing](https://celmis-labs.github.io/pricing/) · [Quick start](#quick-start) · [What's new](#whats-new-in-v3) · [Results](#results)
+[**Website**](https://celmis.app) · [Documentation](https://celmis.app/docs/) · [Pricing](https://celmis.app/pricing/) · [Quick start](#quick-start) · [What's new](#whats-new-in-v3) · [Results](#results)
 
 ![licence](https://img.shields.io/badge/licence-AGPLv3-0E5537) ![release](https://img.shields.io/github/v/release/Celmis-labs/Celmis?color=3DBE83) ![MCP tools](https://img.shields.io/badge/MCP%20tools-51-C08A3E) ![languages](https://img.shields.io/badge/languages%20parsed-24-0E5537)
 
@@ -74,8 +74,8 @@ Qdrant are bundled; about 4 GB of RAM. Details in [Quick start](#quick-start).
 licence; a licence lifts that. Team is $15 per seat a month, Business is $29, both
 billed yearly, from six seats. Every plan is the same self-hosted installation, and the
 licence is an offline key.
-[Pricing](https://celmis-labs.github.io/pricing/) ·
-[how it compares](https://celmis-labs.github.io/compare/) ·
+[Pricing](https://celmis.app/pricing/) ·
+[how it compares](https://celmis.app/compare/) ·
 [what is licensed](LICENSING.md)
 
 ## What's new in v3
@@ -988,7 +988,7 @@ The largest is an identifier declared in the same file but outside the excerpt
 the agent received: a method parameter 26 lines up, an import on line 3, an
 `attr_reader` on line 18.
 
-[The full report](https://celmis-labs.github.io/writing/auditing-79-false-positives/)
+[The full report](https://celmis.app/writing/auditing-79-false-positives/)
 gives the claim, the code at that commit, the verdict, the reasoning and a
 permalink for each of the 79, so any verdict can be disputed with the same
 evidence in front of you.
