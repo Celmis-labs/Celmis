@@ -929,7 +929,7 @@ export function ClassicSidebar({ chrome }: { chrome: ShellChrome }) {
                 </div>
                 <div className="truncate">{data?.user?.email}</div>
               </div>
-              <UiVersionToggle />
+              <UiVersionToggle className="text-sm" />
               <Button
                 variant="ghost"
                 size="sm"

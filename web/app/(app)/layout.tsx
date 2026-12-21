@@ -13,13 +13,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const sidebar = jar.get(SIDEBAR_COOKIE)?.value;
   const v2 = resolveUiV2(jar.get(UI_V2_COOKIE)?.value, uiV2OperatorDefault());
   return (
-    <>
-      <UiShell initialV2={v2} initialSidebarOpen={sidebar !== "closed"} sidebarRemembered={sidebar !== undefined}>
-        {children}
-      </UiShell>
-      {/* Cmd+K / Ctrl+K on every signed-in page. Beside the shell, not in it:
-          it draws nothing until it is opened. */}
-      <CommandPalette />
-    </>
+    // Cmd+K / Ctrl+K on every signed-in page. Beside the frame, not in it: it
+    // draws nothing until it is opened. Passed as the shell's overlay so it
+    // sits inside the provider that says which navigation is on.
+    <UiShell
+      initialV2={v2}
+      initialSidebarOpen={sidebar !== "closed"}
+      sidebarRemembered={sidebar !== undefined}
+      overlay={<CommandPalette />}
+    >
+      {children}
+    </UiShell>
   );
 }

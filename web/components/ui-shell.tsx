@@ -22,8 +22,12 @@ export function UiShell({
   initialV2 = true,
   initialSidebarOpen = true,
   sidebarRemembered = true,
+  overlay,
 }: {
   children: React.ReactNode;
+  /** Drawn beside the frame but inside the provider, so it too knows which
+   *  navigation is on (the command palette lists pages under its names). */
+  overlay?: React.ReactNode;
   /** From the cookie or the operator's default, resolved by the server. */
   initialV2?: boolean;
   initialSidebarOpen?: boolean;
@@ -55,6 +59,7 @@ export function UiShell({
   return (
     <UiVersionContext.Provider value={value}>
       <ShellFrame v2={v2} chrome={chrome}>{children}</ShellFrame>
+      {overlay}
     </UiVersionContext.Provider>
   );
 }

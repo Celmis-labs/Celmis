@@ -4204,7 +4204,7 @@
   "repoVersions.phase.swapping": "Cambiando a la nueva versión…",
   "repoVersions.phase.cleaning": "Limpiando…",
   "repoVersions.phase.working": "Procesando…",
-  "nav.codebase": "Codebase",
+  "nav.codebase": "Base de código",
   "nav.sharing": "Compartir",
   "codebase.tab.packs": "Paquetes",
   "codebase.tab.search": "Búsqueda y brief",

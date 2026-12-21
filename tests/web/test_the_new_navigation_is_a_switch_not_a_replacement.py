@@ -109,6 +109,30 @@ def test_the_toggle_is_in_the_account_menu_of_both_shells() -> None:
         r'import \{([^}]*)\} from "@/components/app-shell";', V2).group(1)
 
 
+def test_the_toggle_in_the_open_sidebar_is_the_size_of_sign_out_next_to_it() -> None:
+    """The toggle's own size is text-xs (the menu's rows are that size); the
+    footer's Sign out is a small Button, text-sm. The footer says so."""
+    footer = CLASSIC[CLASSIC.index("<UiVersionToggle className"):]
+    footer = footer[:footer.index("</Button>")]
+    assert '<UiVersionToggle className="text-sm" />' in footer
+    assert 'variant="ghost"' in footer and 'size="sm"' in footer
+    assert "text-xs" not in footer
+
+
+@pytest.mark.parametrize("locale", [code for code in LOCALES if code != "en"])
+def test_the_palette_names_the_codebase_section_in_the_language(locale: str) -> None:
+    en = json.loads((MESSAGES / "en.json").read_text(encoding="utf-8"))
+    data = json.loads((MESSAGES / f"{locale}.json").read_text(encoding="utf-8"))
+    assert data["nav.codebase"] != en["nav.codebase"], f"{locale}.json :: nav.codebase"
+
+
+def test_the_palette_is_inside_the_provider_that_says_which_navigation_is_on() -> None:
+    assert "overlay={<CommandPalette />}" in LAYOUT
+    shell = _code("components", "ui-shell.tsx")
+    provider = shell[shell.index("<UiVersionContext.Provider"):shell.index("</UiVersionContext.Provider>")]
+    assert "{overlay}" in provider
+
+
 def test_the_toggle_says_which_way_it_goes_and_does_it() -> None:
     assert 't(v2 ? "nav2.backToClassic" : "nav2.tryNew")' in VERSION
     assert "onClick={() => setV2(!v2)}" in VERSION

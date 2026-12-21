@@ -4204,7 +4204,7 @@
   "repoVersions.phase.swapping": "新しいバージョンに切り替え中…",
   "repoVersions.phase.cleaning": "クリーンアップ中…",
   "repoVersions.phase.working": "処理中…",
-  "nav.codebase": "Codebase",
+  "nav.codebase": "コードベース",
   "nav.sharing": "共有",
   "codebase.tab.packs": "パック",
   "codebase.tab.search": "検索とブリーフ",
