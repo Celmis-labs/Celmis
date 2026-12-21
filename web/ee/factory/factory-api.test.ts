@@ -1,3 +1,5 @@
+// Celmis Enterprise Edition. Licensed under LICENSE_EE, not the AGPL —
+// see LICENSING.md and ee/README.md in the repository root.
 import { describe, expect, it } from "vitest";
 
 import type { FactoryStatusDoc } from "@/lib/factory";
