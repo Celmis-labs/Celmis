@@ -165,10 +165,21 @@ def _code(path: Path) -> str:
 
 
 def test_the_page_picks_a_member_instead_of_asking_for_an_id():
-    page = _code(ROOT / "web" / "app" / "(app)" / "admin" / "teams" / "page.tsx")
+    teams = ROOT / "web" / "app" / "(app)" / "admin" / "teams"
+    page = _code(teams / "page.tsx")
+    # The picker lives in its own file since the Members and teams redesign;
+    # the page must render THAT picker, not a local stand-in or an id field.
+    picker = _code(teams / "_components" / "member-picker.tsx")
     assert "<MemberPicker" in page
-    assert "teamsApi.candidates" in page
+    assert re.search(
+        r'import\s*\{[^}]*\bMemberPicker\b[^}]*\}\s*from\s*"\./_components/member-picker"', page)
+    assert "export function MemberPicker" in picker
+    assert "teamsApi.candidates" in picker
+    # What is added is who was picked, by the ids the candidates list gave.
+    assert "teamsApi.addMembers" in page
+    assert "pickedPeople.map((c) => c.user_id)" in page
     assert "userIdPlaceholder" not in page
+    assert "userIdPlaceholder" not in picker
     api = _code(ROOT / "web" / "lib" / "api.ts")
     assert "/candidates?q=${encodeURIComponent(q)}" in api
     assert "members/${encodeURIComponent(user)}" in api
