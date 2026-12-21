@@ -17,6 +17,7 @@ Run:
 from __future__ import annotations
 
 import logging
+import math
 import os
 import secrets
 from typing import Any
@@ -308,7 +309,11 @@ _UNSTORABLE_TEXT_ERRORS = frozenset({"text_not_storable", "string_unicode"})
 
 def _encodable(value):
     """`value` with every surrogate code point in its strings, keys included,
-    replaced by U+FFFD, so that it encodes as UTF-8."""
+    replaced by U+FFFD, so that it encodes as UTF-8, and every float JSON has
+    no number for (NaN, Infinity, 1e999 as parsed) as its text, so that
+    `JSONResponse`, which refuses them, can encode it."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
     if isinstance(value, str):
         return value.encode("utf-8", "replace").decode("utf-8") if _has_surrogate(value) else value
     if isinstance(value, (list, tuple)):

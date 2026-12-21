@@ -115,3 +115,17 @@ def test_a_lone_surrogate_elsewhere_in_the_body_is_encodable(client):
 
     assert r.status_code == 422, r.text
     assert any(e["type"] == "missing" for e in r.json()["detail"])
+
+
+@pytest.mark.parametrize("number", ["NaN", "Infinity", "-Infinity", "1e999"])
+def test_a_number_json_cannot_hold_is_a_422_not_a_500(client, number):
+    """Python's JSON parser takes NaN, Infinity and an overflowing exponent as
+    floats; echoed in `input`, they made JSONResponse raise ("Out of range
+    float values are not JSON compliant"), so an unauthenticated login with
+    one answered 500. The echo carries them as text now."""
+    body = '{"email": ' + number + ', "password": "pw"}'
+    r = client.post("/api/auth/login", content=body.encode(),
+                    headers={"Content-Type": "application/json"})
+
+    assert r.status_code == 422, r.text
+    assert any(e["loc"] == ["body", "email"] for e in r.json()["detail"])
