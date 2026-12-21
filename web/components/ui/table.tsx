@@ -12,7 +12,11 @@ export function Table({
   ...props
 }: React.ComponentProps<"table">) {
   return (
-    <div className="w-full overflow-x-auto">
+    // `relative`: the scroll box must be the containing block of what the
+    // table holds. A visually hidden header label (sr-only is absolute) with
+    // no positioned ancestor was placed against the page, at its spot in the
+    // wide table, and gave the whole page a sideways scroll.
+    <div className="relative w-full overflow-x-auto">
       <table className={cn("w-full border-collapse text-dense leading-5", className)} {...props} />
     </div>
   );
