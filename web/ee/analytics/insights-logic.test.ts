@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  anyNumber, anyPositive, availableViews, hasAny, parsePeriod, peakIndex, peakOf, periodSupported, resolvePeriod, totalOf, viewHref,
+  anyNumber, anyPositive, availableViews, hasAny, parsePeriod, peakIndex, peakOf, periodSupported, resolvePeriod, subtitleKey, totalOf, viewHref,
 } from "@/ee/analytics/insights-logic";
 
 describe("parsePeriod", () => {
@@ -87,5 +87,16 @@ describe("row helpers", () => {
     expect(anyNumber(rows, ["a"])).toBe(true);
     expect(anyNumber([{ b: null }], ["b"])).toBe(false);
     expect(anyNumber([{ b: "x" }], ["b"])).toBe(false);
+  });
+});
+
+describe("subtitleKey", () => {
+  it("names the cost only to whoever is shown the cost tile", () => {
+    expect(subtitleKey("reviews", true)).toBe("analytics.insights.subtitleReviews");
+    expect(subtitleKey("reviews", false)).toBe("analytics.insights.subtitleReviewsNoCost");
+  });
+  it("says the same of Delivery to everyone", () => {
+    expect(subtitleKey("delivery", true)).toBe("analytics.insights.subtitleDelivery");
+    expect(subtitleKey("delivery", false)).toBe("analytics.insights.subtitleDelivery");
   });
 });

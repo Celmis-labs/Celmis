@@ -304,6 +304,25 @@ derives it from there.
 - **The language menu is a menu.** It was a hand-made list over a full-screen click-away layer,
   with no menu role and no Escape. It is now the same Radix menu as every other one: arrow keys,
   type-ahead, Escape, focus back on the button, the current language announced as checked.
+- **Delivery's Data sources fit a phone.** The Sync now and Re-read history buttons of a
+  repository wrap onto a second line instead of running past a 375-390px screen and scrolling
+  the whole page sideways.
+- **Every Insights chart has a table view, and its toggle says Hide table while open.** Outcomes,
+  findings by severity, issues by category and size and cycle time gained the "Show as table" the
+  other charts had. Every such table has a header row of real column headings, so a screen reader
+  names the column of each figure.
+- **A chart's description on Insights is shown in full.** It was cut to one line with the rest in
+  a tooltip, which a touch screen never shows; it now wraps.
+- **On the new navigation, Delivery is part of Insights.** /productivity lights the Insights tab
+  and the breadcrumb reads Review › Insights; the More menu no longer lists it or takes its name.
+  Someone who cannot see the Insights tab still finds Productivity under More.
+- **With no repository switched on, Delivery does not also report an empty period.** The line
+  "No pull requests were opened or merged and nothing was deployed in the last 30 days" is gone
+  there, and each chart says it appears once a repository is switched on.
+- **The phone cards of Delivery's tables name every figure.** A developer card reads "Merged 12"
+  instead of a bare 12, and a pull request card says its repository and number once.
+- **The Reviews subtitle names the cost only to whoever is shown it.** An editor, for whom the
+  cost tile is hidden, reads "What your reviews found".
 
 ### Removed
 

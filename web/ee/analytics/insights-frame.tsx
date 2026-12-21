@@ -19,7 +19,7 @@ import { Label } from "@/components/ui/label";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
 import {
-  INSIGHTS_PERIODS, periodSupported, viewHref, availableViews, type InsightsView,
+  INSIGHTS_PERIODS, periodSupported, viewHref, availableViews, subtitleKey, type InsightsView,
 } from "@/ee/analytics/insights-logic";
 import { useT } from "@/lib/i18n";
 import { useCanViewAnalytics } from "@/lib/use-analytics-access";
@@ -29,12 +29,15 @@ import { useCanManageWorkspace } from "@/lib/use-workspace-role";
 /** The header of both views. `status` is a StatusPill (a sync is running). */
 export function InsightsHeader({ view, status }: { view: InsightsView; status?: React.ReactNode }) {
   const t = useT();
+  // What reviews cost is shown to owners and admins only (the API leaves it
+  // out for an editor), so only they are told the page says it.
+  const seesCost = useCanManageWorkspace() === true;
   return (
     <PageHeader
       variant="current"
       title={t("analytics.insights.title")}
       status={status}
-      description={t(view === "reviews" ? "analytics.insights.subtitleReviews" : "analytics.insights.subtitleDelivery")}
+      description={t(subtitleKey(view, seesCost))}
       tabs={<SectionTabs set="review" />}
       overflow={[{ key: "review-settings", label: t("nav2.reviewSettings"), href: "/review-settings" }]}
     />

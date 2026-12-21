@@ -10,7 +10,8 @@ import { cn } from "@/lib/utils";
  * ChartCard: the frame every chart of an Insights page sits in.
  *
  *   title        what the chart shows, a heading
- *   description  one line under it (truncates; the full text is its title)
+ *   description  a sentence under it, wrapped in full: a tooltip is not
+ *                there on a touch screen, so nothing of it is cut off
  *   selector     the right end of the head: a period, a series switch
  *   summary      the chart in words, with its numbers ("42 reviews in 30
  *                days, most on 3 Dec: 7"). Read by assistive technology as
@@ -85,7 +86,7 @@ export function ChartCard({
             {title}
           </Heading>
           {description && (
-            <p title={description} className="mt-0.5 truncate text-xs text-[var(--color-muted-foreground)]">
+            <p className="mt-0.5 text-pretty text-xs text-[var(--color-muted-foreground)]">
               {description}
             </p>
           )}

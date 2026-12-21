@@ -17,9 +17,9 @@
  *
  * Charts are plain SVG/CSS — one series each, so no legend: the card title
  * names it. Every bar carries a <title> for hover, each chart sits in a
- * ChartCard that says it in words for assistive technology, and the daily
- * charts have a table view underneath for anyone who would rather not read a
- * chart. With no data the page keeps its shape: the tiles read "—" and every
+ * ChartCard that says it in words for assistive technology, and every chart
+ * has a table view underneath (ChartTable) for anyone who would rather not
+ * read a chart. With no data the page keeps its shape: the tiles read "—" and every
  * chart keeps its frame with a sentence in it.
  *
  * This is the Reviews view of Insights; Delivery is /productivity.
@@ -36,7 +36,7 @@ import { useUrlFilters } from "@/lib/use-url-filters";
 import { useCanViewAnalytics } from "@/lib/use-analytics-access";
 import { PageShell } from "@/components/page-shell";
 import { ChartCard } from "@/components/chart-card";
-import { Table, TBody, TD, TR } from "@/components/ui/table";
+import { ChartTable } from "@/components/chart-table";
 import { ErrorState } from "@/components/ui/error-state";
 import { LockedState } from "@/components/ui/locked-state";
 import { StatTile, StatTileGrid } from "@/components/ui/stat-tile";
@@ -248,7 +248,7 @@ function Dashboard({ s }: { s: AnalyticsSummary }) {
         >
           {/* Each severity in its own colour, with its icon by the label:
               the one chart here where hue carries meaning. */}
-          <HBars rows={severities} />
+          <HBars rows={severities} head={[t("issues.col.severity"), t("analytics.table.findings")]} />
         </ChartCard>
         <ChartCard
           title={t("analytics.byCategory")}
@@ -257,7 +257,7 @@ function Dashboard({ s }: { s: AnalyticsSummary }) {
           emptyMessage={t("analytics.insights.noFindings")}
           summary={listed(categories)}
         >
-          <HBars rows={categories} />
+          <HBars rows={categories} head={[t("issues.col.category"), t("analytics.table.issues")]} />
         </ChartCard>
       </div>
 
@@ -316,6 +316,10 @@ function OutcomeBar({ segments, total }: { segments: Segment[]; total: number })
           </li>
         ))}
       </ul>
+      <ChartTable
+        head={[t("analytics.table.outcome"), t("analytics.table.issues")]}
+        rows={segments.map((g) => [t(`analytics.outcome.${g.key}`), g.value])}
+      />
     </div>
   );
 }
@@ -377,49 +381,43 @@ function DailyBars({ s, field }: { s: AnalyticsSummary; field: "reviews" | "find
       <div className="mt-1 text-xs tabular-nums text-[var(--color-muted-foreground)]">
         {t("analytics.peak", { n: max === 1 && !data.some((d) => d[field]) ? 0 : max })}
       </div>
-      <details className="mt-2 text-xs">
-        <summary className="w-fit cursor-pointer rounded text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]">
-          {t("analytics.tableView")}
-        </summary>
-        <Table className="mt-2 text-xs">
-          <TBody>
-            {data.filter((d) => d[field] > 0).map((d) => (
-              <TR key={d.date}>
-                <TD className="py-0.5">{formatDate(d.date)}</TD>
-                <TD className="py-0.5 text-right tabular-nums">{d[field]}</TD>
-              </TR>
-            ))}
-          </TBody>
-        </Table>
-      </details>
+      <ChartTable
+        head={[t("analytics.table.date"), t(field === "reviews" ? "analytics.kpi.reviews" : "analytics.table.findings")]}
+        rows={data.filter((d) => d[field] > 0).map((d) => [formatDate(d.date), d[field]])}
+      />
     </div>
   );
 }
 
 /** Labelled horizontal bars — the label and the number are text, the bar is
  *  only the magnitude. */
-function HBars({ rows }: {
+function HBars({ rows, head }: {
   rows: Array<{ label: string; value: number; color?: string; icon?: React.ReactNode }>;
+  /** The table view's columns: what a row is, and its figure. */
+  head: [string, string];
 }) {
   const max = Math.max(1, ...rows.map((r) => r.value));
   return (
-    <ul className="space-y-2.5">
-      {rows.map((r) => (
-        <li key={r.label} className="grid grid-cols-[8rem_1fr_3rem] items-center gap-3 text-sm">
-          <span className="flex min-w-0 items-center gap-1.5 text-[var(--color-muted-foreground)]"
-            style={r.color ? { color: r.color } : undefined}>
-            {r.icon}
-            <span className="truncate text-[var(--color-muted-foreground)]">{r.label}</span>
-          </span>
-          <span className="h-2 rounded-full bg-[var(--color-muted)]" title={`${r.label}: ${r.value}`}>
-            <span
-              className="block h-full rounded-full transition-[width] duration-500 ease-out-quint"
-              style={{ width: `${(100 * r.value) / max}%`, background: r.color ?? "var(--color-primary)" }}
-            />
-          </span>
-          <span className="text-right font-semibold tabular-nums">{r.value}</span>
-        </li>
-      ))}
-    </ul>
+    <div>
+      <ul className="space-y-2.5">
+        {rows.map((r) => (
+          <li key={r.label} className="grid grid-cols-[8rem_1fr_3rem] items-center gap-3 text-sm">
+            <span className="flex min-w-0 items-center gap-1.5 text-[var(--color-muted-foreground)]"
+              style={r.color ? { color: r.color } : undefined}>
+              {r.icon}
+              <span className="truncate text-[var(--color-muted-foreground)]">{r.label}</span>
+            </span>
+            <span className="h-2 rounded-full bg-[var(--color-muted)]" title={`${r.label}: ${r.value}`}>
+              <span
+                className="block h-full rounded-full transition-[width] duration-500 ease-out-quint"
+                style={{ width: `${(100 * r.value) / max}%`, background: r.color ?? "var(--color-primary)" }}
+              />
+            </span>
+            <span className="text-right font-semibold tabular-nums">{r.value}</span>
+          </li>
+        ))}
+      </ul>
+      <ChartTable head={head} rows={rows.map((r) => [r.label, r.value])} />
+    </div>
   );
 }

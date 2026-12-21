@@ -296,9 +296,12 @@ function Dashboard({ o, days, nothing: noRepos }: { o: ProductivityOverview | un
   const t = useT();
   const loading = !o && !noRepos;
   const quiet = !!o && o.kpis.merged_prs.value === 0 && o.kpis.deploy_frequency.total === 0 && o.kpis.opened_prs.value === 0;
-  // No repository measured, or a period with nothing in it: the same frames.
+  // No repository measured, or a period with nothing in it: the same frames,
+  // each saying which of the two it is. With no repository switched on there
+  // is no period to speak of: "nothing in the last 30 days" would read as a
+  // measured result.
   const nothing = noRepos || quiet;
-  const emptyMessage = t("productivity.emptyShort");
+  const emptyMessage = t(noRepos ? "productivity.insights.notMeasured" : "productivity.emptyShort");
 
   const cycleSeries: Series[] = [
     { key: "coding", label: t("productivity.coding"), color: "var(--color-info)" },
@@ -319,7 +322,7 @@ function Dashboard({ o, days, nothing: noRepos }: { o: ProductivityOverview | un
     return (
       <div className="space-y-6">
         <Tiles loading={loading} />
-        {quiet && <p className="text-sm text-[var(--color-muted-foreground)]">{t("productivity.emptyDesc", { n: days })}</p>}
+        {quiet && !noRepos && <p className="text-sm text-[var(--color-muted-foreground)]">{t("productivity.emptyDesc", { n: days })}</p>}
         <div className="grid gap-4 lg:grid-cols-2">
           <ChartCard title={t("productivity.chart.cycle")} description={t("productivity.chart.cycleDesc")} loading={loading} empty emptyMessage={emptyMessage} />
           <ChartCard title={t("productivity.chart.flow")} description={t("productivity.chart.flowDesc")} loading={loading} empty emptyMessage={emptyMessage} />
@@ -423,7 +426,8 @@ function Dashboard({ o, days, nothing: noRepos }: { o: ProductivityOverview | un
           summary={o.size_histogram.map((r) => `${r.bucket.toUpperCase()}: ${t("productivity.chart.sizeCaption", { count: r.count, cycle: duration(r.cycle_p50) })}`).join("; ")}
         >
           <SizeBars rows={o.size_histogram}
-            caption={(count, cycle) => t("productivity.chart.sizeCaption", { count, cycle })} />
+            caption={(count, cycle) => t("productivity.chart.sizeCaption", { count, cycle })}
+            tableHead={[t("productivity.col.bucket"), t("productivity.col.prs"), t("productivity.col.median")]} />
         </ChartCard>
         {impl.available && (
           <ChartCard
@@ -519,8 +523,9 @@ function PrTable({ days, filters, sort, onSort }: {
         rows={query.data?.prs ?? NO_PRS}
         rowId={(p) => `${p.provider}:${p.repo}:${p.number}`}
         rowLabel={title}
+        // The title cell already says "repo #number · merged": the meta line
+        // carries only the figures, each with its name.
         cardMeta={(p) => [
-          `${p.repo} #${p.number}`,
           `${t("productivity.col.cycle")} ${duration(p.cycle)}`,
           `${t("productivity.coding")} ${duration(p.coding)}`,
           `${t("productivity.pickup")} ${p.reviewed ? duration(p.pickup) : "—"}`,
@@ -547,11 +552,13 @@ function DeveloperTable({ days, filters }: { days: ProductivityWindow; filters: 
   });
   const columns: DataTableColumn<ProductivityDeveloper>[] = [
     { id: "person", header: t("productivity.col.person"), priority: 1, cell: (d) => d.name },
-    { id: "merged", header: t("productivity.col.merged"), priority: 2, numeric: true, cell: (d) => d.prs_merged },
-    { id: "lines", header: t("productivity.col.lines"), priority: 3, numeric: true, cell: (d) => d.lines || "—" },
-    { id: "median", header: t("productivity.col.median"), priority: 4, numeric: true, cell: (d) => duration(d.cycle_p50) },
-    { id: "reviews", header: t("productivity.col.reviews"), priority: 5, numeric: true, cell: (d) => d.reviews_given },
-    { id: "comments", header: t("productivity.col.comments"), priority: 6, numeric: true, cell: (d) => d.comments_given },
+    // On a phone every figure goes into the meta line with its name: as the
+    // card's second line the merged count was a bare number under the person.
+    { id: "merged", header: t("productivity.col.merged"), priority: 2, numeric: true, cards: "hide", cell: (d) => d.prs_merged },
+    { id: "lines", header: t("productivity.col.lines"), priority: 3, numeric: true, cards: "hide", cell: (d) => d.lines || "—" },
+    { id: "median", header: t("productivity.col.median"), priority: 4, numeric: true, cards: "hide", cell: (d) => duration(d.cycle_p50) },
+    { id: "reviews", header: t("productivity.col.reviews"), priority: 5, numeric: true, cards: "hide", cell: (d) => d.reviews_given },
+    { id: "comments", header: t("productivity.col.comments"), priority: 6, numeric: true, cards: "hide", cell: (d) => d.comments_given },
   ];
   return (
     <TableSection title={t("productivity.devs.title")} description={t("productivity.devs.desc")}>
@@ -562,6 +569,7 @@ function DeveloperTable({ days, filters }: { days: ProductivityWindow; filters: 
         rowId={(d) => d.key}
         rowLabel={(d) => d.name}
         cardMeta={(d) => [
+          `${t("productivity.col.merged")} ${d.prs_merged}`,
           `${t("productivity.col.lines")} ${d.lines || "—"}`,
           `${t("productivity.col.median")} ${duration(d.cycle_p50)}`,
           `${t("productivity.col.reviews")} ${d.reviews_given}`,
