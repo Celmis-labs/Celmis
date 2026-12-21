@@ -3958,6 +3958,7 @@
   "ui.forms.meter.near": "Nadert de limiet",
   "ui.forms.meter.reached": "Limiet bereikt",
   "ui.forms.meter.over": "{n} boven de limiet",
+  "ui.forms.meter.overText": "{value}, boven de limiet van {limit}",
   "ui.forms.file.drag": "Sleep een bestand hierheen, of",
   "ui.forms.file.dropHere": "Laat het bestand los om het te kiezen",
   "ui.forms.file.choose": "Bestand kiezen",

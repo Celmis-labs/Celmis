@@ -3958,6 +3958,7 @@
   "ui.forms.meter.near": "Aproape de limită",
   "ui.forms.meter.reached": "Limită atinsă",
   "ui.forms.meter.over": "Limita depășită cu {n}",
+  "ui.forms.meter.overText": "{value}, peste limita de {limit}",
   "ui.forms.file.drag": "Trage un fișier aici sau",
   "ui.forms.file.dropHere": "Lasă fișierul aici ca să îl alegi",
   "ui.forms.file.choose": "Alege fișierul",

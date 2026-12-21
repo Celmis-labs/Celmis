@@ -46,3 +46,26 @@ describe("SidePanel from 768px", () => {
     expect(out).not.toContain("data-panel-end");
   });
 });
+
+describe("SidePanel title", () => {
+  const titled = (title: unknown) =>
+    renderToStaticMarkup(h(SidePanel, { open: true, onClose: () => undefined, title, placement: "inline" }, "BODY"));
+  const long = "Block merges that add a new dependency without a licence the legal team has approved for distribution";
+
+  it("wraps a text title to two lines and carries the whole text on hover", () => {
+    const h2 = titled(long).match(/<h2[^>]*>/)![0];
+    expect(h2).toContain(`title="${long}"`);
+    expect(h2).toContain("line-clamp-2");
+    expect(h2).toContain("break-words");
+    expect(h2).not.toMatch(/\btruncate\b/);
+  });
+
+  it("leaves a title given as an element to wrap as it decides, with its own hover text", () => {
+    const out = titled(h("span", { title: long, "data-panel-title": "", className: "block whitespace-normal" }, long));
+    const h2 = out.match(/<h2[^>]*>/)![0];
+    expect(h2).not.toContain("title=");
+    expect(h2).not.toContain("line-clamp-2");
+    expect(h2).not.toMatch(/\btruncate\b/);
+    expect(out).toContain(`<span title="${long}" data-panel-title=""`);
+  });
+});

@@ -96,7 +96,7 @@ const METER_TEXT: Record<MeterLevel, string> = {
  * never colour alone.
  */
 export function Meter({
-  label, value, limit, unit, threshold = 0.8, className,
+  label, value, limit, unit, threshold = 0.8, format, className,
 }: {
   /** What is measured ("Characters used", "Seats"). */
   label: string;
@@ -105,6 +105,11 @@ export function Meter({
   /** Words after the numbers, already translated ("characters"). */
   unit?: string;
   threshold?: number;
+  /** The words a screen reader hears for the value, already translated. By
+   *  default "30 of 50 USD" (with "Nearing the limit" or "Limit reached" when
+   *  it applies), and over the limit "61.2 USD, over the 50 USD limit" rather
+   *  than "61.2 of 50 USD", which reads as a share of the limit. */
+  format?: (value: number, limit: number) => string;
   className?: string;
 }) {
   const { t, locale } = useI18n();
@@ -122,6 +127,12 @@ export function Meter({
       ? t("ui.forms.meter.near")
       : null;
   const Icon = level === "danger" ? OctagonAlertIcon : CircleAlertIcon;
+  const withUnit = (n: number) => [num(n), unit].filter(Boolean).join(" ");
+  const valueText = format
+    ? format(value, limit)
+    : value > limit
+      ? t("ui.forms.meter.overText", { value: withUnit(value), limit: withUnit(limit) })
+      : status ? `${summary}. ${status}` : summary;
   return (
     <div className={cn("space-y-1.5", className)}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 text-sm">
@@ -134,7 +145,7 @@ export function Meter({
         aria-valuemin={0}
         aria-valuemax={limit}
         aria-valuenow={Math.min(value, limit)}
-        aria-valuetext={status ? `${summary}. ${status}` : summary}
+        aria-valuetext={valueText}
         className="h-1 overflow-hidden rounded-full bg-[var(--color-muted)] ring-1 ring-inset ring-[var(--color-border)]/60"
       >
         <div

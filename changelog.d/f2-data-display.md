@@ -24,3 +24,13 @@
 - **A key/value list keeps its gap to the next heading.** In a side panel the last row ("Added by")
   touched the heading after it ("Instructions") and read like another key; the list's own `m-0`
   overrode the spacing of the panel around it.
+- **A filter is read by its name and its value.** A screen reader heard a FilterBar filter as its
+  current value only ("auth.login, button"); every filter, folded or not, the sort and each row of
+  the phone sheet are now read as "Event auth.login". Select takes an `aria-label` or an
+  `aria-labelledby` and reads it before the value.
+- **A meter over its limit says so.** A screen reader heard a budget of 61.2 USD against 50 USD as
+  "61.2 of 50 USD"; it now hears "61.2 USD, over the 50 USD limit", in every language, and a page
+  can give Meter its own words with `format`. Under the limit it reads as before.
+- **A side panel's long title can be read.** The title took one line and was cut with no way to see
+  the rest; it now wraps to two lines, breaks a long name with no spaces, and shows the whole text
+  on hover. A title a page passes as its own element still wraps as that page decides.

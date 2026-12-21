@@ -243,7 +243,17 @@ export function SidePanel({
     >
       <header className="flex shrink-0 items-center gap-2 border-b border-[var(--color-border)] px-4 py-3">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-          <h2 id={titleId} className="min-w-0 truncate text-sm font-semibold">
+          {/* Up to two lines, broken anywhere a long name has no space, and the
+              whole text on hover. A title given as an element (a page's own
+              wrapping title) is not clamped: it decides how it is cut. */}
+          <h2
+            id={titleId}
+            title={typeof title === "string" ? title : undefined}
+            className={cn(
+              "min-w-0 break-words text-sm font-semibold [overflow-wrap:anywhere]",
+              typeof title === "string" && "line-clamp-2",
+            )}
+          >
             {title}
           </h2>
           {status}

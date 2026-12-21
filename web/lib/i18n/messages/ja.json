@@ -3958,6 +3958,7 @@
   "ui.forms.meter.near": "上限に近づいています",
   "ui.forms.meter.reached": "上限に達しました",
   "ui.forms.meter.over": "上限を {n} 超過",
+  "ui.forms.meter.overText": "{value}、上限 {limit} を超過",
   "ui.forms.file.drag": "ここにファイルをドラッグするか、",
   "ui.forms.file.dropHere": "ファイルをドロップして選択",
   "ui.forms.file.choose": "ファイルを選択",

@@ -3959,6 +3959,7 @@
   "ui.forms.meter.near": "Наближається до ліміту",
   "ui.forms.meter.reached": "Ліміт вичерпано",
   "ui.forms.meter.over": "Понад ліміт на {n}",
+  "ui.forms.meter.overText": "{value}, понад ліміт {limit}",
   "ui.forms.file.drag": "Перетягніть файл сюди або",
   "ui.forms.file.dropHere": "Відпустіть файл, щоб вибрати його",
   "ui.forms.file.choose": "Вибрати файл",

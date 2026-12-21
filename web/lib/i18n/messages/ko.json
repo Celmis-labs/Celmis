@@ -3958,6 +3958,7 @@
   "ui.forms.meter.near": "한도에 가까워짐",
   "ui.forms.meter.reached": "한도에 도달함",
   "ui.forms.meter.over": "한도를 {n} 초과함",
+  "ui.forms.meter.overText": "{value}, 한도 {limit} 초과",
   "ui.forms.file.drag": "파일을 여기로 끌어다 놓거나",
   "ui.forms.file.dropHere": "파일을 놓아서 선택하세요",
   "ui.forms.file.choose": "파일 선택",

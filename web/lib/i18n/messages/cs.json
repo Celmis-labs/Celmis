@@ -3958,6 +3958,7 @@
   "ui.forms.meter.near": "Blížíte se limitu",
   "ui.forms.meter.reached": "Dosažen limit",
   "ui.forms.meter.over": "Limit překročen o {n}",
+  "ui.forms.meter.overText": "{value}, nad limitem {limit}",
   "ui.forms.file.drag": "Přetáhněte sem soubor, nebo",
   "ui.forms.file.dropHere": "Pusťte soubor pro jeho výběr",
   "ui.forms.file.choose": "Vybrat soubor",

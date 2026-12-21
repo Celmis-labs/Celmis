@@ -3958,6 +3958,7 @@
   "ui.forms.meter.near": "接近上限",
   "ui.forms.meter.reached": "已达上限",
   "ui.forms.meter.over": "超出上限 {n}",
+  "ui.forms.meter.overText": "{value}，超出 {limit} 的上限",
   "ui.forms.file.drag": "将文件拖到这里，或",
   "ui.forms.file.dropHere": "松开以选择该文件",
   "ui.forms.file.choose": "选择文件",

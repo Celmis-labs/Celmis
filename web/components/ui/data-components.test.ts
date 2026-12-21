@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -399,6 +401,34 @@ describe("FilterBar", () => {
     });
     expect(out).toContain("Newest");
     expect(out).toContain('aria-label="View options"');
+  });
+
+  // A trigger named by its value alone was read as "auth.login, button".
+  const names = (out: string) => {
+    const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return Array.from(out.matchAll(/<button[^>]*aria-labelledby="([^"]+)"[^>]*>/g), (m) =>
+      m[1].split(" ").map((id) => out.match(new RegExp(`id="${esc(id)}"[^>]*>([^<]*)<`))?.[1] ?? "?").join(" "));
+  };
+
+  it("names each filter, folded or not, and the sort by their labels, then their values", () => {
+    const out = bar(mk(6, { 1: "x" }), {
+      defaultMoreOpen: true,
+      sort: { value: "n", options: [{ value: "n", label: "Newest" }], onChange: () => undefined },
+    });
+    expect(names(out)).toEqual([
+      "Filter0 All Filter0", "Filter1 Ex", "Filter2 All Filter2", "Filter3 All Filter3",
+      "Sort by Newest",
+      "Filter4 All Filter4", "Filter5 All Filter5",
+    ]);
+  });
+
+  it("names every Select of the phone sheet by its row label too", () => {
+    const src = readFileSync(path.join(__dirname, "filter-bar.tsx"), "utf8");
+    const selects = src.match(/<Select\b[\s\S]*?\/>/g) ?? [];
+    expect(selects.length).toBe(5);
+    for (const sel of selects) expect(sel).toMatch(/aria-label(ledby)?=\{/);
+    expect(src.match(/aria-labelledby=\{labelId\}/g)?.length).toBe(3);
+    expect(src).toContain("<Label id={labelId} htmlFor={id}");
   });
 });
 
