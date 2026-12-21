@@ -11,6 +11,7 @@
  * list.
  */
 
+import { useState } from "react";
 import { XIcon } from "lucide-react";
 
 import type { FindingOut, FindingsPayload } from "@/lib/api";
@@ -26,7 +27,7 @@ import { SeverityBadge, toSeverity } from "@/components/ui/status";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { ErrorState } from "./error-state";
 import { FindingCard, type FeedbackState } from "./finding-card";
-import { findingKey } from "./run-helpers";
+import { findingKey, restoreFocus } from "./run-helpers";
 import { useMediaQuery } from "./use-media-query";
 
 export type DiffState = {
@@ -68,6 +69,12 @@ export function FindingsTab({
 }) {
   const { t } = useI18n();
   const wide = useMediaQuery("(min-width: 1024px)");
+  // The row that opened the sheet; focus goes back to it when the sheet closes.
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
+  const select = (id: string | null, from?: HTMLElement | null) => {
+    if (id && from) setOpener(from);
+    onSelect(id);
+  };
   if (loading) return <SkeletonRows rows={4} />;
   if (error) return <ErrorState title={t("reviews.run.findingsFailed")} error={error} onRetry={onRetry} />;
   const p = payload;
@@ -127,7 +134,7 @@ export function FindingsTab({
             grep result and a judgement are different kinds of claim, and one
             list behind a badge invites equal trust in both. */}
         <DriftPanel drift={p.drift} />
-        <FindingsTable findings={p.findings} selectedId={selectedId} onSelect={onSelect} />
+        <FindingsTable findings={p.findings} selectedId={selectedId} onSelect={select} />
         <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--color-muted-foreground)]">
           <span>{t("reviews.findingsCount", { shown: p.findings.length, total: p.total })}</span>
           {p.findings.length < p.total && (
@@ -153,7 +160,7 @@ export function FindingsTab({
       )}
       {selected && !wide && (
         <Dialog open onOpenChange={(o) => { if (!o) onSelect(null); }}>
-          <DialogContent className="max-w-2xl">
+          <DialogContent className="max-w-2xl" onCloseAutoFocus={restoreFocus(opener)}>
             <DialogTitle className="sr-only">{selected.title}</DialogTitle>
             <DialogDescription className="sr-only">{`${selected.file_path}:${selected.line}`}</DialogDescription>
             {card}
@@ -169,7 +176,7 @@ function FindingsTable({
 }: {
   findings: FindingOut[];
   selectedId: string | null;
-  onSelect: (id: string | null) => void;
+  onSelect: (id: string | null, from?: HTMLElement | null) => void;
 }) {
   const { t } = useI18n();
   const word = (s: string) => t(`reviews.sev.${toSeverity(s)}`);
@@ -189,7 +196,7 @@ function FindingsTable({
             {findings.map((f) => {
               const on = f.id === selectedId;
               return (
-                <TR key={f.id} onClick={() => onSelect(on ? null : f.id)}
+                <TR key={f.id} onClick={(e) => onSelect(on ? null : f.id, e.currentTarget.querySelector("button"))}
                   className={cn("cursor-pointer", on && "bg-[var(--color-selected)] hover:bg-[var(--color-selected)]")}>
                   <TD className="whitespace-nowrap">
                     <SeverityBadge severity={toSeverity(f.severity)} label={word(f.severity)} />
@@ -199,7 +206,7 @@ function FindingsTable({
                     <Button
                       type="button"
                       variant="ghost"
-                      onClick={(e) => { e.stopPropagation(); onSelect(on ? null : f.id); }}
+                      onClick={(e) => { e.stopPropagation(); onSelect(on ? null : f.id, e.currentTarget); }}
                       aria-pressed={on}
                       className="block h-auto w-full justify-start truncate px-0 text-left font-medium text-[var(--color-foreground)] hover:bg-transparent sm:h-auto"
                     >
@@ -223,7 +230,7 @@ function FindingsTable({
             <Button
               type="button"
               variant="ghost"
-              onClick={() => onSelect(f.id === selectedId ? null : f.id)}
+              onClick={(e) => onSelect(f.id === selectedId ? null : f.id, e.currentTarget)}
               aria-pressed={f.id === selectedId}
               className="flex h-auto w-full flex-col items-stretch justify-start gap-1.5 whitespace-normal rounded-none px-3 py-3 text-left font-normal text-[var(--color-foreground)] sm:h-auto"
             >

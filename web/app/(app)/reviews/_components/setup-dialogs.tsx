@@ -24,6 +24,7 @@ import {
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { restoreFocus } from "./run-helpers";
 
 function AutoReviewList() {
   const token = useToken();
@@ -101,12 +102,17 @@ function AutoReviewList() {
 }
 
 export function AutoReviewDialog({
-  open, onOpenChange,
-}: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  open, onOpenChange, returnFocusTo,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  /** The element that opened it; focus goes back there on close. */
+  returnFocusTo?: HTMLElement | null;
+}) {
   const t = useT();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl">
+      <DialogContent className="max-w-xl" onCloseAutoFocus={restoreFocus(returnFocusTo)}>
         <DialogHeader>
           <DialogTitle>{t("reviews.autoReviewTitle")}</DialogTitle>
           <DialogDescription>{t("reviews.autoReviewDescription")}</DialogDescription>
@@ -124,12 +130,17 @@ export function AutoReviewDialog({
 }
 
 export function WebhookDialog({
-  open, onOpenChange,
-}: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  open, onOpenChange, returnFocusTo,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  /** The element that opened it; focus goes back there on close. */
+  returnFocusTo?: HTMLElement | null;
+}) {
   const t = useT();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl">
+      <DialogContent className="max-w-3xl" onCloseAutoFocus={restoreFocus(returnFocusTo)}>
         <DialogHeader>
           <DialogTitle>{t("reviews.runs.webhookTitle")}</DialogTitle>
           <DialogDescription>

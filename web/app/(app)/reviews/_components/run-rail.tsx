@@ -58,10 +58,10 @@ export function RunRail({
             },
             { label: t("reviews.run.railVerdict"), value: vk ? t(vk) : "—" },
             { label: t("reviews.run.railPosted"), value: run.posted ? t("reviews.run.yes") : t("reviews.run.no") },
-            { label: t("reviews.run.railDuration"), value: formatDuration(runDurationMs(run)) },
+            { label: t("reviews.run.railDuration"), value: formatDuration(runDurationMs(run), locale) },
             {
               label: t("reviews.run.railStarted"),
-              value: <span title={formatDateTime(run.started_at)}>{relativeTime(run.started_at, locale)}</span>,
+              value: <span title={formatDateTime(run.started_at, locale)}>{relativeTime(run.started_at, locale)}</span>,
             },
             {
               label: t("reviews.run.railCrossRepo"),

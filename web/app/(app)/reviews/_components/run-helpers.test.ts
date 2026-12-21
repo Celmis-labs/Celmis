@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { runPr, runState, shortRef, verdictKey } from "./run-helpers";
+import { restoreFocus, runPr, runState, shortRef, verdictKey } from "./run-helpers";
 
 describe("run helpers", () => {
   it("reads the pull request from the reference when the columns are empty", () => {
@@ -22,5 +22,18 @@ describe("run helpers", () => {
     expect(verdictKey({ status: "running", verdict: "running" })).toBeNull();
     expect(verdictKey({ status: "failed", verdict: "comment" })).toBeNull();
     expect(verdictKey({ status: undefined, verdict: "approve" })).toBe("reviews.verdict.approve");
+  });
+
+  it("hands focus back to the element that opened a dialog, if it is still there", () => {
+    const calls: string[] = [];
+    const trigger = { isConnected: true, focus: () => calls.push("focus") };
+    const e = { preventDefault: () => calls.push("prevent") };
+    restoreFocus(trigger)(e);
+    expect(calls).toEqual(["prevent", "focus"]);
+
+    calls.length = 0;
+    restoreFocus({ ...trigger, isConnected: false })(e);
+    restoreFocus(null)(e);
+    expect(calls).toEqual([]);
   });
 });

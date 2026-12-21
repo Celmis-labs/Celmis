@@ -174,3 +174,18 @@ export function findingKey(
   const basis = `${f.rule_id || ""}|${f.file_path}|${f.line}|${f.title.trim().slice(0, 120)}`;
   return btoa(unescape(encodeURIComponent(basis))).replace(/[^a-zA-Z0-9]/g, "").slice(0, 20);
 }
+
+/** What a closing dialog or sheet does with focus: hand it back to the element
+ *  that opened it. Radix does this itself for a Trigger it rendered; these
+ *  dialogs are opened from state, so no Trigger exists and focus fell to
+ *  <body>. A trigger that is gone (a menu item that unmounted) is left alone,
+ *  so the library's own fallback still applies. */
+export function restoreFocus(
+  target: { isConnected: boolean; focus: () => void } | null | undefined,
+): (e: { preventDefault: () => void }) => void {
+  return (e) => {
+    if (!target || !target.isConnected) return;
+    e.preventDefault();
+    target.focus();
+  };
+}

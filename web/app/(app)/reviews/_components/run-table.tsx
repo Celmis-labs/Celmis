@@ -44,7 +44,7 @@ function useRunView(run: ReviewRunOut, prs: Map<string, PrInfo>) {
     title: info?.title ?? "",
     verdict: vk ? t(vk) : "—",
     when: relativeTime(run.started_at, locale),
-    whenFull: formatDateTime(run.started_at),
+    whenFull: formatDateTime(run.started_at, locale),
     host: hostUrl(pr, info),
   };
 }

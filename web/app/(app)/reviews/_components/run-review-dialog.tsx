@@ -30,15 +30,20 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { prRefOf } from "./run-helpers";
+import { prRefOf, restoreFocus } from "./run-helpers";
 
 export function RunReviewDialog({
-  open, onOpenChange,
-}: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  open, onOpenChange, returnFocusTo,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  /** The element that opened it; focus goes back there on close. */
+  returnFocusTo?: HTMLElement | null;
+}) {
   const t = useT();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl">
+      <DialogContent className="max-w-xl" onCloseAutoFocus={restoreFocus(returnFocusTo)}>
         <DialogHeader>
           <DialogTitle>{t("reviews.triggerTitle")}</DialogTitle>
           <DialogDescription>{t("reviews.mtDescription")}</DialogDescription>

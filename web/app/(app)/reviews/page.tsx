@@ -10,7 +10,7 @@
  * menu while they move to Repositories and Connections.
  */
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -74,6 +74,10 @@ function Runs() {
   const [runOpen, setRunOpen] = useState(false);
   const [autoOpen, setAutoOpen] = useState(false);
   const [hookOpen, setHookOpen] = useState(false);
+  // Who opened the open dialog: focus goes back to it when the dialog closes.
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const openRun = (from: HTMLElement) => { setOpener(from); setRunOpen(true); };
 
   // Old links: /reviews?run=<id> (and ?id=) land on the run's own page.
   const legacyRun = params.get("run") ?? params.get("id");
@@ -173,13 +177,13 @@ function Runs() {
         tabs={<SectionTabs set="review" />}
         actions={(
           <>
-            <Button onClick={() => setRunOpen(true)}>
+            <Button onClick={(e) => openRun(e.currentTarget)}>
               <SparklesIcon aria-hidden />
               {t("reviews.runReview")}
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="icon" aria-label={t("reviews.runs.moreActions")}>
+                <Button ref={moreRef} variant="outline" size="icon" aria-label={t("reviews.runs.moreActions")}>
                   <MoreHorizontalIcon aria-hidden />
                 </Button>
               </DropdownMenuTrigger>
@@ -190,11 +194,11 @@ function Runs() {
                     {t("reviews.runs.reviewSettings")}
                   </Link>
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setAutoOpen(true)} className="gap-2">
+                <DropdownMenuItem onSelect={() => { setOpener(moreRef.current); setAutoOpen(true); }} className="gap-2">
                   <WorkflowIcon aria-hidden className="size-4" />
                   {t("reviews.runs.autoReviewMenu")}
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setHookOpen(true)} className="gap-2">
+                <DropdownMenuItem onSelect={() => { setOpener(moreRef.current); setHookOpen(true); }} className="gap-2">
                   <WebhookIcon aria-hidden className="size-4" />
                   {t("reviews.runs.webhookMenu")}
                 </DropdownMenuItem>
@@ -259,7 +263,7 @@ function Runs() {
               {t("reviews.runs.addRepo")}
             </Link>
           ) : (
-            <Button onClick={() => setRunOpen(true)}>
+            <Button onClick={(e) => openRun(e.currentTarget)}>
               <SparklesIcon aria-hidden />
               {t("reviews.runReview")}
             </Button>
@@ -286,9 +290,9 @@ function Runs() {
         </div>
       )}
 
-      <RunReviewDialog open={runOpen} onOpenChange={setRunOpen} />
-      <AutoReviewDialog open={autoOpen} onOpenChange={setAutoOpen} />
-      <WebhookDialog open={hookOpen} onOpenChange={setHookOpen} />
+      <RunReviewDialog open={runOpen} onOpenChange={setRunOpen} returnFocusTo={opener} />
+      <AutoReviewDialog open={autoOpen} onOpenChange={setAutoOpen} returnFocusTo={opener} />
+      <WebhookDialog open={hookOpen} onOpenChange={setHookOpen} returnFocusTo={opener} />
     </PageShell>
   );
 }

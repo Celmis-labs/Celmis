@@ -125,7 +125,7 @@ export function PullRequestCommands({ prId }: { prId: string }) {
               </span>
             )}
             <span className="text-xs text-[var(--color-subtle-foreground)]"
-              title={formatDateTime(c.created_at)}>
+              title={formatDateTime(c.created_at, locale)}>
               {relativeTime(c.created_at, locale)}
             </span>
           </li>
@@ -163,9 +163,9 @@ function ReviewRunItem({ run, ordinal, defaultOpen }: {
         <span className="font-semibold">{t("prs.runTitle", { n: ordinal })}</span>
         <StatusPill status={toRunStatus(status)} label={statusText} />
         <span className="text-xs tabular-nums text-[var(--color-muted-foreground)]">
-          {t("prs.duration", { d: formatDuration(duration) })}
+          {t("prs.duration", { d: formatDuration(duration, locale) })}
         </span>
-        <span className="text-xs text-[var(--color-subtle-foreground)]" title={formatDateTime(run.started_at)}>
+        <span className="text-xs text-[var(--color-subtle-foreground)]" title={formatDateTime(run.started_at, locale)}>
           {relativeTime(run.started_at, locale)}
         </span>
         {run.status_reason && (
@@ -230,7 +230,7 @@ const STAGE_PILL: Record<StageStatus, RunStatus> = {
 };
 
 export function StageTimeline({ stages }: { stages: ReviewStage[] }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const label = (s: ReviewStage) => {
     const l = stageLabel(s);
     if (!l.key) return s.name;
@@ -272,8 +272,8 @@ export function StageTimeline({ stages }: { stages: ReviewStage[] }) {
                     className="px-1.5 text-2xs" />
                 )}
                 <span className="ml-auto flex items-center gap-2 text-xs tabular-nums text-[var(--color-subtle-foreground)]">
-                  <span>{formatDuration(s.duration_ms)}</span>
-                  <span className="hidden sm:inline">{formatDateTime(s.started_at)}</span>
+                  <span>{formatDuration(s.duration_ms, locale)}</span>
+                  <span className="hidden sm:inline">{formatDateTime(s.started_at, locale)}</span>
                 </span>
               </div>
               {s.reason && (
