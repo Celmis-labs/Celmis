@@ -337,8 +337,15 @@ def _mcp_sources_from_payload(incoming: list[dict] | None) -> list[dict]:
     (``src.security.tenant_url``). The review checks again on every call; this
     is the early, readable refusal (422 naming the source and the host).
 
+    The credential a source names is an ``mcp:<name>`` credential, read from
+    the workspace's slot when the review runs (``src/mcp_client/registry.py``).
+    Any other name is refused: a free provider name let an editor pick a
+    person's Claude token or git token and have it sent to their URL.
+
     Blocking (DNS): call it off the event loop.
     """
+    from src.mcp_client.registry import MCP_AUTH_TYPES, is_mcp_key_ref
+
     out: list[dict] = []
     for m in incoming or []:
         if not (isinstance(m, dict) and m.get("name") and m.get("url")):
@@ -348,11 +355,21 @@ def _mcp_sources_from_payload(incoming: list[dict] | None) -> list[dict]:
             tenant_url.vet_url(str(m["url"]), what=f"MCP source '{name[:60]}' URL")
         except tenant_url.UnsafeTenantURL as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        auth_type = str(m.get("auth_type") or "none")
+        if auth_type not in MCP_AUTH_TYPES:
+            raise HTTPException(status_code=422, detail=(
+                f"MCP source '{name[:60]}': auth_type must be one of "
+                f"{', '.join(MCP_AUTH_TYPES)}"))
+        key_ref = m.get("api_key_ref") or None
+        if key_ref is not None and not is_mcp_key_ref(key_ref):
+            raise HTTPException(status_code=422, detail=(
+                f"MCP source '{name[:60]}': the credential must be named "
+                "mcp:<name> (lowercase letters, digits, '.', '_', '-')"))
         out.append({
             "name": name,
             "url": str(m["url"]),
-            "auth_type": str(m.get("auth_type", "none")),
-            "api_key_ref": m.get("api_key_ref"),
+            "auth_type": auth_type,
+            "api_key_ref": key_ref,
             "allowed_tools": list(m.get("allowed_tools") or []),
             "trigger_patterns": list(m.get("trigger_patterns") or []),
         })

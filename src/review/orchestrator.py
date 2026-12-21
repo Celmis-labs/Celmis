@@ -2314,7 +2314,7 @@ class ReviewOrchestrator:
             pr, workspace_id=workspace_id, user_id=user_id)
         custom_rules = self._build_custom_rules(pr, policy)
         agent_custom_rules = self._build_agent_custom_rules(pr, policy)
-        mcp_evidence = self._build_mcp_evidence(pr, user_id=user_id)
+        mcp_evidence = self._build_mcp_evidence(pr, workspace_id=workspace_id)
         if mcp_evidence:
             # Prepend MCP evidence to custom_rules so every agent sees it
             # (custom_rules already broadcast via base._compose_effective_system_prompt).
@@ -3253,10 +3253,11 @@ class ReviewOrchestrator:
         return render_policy_rules(policy, pr.changed_files).per_agent
 
     def _build_mcp_evidence(
-        self, pr: PullRequest, *, user_id: str,
+        self, pr: PullRequest, *, workspace_id: str,
     ) -> str:
         """Fetch MCP evidence from every configured source that triggers
-        on this PR. Returns an ``<external_untrusted>`` block or ""."""
+        on this PR. Returns an ``<external_untrusted>`` block or "".
+        A source's credential is the run's workspace's, never a person's."""
         try:
             from src.mcp_client import build_evidence_block
             return build_evidence_block(
@@ -3264,7 +3265,7 @@ class ReviewOrchestrator:
                 pr_title=pr.title,
                 pr_description=pr.description or "",
                 changed_files=pr.changed_files,
-                user_id=user_id,
+                workspace_id=workspace_id,
             )
         except Exception as exc:  # noqa: BLE001
             logger.debug("mcp_evidence_failed err=%s", exc)
