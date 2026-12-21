@@ -22,6 +22,11 @@ derives it from there.
 
 ### Added
 
+- **The shared form and flow components are ready for the page packages.** Dialog gains 480px and
+  640px sizes, a one-time-secret mode and a form variant; ConfirmDialog can name the object, list
+  consequences and ask for a typed confirmation. New Field, secret field, InheritNote, FormSection,
+  SaveBar, Stepper, CodeBlock with copy, ProgressLine, Meter, FileDrop, TagInput, ProviderRow and
+  TokenScopes are shown on /ui-kit/forms in English and Ukrainian. No existing page changes yet.
 - **Browser screenshot tests for the web app (`web/e2e/`), as a tool to run locally.** Playwright
   opens every authenticated page of the route map and the two public ones against a running
   instance, in dark and light at 1440x900 and ten pages also at 390x844, and compares a full-page
