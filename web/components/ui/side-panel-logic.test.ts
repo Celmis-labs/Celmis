@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { panelKeyAction } from "@/components/ui/side-panel-logic";
+import { panelKeyAction, pickReturnTarget } from "@/components/ui/side-panel-logic";
 
 describe("panelKeyAction", () => {
   it("Esc closes", () => {
@@ -33,5 +35,34 @@ describe("panelKeyAction", () => {
 
   it("ignores other keys", () => {
     for (const key of ["ArrowUp", "ArrowDown", "j", "Enter", "x"]) expect(panelKeyAction({ key }), key).toBeNull();
+  });
+});
+
+describe("pickReturnTarget", () => {
+  const on = { isConnected: true };
+  const other = { isConnected: true };
+  const gone = { isConnected: false };
+  const body = { isConnected: true };
+
+  it("the element the page named wins, read at close", () => {
+    expect(pickReturnTarget(on, other, body)).toBe(on);
+  });
+
+  it("without a named one, the opener gets focus back", () => {
+    expect(pickReturnTarget(null, other, body)).toBe(other);
+  });
+
+  it("a removed or body element is skipped, falling back to the opener", () => {
+    expect(pickReturnTarget(gone, other, body)).toBe(other);
+    expect(pickReturnTarget(null, body, body)).toBeNull();
+    expect(pickReturnTarget(gone, gone, body)).toBeNull();
+  });
+});
+
+describe("FilterBar sheet focus", () => {
+  it("hands focus back to the Filters button itself on close", () => {
+    const src = readFileSync(join(__dirname, "filter-bar.tsx"), "utf8");
+    expect(src).toMatch(/ref=\{sheetTrigger\}/);
+    expect(src).toMatch(/onCloseAutoFocus=\{[^}]*preventDefault\(\)[^}]*sheetTrigger\.current\?\.focus\(\)/);
   });
 });

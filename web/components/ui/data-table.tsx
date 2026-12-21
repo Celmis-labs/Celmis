@@ -275,7 +275,9 @@ export function DataTable<T>(props: DataTableProps<T>) {
     // React events cross portals: a key in an open row menu must stay there.
     if (!e.currentTarget.contains(e.target as Node)) return;
     const target = e.target as HTMLElement;
-    if (isTypingTarget(target)) return;
+    // A row checkbox is not a text field for "/", but the table's own keys
+    // still leave every control inside a row alone.
+    if (isTypingTarget(target) || target.tagName === "INPUT") return;
     const action = tableKeyAction(e);
     if (!action) return;
     const onRow = target.hasAttribute("data-row-index");

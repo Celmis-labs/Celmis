@@ -25,7 +25,7 @@ import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n";
 import { Skeleton } from "./skeleton";
-import { ARROW_WIDGETS, panelKeyAction } from "./side-panel-logic";
+import { ARROW_WIDGETS, panelKeyAction, pickReturnTarget } from "./side-panel-logic";
 
 export type SidePanelState = "ready" | "loading" | "error" | "notFound";
 
@@ -79,7 +79,7 @@ export function SidePanel({
 
   React.useEffect(() => {
     if (!open || inline) return;
-    const returnTo = (returnFocusRef?.current ?? document.activeElement) as HTMLElement | null;
+    const opener = document.activeElement as HTMLElement | null;
     panelRef.current?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -107,7 +107,9 @@ export function SidePanel({
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
-      if (returnTo && returnTo.isConnected && returnTo !== document.body) returnTo.focus({ preventScroll: true });
+      // Read the named element now, not at open: its row may have re-rendered.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      pickReturnTarget(returnFocusRef?.current, opener, document.body)?.focus({ preventScroll: true });
     };
   }, [open, inline, returnFocusRef]);
 

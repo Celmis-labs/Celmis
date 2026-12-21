@@ -112,6 +112,9 @@ export function FilterBar({
   const t = useT();
   const [moreOpen, setMoreOpen] = React.useState(defaultMoreOpen);
   const [sheetOpen, setSheetOpen] = React.useState(false);
+  // The sheet is opened from state, not a DialogTrigger, so Radix has no
+  // opener to give focus back to: name it here.
+  const sheetTrigger = React.useRef<HTMLButtonElement>(null);
   const moreId = React.useId();
 
   const { shown, more } = splitFilters(filters, maxVisible);
@@ -213,7 +216,7 @@ export function FilterBar({
 
         {/* Compact: one button for everything else. */}
         {(filters.length > 0 || sort || viewOptions?.length) && (
-          <Button variant="outline" size="sm" className={compactCls} onClick={() => setSheetOpen(true)}>
+          <Button ref={sheetTrigger} variant="outline" size="sm" className={compactCls} onClick={() => setSheetOpen(true)}>
             <SlidersHorizontalIcon aria-hidden />
             {sheetCount > 0 ? t("ui.data.filter.filtersCount", { count: sheetCount }) : t("ui.data.filter.filters")}
           </Button>
@@ -260,6 +263,10 @@ export function FilterBar({
       <Dialog open={sheetOpen} onOpenChange={setSheetOpen}>
         <DialogContent
           className="left-0 top-0 h-dvh max-h-none w-full max-w-none translate-x-0 translate-y-0 content-start rounded-none sm:rounded-none"
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            sheetTrigger.current?.focus();
+          }}
         >
           <DialogHeader>
             <DialogTitle>{t("ui.data.filter.sheetTitle")}</DialogTitle>

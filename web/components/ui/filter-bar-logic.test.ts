@@ -8,6 +8,11 @@ describe("isSearchShortcut", () => {
     expect(isSearchShortcut({ key: "/" })).toBe(true);
   });
 
+  it("is / pressed on a checkbox, which is not a text field", () => {
+    expect(isSearchShortcut({ key: "/", target: { tagName: "INPUT", type: "checkbox" } })).toBe(true);
+    expect(isSearchShortcut({ key: "/", target: { tagName: "INPUT", type: "text" } })).toBe(false);
+  });
+
   it("is not / typed into a field", () => {
     expect(isSearchShortcut({ key: "/", target: { tagName: "INPUT" } })).toBe(false);
     expect(isSearchShortcut({ key: "/", target: { tagName: "TEXTAREA" } })).toBe(false);

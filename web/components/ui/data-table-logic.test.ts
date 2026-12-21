@@ -167,6 +167,14 @@ describe("targets", () => {
     expect(isTypingTarget(null)).toBe(false);
   });
 
+  it("a checkbox or button input is not a text field, so '/' reaches the search shortcut", () => {
+    for (const type of ["checkbox", "radio", "button", "submit"]) {
+      expect(isTypingTarget({ tagName: "INPUT", type }), type).toBe(false);
+      expect(isInteractiveTarget({ tagName: "INPUT", type }), type).toBe(true);
+    }
+    for (const type of ["text", "search", "email", "", undefined]) expect(isTypingTarget({ tagName: "INPUT", type }), String(type)).toBe(true);
+  });
+
   it("links and buttons keep Enter and x for themselves", () => {
     expect(isInteractiveTarget({ tagName: "A" })).toBe(true);
     expect(isInteractiveTarget({ tagName: "BUTTON" })).toBe(true);

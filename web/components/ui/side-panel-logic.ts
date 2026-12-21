@@ -31,3 +31,15 @@ export function panelKeyAction(e: PanelKeyEvent): PanelKeyAction | null {
 /** Selector of the widgets that keep the arrow keys for themselves. */
 export const ARROW_WIDGETS =
   '[role="tablist"],[role="radiogroup"],[role="slider"],[role="menu"],[role="listbox"],[role="combobox"],[role="tree"],[role="grid"]';
+
+/** Where focus goes when the panel closes: the element the page named, if it
+ *  is still on the page; else the one that was focused when the panel opened;
+ *  else nowhere (never `body`, which would reset the next Tab to the top). */
+export function pickReturnTarget<T extends { isConnected: boolean }>(
+  named: T | null | undefined,
+  opener: T | null | undefined,
+  body?: unknown,
+): T | null {
+  for (const el of [named, opener]) if (el && el.isConnected && el !== body) return el;
+  return null;
+}

@@ -141,7 +141,11 @@ export function tableKeyAction(e: KeyLike): TableKeyAction | null {
   }
 }
 
-export type TargetLike = { tagName?: string; isContentEditable?: boolean } | null | undefined;
+export type TargetLike = { tagName?: string; type?: string; isContentEditable?: boolean } | null | undefined;
+
+/** Input types that take no typed text: a checkbox or a button is not a text
+ *  field, so "/" and friends pass through it. */
+const NON_TEXT_INPUT_TYPES = new Set(["checkbox", "radio", "button", "submit", "reset", "image", "file"]);
 
 /** Is the key going into a text field? The table must not take `j`, `k` or
  *  `x` from somebody typing in a search box or a cell editor. */
@@ -149,7 +153,8 @@ export function isTypingTarget(t: TargetLike): boolean {
   if (!t) return false;
   if (t.isContentEditable) return true;
   const tag = (t.tagName ?? "").toUpperCase();
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+  if (tag === "INPUT") return !NON_TEXT_INPUT_TYPES.has((t.type ?? "").toLowerCase());
+  return tag === "TEXTAREA" || tag === "SELECT";
 }
 
 /** A control inside a row (link, button, menu trigger, checkbox): Enter and
@@ -157,7 +162,7 @@ export function isTypingTarget(t: TargetLike): boolean {
 export function isInteractiveTarget(t: TargetLike): boolean {
   if (isTypingTarget(t)) return true;
   const tag = (t?.tagName ?? "").toUpperCase();
-  return tag === "A" || tag === "BUTTON";
+  return tag === "A" || tag === "BUTTON" || tag === "INPUT";
 }
 
 // ─── sorting ────────────────────────────────────────────────────────────
