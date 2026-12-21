@@ -116,7 +116,7 @@ function NavRow({
         className={cn(
           // px-2.5 inside the nav's px-1.5 keeps a 16px icon on the rail's
           // centre line at both widths, as in the classic shell.
-          "relative flex min-h-11 w-full shrink-0 items-center gap-2.5 overflow-hidden rounded-md px-2.5 text-[13px] transition-colors sm:h-8 sm:min-h-0",
+          "relative flex min-h-11 w-full shrink-0 items-center gap-2.5 overflow-hidden rounded-md px-2.5 text-dense transition-colors sm:h-8 sm:min-h-0",
           active
             ? "bg-[var(--color-selected)] font-semibold text-[var(--color-selected-foreground)] shadow-[inset_2px_0_0_var(--color-primary)]"
             : "text-[var(--color-muted-foreground)] hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)]",
@@ -134,7 +134,7 @@ function NavRow({
         {counted && expanded && (
           <span
             aria-label={t("nav2.waitingForYou", { count: count })}
-            className="ml-auto font-mono text-[11px] font-medium text-[var(--color-attention)]"
+            className="ml-auto font-mono text-2xs font-medium text-[var(--color-attention)]"
           >
             {count}
           </span>
@@ -236,7 +236,7 @@ export function SidebarV2({
           <Link
             href="/search"
             className={cn(
-              "flex min-h-11 w-full items-center gap-2.5 overflow-hidden rounded-md px-2.5 text-[13px] text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)] sm:h-8 sm:min-h-0",
+              "flex min-h-11 w-full items-center gap-2.5 overflow-hidden rounded-md px-2.5 text-dense text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)] sm:h-8 sm:min-h-0",
               expanded && "border border-[var(--color-border)]",
             )}
           >
@@ -271,7 +271,7 @@ export function SidebarV2({
             {settingsGroups.map(({ group, pages }) => (
               <section key={group.id} aria-label={t(group.labelKey)} className="flex flex-col gap-0.5">
                 {expanded ? (
-                  <h2 className="px-2.5 pb-1 pt-3 font-mono text-[11px] uppercase tracking-wide text-[var(--color-muted-foreground)]">
+                  <h2 className="px-2.5 pb-1 pt-3 font-mono text-2xs uppercase tracking-wide text-[var(--color-muted-foreground)]">
                     {t(group.labelKey)}
                   </h2>
                 ) : (
