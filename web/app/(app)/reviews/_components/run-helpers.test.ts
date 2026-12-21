@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { restoreFocus, runPr, runState, shortRef, verdictKey } from "./run-helpers";
+import { looksLikePrRef, noFindingsKey, restoreFocus, runPr, runState, shortRef, verdictKey } from "./run-helpers";
 
 describe("run helpers", () => {
   it("reads the pull request from the reference when the columns are empty", () => {
@@ -35,5 +35,34 @@ describe("run helpers", () => {
     restoreFocus({ ...trigger, isConnected: false })(e);
     restoreFocus(null)(e);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("noFindingsKey", () => {
+  it("says a failed or skipped run never looked, not that findings are coming", () => {
+    expect(noFindingsKey("failed")).toBe("reviews.run.noFindingsFailed");
+    expect(noFindingsKey("skipped")).toBe("reviews.run.noFindingsSkipped");
+  });
+  it("says a finished run found nothing and a running one is not done", () => {
+    expect(noFindingsKey("complete")).toBe("reviews.noFindings");
+    expect(noFindingsKey("partial")).toBe("reviews.noFindings");
+    expect(noFindingsKey("running")).toBe("reviews.run.noFindingsYet");
+  });
+});
+
+describe("looksLikePrRef", () => {
+  it("accepts the shorthand and pull request links", () => {
+    expect(looksLikePrRef("github:acme/api#42")).toBe(true);
+    expect(looksLikePrRef("gitlab:group/sub/repo#7")).toBe(true);
+    expect(looksLikePrRef("https://github.com/acme/api/pull/42")).toBe(true);
+    expect(looksLikePrRef("https://gitlab.com/g/p/-/merge_requests/17")).toBe(true);
+    expect(looksLikePrRef("https://git.corp.example/g/p/-/merge_requests/17/diffs")).toBe(true);
+    expect(looksLikePrRef("https://bitbucket.org/acme/api/pull-requests/3")).toBe(true);
+  });
+  it("refuses text that is neither", () => {
+    expect(looksLikePrRef("not a url")).toBe(false);
+    expect(looksLikePrRef("github:acme/api")).toBe(false);
+    expect(looksLikePrRef("https://github.com/acme/api")).toBe(false);
+    expect(looksLikePrRef("")).toBe(false);
   });
 });

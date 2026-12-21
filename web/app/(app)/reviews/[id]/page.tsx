@@ -41,7 +41,7 @@ import {
   RunMenu, canRerun, isRerunBlocked, useIsAdmin, useRerun,
 } from "../_components/run-actions";
 import {
-  ACTIVE_STATES, LIST_KEY, hostUrl, prKey, runPr, runState, shortRef,
+  ACTIVE_STATES, LIST_KEY, hostUrl, noFindingsKey, prKey, runPr, runState, shortRef,
 } from "../_components/run-helpers";
 import { RunRail } from "../_components/run-rail";
 import { SummaryTab } from "../_components/summary-tab";
@@ -328,7 +328,7 @@ function Run() {
                 />
               ) : (
                 <p className="text-sm text-[var(--color-muted-foreground)]">
-                  {state === "complete" || state === "partial" ? t("reviews.noFindings") : t("reviews.run.noFindingsYet")}
+                  {t(noFindingsKey(state))}
                 </p>
               )}
             </TabsContent>

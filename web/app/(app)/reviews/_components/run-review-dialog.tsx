@@ -30,7 +30,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { prRefOf, restoreFocus } from "./run-helpers";
+import { looksLikePrRef, prRefOf, restoreFocus } from "./run-helpers";
 
 export function RunReviewDialog({
   open, onOpenChange, returnFocusTo,
@@ -65,6 +65,7 @@ function RunReviewForm({ onDone }: { onDone: () => void }) {
   const [slug, setSlug] = useState("");
   const [prRef, setPrRef] = useState("");
   const [manualRef, setManualRef] = useState("");
+  const [refError, setRefError] = useState(false);
 
   const repos = useQuery({
     queryKey: ["repos"],
@@ -116,6 +117,7 @@ function RunReviewForm({ onDone }: { onDone: () => void }) {
       onSubmit={(e) => {
         e.preventDefault();
         if (!ref) return;
+        if (manual && !looksLikePrRef(ref)) { setRefError(true); return; }
         trigger.mutate({ pr_ref: ref, post_comments: post });
       }}
     >
@@ -126,12 +128,19 @@ function RunReviewForm({ onDone }: { onDone: () => void }) {
             id="pr-ref"
             name="pr_ref"
             value={manualRef}
-            onChange={(e) => setManualRef(e.target.value)}
+            onChange={(e) => { setManualRef(e.target.value); setRefError(false); }}
+            aria-invalid={refError || undefined}
+            aria-describedby={refError ? "pr-ref-error" : undefined}
             placeholder="github:owner/repo#42  ·  https://gitlab.com/.../!17"
           />
           <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">
             {t("reviews.prRefHint")} <code className="font-mono">provider:owner/repo#NUM</code>.
           </p>
+          {refError && (
+            <p id="pr-ref-error" role="alert" className="mt-1 text-xs text-[var(--color-destructive)]">
+              {t("reviews.run.prRefInvalid")}
+            </p>
+          )}
         </div>
       ) : (
         <div className="flex flex-col gap-3">

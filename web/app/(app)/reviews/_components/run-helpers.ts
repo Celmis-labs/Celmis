@@ -189,3 +189,23 @@ export function restoreFocus(
     target.focus();
   };
 }
+
+/** What the Findings tab says when a run has none: a finished run found
+ *  nothing, a failed or skipped one never looked, and one still going will
+ *  show them when it is done. Returns an i18n key. */
+export function noFindingsKey(state: string): string {
+  if (state === "complete" || state === "partial") return "reviews.noFindings";
+  if (state === "failed") return "reviews.run.noFindingsFailed";
+  if (state === "skipped") return "reviews.run.noFindingsSkipped";
+  return "reviews.run.noFindingsYet";
+}
+
+/** A pasted reference the server can read: `provider:owner/repo#NUM`, or a
+ *  link to a pull request or merge request (a self-hosted GitLab included).
+ *  Checked before sending, so a typo is answered in the dialog instead of
+ *  being queued as a run that fails. The server stays the judge. */
+export function looksLikePrRef(ref: string): boolean {
+  const s = ref.trim();
+  if (/^(github|gitlab|bitbucket):[\w./-]+#\d+$/.test(s)) return true;
+  return /^https?:\/\/[^\s/]+\/\S*\/(pull|merge_requests|pull-requests)\/\d+(?:[/?#]\S*)?$/.test(s);
+}
