@@ -632,6 +632,9 @@ const UNLISTED_PAGES: readonly TabDef[] = [
   // The landing page of a pack invite link: reached from the link, never from
   // the sidebar.
   { href: "/codebase/join", labelKey: "codebase.join.crumb" },
+  // The shared components in each of their states, for the screenshot
+  // tests (e2e/visual/routes.ts). Reached by address only.
+  { href: "/ui-kit", labelKey: "uiKit.crumb" },
 ];
 
 /** Breadcrumb «Section > Page» derived from the section map — orients the

@@ -22,6 +22,15 @@ derives it from there.
 
 ### Added
 
+- **Pages now have shared building blocks for the moments when there is nothing to show.** A failed
+  load says in plain words what happened (sign in again, too many requests with a countdown and
+  automatic retry, cannot reach the server), with the technical message behind "Show details". A
+  page you may not open says what it is and which role opens it, and a missing object says it does
+  not exist or cannot be seen. An empty list can show a quiet first-use form or a one-line filtered
+  form. Callout gains info, warning, danger and success tones, and PageHeader gains an opt-in new
+  form with a back link, identifier, status, tabs and overflow menu. This package changes no
+  existing page yet. Every existing component keeps its look unless a page opts in. The gallery is
+  at /ui-kit/frame.
 - **Browser screenshot tests for the web app (`web/e2e/`), as a tool to run locally.** Playwright
   opens every authenticated page of the route map and the two public ones against a running
   instance, in dark and light at 1440x900 and ten pages also at 390x844, and compares a full-page
