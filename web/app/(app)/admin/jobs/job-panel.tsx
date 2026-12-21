@@ -10,13 +10,12 @@
 import { RotateCwIcon, SquareIcon, Trash2Icon } from "lucide-react";
 
 import type { SyncJob } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/ui/code-block";
 import { KeyValueList, type KeyValueItem } from "@/components/ui/key-value";
 
-import { canRetry, canStop } from "./jobs-logic";
+import { canRetry, canStop, formatWhen } from "./jobs-logic";
 
 export type ScopedJob = SyncJob & { workspace_id?: string | null };
 
@@ -24,17 +23,26 @@ export function JobPanelBody({
   job,
   repository,
   showWorkspace,
+  redacted,
+  locale,
 }: {
   job: ScopedJob;
   repository: string;
   /** Only a global admin sees more than one tenant's rows. */
   showWorkspace: boolean;
+  /** A member: the API sent no payload and no error, and the dedupe key,
+   *  built from the repository slug, is left out here as well. */
+  redacted: boolean;
+  /** The interface's language, for dates. */
+  locale: string;
 }) {
   const t = useT();
+  const formatDateTime = (iso: string | null | undefined) => formatWhen(iso, locale);
+  const hidden = <span className="text-[var(--color-muted-foreground)]">{t("admin.jobs.hiddenForRole")}</span>;
 
   const items: KeyValueItem[] = [
     { key: t("admin.jobs.field.kind"), value: job.kind, mono: true, copy: true },
-    { key: t("admin.jobs.field.repository"), value: repository },
+    { key: t("admin.jobs.field.repository"), value: redacted ? hidden : repository },
     {
       key: t("admin.jobs.field.tries"),
       value: t("admin.jobs.triesValue", { attempts: job.attempts, max: job.max_attempts }),
@@ -53,7 +61,7 @@ export function JobPanelBody({
     items.push({ key: t("admin.jobs.field.lockedBy"), value: job.locked_by, mono: true });
   }
   if (job.enqueued_by) items.push({ key: t("admin.jobs.field.enqueuedBy"), value: job.enqueued_by });
-  if (job.dedup_key) items.push({ key: t("admin.jobs.field.dedupKey"), value: job.dedup_key, mono: true, copy: true });
+  if (job.dedup_key && !redacted) items.push({ key: t("admin.jobs.field.dedupKey"), value: job.dedup_key, mono: true, copy: true });
   items.push({ key: t("admin.jobs.field.id"), value: job.id, mono: true, copy: true });
   if (showWorkspace) {
     items.push({
@@ -65,9 +73,15 @@ export function JobPanelBody({
   }
 
   const payload = JSON.stringify(job.payload ?? {}, null, 2);
+  const failed = job.status === "failed" || job.status === "dead";
+  // Long lines wrap inside the block, so its right padding is kept: a
+  // scrolling <pre> drops the padding at the end of the scroll.
+  const wrap = "[&_pre]:whitespace-pre-wrap [&_pre]:break-words";
 
+  // A flex column, not space-y: the list's own `m-0` would cancel the
+  // margin that space-y puts on it.
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       <KeyValueList items={items} />
 
       {job.status === "deferred" && (
@@ -86,16 +100,25 @@ export function JobPanelBody({
         <p className="text-sm text-[var(--color-muted-foreground)]">{t("admin.jobs.stopRequested")}</p>
       )}
 
-      {job.last_error && (
+      {job.last_error && !redacted ? (
         <section className="space-y-2">
           <h3 className="text-xs font-medium text-[var(--color-muted-foreground)]">{t("admin.jobs.field.error")}</h3>
-          <CodeBlock code={job.last_error.slice(0, 4000)} label={t("admin.jobs.field.error")} />
+          <CodeBlock className={wrap} code={job.last_error.slice(0, 4000)} label={t("admin.jobs.field.error")} />
         </section>
-      )}
+      ) : redacted && failed ? (
+        <section className="space-y-2">
+          <h3 className="text-xs font-medium text-[var(--color-muted-foreground)]">{t("admin.jobs.field.error")}</h3>
+          <p className="text-sm">{hidden}</p>
+        </section>
+      ) : null}
 
       <section className="space-y-2">
         <h3 className="text-xs font-medium text-[var(--color-muted-foreground)]">{t("admin.jobs.field.payload")}</h3>
-        <CodeBlock code={payload} label={t("admin.jobs.field.payload")} />
+        {redacted ? (
+          <p className="text-sm">{hidden}</p>
+        ) : (
+          <CodeBlock className={wrap} code={payload} label={t("admin.jobs.field.payload")} />
+        )}
       </section>
     </div>
   );

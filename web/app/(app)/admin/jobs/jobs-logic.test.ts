@@ -7,6 +7,12 @@ import {
   canRetry,
   canStop,
   errorLine,
+  formatWhen,
+  hasNarrowing,
+  isRedacted,
+  searchFields,
+  statusesToPoll,
+  VIEW_EMPTY_KEY,
   humanizeKind,
   jobRepository,
   kindOptions,
@@ -174,5 +180,55 @@ describe("list", () => {
     expect(parsePage("2")).toBe(2);
     expect(parsePage("0")).toBe(1);
     expect(parsePage("x")).toBe(1);
+  });
+});
+
+describe("polling", () => {
+  it("asks for everything until the counts are known", () => {
+    expect(statusesToPoll(["pending", "deferred", "running"], undefined)).toEqual(["pending", "deferred", "running"]);
+  });
+
+  it("skips states the counts say are empty", () => {
+    const stats = { pending: 0, deferred: 0, running: 2 };
+    expect(statusesToPoll(["pending", "deferred", "running"], stats)).toEqual(["running"]);
+    expect(statusesToPoll(["failed"], stats)).toEqual([]);
+    expect(statusesToPoll([undefined], stats)).toEqual([undefined]);
+    expect(statusesToPoll([undefined], {})).toEqual([]);
+  });
+});
+
+describe("member view", () => {
+  it("hides for a member and while the role loads, not for admins", () => {
+    expect(isRedacted(false, false)).toBe(true);
+    expect(isRedacted(undefined, false)).toBe(true);
+    expect(isRedacted(true, false)).toBe(false);
+    expect(isRedacted(false, true)).toBe(false);
+  });
+
+  it("does not search hidden fields", () => {
+    const job = { kind: "index_repo_full", last_error: null, dedup_key: "index_full:ws:github_octocat-Hello-World", id: "j1", enqueued_by: null };
+    expect(matchesSearch(searchFields(job, "Full repository index", "—", true), "octocat")).toBe(false);
+    expect(matchesSearch(searchFields(job, "Full repository index", "—", false), "octocat")).toBe(true);
+  });
+});
+
+describe("empty list", () => {
+  it("treats a view alone as no narrowing", () => {
+    expect(hasNarrowing({ state: null, kind: "", repo: "", query: " " })).toBe(false);
+    expect(hasNarrowing({ state: "failed", kind: "", repo: "", query: "" })).toBe(true);
+    expect(hasNarrowing({ state: null, kind: "", repo: "", query: "x" })).toBe(true);
+  });
+
+  it("has a sentence per view", () => {
+    expect(Object.keys(VIEW_EMPTY_KEY).sort()).toEqual(["active", "all", "dead", "done", "failed"]);
+  });
+});
+
+describe("formatWhen", () => {
+  it("uses the given locale", () => {
+    const iso = "2026-03-04T05:06:00Z";
+    expect(formatWhen(iso, "uk")).toBe(new Date(iso).toLocaleString("uk", { dateStyle: "short", timeStyle: "short" }));
+    expect(formatWhen(null, "en")).toBe("—");
+    expect(formatWhen("nope", "en")).toBe("nope");
   });
 });

@@ -33,10 +33,9 @@ import { RotateCwIcon, SquareIcon, Trash2Icon, ZapIcon } from "lucide-react";
 
 import { jobsApi } from "@/lib/api";
 import { useToken } from "@/lib/use-token";
-import { useT } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import { useCanManageWorkspace } from "@/lib/use-workspace-role";
 import { useUrlFilters, useUrlParam } from "@/lib/use-url-filters";
-import { formatDateTime } from "@/lib/format";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { SectionTabs } from "@/components/section-tabs";
 import { DataTable, type DataTableColumn, type RowMenuItem } from "@/components/ui/data-table";
@@ -45,6 +44,7 @@ import { ErrorState } from "@/components/ui/error-state";
 import { FilterBar, type FilterDef } from "@/components/ui/filter-bar";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { SidePanel } from "@/components/ui/side-panel";
+import { Button } from "@/components/ui/button";
 import { StatusPill } from "@/components/ui/status";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 
@@ -59,6 +59,12 @@ import {
   canRetry,
   canStop,
   errorLine,
+  formatWhen,
+  hasNarrowing,
+  isRedacted,
+  searchFields,
+  statusesToPoll,
+  VIEW_EMPTY_KEY,
   humanizeKind,
   isJobState,
   jobRepository,
@@ -128,16 +134,20 @@ function one(v: string | string[]): string {
 function JobsView() {
   const token = useToken();
   const qc = useQueryClient();
-  const t = useT();
+  const { t, locale } = useI18n();
   const { confirm, dialog } = useConfirm();
   const { data: session } = useSession();
   // Both hooks run unconditionally, above every branch — a hook below an
   // early return has taken this app down before.
   const canManageRole = useCanManageWorkspace();
-  // Undefined while the membership loads: draw the actions rather than flash
-  // a refusal at somebody who turns out to be allowed. The API decides.
-  const canManage = canManageRole !== false;
+  // Owner/admin of the active workspace, or a global admin. While the role
+  // loads (undefined) the controls stay hidden: they appear when it is known.
+  const canManage = canManageRole === true;
   const isGlobalAdmin = Boolean(session?.isAdmin);
+  // A member's rows come without payload and error; the page hides the
+  // dedupe key as well, and searches none of the three.
+  const redacted = isRedacted(canManageRole, isGlobalAdmin);
+  const when = (iso: string | null | undefined) => formatWhen(iso, locale);
 
   const { values, set, clear } = useUrlFilters(FILTER_SCHEMA, { resetKeys: ["page"] });
   const { view, state } = resolveSelection(one(values.view), one(values.state));
@@ -155,7 +165,9 @@ function JobsView() {
     refetchInterval: POLL_MS,
   });
 
-  const statuses = statusesToFetch(view, state);
+  // One list per state with jobs in it; none for a state the counts say is
+  // empty. An idle Active view polls only the counts.
+  const statuses = statusesToPoll(statusesToFetch(view, state), stats.data);
   const list = useQueries({
     queries: statuses.map((status) => ({
       queryKey: ["jobs", "list", status ?? "", kind],
@@ -190,10 +202,7 @@ function JobsView() {
     if (!viewHasState(view, r.job.status)) return false;
     if (state && r.job.status !== state) return false;
     if (repo && repoFilterValue(r.repo) !== repo) return false;
-    return matchesSearch(
-      [r.name, r.job.kind, r.repoLabel, r.job.last_error, r.job.dedup_key, r.job.id, r.job.enqueued_by],
-      query,
-    );
+    return matchesSearch(searchFields(r.job, r.name, r.repoLabel, redacted), query);
   });
   const paged = paginate(rows, page);
 
@@ -258,7 +267,13 @@ function JobsView() {
 
   const columns: DataTableColumn<Row>[] = [
     { id: "job", header: t("admin.jobs.col.job"), cell: (r) => <span className="font-medium">{r.name}</span>, priority: 1, className: "min-w-[12rem]" },
-    { id: "repo", header: t("admin.jobs.col.repository"), cell: (r) => <span className="text-[var(--color-muted-foreground)]">{r.repoLabel}</span>, priority: 2 },
+    { id: "repo", header: t("admin.jobs.col.repository"), cell: (r) => (
+        <span title={r.repoLabel} className="block max-w-xs truncate whitespace-nowrap text-[var(--color-muted-foreground)]">
+          {r.repoLabel}
+        </span>
+      ),
+      priority: 2,
+    },
     { id: "state", header: t("admin.jobs.col.state"), cell: (r) => pill(r.job), priority: 3 },
     {
       id: "tries",
@@ -271,7 +286,7 @@ function JobsView() {
     {
       id: "finished",
       header: t("admin.jobs.col.finished"),
-      cell: (r) => <span className="whitespace-nowrap text-[var(--color-muted-foreground)]">{formatDateTime(r.job.finished_at)}</span>,
+      cell: (r) => <span className="whitespace-nowrap text-[var(--color-muted-foreground)]">{when(r.job.finished_at)}</span>,
       priority: 5,
       className: "w-40",
     },
@@ -294,7 +309,7 @@ function JobsView() {
     <>
       {pill(r.job)}
       <span>{t("admin.jobs.triesValue", { attempts: r.job.attempts, max: r.job.max_attempts })}</span>
-      {r.job.finished_at && <span>{formatDateTime(r.job.finished_at)}</span>}
+      {r.job.finished_at && <span>{when(r.job.finished_at)}</span>}
     </>
   );
 
@@ -342,7 +357,9 @@ function JobsView() {
     count: v === "all" ? undefined : stats.data ? viewCount(stats.data, v) : undefined,
   }));
 
-  const filtered = view !== "all" || Boolean(state || kind || repo || query.trim());
+  // A view on its own is not a filter: an empty Failed view says "No failed
+  // jobs", and only a narrowed list offers to clear.
+  const filtered = hasNarrowing({ state, kind, repo, query });
 
   // ─── side panel ────────────────────────────────────────────────────
   const openIndex = openId ? paged.rows.findIndex((r) => r.job.id === openId) : -1;
@@ -353,7 +370,8 @@ function JobsView() {
     <PageShell width="wide">
       <PageHeader
         variant="current"
-        title={t("admin.jobs.cardTitle")}
+        // The tab's own word for this page, so the title and the tab agree.
+        title={t("nav2.jobs")}
         description={t("admin.jobs.pageDescription")}
         tabs={<SectionTabs set="monitoring" />}
       />
@@ -395,7 +413,9 @@ function JobsView() {
           cardMeta={cardMeta}
           loading={list.loading}
           filtered={filtered}
-          empty={<EmptyState icon={ZapIcon} title={t("admin.jobs.emptyTitle")} description={t("admin.jobs.emptyBody")} />}
+          empty={view === "all"
+            ? <EmptyState icon={ZapIcon} title={t("admin.jobs.emptyTitle")} description={t("admin.jobs.emptyBody")} />
+            : <EmptyState variant="compact" title={t(VIEW_EMPTY_KEY[view])} />}
           filteredEmpty={
             <EmptyState variant="compact" title={t("admin.jobs.filteredEmpty")} onClearFilters={clear} />
           }
@@ -418,7 +438,7 @@ function JobsView() {
         />
 
       <div className="space-y-1 text-xs text-[var(--color-muted-foreground)]">
-        {!isGlobalAdmin && <p>{t("admin.jobs.instanceNote")}</p>}
+        {!isGlobalAdmin && <p>{t("admin.jobs.scopeNotice")}</p>}
         {canManageRole === false && <p>{t("admin.jobs.readOnlyNotice")}</p>}
       </div>
 
@@ -428,10 +448,17 @@ function JobsView() {
         title={openRow ? openRow.name : t("admin.jobs.panelTitle")}
         status={openRow ? pill(openRow.job) : undefined}
         state={panelState}
-        notFoundContent={<p className="text-sm text-[var(--color-muted-foreground)]">{t("admin.jobs.panelNotFound")}</p>}
+        notFoundContent={view !== "all" || filtered ? (
+          <div className="space-y-3 text-sm text-[var(--color-muted-foreground)]">
+            <p>{t("admin.jobs.panelNotInView")}</p>
+            <Button variant="outline" size="sm" onClick={clear}>{t("admin.jobs.showAll")}</Button>
+          </div>
+        ) : (
+          <p className="text-sm text-[var(--color-muted-foreground)]">{t("admin.jobs.panelNotFound")}</p>
+        )}
         onPrevious={openIndex > 0 ? () => setOpenId(paged.rows[openIndex - 1].job.id) : undefined}
         onNext={openIndex >= 0 && openIndex < paged.rows.length - 1 ? () => setOpenId(paged.rows[openIndex + 1].job.id) : undefined}
-        footer={openRow && canManage ? (
+        footer={canManage && (openRow ? (
           <JobPanelActions
             job={openRow.job}
             busy={busy}
@@ -439,9 +466,9 @@ function JobsView() {
             onRetry={() => retry.mutate(openRow.job.id)}
             onRemove={() => void askRemove(openRow)}
           />
-        ) : undefined}
+        ) : null)}
       >
-        {openRow && <JobPanelBody job={openRow.job} repository={openRow.repoLabel} showWorkspace={isGlobalAdmin} />}
+        {openRow && <JobPanelBody job={openRow.job} repository={openRow.repoLabel} showWorkspace={isGlobalAdmin} redacted={redacted} locale={locale} />}
       </SidePanel>
 
       {dialog}

@@ -281,3 +281,72 @@ export function paginate<T>(rows: readonly T[], page: number, size = PAGE_SIZE) 
     hasNext: current < pages,
   };
 }
+
+// ─── polling ────────────────────────────────────────────────────────────
+
+/** The requests worth making, given the counts: a state with no jobs needs
+ *  no list (the stats poll says when one appears, at most five seconds
+ *  later). Until the counts are known, everything is asked for. The API
+ *  filters by one state at a time, so "Active" is otherwise three lists. */
+export function statusesToPoll(
+  statuses: readonly (JobState | undefined)[],
+  stats: JobStats | undefined,
+): (JobState | undefined)[] {
+  if (!stats) return [...statuses];
+  return statuses.filter((s) => (s === undefined ? viewCount(stats, "all") > 0 : stateCount(stats, s) > 0));
+}
+
+// ─── what a member may see ──────────────────────────────────────────────
+
+/** A workspace member (not an owner or admin, not a global admin) gets rows
+ *  with the payload and the error emptied by the API (`_member_view` in
+ *  src/api/routers/jobs.py). The dedupe key is not emptied, but it is built
+ *  from the same repository slug, so the page hides it too. While the role
+ *  is still loading the answer is "hidden": the safe side. */
+export function isRedacted(canManageRole: boolean | undefined, isGlobalAdmin: boolean): boolean {
+  return !isGlobalAdmin && canManageRole !== true;
+}
+
+/** The fields search reads. Hidden fields are left out, so a member cannot
+ *  find a row by the repository the API keeps from them. */
+export function searchFields(
+  job: Pick<SyncJob, "kind" | "last_error" | "dedup_key" | "id" | "enqueued_by">,
+  name: string,
+  repoLabel: string,
+  redacted: boolean,
+): (string | null | undefined)[] {
+  return redacted
+    ? [name, job.kind, job.id, job.enqueued_by]
+    : [name, job.kind, repoLabel, job.last_error, job.dedup_key, job.id, job.enqueued_by];
+}
+
+// ─── empty list ─────────────────────────────────────────────────────────
+
+/** True when the person narrowed the list beyond choosing a view: only then
+ *  is an empty list "no matches" with a way to clear. */
+export function hasNarrowing(f: { state: string | null; kind: string; repo: string; query: string }): boolean {
+  return Boolean(f.state || f.kind || f.repo || f.query.trim());
+}
+
+export const VIEW_EMPTY_KEY: Record<JobView, string> = {
+  active: "admin.jobs.viewEmpty.active",
+  failed: "admin.jobs.viewEmpty.failed",
+  dead: "admin.jobs.viewEmpty.dead",
+  done: "admin.jobs.viewEmpty.done",
+  all: "admin.jobs.emptyTitle",
+};
+
+// ─── dates ──────────────────────────────────────────────────────────────
+
+/** A date and time in the interface's language (not the browser's), short
+ *  style. "—" for none; the raw text for something that is not a date. */
+export function formatWhen(iso: string | null | undefined, locale: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  try {
+    return d.toLocaleString(locale, { dateStyle: "short", timeStyle: "short" });
+  } catch {
+    return d.toLocaleString();
+  }
+}
