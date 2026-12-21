@@ -4677,7 +4677,7 @@
   "settings.account.claudeLink": "Připojit na stránce Relace",
   "settings.account.relatedTitle": "Další nastavení",
   "settings.account.relatedHelp": "Motiv, jazyk a upozornění.",
-  "settings.account.usageLine": "Vaše spotřeba za posledních {days} dní: {calls} volání LLM, {cost}.",
+  "settings.account.usageLine": "Vaše spotřeba za posledních {days} dní: volání LLM {calls}, {cost}.",
   "settings.account.deleteRefused": "Účet nebyl smazán. {message}",
   "settings.appearance.title": "Vzhled a jazyk",
   "settings.appearance.subtitle": "Motiv a jazyk",

@@ -4677,7 +4677,7 @@
   "settings.account.claudeLink": "Połącz na stronie Sesje",
   "settings.account.relatedTitle": "Więcej ustawień",
   "settings.account.relatedHelp": "Motyw, język i powiadomienia.",
-  "settings.account.usageLine": "Twoje zużycie w ostatnich {days} dniach: {calls} wywołań LLM, {cost}.",
+  "settings.account.usageLine": "Twoje zużycie w ostatnich {days} dniach: wywołania LLM {calls}, {cost}.",
   "settings.account.deleteRefused": "Konto nie zostało usunięte. {message}",
   "settings.appearance.title": "Wygląd i język",
   "settings.appearance.subtitle": "Motyw i język",

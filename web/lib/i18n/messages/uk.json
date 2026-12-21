@@ -5138,7 +5138,7 @@
   "settings.account.claudeLink": "Підключити на сторінці «Сесії»",
   "settings.account.relatedTitle": "Інші налаштування",
   "settings.account.relatedHelp": "Тема, мова та сповіщення.",
-  "settings.account.usageLine": "Ваші витрати за останні {days} дн.: {calls} викликів LLM, {cost}.",
+  "settings.account.usageLine": "Ваші витрати за останні {days} дн.: викликів LLM — {calls}, {cost}.",
   "settings.account.deleteRefused": "Акаунт не видалено. {message}",
   "settings.appearance.title": "Вигляд і мова",
   "settings.appearance.subtitle": "Тема та мова",

@@ -167,6 +167,13 @@ export function ConnectEditorDialog({
   const [step, setStep] = useState<"pick" | "connect">("pick");
   const [editor, setEditor] = useState<McpEditor>("claude-code");
 
+  // Start from the first step each time it is opened, however it was closed
+  // (the footer buttons included): the dialog stays mounted.
+  const change = (next: boolean) => {
+    if (!next) setStep("pick");
+    onOpenChange(next);
+  };
+
   const steps: StepItem[] = [
     { id: "pick", title: t("mcp.editor.stepPick") },
     { id: "connect", title: t("mcp.editor.stepConnect") },
@@ -175,11 +182,7 @@ export function ConnectEditorDialog({
   return (
     <Dialog
       open={open}
-      onOpenChange={(next) => {
-        // Start from the first step each time it is opened.
-        if (!next) setStep("pick");
-        onOpenChange(next);
-      }}
+      onOpenChange={change}
     >
       <DialogContent size="md" closeLabel={t("ui.forms.dialog.close")}>
         <DialogHeader>
@@ -222,13 +225,13 @@ export function ConnectEditorDialog({
         <DialogFooter>
           {step === "pick" ? (
             <>
-              <Button variant="ghost" onClick={() => onOpenChange(false)}>{t("common.cancel")}</Button>
+              <Button variant="ghost" onClick={() => change(false)}>{t("common.cancel")}</Button>
               <Button onClick={() => setStep("connect")}>{t("mcp.editor.next")}</Button>
             </>
           ) : (
             <>
               <Button variant="ghost" onClick={() => setStep("pick")}>{t("ui.forms.dialog.back")}</Button>
-              <Button onClick={() => onOpenChange(false)}>{t("ui.forms.dialog.close")}</Button>
+              <Button onClick={() => change(false)}>{t("ui.forms.dialog.close")}</Button>
             </>
           )}
         </DialogFooter>

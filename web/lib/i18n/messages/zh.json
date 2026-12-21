@@ -4677,7 +4677,7 @@
   "settings.account.claudeLink": "在“会话”页面连接",
   "settings.account.relatedTitle": "更多设置",
   "settings.account.relatedHelp": "主题、语言和通知。",
-  "settings.account.usageLine": "最近 {days} 天的用量：{calls} 次 LLM 调用，{cost}。",
+  "settings.account.usageLine": "最近 {days} 天的用量：LLM 调用 {calls} 次，{cost}。",
   "settings.account.deleteRefused": "账号未被删除。{message}",
   "settings.appearance.title": "外观与语言",
   "settings.appearance.subtitle": "主题和语言",

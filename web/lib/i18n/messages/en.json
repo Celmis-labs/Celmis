@@ -5138,7 +5138,7 @@
   "settings.account.claudeLink": "Connect on the Sessions page",
   "settings.account.relatedTitle": "More settings",
   "settings.account.relatedHelp": "Your theme, language and notifications.",
-  "settings.account.usageLine": "Your usage in the last {days} days: {calls} LLM calls, {cost}.",
+  "settings.account.usageLine": "Your usage in the last {days} days: LLM calls {calls}, {cost}.",
   "settings.account.deleteRefused": "The account was not deleted. {message}",
   "settings.appearance.title": "Appearance and language",
   "settings.appearance.subtitle": "Theme and language",

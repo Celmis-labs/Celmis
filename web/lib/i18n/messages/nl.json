@@ -4677,7 +4677,7 @@
   "settings.account.claudeLink": "Koppelen op de pagina Sessies",
   "settings.account.relatedTitle": "Meer instellingen",
   "settings.account.relatedHelp": "Thema, taal en meldingen.",
-  "settings.account.usageLine": "Uw gebruik in de afgelopen {days} dagen: {calls} LLM-aanroepen, {cost}.",
+  "settings.account.usageLine": "Uw gebruik in de afgelopen {days} dagen: LLM-aanroepen {calls}, {cost}.",
   "settings.account.deleteRefused": "Het account is niet verwijderd. {message}",
   "settings.appearance.title": "Weergave en taal",
   "settings.appearance.subtitle": "Thema en taal",

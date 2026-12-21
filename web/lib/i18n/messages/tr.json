@@ -4677,7 +4677,7 @@
   "settings.account.claudeLink": "Oturumlar sayfasında bağla",
   "settings.account.relatedTitle": "Diğer ayarlar",
   "settings.account.relatedHelp": "Tema, dil ve bildirimler.",
-  "settings.account.usageLine": "Son {days} gündeki kullanımınız: {calls} LLM çağrısı, {cost}.",
+  "settings.account.usageLine": "Son {days} gündeki kullanımınız: LLM çağrısı {calls}, {cost}.",
   "settings.account.deleteRefused": "Hesap silinmedi. {message}",
   "settings.appearance.title": "Görünüm ve dil",
   "settings.appearance.subtitle": "Tema ve dil",

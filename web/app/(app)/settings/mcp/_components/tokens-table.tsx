@@ -7,6 +7,7 @@ import { ChevronRightIcon } from "lucide-react";
 import {
   formatDay, splitTokens, tokenName, tokenRepoCount, tokenState, type TokenState,
 } from "@/components/editor-access-logic";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
@@ -49,9 +50,9 @@ export function TokensTable({
           <span className="font-medium">{tokenName(row)}</span>
           {/* A token that reads shared repositories is not shown as if it read only its own. */}
           {(row.shares ?? []).length > 0 && (
-            <span className="ml-2 rounded-full bg-[var(--color-muted)] px-2 py-0.5 text-2xs font-medium text-[var(--color-muted-foreground)]">
+            <Badge variant="info" className="ml-2">
               {t("mcpTokens.shared.chip", { count: (row.shares ?? []).length })}
-            </span>
+            </Badge>
           )}
         </>
       ),

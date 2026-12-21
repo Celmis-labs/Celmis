@@ -4677,7 +4677,7 @@
   "settings.account.claudeLink": "Conectează pe pagina Sesiuni",
   "settings.account.relatedTitle": "Alte setări",
   "settings.account.relatedHelp": "Tema, limba și notificările.",
-  "settings.account.usageLine": "Utilizarea dvs. în ultimele {days} zile: {calls} apeluri LLM, {cost}.",
+  "settings.account.usageLine": "Utilizarea dvs. în ultimele {days} zile: apeluri LLM {calls}, {cost}.",
   "settings.account.deleteRefused": "Contul nu a fost șters. {message}",
   "settings.appearance.title": "Aspect și limbă",
   "settings.appearance.subtitle": "Tema și limba",
