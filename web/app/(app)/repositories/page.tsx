@@ -273,10 +273,10 @@ export default function RepositoriesPage() {
         title={t("repositories.title")}
         description={t("repositories.pageSubtitle")}
         tabs={<SectionTabs set="sources" />}
-        actions={showAdd && (
-          <>
-            {showIndexAll && (
+        variant="current"
+        secondary={showAdd && showIndexAll ? [
               <Button
+                key="index-all"
                 variant="outline"
                 className="hidden sm:inline-flex"
                 loading={indexAll.isPending}
@@ -285,13 +285,16 @@ export default function RepositoriesPage() {
               >
                 <CpuIcon />
                 {indexAllLabel}
-              </Button>
-            )}
+              </Button>,
+        ] : undefined}
+        primary={showAdd ? (
             <Button data-tour="add-repo" onClick={() => setAddOpen(true)}>
               <PlusIcon />
               {t("repositories.addRepoTitle")}
             </Button>
-            {showIndexAll && (
+        ) : undefined}
+        // On a phone Index all moves into this menu; from 640px it is a secondary button.
+        actions={showAdd && showIndexAll && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="outline" size="icon" className="sm:hidden"
@@ -306,8 +309,6 @@ export default function RepositoriesPage() {
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-            )}
-          </>
         )}
       />
 
