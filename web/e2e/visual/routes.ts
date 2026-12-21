@@ -97,14 +97,17 @@ export const ROUTES: Route[] = [
     auth: "session",
     masks: [
       {
+        selector: "main div.grid.grid-cols-2",
+        reason: "the four totals above the log (calls, tokens in and out, errors) count the same records",
+      },
+    ],
+    hidden: [
+      {
         selector: "main table tbody",
         reason:
           "a live log, newest first: every sign-in and every model call on the instance adds a row " +
-          "and pushes the others down",
-      },
-      {
-        selector: "main div.grid.grid-cols-2",
-        reason: "the four totals above the log (calls, tokens in and out, errors) count the same records",
+          "and pushes the others down, and the page grows with the number of rows, so a mask over " +
+          "them moved everything below it",
       },
     ],
   },
