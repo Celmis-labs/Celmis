@@ -392,6 +392,18 @@ def create_row(
     return row
 
 
+def _client_id(label: str | None) -> str:
+    """The ``client_id`` claim: the person's label, for the audit log, unless
+    it is spelled like another kind of client. The label is free text, and
+    ``mcp-project:`` is what a verified project token is called."""
+    from src.mcp_server.project_tokens import CLIENT_PREFIX
+
+    text = (label or "").strip()
+    if not text or text.lower().startswith(CLIENT_PREFIX):
+        return "celmis-mcp-client"
+    return text[:64]
+
+
 def sign(row) -> str:  # noqa: ANN001
     """The bearer token for a grant row. The only place the value exists."""
     from src.mcp_server.auth import JwtConfig, issue_token
@@ -403,7 +415,7 @@ def sign(row) -> str:  # noqa: ANN001
         JwtConfig.from_env(),
         subject=row.user_id,
         scopes=list(row.scopes or []),
-        client_id=(row.label or "celmis-mcp-client")[:64],
+        client_id=_client_id(row.label),
         expires_in=seconds,
         extra_claims={"workspace_id": row.workspace_id},
         jti=row.id, typ=typ,
