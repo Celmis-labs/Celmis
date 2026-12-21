@@ -116,6 +116,17 @@ jobs:
         if: failure()
         run: grep -E '^(FAILED|ERROR) ' test-report.txt | head -50 | sed 's/^/::error::/' || true
 
+  # One check with the old name, green only when every shard is. Anything that
+  # looks for "tests + lint" (a person, a script, a future required check)
+  # keeps working with the shards.
+  python-all:
+    name: tests + lint
+    needs: python
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.python.result }}" = "success"
+
   web:
     name: typecheck + build
     runs-on: ubuntu-latest
