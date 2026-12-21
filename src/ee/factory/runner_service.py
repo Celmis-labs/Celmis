@@ -50,7 +50,9 @@ import hashlib
 import hmac
 import logging
 import secrets
+import time
 import uuid
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from fnmatch import fnmatchcase
@@ -89,8 +91,10 @@ MAX_RUNNERS_PER_PERSON = 20
 #: pages one attempt reads before it answers "nothing for you".
 CANDIDATES = 50
 MAX_PAGES = 20
-#: Pending runs no runner can take, cancelled per claim attempt at most.
+#: Pending runs no runner can take, cancelled per pass at most, and how often
+#: one process makes that pass per workspace and placement.
 RETIRE_BATCH = 200
+RETIRE_EVERY_SECONDS = 30.0
 #: Fields of ``factory_runs.claim_spec`` the pipeline may fill. Everything
 #: that says WHICH run this is, where it runs and what pays for it comes from
 #: the run's own columns, never from the spec.
@@ -333,11 +337,21 @@ def build_claim(run, task, lease: str) -> Claim:
     })
 
 
+class Unsure(Exception):
+    """A rule a decision needs could not be read just now (the database was
+    busy, the repository registry unreadable). Nothing is decided on it: the
+    run stays as it is, and the next attempt asks again. Only a definite "no"
+    ends a run."""
+
+
 class People:
     """What one request learns about people, asked once each: is the account
     active, does the person have factory access in this workspace, may they
     read the code of these repositories (``effective_access_sync``, the rule
-    every other route reads by)."""
+    every other route reads by, in its strict form).
+
+    Each answer is True or False, and only those are kept; a rule that could
+    not be read raises :class:`Unsure` and is asked again next time."""
 
     def __init__(self, session, workspace_id: str) -> None:
         self._session, self._ws = session, workspace_id
@@ -346,12 +360,17 @@ class People:
         self._reads: dict[tuple[str, str], bool] = {}
 
     def user(self, user_id: str | None):  # noqa: ANN201
+        """The active account, or None when there is no such active account."""
         if not user_id:
             return None
         if user_id not in self._users:
             from src.users import get_user_store
 
-            found = get_user_store().get_by_id(user_id)
+            try:
+                found = get_user_store().get_by_id(user_id)
+            except Exception as exc:
+                logger.warning("factory_user_unreadable err=%s", type(exc).__name__)
+                raise Unsure("the account could not be read") from None
             self._users[user_id] = found if found is not None and getattr(
                 found, "is_active", True) else None
         return self._users[user_id]
@@ -363,8 +382,15 @@ class People:
             from src.factory.access import user_has_access
 
             person = self.user(user_id)
-            self._runs[user_id] = person is not None and user_has_access(
-                self._session, person, self._ws)
+            if person is None:
+                self._runs[user_id] = False
+            else:
+                try:
+                    self._runs[user_id] = bool(user_has_access(self._session, person, self._ws))
+                except Exception as exc:
+                    logger.warning("factory_access_unreadable ws=%s err=%s", self._ws,
+                                   type(exc).__name__)
+                    raise Unsure("factory access could not be read") from None
         return self._runs[user_id]
 
     def reads_all(self, user_id: str | None, slugs) -> bool:  # noqa: ANN001
@@ -380,11 +406,11 @@ class People:
                 decisions = effective_access_sync(
                     self._session, Principal(user_id=str(person.id),
                                              is_admin=bool(getattr(person, "is_admin", False))),
-                    self._ws, unknown)
-            except Exception as exc:  # noqa: BLE001 — an unreadable rule grants nothing
+                    self._ws, unknown, strict=True)
+            except Exception as exc:
                 logger.warning("factory_repo_access_unreadable ws=%s err=%s", self._ws,
                                type(exc).__name__)
-                decisions = {}
+                raise Unsure("repository access could not be read") from None
             for slug in unknown:
                 d = decisions.get(slug)
                 self._reads[(person.id, slug)] = bool(d is not None and d.code_visible)
@@ -402,7 +428,12 @@ PEOPLE_GONE = "the person the run works for no longer has Software Factory acces
 
 
 def untakeable(people: People, run, task) -> str | None:
-    """Why NO runner may take ``run``, or None. Independent of who asks."""
+    """Why NO runner may take ``run``, or None. Independent of who asks.
+    Raises :class:`Unsure` when a rule could not be read, and for an engine
+    this build does not know (a newer replica may know it): neither is a
+    reason to cancel."""
+    if run.engine not in engines.ENGINES:
+        raise Unsure(f"an engine this build does not know: {run.engine}")
     if run.placement == Placement.SERVER.value and run.model_source == "subscription":
         return engines.SERVER_NEVER_SUBSCRIPTION
     try:
@@ -422,6 +453,20 @@ def untakeable(people: People, run, task) -> str | None:
     except (ValidationError, ValueError, TypeError):
         return INVALID_SPEC_REASON
     return None
+
+
+def audit_cancelled(workspace_id: str, run_ids, reason: str, by: str) -> None:  # noqa: ANN001
+    """One ``factory.run_cancelled`` audit row per run the factory itself
+    cancelled (not a runner's own result). After the commit; never raises."""
+    try:
+        from src.security import audit
+
+        for run_id in run_ids:
+            audit.record_action(action="factory.run_cancelled", actor=by,
+                                workspace_id=workspace_id, target=f"run:{run_id}",
+                                detail={"run_id": run_id, "reason": reason, "by": by})
+    except Exception:  # noqa: BLE001 — the run is cancelled; the audit must not undo it
+        logger.warning("factory_run_cancel_audit_failed", exc_info=True)
 
 
 def _allowed_cells(placement: str) -> list[tuple[str, str]]:
@@ -459,39 +504,59 @@ def _cancel_pending(session, run_id: str, reason: str, now: datetime) -> bool:
     return done
 
 
-def retire_untakeable(session, workspace_id: str, placement: str, now: datetime) -> list[str]:
+#: When this process last retired untakeable runs, per (workspace, placement).
+_RETIRED_AT: dict[tuple[str, str], float] = {}
+
+
+def retire_untakeable(session, workspace_id: str, placement: str, now: datetime, *,
+                      by: str = "factory") -> list[str]:
     """Cancel the pending runs of this workspace and placement that the
     candidate query can never return (the terms refuse their engine and model
     source, nobody is accountable, or the accountable person left the
-    workspace), so none of them holds its task for ever. Commits."""
+    workspace), so none of them holds its task for ever. At most once per
+    :data:`RETIRE_EVERY_SECONDS` per workspace and placement in one process;
+    a run on an engine this build does not know is left alone. Commits."""
     from src.db.models import FactoryRun, FactoryTask
 
+    key = (workspace_id, placement)
+    clock = time.monotonic()
+    if clock - _RETIRED_AT.get(key, -RETIRE_EVERY_SECONDS) < RETIRE_EVERY_SECONDS:
+        return []
+    _RETIRED_AT[key] = clock
+    known = list(engines.ENGINES)
     rows = session.execute(
         sa.select(FactoryRun, FactoryTask, _is_member().label("member"))
         .join(FactoryTask, FactoryTask.id == FactoryRun.task_id)
         .where(FactoryRun.workspace_id == workspace_id,
                FactoryRun.status == RunStatus.PENDING.value, FactoryRun.runner_id.is_(None),
-               FactoryRun.placement == placement,
+               FactoryRun.placement == placement, FactoryRun.engine.in_(known),
                sa.or_(sa.not_(_cell_allowed(placement)),
                       FactoryTask.accountable_user_id.is_(None),
                       FactoryTask.workspace_id != workspace_id,
                       sa.not_(_is_member())))
         .order_by(FactoryRun.created_at, FactoryRun.id).limit(RETIRE_BATCH)).all()
     people = People(session, workspace_id)
-    retired = []
+    retired: dict[str, list[str]] = {}
     for run, task, member in rows:
-        reason = (NOT_A_MEMBER if task.accountable_user_id and not member else None) or (
-            untakeable(people, run, task) or NOT_A_MEMBER)
+        try:
+            reason = (NOT_A_MEMBER if task.accountable_user_id and not member else None) or (
+                untakeable(people, run, task) or NOT_A_MEMBER)
+        except Unsure as exc:
+            logger.warning("factory_run_left_pending run=%s why=%s", run.id, exc)
+            continue
         if _cancel_pending(session, run.id, reason, now):
-            retired.append(run.id)
+            retired.setdefault(reason, []).append(run.id)
     session.commit()
-    return retired
+    for reason, ids in retired.items():
+        audit_cancelled(workspace_id, ids, reason, by)
+    return [r for ids in retired.values() for r in ids]
 
 
 def _lock_live_runner(session, runner: RunnerRef) -> bool:
     """Lock the runner's row for the rest of this transaction and say whether
     it is still live. A revoke locks the same row, so a claim and a revoke of
-    one runner are one after the other, never interleaved."""
+    one runner are one after the other, never interleaved. Everything that
+    writes both a runner and its run takes the runner first."""
     from src.db.models import FactoryRunner
 
     revoked = session.execute(sa.select(FactoryRunner.id, FactoryRunner.revoked_at)
@@ -507,11 +572,21 @@ def _held_run(session, runner: RunnerRef):  # noqa: ANN202
         FactoryRun.status.in_([s.value for s in RUN_HELD])))
 
 
+def nonce_hash(nonce: str) -> str:
+    return hashlib.sha256(nonce.encode()).hexdigest() if nonce else ""
+
+
 def _never_reported(run) -> bool:
     """Claimed, and not a word from the runner since: no event, no heartbeat."""
     started, beat = run.started_at, run.heartbeat_at
     return (run.status == RunStatus.ACTIVE.value and run.last_seq == -1
             and started is not None and (beat is None or beat <= started))
+
+
+def _same_claim(run, nonce: str) -> bool:
+    """``nonce`` is the one the claim that took ``run`` came with."""
+    stored = run.claim_nonce_hash or ""
+    return bool(nonce and stored and hmac.compare_digest(stored, nonce_hash(nonce)))
 
 
 def _deliver(session, runner: RunnerRef, run, task, lease: str, now: datetime) -> Claim:
@@ -531,51 +606,72 @@ def _deliver(session, runner: RunnerRef, run, task, lease: str, now: datetime) -
     return claim.model_copy(update={"mcp_token": mcp})
 
 
-def redeliver(session, runner: RunnerRef, run, now: datetime) -> Claim | None:
-    """The runner asks for work while it holds a run it never reported on:
-    the answer to its claim was lost (the connection dropped, the process
-    restarted). It gets the same run again under a NEW lease and a new MCP
-    token; the old ones stop working. None if the run moved on meanwhile.
+def _end_held(session, runner: RunnerRef, run, reason: str, now: datetime,
+              where: list) -> None:
+    """Cancel a run ``runner`` holds, revoke its MCP token, commit, audit."""
+    from src.db.models import FactoryRun
+
+    if transition(session, FactoryRun, run.id, expected=[s.value for s in RUN_HELD],
+                  target=RunStatus.CANCELLED, where=where,
+                  values={"status_reason": reason}, now=now):
+        tokens = run_token.revoke_run_tokens(session, [run.id], by="factory", now=now)
+        session.commit()
+        run_token.forget(tokens)
+        logger.warning("factory_run_cancelled run=%s reason=%s", run.id, reason)
+        audit_cancelled(run.workspace_id, [run.id], reason, f"runner:{runner.id}")
+    else:
+        session.rollback()
+
+
+def redeliver(session, runner: RunnerRef, run, nonce: str, now: datetime) -> Claim | None:
+    """The runner retries the claim that took ``run`` (same nonce) and has
+    not reported on the run since: the answer to that claim was lost. It gets
+    the same run again under a NEW lease and a new MCP token; the old ones
+    stop working, and the heartbeat clock starts again. Any other claim of a
+    runner that holds a run (another process with the same token, a restart
+    that lost the nonce) gets nothing; the lease sweeper ends a run nobody
+    reports on. None if the run moved on meanwhile.
 
     The people are asked again first, as on a first claim: when the
-    accountable person (or a local runner's owner) may no longer run it, or
-    may no longer read its repositories, the run is cancelled instead."""
+    accountable person (or a local runner's owner) may definitely no longer
+    run it, or read its repositories, the run is cancelled instead."""
     from src.db.models import FactoryRun, FactoryTask
 
+    if not _same_claim(run, nonce) or not _never_reported(run):
+        return None
     task = session.get(FactoryTask, run.task_id)
-    if task is None or not _never_reported(run):
+    if task is None:
+        return None
+    if not _lock_live_runner(session, runner):
+        session.rollback()
         return None
     people = People(session, runner.workspace_id)
-    reason = untakeable(people, run, task)
-    if reason is None and runner.placement == Placement.LOCAL.value and not people.may_run(
-            runner.owner_user_id):
-        reason = PEOPLE_GONE
+    try:
+        reason = untakeable(people, run, task)
+        if reason is None and runner.placement == Placement.LOCAL.value and not people.may_run(
+                runner.owner_user_id):
+            reason = PEOPLE_GONE
+    except Unsure as exc:
+        session.rollback()
+        logger.warning("factory_run_not_redelivered run=%s why=%s", run.id, exc)
+        return None
     if reason is not None:
-        if transition(session, FactoryRun, run.id, expected=RunStatus.ACTIVE,
-                      target=RunStatus.CANCELLED,
-                      where=[FactoryRun.runner_id == runner.id,
-                             FactoryRun.lease_hash == run.lease_hash],
-                      values={"status_reason": reason}, now=now):
-            tokens = run_token.revoke_run_tokens(session, [run.id], by="factory", now=now)
-            session.commit()
-            run_token.forget(tokens)
-            logger.warning("factory_run_cancelled run=%s reason=%s", run.id, reason)
-        else:
-            session.rollback()
+        _end_held(session, runner, run, reason, now,
+                  where=[FactoryRun.runner_id == runner.id,
+                         FactoryRun.lease_hash == run.lease_hash])
         return None
     lease, digest = new_lease()
-    try:
-        build_claim(run, task, lease)
-    except (ValidationError, ValueError, TypeError):
-        return None
     moved = session.execute(
         sa.update(FactoryRun)
         .where(FactoryRun.id == run.id, FactoryRun.runner_id == runner.id,
                FactoryRun.status == RunStatus.ACTIVE.value, FactoryRun.last_seq == -1,
                FactoryRun.lease_hash == run.lease_hash,
+               FactoryRun.claim_nonce_hash == run.claim_nonce_hash,
                sa.or_(FactoryRun.heartbeat_at.is_(None),
                       FactoryRun.heartbeat_at <= FactoryRun.started_at))
-        .values(lease_hash=digest)
+        # Handed out again now: the sweeper counts from here, and the run
+        # still reads as never reported on until the runner speaks.
+        .values(lease_hash=digest, heartbeat_at=now, started_at=now)
         .execution_options(synchronize_session=False)).rowcount
     if moved != 1:
         session.rollback()
@@ -587,28 +683,61 @@ def redeliver(session, runner: RunnerRef, run, now: datetime) -> Claim | None:
     return claim
 
 
-def try_claim(session, runner: RunnerRef, engines_ready: list[str], *,
+#: Per runner and engine set, the last pending run this process has paged
+#: past as one the runner may never take (another runner's repositories, or
+#: cancelled as untakeable). The next claim of that runner starts after it,
+#: so an idle poll does not read the same runs again. Only runs whose answer
+#: cannot change are paged past this way; a run left for an unreadable rule
+#: stops the cursor. Bounded; lost on restart, which costs one rescan.
+_SKIPPED: OrderedDict[tuple[str, tuple[str, ...]], tuple[Any, str]] = OrderedDict()
+SKIPPED_KEPT = 1024
+
+
+def _skipped_through(key) -> tuple[Any, str] | None:  # noqa: ANN001
+    found = _SKIPPED.get(key)
+    if found is not None:
+        _SKIPPED.move_to_end(key)
+    return found
+
+
+def _remember_skipped(key, at: tuple[Any, str]) -> None:  # noqa: ANN001
+    _SKIPPED[key] = at
+    _SKIPPED.move_to_end(key)
+    while len(_SKIPPED) > SKIPPED_KEPT:
+        _SKIPPED.popitem(last=False)
+
+
+def try_claim(session, runner: RunnerRef, engines_ready: list[str], *, nonce: str = "",
               now: datetime | None = None) -> Claim | None:
     """Take at most one pending run for ``runner`` and return its Claim with
     the lease and the run's MCP token, or None when there is none to take.
+
+    ``nonce`` names this claim; a retry of it with the same nonce, after the
+    answer was lost, is handed the run again (:func:`redeliver`).
 
     The rules that do not depend on the runner are in the query (workspace,
     placement, the terms' engine × model source cells, an accountable person
     who is a member); the rest are checked per run while the query is paged
     through, oldest first, so runs this runner may not take never hide the
-    ones it may. A run that no runner may take is cancelled with the reason.
-    Commits what it changes."""
+    ones it may. A run that no runner may definitely take is cancelled with
+    the reason; one whose rules could not be read is left pending. Commits
+    what it changes."""
     from src.db.models import FactoryRun, FactoryRunner, FactoryTask
 
     now = now or datetime.now(UTC)
     held = _held_run(session, runner)
     if held is not None:
-        return redeliver(session, runner, held, now)
+        return redeliver(session, runner, held, nonce, now)
     people = People(session, runner.workspace_id)
-    if runner.placement == Placement.LOCAL.value and not people.may_run(runner.owner_user_id):
+    try:
+        owner_may = (runner.placement != Placement.LOCAL.value
+                     or people.may_run(runner.owner_user_id))
+    except Unsure:
+        return None
+    if not owner_may:
         raise Refused(403, "the runner's owner has no factory access in this workspace")
     retire_untakeable(session, runner.workspace_id, runner.placement, now)
-    ready = sorted({str(e) for e in engines_ready if e})
+    ready = tuple(sorted({str(e) for e in engines_ready if e}))
     if not ready:
         return None
     base = (sa.select(FactoryRun, FactoryTask)
@@ -623,7 +752,9 @@ def try_claim(session, runner: RunnerRef, engines_ready: list[str], *,
                    FactoryTask.accountable_user_id.is_not(None), _is_member()))
     if runner.placement == Placement.LOCAL.value:
         base = base.where(FactoryTask.accountable_user_id == runner.owner_user_id)
-    after: tuple[Any, str] | None = None
+    key = (runner.id, ready)
+    after = _skipped_through(key)
+    settled = True          # every run read so far is one this runner never takes
     for _page in range(MAX_PAGES):
         query = base
         if after is not None:
@@ -636,15 +767,28 @@ def try_claim(session, runner: RunnerRef, engines_ready: list[str], *,
             return None
         after = (rows[-1][0].created_at, rows[-1][0].id)
         for run, task in rows:
-            reason = untakeable(people, run, task)
+            here = (run.created_at, run.id)
+            try:
+                reason = untakeable(people, run, task)
+            except Unsure as exc:
+                logger.warning("factory_run_left_pending run=%s why=%s", run.id, exc)
+                settled = False
+                continue
             if reason is not None:
                 if _cancel_pending(session, run.id, reason, now):
                     session.commit()
+                    audit_cancelled(runner.workspace_id, [run.id], reason,
+                                    f"runner:{runner.id}")
                 else:
                     session.rollback()
+                if settled:
+                    _remember_skipped(key, here)
                 continue
             if unfit(runner, run, task) is not None:
-                continue            # another runner's run: paged past, left pending
+                if settled:     # another runner's run: paged past, left pending
+                    _remember_skipped(key, here)
+                continue
+            settled = False
             if not _lock_live_runner(session, runner):
                 session.rollback()
                 return None
@@ -657,6 +801,7 @@ def try_claim(session, runner: RunnerRef, engines_ready: list[str], *,
                            sa.exists().where(FactoryRunner.id == runner.id,
                                              FactoryRunner.revoked_at.is_(None))],
                     values={"runner_id": runner.id, "lease_hash": digest, "heartbeat_at": now,
+                            "claim_nonce_hash": nonce_hash(nonce),
                             "agent_session_id": sa.func.coalesce(FactoryRun.agent_session_id,
                                                                  FactoryRun.id)},
                     now=now)
@@ -691,8 +836,10 @@ def own_run(session, runner: RunnerRef, run_id: str, lease: str):
 
     And the people it works for must still be allowed to: the person
     accountable for the task, and a local runner's owner, active and with
-    factory access. When one of them is not any more the run is cancelled
-    here, its MCP token revoked, and the runner told the run is over."""
+    factory access. When one of them definitely is not any more the run is
+    cancelled here, its MCP token revoked, and the runner told the run is
+    over. When that cannot be read just now, the report is refused with 503
+    and nothing changes."""
     from src.db.models import FactoryRun, FactoryTask
 
     run = session.get(FactoryRun, run_id, populate_existing=True)
@@ -708,19 +855,16 @@ def own_run(session, runner: RunnerRef, run_id: str, lease: str):
         raise Refused(409, "the run is over", status=run.status) from None
     task = session.get(FactoryTask, run.task_id)
     people = People(session, runner.workspace_id)
-    allowed = task is not None and people.may_run(task.accountable_user_id) and (
-        runner.placement != Placement.LOCAL.value or people.may_run(runner.owner_user_id))
+    try:
+        allowed = task is not None and people.may_run(task.accountable_user_id) and (
+            runner.placement != Placement.LOCAL.value or people.may_run(runner.owner_user_id))
+    except Unsure:
+        session.rollback()
+        raise Refused(503, "the instance cannot check the run's access just now; "
+                           "send it again") from None
     if not allowed:
-        now = datetime.now(UTC)
-        if transition(session, FactoryRun, run.id, expected=run.status,
-                      target=RunStatus.CANCELLED, where=_held_by(runner, lease),
-                      values={"status_reason": PEOPLE_GONE}, now=now):
-            tokens = run_token.revoke_run_tokens(session, [run.id], by="factory", now=now)
-            session.commit()
-            run_token.forget(tokens)
-            logger.warning("factory_run_cancelled run=%s reason=access", run.id)
-        else:
-            session.rollback()
+        _end_held(session, runner, run, PEOPLE_GONE, datetime.now(UTC),
+                  where=_held_by(runner, lease))
         raise Refused(409, "the run is over", status=RunStatus.CANCELLED.value,
                       reason=PEOPLE_GONE)
     return run
@@ -741,6 +885,7 @@ def heartbeat(session, runner: RunnerRef, run_id: str, lease: str,
 
     now = now or datetime.now(UTC)
     own_run(session, runner, run_id, lease)
+    runner_seen(session, runner, now)       # the runner's row first, then the run's
     moved = session.execute(
         sa.update(FactoryRun)
         .where(FactoryRun.id == run_id, FactoryRun.status.in_([s.value for s in RUN_HELD]),
@@ -749,7 +894,6 @@ def heartbeat(session, runner: RunnerRef, run_id: str, lease: str,
         .execution_options(synchronize_session=False)).rowcount
     if moved != 1:
         raise _refuse_after_a_lost_race(session, runner, run_id, lease)
-    runner_seen(session, runner, now)
     session.commit()
     return Control()
 
@@ -842,6 +986,7 @@ def store_result(session, runner: RunnerRef, run_id: str,
         "status_reason": "" if target is RunStatus.COMPLETE else result.summary[:MAX_SHORT],
     }
     current = run.status
+    runner_seen(session, runner, now)       # the runner's row first, then the run's
     if current == RunStatus.AWAITING_INPUT.value and target is RunStatus.COMPLETE:
         if not transition(session, FactoryRun, run.id, expected=current,
                           target=RunStatus.ACTIVE, where=_held_by(runner, result.lease), now=now):
@@ -855,7 +1000,6 @@ def store_result(session, runner: RunnerRef, run_id: str,
     if not moved:
         raise _refuse_after_a_lost_race(session, runner, run_id, result.lease)
     tokens = run_token.revoke_run_tokens(session, [run.id], by=f"runner:{runner.id}", now=now)
-    runner_seen(session, runner, now)
     session.commit()
     run_token.forget(tokens)
     logger.info("factory_run_finished run=%s runner=%s status=%s", run.id, runner.id, target.value)
@@ -864,7 +1008,8 @@ def store_result(session, runner: RunnerRef, run_id: str,
 
 __all__ = [
     "MAX_RUNNERS_PER_PERSON", "NOT_YOURS", "OPERATOR", "TOKEN_PREFIX", "People", "Refused",
-    "Revoked", "RunnerRef", "authenticate", "build_claim", "heartbeat", "new_runner_token",
+    "Revoked", "RunnerRef", "Unsure", "audit_cancelled", "authenticate", "build_claim",
+    "heartbeat", "new_runner_token", "nonce_hash",
     "own_run", "provision_server_runner", "redeliver", "register_local_runner",
     "retire_untakeable", "revoke_runner", "runner_seen", "runner_token_hash", "store_events",
     "store_result", "try_claim", "unfit", "untakeable",

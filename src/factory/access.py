@@ -206,6 +206,10 @@ def delete_workspace_sync(session, workspace_id: str) -> int:
     return live
 
 
+#: The reason a run cancelled because its person's factory access ended carries.
+ACCESS_ENDED = "factory access ended"
+
+
 def _end(session, *, workspace_id: str, user_id: str, by: str, action: str,
          now: datetime | None) -> AccessChange | None:
     import sqlalchemy as sa
@@ -241,9 +245,12 @@ def _end(session, *, workspace_id: str, user_id: str, by: str, action: str,
     open_runs = session.execute(sa.select(FactoryRun.id, FactoryRun.status).where(
         FactoryRun.workspace_id == workspace_id, sa.or_(*reach),
         FactoryRun.status.in_([s.value for s in RUN_LIVE]))).all()
-    for run_id, status in open_runs:
-        if transition(session, FactoryRun, run_id, expected=status, target=RunStatus.CANCELLED,
-                      values={"status_reason": "factory access ended"}, now=now):
+    live = [s.value for s in RUN_LIVE]
+    for run_id, _status in open_runs:
+        # Against every live status, not the one read above: a claim that
+        # moved the run pending → active meanwhile must not keep it alive.
+        if transition(session, FactoryRun, run_id, expected=live, target=RunStatus.CANCELLED,
+                      values={"status_reason": ACCESS_ENDED}, now=now):
             run_ids.append(run_id)
     token_ids = run_token.revoke_run_tokens(session, run_ids, by=by, now=now)
     if not had_grant and not runner_ids and not run_ids:
@@ -278,6 +285,12 @@ def record_access_changes(changes: Iterable[AccessChange | None], *, actor: str 
                         "run_ids": list(change.run_ids), **change.detail,
                         **({"via": via} if via else {})},
             )
+            for run_id in change.run_ids:
+                record_action(
+                    action="factory.run_cancelled", actor=actor, actor_id=change.by,
+                    workspace_id=change.workspace_id, target=f"run:{run_id}", ip=ip,
+                    detail={"run_id": run_id, "reason": ACCESS_ENDED, "by": change.by,
+                            "user_id": change.user_id})
     except Exception:  # noqa: BLE001 - the change is committed; the audit must not undo the request
         import logging
 
@@ -285,6 +298,7 @@ def record_access_changes(changes: Iterable[AccessChange | None], *, actor: str 
 
 
 __all__ = [
+    "ACCESS_ENDED",
     "AccessChange",
     "AccessDenied",
     "Actor",

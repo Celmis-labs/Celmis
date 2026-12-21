@@ -2981,7 +2981,10 @@ class FactoryRun(Base):
     pipeline prepared it (checkouts, fragments, plan, boundary, commands,
     deadline); the claim adds the run's identity from the columns and checks
     the whole against the contract (src/factory/protocol.py Claim). `result`
-    is what the runner reported. At most one run of a task is live (pending,
+    is what the runner reported. `claim_nonce_hash` is the hash of the nonce
+    the runner sent with the claim that took the run: a retry of that same
+    claim (its answer was lost) is handed the run again, another process
+    with the same runner token is not. At most one run of a task is live (pending,
     active, awaiting_input), and a runner holds at most one run (active,
     awaiting_input): partial unique indexes, not conventions."""
 
@@ -3000,6 +3003,7 @@ class FactoryRun(Base):
     engine_version: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     model_source: Mapped[str] = mapped_column(Text, nullable=False)
     lease_hash: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    claim_nonce_hash: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     last_seq: Mapped[int] = mapped_column(Integer, nullable=False, server_default="-1")
     agent_session_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")

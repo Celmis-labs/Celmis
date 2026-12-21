@@ -208,8 +208,9 @@ _SECRET_FIELD_MARKERS = (
 
 
 #: Field names matched whole (a substring would also hide `release`): the
-#: lease a Software Factory runner reports with (src/factory/protocol.py).
-_SECRET_FIELD_NAMES = frozenset({"lease"})
+#: lease a Software Factory runner reports with and the nonce it claims with
+#: (src/factory/protocol.py).
+_SECRET_FIELD_NAMES = frozenset({"lease", "nonce"})
 
 
 def _looks_secret(name: object) -> bool:

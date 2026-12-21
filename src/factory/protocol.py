@@ -56,6 +56,8 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 #: Ceilings. A tail of output is for a person to read, not a log archive.
 MAX_TEXT = 16_000
 MAX_SHORT = 500
+#: Longest claim nonce (ClaimIn.nonce).
+MAX_NONCE = 128
 MAX_EVENTS_PER_BATCH = 500
 MAX_REPOS = 5
 #: How long a claim waits for work before answering 204 (long poll).
@@ -164,6 +166,12 @@ class ClaimIn(_Strict):
     #: Engines installed and ready on this runner; a run for another is left
     #: for a runner that has it.
     engines: list[Short] = Field(default_factory=list, max_length=20)
+    #: A random value the runner makes for one claim and sends again, unchanged,
+    #: when it retries that claim. If the answer to the first try was lost,
+    #: the retry with the same nonce is handed the same run under a new lease;
+    #: a claim with another nonce, or none, is not. Kept only as a hash.
+    nonce: str = Field(default="", max_length=MAX_NONCE, repr=False,
+                       pattern=r"^([A-Za-z0-9_-]{16,128})?$")
 
 
 def _remote_without_credentials(url: str) -> None:
@@ -430,6 +438,7 @@ __all__ = [
     "INT4_MAX",
     "INT8_MAX",
     "MAX_EVENTS_PER_BATCH",
+    "MAX_NONCE",
     "MAX_REPOS",
     "MAX_TEXT",
     "MAX_TOKEN",

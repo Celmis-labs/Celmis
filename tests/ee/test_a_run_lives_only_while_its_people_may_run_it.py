@@ -38,6 +38,8 @@ from tests.ee.factory_runner_support import (
     server_runner,
 )
 
+NONCE = "n" * 32
+
 
 @pytest.fixture
 async def fw(tmp_path, monkeypatch):
@@ -51,8 +53,8 @@ async def _local(fw, who: str = "owner_a") -> tuple[str, str]:
     return r.json()["runner_id"], r.json()["token"]
 
 
-async def _claimed(fw, token: str) -> dict:
-    r = await claim(fw, token)
+async def _claimed(fw, token: str, nonce: str | None = None) -> dict:
+    r = await claim(fw, token, nonce=nonce)
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -74,6 +76,11 @@ def _tokens(fw) -> int:
 
     with Session(fw.engine) as s:
         return s.query(McpToken).count()
+
+
+def _cancel_audits(fw) -> list[tuple[str, str]]:
+    return [(row["detail"]["run_id"], row["detail"]["reason"]) for row in fw.audit
+            if row["action"] == "factory.run_cancelled"]
 
 
 def _deactivate(fw, who: str) -> None:
@@ -218,15 +225,18 @@ async def test_a_server_run_ends_when_the_person_it_works_for_loses_access(fw) -
 
 
 async def test_a_lost_claim_is_not_delivered_again_to_a_person_who_lost_access(fw) -> None:
+    from src.ee.factory.runner_service import NO_ACCESS
+
     grant(fw, "editor_a")
     _sid, token = server_runner(fw)
     run_id = add_run(fw, placement="server", accountable="editor_a")
-    body = await _claimed(fw, token)
+    body = await _claimed(fw, token, nonce=NONCE)
     _deactivate(fw, "editor_a")
-    assert (await claim(fw, token)).status_code == 204
+    assert (await claim(fw, token, nonce=NONCE)).status_code == 204
     assert run_row(fw, run_id).status == "cancelled"
     assert _revoked(fw, body["mcp_token"])
     assert _tokens(fw) == 1
+    assert _cancel_audits(fw) == [(run_id, NO_ACCESS)]
 
 
 # ─── F4: one held run per runner, in the database ────────────────────
@@ -274,8 +284,8 @@ async def test_a_claim_whose_answer_was_lost_is_delivered_again_under_a_new_leas
     _rid, token = await _local(fw)
     run_id = add_run(fw, created_at=datetime(2026, 12, 21, 9, tzinfo=UTC))
     add_run(fw, created_at=datetime(2026, 12, 21, 10, tzinfo=UTC))
-    lost = await _claimed(fw, token)
-    again = await _claimed(fw, token)
+    lost = await _claimed(fw, token, nonce=NONCE)
+    again = await _claimed(fw, token, nonce=NONCE)
     assert again["run_id"] == run_id
     assert again["lease"] != lost["lease"] and again["mcp_token"] != lost["mcp_token"]
     assert _revoked(fw, lost["mcp_token"]) and not _revoked(fw, again["mcp_token"])
@@ -286,7 +296,53 @@ async def test_a_claim_whose_answer_was_lost_is_delivered_again_under_a_new_leas
                              headers=bearer(token))
     assert r.status_code == 200
     # Once the runner has spoken on the run, it is no longer handed out again.
-    assert (await claim(fw, token)).status_code == 204
+    assert (await claim(fw, token, nonce=NONCE)).status_code == 204
+
+
+async def test_a_second_process_with_the_same_token_does_not_take_the_run_over(fw) -> None:
+    """Between its claim and its first report (a long clone) the first process
+    keeps its run: another process with the same runner token, or a restart
+    that lost the nonce, gets nothing and kills no lease."""
+    _rid, token = await _local(fw)
+    add_run(fw)
+    add_run(fw)
+    first = await _claimed(fw, token, nonce=NONCE)
+    run_id = first["run_id"]
+    assert (await claim(fw, token, nonce="b" * 32)).status_code == 204
+    r = await fw.client.post(f"{BASE}/claim?wait=0", json={"engines": ["claude-code"]},
+                             headers=bearer(token))
+    assert r.status_code == 204
+    assert not _revoked(fw, first["mcp_token"])
+    r = await fw.client.post(f"{BASE}/runs/{run_id}/heartbeat", json={"lease": first["lease"]},
+                             headers=bearer(token))
+    assert r.status_code == 200
+
+
+async def test_a_run_handed_out_again_starts_its_heartbeat_clock_again(fw) -> None:
+    from src.db.models import FactoryRun
+
+    _rid, token = await _local(fw)
+    run_id = add_run(fw)
+    await _claimed(fw, token, nonce=NONCE)
+    long_ago = datetime.now(UTC) - timedelta(minutes=10)
+    with Session(fw.engine) as s:
+        row = s.get(FactoryRun, run_id)
+        row.started_at = row.heartbeat_at = long_ago
+        s.commit()
+    await _claimed(fw, token, nonce=NONCE)
+    beat = run_row(fw, run_id).heartbeat_at
+    beat = beat if beat.tzinfo else beat.replace(tzinfo=UTC)
+    assert beat > datetime.now(UTC) - timedelta(minutes=1)
+
+
+def test_the_claim_nonce_is_kept_only_as_a_hash_and_out_of_repr() -> None:
+    from src.ee.factory.runner_service import nonce_hash
+    from src.factory.protocol import ClaimIn
+
+    shape = ClaimIn(engines=["claude-code"], nonce=NONCE)
+    assert NONCE not in repr(shape) and NONCE not in str(shape)
+    assert nonce_hash(NONCE) != NONCE and len(nonce_hash(NONCE)) == 64
+    assert nonce_hash("") == ""
 
 
 # ─── F6: taking access away through the API ──────────────────────────

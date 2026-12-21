@@ -37,14 +37,20 @@ SHA = "a" * 40
 
 @contextlib.asynccontextmanager
 async def runner_world(tmp_path, monkeypatch, features=("factory",)):
+    from collections import OrderedDict
+
     from src.access import resolver
     from src.api.main import _install_validation_redaction
+    from src.ee.factory import runner_service
     from src.mcp_server import token_store
 
     trust_test_key(monkeypatch)
     monkeypatch.delenv(lic.ENV_KEY, raising=False)
     monkeypatch.delenv(lic.ENV_FILE, raising=False)
     monkeypatch.setenv("MCP_JWT_SECRET", SECRET)
+    # What one process remembers between claims starts empty in every world.
+    monkeypatch.setattr(runner_service, "_RETIRED_AT", {})
+    monkeypatch.setattr(runner_service, "_SKIPPED", OrderedDict())
     async with world(tmp_path, monkeypatch) as w:
         engine = create_engine(f"sqlite:///{tmp_path / 'celmis.db'}")
         event.listen(engine, "connect", _sqlite_booleans)
@@ -152,9 +158,10 @@ def bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-async def claim(w, token: str, engines=("claude-code",)):
-    return await w.client.post(f"{BASE}/claim?wait=0", json={"engines": list(engines)},
-                               headers=bearer(token))
+async def claim(w, token: str, engines=("claude-code",), nonce: str | None = None):
+    """A claim; each with a fresh nonce unless ``nonce`` names the one to retry."""
+    body = {"engines": list(engines), "nonce": nonce or uuid.uuid4().hex}
+    return await w.client.post(f"{BASE}/claim?wait=0", json=body, headers=bearer(token))
 
 
 def event_batch(lease: str, start: int = 0, n: int = 1, kind: str = "message") -> dict:

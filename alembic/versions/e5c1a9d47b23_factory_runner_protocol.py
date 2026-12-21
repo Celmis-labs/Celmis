@@ -16,6 +16,8 @@ What the runner protocol (src/ee/factory/runner_api.py) needs on
 * ``claim_spec``: the work as the pipeline prepared it, which the claim
   completes with the run's identity and checks against the contract.
 * ``result``: what the runner reported.
+* ``claim_nonce_hash``: the hash of the nonce the claim that took the run
+  came with, so only a retry of that claim is handed the run again.
 
 Additive and idempotent both ways, like its neighbours: every add and drop is
 guarded by an inspection. The index's condition is repeated here rather than
@@ -47,7 +49,7 @@ ONE_HELD_RUN = "uq_factory_runs_one_held_per_runner"
 HELD_WHERE = "status IN ('active', 'awaiting_input')"
 #: In the order they are added. Spelled out again in the loops below, as
 #: literals: tests/db/test_migration_chain.py reads the chain as text.
-COLUMNS = ("repo_slugs", "claim_spec", "result")
+COLUMNS = ("repo_slugs", "claim_spec", "result", "claim_nonce_hash")
 
 
 def _inspector() -> sa.engine.reflection.Inspector:
@@ -73,6 +75,9 @@ def upgrade() -> None:
             op.add_column("factory_runs", sa.Column(
                 name, postgresql.JSONB(), nullable=False,
                 server_default="[]" if name == "repo_slugs" else "{}"))
+    if "claim_nonce_hash" not in have:
+        op.add_column("factory_runs", sa.Column("claim_nonce_hash", sa.Text(), nullable=False,
+                                                server_default=""))
     if not _has_index(ONE_LIVE_RUN):
         op.create_index(ONE_LIVE_RUN, TABLE, ["task_id"], unique=True,
                         postgresql_where=sa.text(LIVE_WHERE),
@@ -89,6 +94,6 @@ def downgrade() -> None:
     if _has_index(ONE_LIVE_RUN):
         op.drop_index(ONE_LIVE_RUN, table_name=TABLE)
     have = _columns()
-    for name in ("result", "claim_spec", "repo_slugs"):
+    for name in ("claim_nonce_hash", "result", "claim_spec", "repo_slugs"):
         if name in have:
             op.drop_column("factory_runs", name)

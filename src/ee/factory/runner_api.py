@@ -192,13 +192,15 @@ async def claim_run(
 
     A runner that went away stops the wait: nothing is taken for a client
     that is no longer listening. If the answer is lost anyway (the
-    connection drops while it travels), the runner's next claim gets the
-    same run again under a new lease (``runner_service.redeliver``), and a
-    runner that never comes back loses it to the lease sweeper."""
+    connection drops while it travels), the runner retries with the same
+    ``nonce`` and gets the same run again under a new lease
+    (``runner_service.redeliver``); a claim with another nonce, or none,
+    gets nothing while the runner holds a run, and a runner that never
+    comes back loses it to the lease sweeper."""
 
     def attempt():  # noqa: ANN202
         with _session() as s:
-            return svc.try_claim(s, runner, list(payload.engines))
+            return svc.try_claim(s, runner, list(payload.engines), nonce=payload.nonce)
 
     deadline = time.monotonic() + wait
     while True:

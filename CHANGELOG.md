@@ -168,12 +168,15 @@ derives it from there.
   depend on the runner in the query, so runs one runner may not take never hide one it may; a
   run no runner may ever take (nobody accountable, the accountable person without factory access,
   not a member or unable to read one of its repositories, an engine and model source the terms
-  refuse) is cancelled with the reason. The people a run works for are asked again on every
+  refuse) is cancelled with the reason, and only on such a definite "no": a rule that cannot be
+  read just now, or an engine this build does not know, leaves the run pending, and every run
+  the factory cancels on its own is audited as `factory.run_cancelled`. The people a run works for are asked again on every
   report and on a redelivery: when the accountable person or a local runner's owner loses access
   or their account, the run is cancelled and its MCP token revoked. A runner holds at most one
   active or awaiting-input run (a partial unique index), a claim whose runner disconnected stops
   waiting, and a claim whose answer was lost (no report since) is handed to the same runner again
-  under a new lease. Taking a person's factory access away (`DELETE /api/factory/access/{id}`)
+  under a new lease when the retry carries the claim's `nonce`; another process with the same
+  runner token gets nothing. Taking a person's factory access away (`DELETE /api/factory/access/{id}`)
   now cancels every unfinished run of the tasks they are accountable for as well as the runs on
   their runners, and revokes those runs' MCP tokens. Server runners are never registered over HTTP: `analyzer factory add-server-runner`
   creates one for one workspace. Migration `e5c1a9d47b23` adds two partial unique indexes (at most one
