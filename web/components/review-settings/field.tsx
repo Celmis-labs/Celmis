@@ -16,6 +16,7 @@ import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { Markdown } from "@/components/markdown";
 import { Badge } from "@/components/ui/badge";
+import { CharCount } from "@/components/ui/char-count";
 import { OptionCard, OptionCardGroup } from "@/components/ui/option-card";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { OverriddenPill } from "@/components/ui/status";
@@ -330,26 +331,9 @@ export function ChoiceRow({
 
 // ─── text ────────────────────────────────────────────────────────────
 
-/** "123 / 2000", turning to a warning colour near the limit. Announced
- *  politely only once it is close, so typing is not narrated. */
-export function CharCount({ count, max }: { count: number; max: number }) {
-  const near = count > max * 0.9;
-  return (
-    <span
-      aria-live={near ? "polite" : "off"}
-      className={cn(
-        "tabular-nums text-xs",
-        count > max
-          ? "text-[var(--color-destructive)]"
-          : near
-            ? "text-[var(--color-warning)]"
-            : "text-[var(--color-muted-foreground)]",
-      )}
-    >
-      {count.toLocaleString()} / {max.toLocaleString()}
-    </span>
-  );
-}
+/** "123 / 2000" near a limit. It lives with the shared form components now
+ *  (`components/ui/char-count.tsx`); re-exported so importers keep working. */
+export { CharCount };
 
 /**
  * Markdown text with Write / Preview, and a character count. The preview
