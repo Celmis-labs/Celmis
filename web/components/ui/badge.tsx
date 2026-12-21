@@ -51,3 +51,21 @@ export function Badge({
 }
 
 export { badgeVariants };
+
+/**
+ * A neutral chip for a fact that is not a state: who a pack is for ("Whole
+ * workspace"), "Optional", "Restricted". Same grey for every Tag, whatever
+ * it says; a thing that can be in a state of its own (running, failed) is a
+ * StatusPill, which carries an icon as well as a colour.
+ */
+export function Tag({ className, ...props }: React.HTMLAttributes<HTMLSpanElement>) {
+  return (
+    <span
+      className={cn(
+        "inline-flex max-w-full shrink-0 items-center gap-1 whitespace-nowrap rounded-sm bg-[var(--color-muted)] px-1.5 py-0.5 text-xs leading-4 text-[var(--color-muted-foreground)] [&_svg]:size-3 [&_svg]:shrink-0",
+        className,
+      )}
+      {...props}
+    />
+  );
+}

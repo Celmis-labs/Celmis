@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 export function Table({
   className,
   ...props
-}: React.TableHTMLAttributes<HTMLTableElement>) {
+}: React.ComponentProps<"table">) {
   return (
     <div className="w-full overflow-x-auto">
       <table className={cn("w-full border-collapse text-dense leading-5", className)} {...props} />
@@ -21,21 +21,21 @@ export function Table({
 export function THead({
   className,
   ...props
-}: React.HTMLAttributes<HTMLTableSectionElement>) {
+}: React.ComponentProps<"thead">) {
   return <thead className={cn("[&_tr]:border-[var(--color-border-strong)] [&_tr:hover]:bg-transparent", className)} {...props} />;
 }
 
 export function TBody({
   className,
   ...props
-}: React.HTMLAttributes<HTMLTableSectionElement>) {
+}: React.ComponentProps<"tbody">) {
   return <tbody className={cn(className)} {...props} />;
 }
 
 export function TR({
   className,
   ...props
-}: React.HTMLAttributes<HTMLTableRowElement>) {
+}: React.ComponentProps<"tr">) {
   return (
     <tr
       className={cn(
@@ -50,7 +50,7 @@ export function TR({
 export function TH({
   className,
   ...props
-}: React.ThHTMLAttributes<HTMLTableCellElement>) {
+}: React.ComponentProps<"th">) {
   return (
     <th
       className={cn(
@@ -65,6 +65,6 @@ export function TH({
 export function TD({
   className,
   ...props
-}: React.TdHTMLAttributes<HTMLTableCellElement>) {
+}: React.ComponentProps<"td">) {
   return <td className={cn("px-2.5 py-2 align-top", className)} {...props} />;
 }
