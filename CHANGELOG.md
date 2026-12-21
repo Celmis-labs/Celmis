@@ -22,6 +22,15 @@ derives it from there.
 
 ### Added
 
+- **Pages now have shared building blocks for the moments when there is nothing to show.** A failed
+  load says in plain words what happened (sign in again, too many requests with a countdown and
+  automatic retry, cannot reach the server), with the technical message behind "Show details". A
+  page you may not open says what it is and which role opens it, and a missing object says it does
+  not exist or cannot be seen. An empty list can show a quiet first-use form or a one-line filtered
+  form. Callout gains info, warning, danger and success tones, and PageHeader gains an opt-in new
+  form with a back link, identifier, status, tabs and overflow menu. This package changes no
+  existing page yet. Every existing component keeps its look unless a page opts in. The gallery is
+  at /ui-kit/frame.
 - **Browser screenshot tests for the web app (`web/e2e/`), as a tool to run locally.** Playwright
   opens every authenticated page of the route map and the two public ones against a running
   instance, in dark and light at 1440x900 and ten pages also at 390x844, and compares a full-page
@@ -273,6 +282,15 @@ derives it from there.
 
 ### Fixed
 
+- **A section opens with its own tab in view.** On a phone the section tab strip is wider than the
+  screen, and a page past the first few tabs (Dependencies, for one) opened with its tab hidden off
+  to the right. The strip now scrolls itself so the current tab shows; the page does not move.
+- **The new sidebar keeps its parts inside it.** On the collapsed rail each link is the rail's width
+  and its tooltip sits next to the icon, instead of an invisible link reaching over the page and a
+  tooltip far to the right. The account menu is as wide as the account row and no longer sticks out
+  past the sidebar. On a phone, Search in the drawer closes the drawer and opens the command palette
+  in its place, and the button that opens the drawer is called Main navigation rather than Expand
+  sidebar.
 - **The sidebar drawer on a phone behaves like a modal panel.** Opening it moves focus into it, Tab
   and Shift+Tab stay inside it, Escape closes it, and focus goes back to the menu button instead
   of falling to the page. Screen readers hear it as a dialog while it is open. This holds for the

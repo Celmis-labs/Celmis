@@ -231,6 +231,7 @@ export const UNLISTED_PAGES: readonly NavEntry[] = [
   { href: "/automation", labelKey: "nav.automation" },
   { href: "/access-request", labelKey: "nav.accessRequest" },
   { href: "/codebase/join", labelKey: "codebase.join.crumb" },
+  { href: "/ui-kit", labelKey: "uiKit.crumb" },
 ];
 
 /** Does this route belong to the entry? The rule of `matchesTab` in
