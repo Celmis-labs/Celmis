@@ -41,7 +41,7 @@ SOURCES = sorted(
 )
 LOCALES = sorted(p.stem for p in MESSAGES.glob("*.json"))
 
-PLACEHOLDER = re.compile(r"\{(\w+)\}")
+PLACEHOLDER = re.compile(r"\{(\w+)(?=\}|\s*,\s*plural\s*,)")  # `{name}` or `{name, plural, …}`
 KEY = re.compile(r"""["'`]((?:nav\.factory|factory\.[\w.$\{\}]*))["'`]""")
 
 

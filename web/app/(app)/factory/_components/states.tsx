@@ -135,16 +135,27 @@ export function TrialStrip({ status }: { status: FactoryStatusDoc }) {
     parts.push(t("factory.trial.repos", { used: status.repos_used ?? 0, limit: repos }));
   }
   if (status.expires_at) parts.push(t("factory.trial.ends", { date: formatDate(status.expires_at) }));
+  // Every item carries its dot in its own left padding, and the list is
+  // pulled left by that padding inside a box that clips. The first item of
+  // each row, the first one included, has its dot in the clipped strip, so a
+  // wrapped line never starts with "·" and never ends with one either.
+  const items = [
+    <span key="label" className="font-medium text-[var(--color-foreground)]">{t("factory.trial.label")}</span>,
+    ...parts,
+  ];
   return (
-    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)] px-3 py-2 text-xs text-[var(--color-muted-foreground)]">
-      <span className="font-medium text-[var(--color-foreground)]">{t("factory.trial.label")}</span>
-      {parts.map((part, i) => (
-        <span key={i} className="whitespace-nowrap">
-          {i > 0 && <span aria-hidden className="mr-2">·</span>}
-          {part}
-        </span>
-      ))}
-    </p>
+    <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)] px-3 py-2 text-xs text-[var(--color-muted-foreground)]">
+      <div className="overflow-hidden">
+        <ul className="-ml-4 flex flex-wrap items-center gap-y-1">
+          {items.map((item, i) => (
+            <li key={i} className="relative pl-4">
+              <span aria-hidden className="absolute left-0 w-4 text-center">·</span>
+              {item}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
   );
 }
 
