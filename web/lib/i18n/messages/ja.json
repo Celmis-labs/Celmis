@@ -4455,6 +4455,7 @@
   "codebase.brief.connectHint": "これをエディターで受け取るには、",
   "codebase.brief.connectLink": "エージェントを接続してください。",
   "codebase.join.crumb": "パックに参加",
+  "uiKit.crumb": "UIキット",
   "codebase.join.title": "パックに招待されています",
   "codebase.join.subtitle": "参加すると、このパック 1 つのみの閲覧権限が付与されます。",
   "codebase.join.workspace": "ワークスペース：{workspace}",

@@ -4455,6 +4455,7 @@
   "codebase.brief.connectHint": "Om dit in je editor te krijgen,",
   "codebase.brief.connectLink": "koppel je een agent.",
   "codebase.join.crumb": "Deelnemen aan een pakket",
+  "uiKit.crumb": "UI-kit",
   "codebase.join.title": "Je bent uitgenodigd voor een pakket",
   "codebase.join.subtitle": "Deelnemen geeft je leestoegang tot alleen dit pakket.",
   "codebase.join.workspace": "Werkruimte: {workspace}",
