@@ -283,7 +283,7 @@ def test_below_xl_the_first_column_takes_only_the_room_that_is_left():
         code = _code(path)
         first = code.split("columnsForWidth<", 1)[1].split("priority: 1", 1)[1].split("\n    },", 1)[0]
         assert re.search(r'className: "w-full min-w-\[8rem\] max-w-0 xl:w-auto xl:min-w-\[\d+rem\] xl:max-w-none"', first), path
-        assert f"block truncate" in first and f"xl:max-w-[{cap}]" in first, path
+        assert "block truncate" in first and f"xl:max-w-[{cap}]" in first, path
         assert f" max-w-[{cap}]" not in first, path
 
 
