@@ -16,7 +16,12 @@ may import only
   (a) a standard-library module of SAFE_STDLIB (none of EXCLUDED_STDLIB),
   (b) another src.factory module (each of them scanned the same way),
   (c) a module of ALLOWED_SRC, only the names listed for it, or a package of
-      ALLOWED_THIRD_PARTY; each entry says why it starts nothing.
+      ALLOWED_THIRD_PARTY; each entry says why it starts nothing,
+  (d) for the few modules of OWN_STDLIB, the standard-library modules listed
+      for that file alone, with the reason. The ACP engine's two modules are
+      there because starting the engine's agent program is what they are for
+      (design §5, §17.2: SafeGit is the factory's git, not its only process);
+      every other rule, the git command line included, still holds for them.
 
 Imports are resolved the way Python resolves them: relative ones from the
 module's package, and ``from package import name`` to the submodule when
@@ -99,6 +104,25 @@ ALLOWED_SRC: dict[str, Allowed] = {
                                "a role test and a set of role names"),
     "src.review.task_context.adf": Allowed(frozenset({"adf_to_text", "clean_text"}),
                                            "Atlassian document format to plain text"),
+    "src.agent.cli_env": Allowed(frozenset({"BASE_KEEP"}),
+                                 "a set of environment variable names an engine keeps"),
+    "src.review.providers.github": Allowed(frozenset({"GITHUB_API_BASE"}),
+                                           "a string, the API base URL"),
+    "src.review.webhook": Allowed(
+        frozenset({"_verify_github_signature", "_verify_gitlab_token"}),
+        "two constant-time comparisons of a webhook's signature or token"),
+}
+#: Standard-library modules one factory file may import beyond SAFE_STDLIB,
+#: by its path under src/factory/, with the reason.
+OWN_STDLIB: dict[str, tuple[frozenset[str], str]] = {
+    "acp.py": (frozenset({"asyncio", "asyncio.subprocess", "os", "posixpath", "signal"}),
+               "starts the engine's ACP agent program and stops its process group"),
+    "acp_engine.py": (frozenset({"asyncio", "asyncio.subprocess", "os", "posixpath", "signal",
+                                 "stat"}),
+                      "starts a terminal command the agent asks for, once the engine's command "
+                      "policy allows it, in the run's workspace, and stops its process group"),
+    "engine_registry.py": (frozenset({"os", "posixpath"}),
+                           "reads the environment an engine keeps and writes its 0600 file"),
 }
 #: Third-party packages a factory module may import, with their submodules.
 ALLOWED_THIRD_PARTY: dict[str, str] = {
@@ -127,8 +151,11 @@ def _under(name: str, packages: frozenset[str] | set[str] | dict) -> bool:
     return any(name == p or name.startswith(p + ".") for p in packages)
 
 
-def module_allowed(name: str) -> bool:
-    """Whether a factory module may import ``name`` whole."""
+def module_allowed(name: str, own: frozenset[str] = frozenset()) -> bool:
+    """Whether a factory module may import ``name`` whole; ``own`` is its
+    OWN_STDLIB entry."""
+    if name in own:
+        return True
     if _under(name, {FACTORY_PACKAGE}):
         return True
     if name in SAFE_STDLIB:
@@ -139,9 +166,9 @@ def module_allowed(name: str) -> bool:
     return entry is not None and entry.names is None
 
 
-def name_allowed(module: str, name: str) -> bool:
+def name_allowed(module: str, name: str, own: frozenset[str] = frozenset()) -> bool:
     """Whether a factory module may take ``name`` from ``module``."""
-    if module_allowed(module):
+    if module_allowed(module, own):
         return True
     entry = ALLOWED_SRC.get(module)
     return entry is not None and entry.names is not None and name in entry.names
@@ -215,7 +242,8 @@ def _chain(node: ast.Attribute) -> tuple[ast.expr, list[str]]:
     return current, list(reversed(attrs))
 
 
-def _walk_attrs(start: Binding, attrs: list[str]) -> Iterator[str]:
+def _walk_attrs(start: Binding, attrs: list[str],
+                own: frozenset[str] = frozenset()) -> Iterator[str]:
     """Each module an attribute chain reaches that a factory module may not import."""
     value = start.value
     for attr in attrs:
@@ -224,12 +252,12 @@ def _walk_attrs(start: Binding, attrs: list[str]) -> Iterator[str]:
         value = getattr(value, attr, None)
         if isinstance(value, types.ModuleType):
             name = value.__name__
-            if not module_allowed(name) and name not in start.named:
+            if not module_allowed(name, own) and name not in start.named:
                 yield name
 
 
 def findings(source: str, where: str, module: str = "src.factory.example",
-             package: bool = False) -> list[str]:
+             package: bool = False, own: frozenset[str] = frozenset()) -> list[str]:
     tree = ast.parse(source)
     out: list[str] = []
     bound: dict[str, Binding] = {}
@@ -237,7 +265,7 @@ def findings(source: str, where: str, module: str = "src.factory.example",
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                if not module_allowed(alias.name):
+                if not module_allowed(alias.name, own):
                     out.append(f"{where}:{node.lineno} imports {alias.name}, which is not on "
                                "the factory's allowlist")
                 parts = alias.name.split(".")
@@ -256,12 +284,12 @@ def findings(source: str, where: str, module: str = "src.factory.example",
                 sub = _submodule(base, alias.name)
                 if sub is not None:
                     taken = sub.__name__
-                    if not module_allowed(taken):
+                    if not module_allowed(taken, own):
                         out.append(f"{where}:{node.lineno} imports {taken}, which is not on "
                                    "the factory's allowlist")
                     bound[alias.asname or alias.name] = Binding(sub, frozenset({taken}))
                     continue
-                if not name_allowed(base, alias.name):
+                if not name_allowed(base, alias.name, own):
                     out.append(f"{where}:{node.lineno} takes {alias.name} from {base}, which "
                                "is not on the factory's allowlist")
                 loaded = _load(base)
@@ -279,7 +307,7 @@ def findings(source: str, where: str, module: str = "src.factory.example",
                 out.append(f"{where}:{node.lineno} reaches {node.attr}")
             root, attrs = _chain(node)
             if isinstance(root, ast.Name) and root.id in bound and id(node) not in inner:
-                for name in _walk_attrs(bound[root.id], attrs):
+                for name in _walk_attrs(bound[root.id], attrs, own):
                     out.append(f"{where}:{node.lineno} reaches {name} through "
                                f"{root.id}.{'.'.join(attrs)}")
         elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
@@ -332,7 +360,24 @@ def test_every_listed_name_exists_and_every_entry_says_why():
 def test_no_factory_module_runs_git_or_a_program_around_safe_git(path):
     rel = path.relative_to(ROOT).as_posix()
     module, package = module_of(path)
-    assert findings(path.read_text(encoding="utf-8"), rel, module, package) == []
+    own = OWN_STDLIB.get(path.relative_to(FACTORY).as_posix(), (frozenset(), ""))[0]
+    assert findings(path.read_text(encoding="utf-8"), rel, module, package, own) == []
+
+
+def test_a_file_s_own_modules_are_its_alone_and_each_says_why():
+    for name, (modules, reason) in OWN_STDLIB.items():
+        assert (FACTORY / name).is_file() and reason, name
+        assert not modules & SAFE_STDLIB, name
+        assert all(m.split(".")[0] in sys.stdlib_module_names for m in modules), name
+        # Never the ways to run code by name or unpickle it.
+        assert not modules & {"subprocess", "pickle", "marshal", "runpy", "importlib",
+                              "ctypes", "pty", "multiprocessing"}, name
+    # Another file importing what acp.py may import is still refused, and so
+    # is a git command line in acp.py itself.
+    assert findings("import asyncio", "other.py")
+    own = OWN_STDLIB["acp.py"][0]
+    assert findings("import asyncio", "acp.py", own=own) == []
+    assert findings("cmd = ['git', 'push']", "acp.py", own=own)
 
 
 @pytest.mark.parametrize("source", [
