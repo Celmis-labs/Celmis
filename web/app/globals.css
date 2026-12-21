@@ -137,8 +137,12 @@
   --color-status-failed-soft: var(--color-destructive-soft);
 
   --radius: 0.625rem;
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+
+  /* Archivo and IBM Plex Mono, served from this app (app/layout.tsx,
+   * app/fonts). Archivo has no Cyrillic, Greek or CJK: those scripts come
+   * from the system fonts that follow it in the stack. */
+  --font-sans: var(--font-archivo);
+  --font-mono: var(--font-plex-mono);
 
   /* Motion. Arrivals decelerate; routine state changes stay under 250ms. */
   --ease-out-quint: cubic-bezier(0.23, 1, 0.32, 1);
@@ -255,6 +259,12 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+  }
+  /* Headings take Archivo's wider cut (the tokens say width 108 to 112).
+   * Here and nowhere else, so no component names an axis. A system font that
+   * stands in for a script Archivo lacks has no such axis and ignores it. */
+  :where(h1, h2, h3) {
+    font-variation-settings: "wdth" 110;
   }
   ::selection {
     background-color: color-mix(in oklab, var(--color-primary) 28%, transparent);
