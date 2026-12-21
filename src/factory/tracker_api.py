@@ -4,11 +4,13 @@ The contract lives in :mod:`src.factory.trackers`; this module holds the few
 pieces every adapter (Linear, GitHub issues, GitLab issues) needs and that are
 not part of the contract itself:
 
-  * **API errors** split by what the caller does next: a token that stopped
-    working (tell an admin), an issue that is gone (cancel the task), a rate
-    limit (wait ``retry_after`` seconds). None of them carries the response
-    body: a tracker's error text can quote the request, and the request can
-    carry issue text from somebody outside the workspace.
+  * **API errors**: :func:`send` and :func:`raise_for` map a request to the
+    errors of the contract (:class:`~src.factory.trackers.TrackerAPIError`
+    and its subclasses, re-exported here), and :func:`writing_back` turns a
+    401/403 inside ``comment()``/``link()`` into ``WriteBackRejected``.
+    None of them carries the response body: a tracker's error text can quote
+    the request, and the request can carry issue text from somebody outside
+    the workspace.
   * **Header lookup** that ignores case, because a webhook's headers reach
     ``verify_webhook`` as a plain dict and HTTP header names are not
     case-sensitive.
@@ -23,42 +25,27 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from typing import Any
 
 import httpx
 
-from src.factory.trackers import Trust, WebhookRejected
+from src.factory.trackers import (
+    TrackerAPIError,
+    TrackerAuthError,
+    TrackerIssueGone,
+    TrackerRateLimited,
+    Trust,
+    WebhookRejected,
+    WriteBackRejected,
+)
 
 #: How the caller tells an adapter who is a linked member: a predicate over the
 #: tracker's account id, or a plain collection of linked ids.
 MemberLink = Callable[[str], bool] | Iterable[str]
-
-
-class TrackerAPIError(RuntimeError):
-    """The tracker's API refused or failed. Never carries the response body."""
-
-    def __init__(self, what: str, status: int, *, retry_after: float | None = None) -> None:
-        super().__init__(f"{what}: HTTP {status}")
-        self.status = status
-        self.retry_after = retry_after
-
-
-class TrackerAuthError(TrackerAPIError):
-    """401/403: the bot's token is wrong, revoked, or lacks a scope.
-
-    Design §15.3: a write-back that fails this way marks the task and notifies
-    an admin; it does not stop a run that is already going.
-    """
-
-
-class TrackerIssueGone(TrackerAPIError):
-    """404/410, or moved away: the issue as keyed no longer exists here."""
-
-
-class TrackerRateLimited(TrackerAPIError):
-    """429 (or GitHub's 403 with the quota at zero). ``retry_after`` is seconds."""
 
 
 def as_member_check(link: MemberLink) -> Callable[[str], bool]:
@@ -149,7 +136,8 @@ def markdown_link(title: str, url: str) -> str:
     return f"[{safe}]({url})"
 
 
-def _retry_after(resp: httpx.Response) -> float | None:
+def retry_after_of(resp: httpx.Response) -> float | None:
+    """Seconds from ``Retry-After`` (seconds or an HTTP date) or ``X-RateLimit-Reset``."""
     raw = resp.headers.get("retry-after", "")
     if raw:
         try:
@@ -166,19 +154,61 @@ def _retry_after(resp: httpx.Response) -> float | None:
 
 
 def raise_for(resp: httpx.Response, what: str) -> None:
-    """Map a failed response to the error the caller acts on; return on 2xx."""
+    """Map a failed response to the error the caller acts on; return on 2xx.
+    A 401/403 is :class:`TrackerAuthError`; inside :func:`writing_back` it
+    becomes :class:`WriteBackRejected`."""
     status = resp.status_code
     if 200 <= status < 300:
         return
     if status == 429 or (status == 403 and resp.headers.get("x-ratelimit-remaining") == "0"):
-        raise TrackerRateLimited(what, status, retry_after=_retry_after(resp))
+        raise TrackerRateLimited(what, status, retry_after=retry_after_of(resp))
     if status in (401, 403):
-        raise TrackerAuthError(what, status)
+        raise TrackerAuthError(what, status, kind="auth" if status == 401 else "forbidden")
     # 301: GitHub's answer for an issue transferred to another repository. The
     # clients never follow redirects (src/http.py), so it arrives here.
     if status in (301, 404, 410):
         raise TrackerIssueGone(what, status)
-    raise TrackerAPIError(what, status, retry_after=_retry_after(resp))
+    raise TrackerAPIError(what, status, retry_after=retry_after_of(resp))
+
+
+def send(client: httpx.Client, method: str, url: str, what: str,
+         **kwargs: Any) -> httpx.Response:
+    """One request with every failure mapped: no answer at all is a
+    :class:`TrackerAPIError` with ``status`` None, a failed answer goes
+    through :func:`raise_for`. The sentence names the host, never the URL's
+    query, a header or an exception's text."""
+    from src.security.egress import EgressBlockedError
+
+    host = httpx.URL(url).host
+    try:
+        resp = client.request(method, url, **kwargs)
+    except EgressBlockedError:
+        raise TrackerAPIError(what, kind="blocked", sentence=(
+            f"{what}: outbound connections to {host} are blocked by the server's "
+            "egress policy")) from None
+    except httpx.TimeoutException:
+        raise TrackerAPIError(what, kind="timeout",
+                              sentence=f"{what}: {host} did not answer in time") from None
+    except httpx.HTTPError as exc:
+        raise TrackerAPIError(what, kind="unreachable", sentence=(
+            f"{what}: could not connect to {host} ({type(exc).__name__})")) from None
+    raise_for(resp, what)
+    return resp
+
+
+@contextmanager
+def writing_back() -> Iterator[None]:
+    """Around the body of ``comment()`` and ``link()``: a 401/403 anywhere in
+    it, the reads it makes first included, is :class:`WriteBackRejected`.
+    Whatever stops the bot writing back, the pipeline does the same thing:
+    a notice on the task, an alert to the admin, and the run goes on."""
+    try:
+        yield
+    except WriteBackRejected:
+        raise
+    except TrackerAuthError as exc:
+        raise WriteBackRejected(exc.what, exc.status, kind=exc.kind,
+                                sentence=exc.sentence) from exc
 
 
 __all__ = [
@@ -187,6 +217,7 @@ __all__ = [
     "TrackerAuthError",
     "TrackerIssueGone",
     "TrackerRateLimited",
+    "WriteBackRejected",
     "as_member_check",
     "header",
     "json_object",
@@ -195,6 +226,9 @@ __all__ = [
     "mentions",
     "parse_time",
     "raise_for",
+    "retry_after_of",
+    "send",
     "weakest",
+    "writing_back",
 ]
 

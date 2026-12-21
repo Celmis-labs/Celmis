@@ -56,7 +56,8 @@ from src.factory.tracker_api import (
     member_trust,
     mentions,
     parse_time,
-    raise_for,
+    send,
+    writing_back,
 )
 from src.factory.trackers import (
     Delivery,
@@ -190,9 +191,7 @@ class GitHubIssueAdapter:
     # ─── API ────────────────────────────────────────────────────────
 
     def _get(self, url: str, what: str, **params: Any) -> httpx.Response:
-        resp = self._http.get(url, params=params or None)
-        raise_for(resp, what)
-        return resp
+        return send(self._http, "GET", url, what, params=params or None)
 
     def _repo_url(self, repo_id: str) -> tuple[str, str]:
         """(API url, ``owner/name``) of the repository as it is named NOW."""
@@ -284,9 +283,10 @@ class GitHubIssueAdapter:
         return list(dict.fromkeys(out))
 
     def comment(self, external_id: str, text: str) -> str:
-        issue_url, _, _ = self._issue_url(external_id)
-        resp = self._http.post(f"{issue_url}/comments", json={"body": text})
-        raise_for(resp, "github comment")
+        with writing_back():
+            issue_url, _, _ = self._issue_url(external_id)
+            resp = send(self._http, "POST", f"{issue_url}/comments", "github comment",
+                        json={"body": text})
         comment_id = id_str(as_dict(resp.json()).get("id"))
         if not comment_id:
             raise TrackerAPIError("github comment", resp.status_code)
@@ -294,13 +294,14 @@ class GitHubIssueAdapter:
 
     def link(self, external_id: str, url: str, title: str) -> None:
         """A comment with the link; none when the bot already posted that URL."""
-        issue_url, _, _ = self._issue_url(external_id)
-        for c in self._comments(issue_url):
-            if (id_str(as_dict(c.get("user")).get("id")) == self.bot_account_id
-                    and url in str(c.get("body") or "")):
-                return
-        resp = self._http.post(f"{issue_url}/comments", json={"body": markdown_link(title, url)})
-        raise_for(resp, "github link")
+        with writing_back():
+            issue_url, _, _ = self._issue_url(external_id)
+            for c in self._comments(issue_url):
+                if (id_str(as_dict(c.get("user")).get("id")) == self.bot_account_id
+                        and url in str(c.get("body") or "")):
+                    return
+            send(self._http, "POST", f"{issue_url}/comments", "github link",
+                 json={"body": markdown_link(title, url)})
 
 
 __all__ = ["GitHubIssueAdapter", "split_external_id"]

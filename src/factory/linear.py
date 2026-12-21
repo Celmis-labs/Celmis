@@ -65,8 +65,10 @@ from src.factory.tracker_api import (
     member_trust,
     mentions,
     parse_time,
-    raise_for,
+    retry_after_of,
+    send,
     weakest,
+    writing_back,
 )
 from src.factory.trackers import (
     Delivery,
@@ -328,8 +330,8 @@ class LinearAdapter:
     # ─── API ────────────────────────────────────────────────────────
 
     def _graphql(self, query: str, variables: dict[str, Any], what: str) -> dict:
-        resp = self._http.post(self._api_url, json={"query": query, "variables": variables})
-        raise_for(resp, what)
+        resp = send(self._http, "POST", self._api_url, what,
+                    json={"query": query, "variables": variables})
         try:
             body = resp.json()
         except ValueError:
@@ -340,9 +342,10 @@ class LinearAdapter:
             codes = {str(as_dict(as_dict(e).get("extensions")).get("code") or "").upper()
                      for e in errors}
             if "RATELIMITED" in codes:
-                raise TrackerRateLimited(what, resp.status_code)
+                raise TrackerRateLimited(what, resp.status_code, retry_after=retry_after_of(resp))
             if codes & {"AUTHENTICATION_ERROR", "FORBIDDEN"}:
-                raise TrackerAuthError(what, resp.status_code)
+                raise TrackerAuthError(what, resp.status_code,
+                                       kind="forbidden" if "FORBIDDEN" in codes else "auth")
             if not data:
                 # Linear answers "Entity not found" with errors and no data.
                 raise TrackerIssueGone(what, resp.status_code)
@@ -458,8 +461,9 @@ class LinearAdapter:
         return list(dict.fromkeys(i for i in ids if i))
 
     def comment(self, external_id: str, text: str) -> str:
-        data = self._graphql(_COMMENT_MUTATION,
-                             {"input": {"issueId": external_id, "body": text}}, "linear comment")
+        with writing_back():
+            data = self._graphql(_COMMENT_MUTATION, {"input": {"issueId": external_id,
+                                                               "body": text}}, "linear comment")
         result = as_dict(data.get("commentCreate"))
         comment_id = id_str(as_dict(result.get("comment")).get("id"))
         if not result.get("success") or not comment_id:
@@ -469,9 +473,10 @@ class LinearAdapter:
     def link(self, external_id: str, url: str, title: str) -> None:
         """An attachment on the issue. Linear keeps one attachment per URL on an
         issue, so linking the same task twice updates it instead of adding one."""
-        data = self._graphql(_ATTACH_MUTATION,
-                             {"input": {"issueId": external_id, "url": url, "title": title}},
-                             "linear attachment")
+        with writing_back():
+            data = self._graphql(_ATTACH_MUTATION,
+                                 {"input": {"issueId": external_id, "url": url, "title": title}},
+                                 "linear attachment")
         if not as_dict(data.get("attachmentCreate")).get("success"):
             raise TrackerAPIError("linear attachment", 200)
 

@@ -212,7 +212,11 @@ derives it from there.
   decided, marks every fragment as member, external or unknown by an explicit account link
   (never an e-mail address), drops the bot's own comments, polls for instances with no public
   webhook address, and comments and links back as the bot. Linear trusts a description only
-  when its creator and everybody who edited it are linked members.
+  when its creator and everybody who edited it are linked members. All five adapters, Jira's
+  included, raise the same errors from `src/factory/trackers.py`: `WriteBackRejected` for a
+  refused comment or link, `TrackerAuthError` for a refused token on a read, `TrackerIssueGone`,
+  `TrackerRateLimited` with `retry_after`, and `TrackerAPIError` with no status when no answer
+  came, none of them quoting the token or the tracker's answer.
 
 ### Fixed
 

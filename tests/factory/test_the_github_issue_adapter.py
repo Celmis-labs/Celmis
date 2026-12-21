@@ -10,8 +10,15 @@ import httpx
 import pytest
 
 from src.factory.issues_github import GitHubIssueAdapter
-from src.factory.tracker_api import TrackerAuthError, TrackerIssueGone, TrackerRateLimited
-from src.factory.trackers import TrackerSource, TriggerKind, Trust, WebhookRejected
+from src.factory.trackers import (
+    TrackerAuthError,
+    TrackerIssueGone,
+    TrackerRateLimited,
+    TrackerSource,
+    TriggerKind,
+    Trust,
+    WebhookRejected,
+)
 from src.review.providers.github import GitHubPRProvider
 from tests.factory.tracker_support import GITHUB_SECRET, FakeAPI, delivery, refusing_client
 

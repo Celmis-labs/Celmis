@@ -56,7 +56,8 @@ from src.factory.tracker_api import (
     member_trust,
     mentions,
     parse_time,
-    raise_for,
+    send,
+    writing_back,
 )
 from src.factory.trackers import (
     Delivery,
@@ -212,9 +213,7 @@ class GitLabIssueAdapter:
     # ─── API ────────────────────────────────────────────────────────
 
     def _get(self, url: str, what: str, **params: Any) -> httpx.Response:
-        resp = self._http.get(url, params=params or None)
-        raise_for(resp, what)
-        return resp
+        return send(self._http, "GET", url, what, params=params or None)
 
     def _issue_url(self, external_id: str) -> str:
         project_id, iid = split_external_id(external_id)
@@ -293,8 +292,9 @@ class GitLabIssueAdapter:
         return list(dict.fromkeys(out))
 
     def comment(self, external_id: str, text: str) -> str:
-        resp = self._http.post(f"{self._issue_url(external_id)}/notes", json={"body": text})
-        raise_for(resp, "gitlab comment")
+        with writing_back():
+            resp = send(self._http, "POST", f"{self._issue_url(external_id)}/notes",
+                        "gitlab comment", json={"body": text})
         note_id = id_str(as_dict(resp.json()).get("id"))
         if not note_id:
             raise TrackerAPIError("gitlab comment", resp.status_code)
@@ -303,12 +303,13 @@ class GitLabIssueAdapter:
     def link(self, external_id: str, url: str, title: str) -> None:
         """A note with the link; none when the bot already posted that URL."""
         issue_url = self._issue_url(external_id)
-        for note in self._notes(issue_url):
-            if (id_str(as_dict(note.get("author")).get("id")) == self.bot_account_id
-                    and url in str(note.get("body") or "")):
-                return
-        resp = self._http.post(f"{issue_url}/notes", json={"body": markdown_link(title, url)})
-        raise_for(resp, "gitlab link")
+        with writing_back():
+            for note in self._notes(issue_url):
+                if (id_str(as_dict(note.get("author")).get("id")) == self.bot_account_id
+                        and url in str(note.get("body") or "")):
+                    return
+            send(self._http, "POST", f"{issue_url}/notes", "gitlab link",
+                 json={"body": markdown_link(title, url)})
 
 
 __all__ = ["GITLAB_API_BASE", "GitLabIssueAdapter", "split_external_id"]
