@@ -56,6 +56,34 @@ derives it from there.
   stored subscription tokens on the server; a subscription belongs in your own `claude` on your
   own computer.
 
+### Added
+
+- **A command palette on Cmd+K / Ctrl+K.** One field on every signed-in page that finds a page, a
+  repository or a pull request and goes there. Pages come from the navigation's own lists
+  (`SECTION_TABS`) with the same role and feature filtering as the sidebar and the tab rows, so it
+  offers nobody a page they could not open; repositories and pull requests come from the existing
+  `/api/repos` and `/api/pull-requests` reads, and nothing is fetched until it is first opened.
+  Arrow keys move, Enter opens, Escape closes, focus returns to where it was. Other code opens it
+  with `openCommandPalette()` from `@/components/command-palette`. On Apple systems Ctrl+K inside
+  a text field is left alone (it deletes to the end of the line there); Cmd+K works everywhere.
+  A repository or pull-request result opens its list page: neither has a page of its own yet.
+- **`RunStatePill`, and two more run states.** `StatusPill` knows `waiting` (a person has to act,
+  in the attention colour) and `stale` beside the states it had, and can lead with an icon per
+  state instead of the dot (`icon`). `RunStatePill` (`components/ui/run-state.tsx`) is the pill
+  with the icon and a fixed, translated word, so every page says "Waiting for you" the same way.
+  No colour or token changed, and the existing pills look as they did.
+
+### Fixed
+
+- **Tabs can be used from the keyboard.** The shared `Tabs` had the roles and nothing else. Left
+  and Right now move between tabs and wrap, Home and End jump to the ends, the list is one stop in
+  the Tab order (the selected tab, or the first when none is), and a tab and its panel name each
+  other where the page renders panels; a tab row used as a plain switch points at nothing. A
+  panel with nothing focusable in it is itself the next stop.
+- **The language menu is a menu.** It was a hand-made list over a full-screen click-away layer,
+  with no menu role and no Escape. It is now the same Radix menu as every other one: arrow keys,
+  type-ahead, Escape, focus back on the button, the current language announced as checked.
+
 ## [3.2.10] — 2026-12-21
 
 ### Security

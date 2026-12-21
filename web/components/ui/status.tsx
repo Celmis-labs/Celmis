@@ -2,7 +2,7 @@
  * The four kinds of label a review screen shows, each with its own shape so
  * they can sit in one row without being mistaken for each other:
  *
- *   StatusPill     rounded-full, a leading dot   — where a run or stage IS
+ *   StatusPill     rounded-full, a dot or an icon — where a run or stage IS
  *   SeverityBadge  square, an icon, upper-case   — how bad a finding is
  *   OriginTag      outline, an icon             — where a rule came from
  *   OverriddenPill outline, warm, a dot          — differs from the default
@@ -17,11 +17,20 @@ import {
   BookOpenIcon,
   BotIcon,
   CircleAlertIcon,
+  CircleCheckIcon,
+  CircleDashedIcon,
+  CircleDotDashedIcon,
+  CircleMinusIcon,
+  CirclePauseIcon,
+  CircleXIcon,
   FileDownIcon,
+  HandIcon,
   HistoryIcon,
   InfoIcon,
+  LoaderIcon,
   OctagonAlertIcon,
   SparklesIcon,
+  TimerOffIcon,
   TriangleAlertIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -30,7 +39,16 @@ import { cn } from "@/lib/utils";
 
 // ─── lifecycle ──────────────────────────────────────────────────────────
 
-export type RunStatus = "queued" | "deferred" | "running" | "success" | "partial" | "skipped" | "failed";
+export type RunStatus =
+  | "queued" | "deferred" | "running" | "waiting" | "success" | "partial" | "skipped"
+  | "failed" | "stale";
+
+/** The states in the order a list sorts them when it puts what needs a person
+ *  first: waiting, then what went wrong, then what is still moving, then what
+ *  is finished. */
+export const RUN_STATUSES: readonly RunStatus[] = [
+  "waiting", "failed", "partial", "stale", "running", "queued", "deferred", "success", "skipped",
+];
 
 /** Every word the server uses for a run or stage, folded onto the scale.
  *  Unknown words are failures — the same rule the stage pills follow. */
@@ -43,10 +61,15 @@ export function toRunStatus(word: string | null | undefined): RunStatus {
       return "deferred";
     case "running":
       return "running";
+    case "waiting":
+      return "waiting";
     case "complete":
     case "completed":
     case "success":
+    case "passed":
       return "success";
+    case "stale":
+      return "stale";
     case "partial":
       return "partial";
     case "skipped":
@@ -61,11 +84,64 @@ const STATUS_CLASS: Record<RunStatus, string> = {
   // Waiting for a dependency, not working and not broken: the warning family.
   deferred: "bg-[var(--color-status-partial-soft)] text-[var(--color-status-partial)]",
   running: "bg-[var(--color-status-running-soft)] text-[var(--color-status-running)]",
+  // A person has to act. Attention is the one hue that means that, and it is
+  // not the action colour, so a state cannot be mistaken for a button.
+  waiting: "bg-[var(--color-attention-soft)] text-[var(--color-attention)]",
   success: "bg-[var(--color-status-success-soft)] text-[var(--color-status-success)]",
   partial: "bg-[var(--color-status-partial-soft)] text-[var(--color-status-partial)]",
   skipped: "bg-[var(--color-status-skipped-soft)] text-[var(--color-status-skipped)]",
   failed: "bg-[var(--color-status-failed-soft)] text-[var(--color-status-failed)]",
+  // A result that no longer describes what is there (new commits, a runner
+  // that went quiet): not wrong, not to be relied on. The warning family, as
+  // partial; the icon and the word tell the two apart.
+  stale: "bg-[var(--color-status-partial-soft)] text-[var(--color-status-partial)]",
 };
+
+/** One icon per state, each a different outline, so a row of pills reads
+ *  without colour and without the words. */
+const STATUS_ICON: Record<RunStatus, LucideIcon> = {
+  queued: CircleDashedIcon,
+  deferred: CirclePauseIcon,
+  running: LoaderIcon,
+  waiting: HandIcon,
+  success: CircleCheckIcon,
+  partial: CircleDotDashedIcon,
+  skipped: CircleMinusIcon,
+  failed: CircleXIcon,
+  stale: TimerOffIcon,
+};
+
+/** The message key of the fixed word for a state ("Waiting for you",
+ *  "Passed"), for a caller that wants every page to say the same thing:
+ *  `<StatusPill status={s} label={t(RUN_STATUS_LABEL_KEY[s])} icon />`, which
+ *  is what `RunStatePill` (run-state.tsx) does. */
+export const RUN_STATUS_LABEL_KEY: Record<RunStatus, string> = {
+  queued: "runState.queued",
+  deferred: "runState.deferred",
+  running: "runState.running",
+  waiting: "runState.waiting",
+  success: "runState.passed",
+  partial: "runState.partial",
+  skipped: "runState.skipped",
+  failed: "runState.failed",
+  stale: "runState.stale",
+};
+
+export function StatusIcon({ status, className }: { status: RunStatus; className?: string }) {
+  const Icon = STATUS_ICON[status];
+  return (
+    <Icon
+      aria-hidden
+      className={cn(
+        "size-3 shrink-0",
+        // The spinner stops for anyone who asked for less motion; the icon
+        // and the word still say "running".
+        status === "running" && "motion-safe:animate-spin",
+        className,
+      )}
+    />
+  );
+}
 
 export function StatusDot({ status, className }: { status: RunStatus; className?: string }) {
   return (
@@ -87,11 +163,14 @@ export function StatusPill({
   label,
   className,
   title,
+  icon = false,
 }: {
   status: RunStatus;
   label: React.ReactNode;
   className?: string;
   title?: string;
+  /** Lead with the state's own icon instead of the dot. */
+  icon?: boolean;
 }) {
   return (
     <span
@@ -102,7 +181,7 @@ export function StatusPill({
         className,
       )}
     >
-      <StatusDot status={status} />
+      {icon ? <StatusIcon status={status} /> : <StatusDot status={status} />}
       {label}
     </span>
   );
