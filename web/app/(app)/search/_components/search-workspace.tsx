@@ -20,6 +20,7 @@ import { useToken } from "@/lib/use-token";
 import { Markdown } from "@/components/markdown";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { SectionTabs } from "@/components/section-tabs";
+import { WorkspaceBadge } from "@/components/workspace-badge";
 import {
   ConnectAgentHint, MIN_QUERY_HINT_KEY, PackHitOpen, PackHitPreview, PackTruncatedNotice, PackWhereField, packHitColumns,
   packHitId, usePackHits,
@@ -270,6 +271,7 @@ export function SearchWorkspace({
         tour={tour}
         title={t("search.title")}
         description={t("search.subtitle")}
+        badge={<WorkspaceBadge />}
         tabs={<SectionTabs set={tabsSet} />}
       />
 
@@ -414,12 +416,19 @@ export function SearchWorkspace({
               {t("search.openFile")}
             </a>
           ) : selectedDoc ? (
-            <Link
-              href={`/docs?repo=${encodeURIComponent(selectedDoc.repo)}&note=${encodeURIComponent(selectedDoc.note_path)}`}
-              className={buttonVariants({ variant: "default" })}
-            >
-              {t("search.openInDocs")}
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href={`/docs?repo=${encodeURIComponent(selectedDoc.repo)}&note=${encodeURIComponent(selectedDoc.note_path)}`}
+                className={buttonVariants({ variant: "default" })}
+              >
+                {t("search.openInDocs")}
+              </Link>
+              {selectedDoc.web_url && (
+                <a href={selectedDoc.web_url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline" })}>
+                  {t("search.openFile")}
+                </a>
+              )}
+            </div>
           ) : selectedPack ? <PackHitOpen hit={selectedPack} /> : undefined
         }
       >

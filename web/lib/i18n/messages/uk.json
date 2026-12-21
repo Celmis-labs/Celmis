@@ -2360,7 +2360,7 @@
   "docs.export": "Експорт",
   "docs.filter": "Фільтрувати модулі",
   "docs.generateEmpty": "Згенерувати документацію",
-  "docs.generateMissingShort": "Згенерувати відсутню",
+  "docs.generateMissingShort": "Згенерувати відсутні",
   "docs.generating": "Документацію генеруємо у фоні…",
   "docs.generatingCount": "Генерація у фоні: поки готово модулів — {count}",
   "docs.importCards": "Імпортувати картки знань",

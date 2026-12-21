@@ -161,6 +161,8 @@ export default function DocsPage() {
   const runningNow = !!generating && stillGenerating({
     startedAt: generating.startedAt, lastChangeAt: generating.lastChangeAt, now, count: allNotes.length,
   });
+  // Once the run is judged finished (or stalled) polling and the clock stop.
+  if (generating && !runningNow) setGeneration(null);
 
   const pickRepoSlug = (v: string) => {
     setRepo(v); setOpen(null); setFilters({}); setFilter(""); setFolders(null); setContentsOpen(false);
@@ -456,7 +458,15 @@ export default function DocsPage() {
                         ) : (
                           <DocTree nodes={tree} open={openFolders} onToggle={toggleFolder} current={open} onPick={openNote} />
                         )}
-                        {shown.length === 0 && (
+                        {shown.length === 0 && mode === "modules" && modules.length === 0 && !filter.trim() && !runningNow && (
+                          <div className="flex flex-col items-start gap-2 px-2 py-2 text-xs text-[var(--color-muted-foreground)]">
+                            <span>{t("docs.emptyTitle")}</span>
+                            <Button size="sm" onClick={() => generateHere.mutate()} loading={generateHere.isPending}>
+                              <SparklesIcon />{t("docs.generateEmpty")}
+                            </Button>
+                          </div>
+                        )}
+                        {shown.length === 0 && !(mode === "modules" && modules.length === 0 && !filter.trim() && !runningNow) && (
                           <p className="px-2 py-1.5 text-xs text-[var(--color-muted-foreground)]">
                             {mode === "knowledge" && !filtering && !filter.trim() ? t("docs.noKnowledge") : t("kb.noMatch")}
                           </p>

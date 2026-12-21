@@ -160,6 +160,7 @@ export default function IntelPage() {
               ]}
             />
             <p className="text-sm text-[var(--color-muted-foreground)]">{t(`admin.intel.explain.${view}`)}</p>
+            <p className="text-xs text-[var(--color-muted-foreground)]">{t("admin.intel.helpRebuild")}</p>
           </div>
 
           {selected && !selected.indexed && (

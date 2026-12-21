@@ -107,7 +107,7 @@ export function CodeViewer({
           maxHeightClass,
         )}
       >
-        <code className="block min-w-full w-max">
+        <code className={cn("block min-w-full", wrap ? "w-full" : "w-max")}>
           {lines.map((text, i) => {
             const number = startLine + i;
             return (

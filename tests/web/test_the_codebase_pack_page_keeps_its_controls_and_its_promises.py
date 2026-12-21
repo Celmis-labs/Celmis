@@ -58,6 +58,8 @@ def test_upload_and_delete_are_drawn_only_for_a_maintainer():
     delete_at = code.index('key: "delete"')
     assert code.rfind("...(maintainer", 0, delete_at) > code.rfind("overflow", 0, delete_at), (
         "Delete must be an item of the overflow menu, behind the maintainer check")
+    assert re.search(r"\.\.\.\(maintainer\s*\?\s*\[\{\s*$", code[:delete_at]), (
+        "the delete item must open the `...(maintainer ? [{` slice itself, not follow it from afar")
     assert "<Trash2Icon" not in code, "Delete is not drawn as a button beside the primary one"
 
 
