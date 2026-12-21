@@ -180,10 +180,13 @@ class DriftReport:
                 f"\n- Value `{h.value!r}` removed at `{h.pr_file}:{h.pr_line}` "
                 f"still hardcoded in {len(h.matches)} location(s):"
             )
+            # The location only, never the sibling's line. The model writes the
+            # review comment from this, and the PR's author (on a public
+            # repository, anybody) reads it: a sibling's source is not theirs to
+            # read because a literal they chose was found in it. The excerpt
+            # stays in the stored report for the people who may see the run.
             for m in h.matches[:max_matches_per_hit]:
-                lines.append(
-                    f"    - `{m.other_repo_slug}/{m.file}:{m.line}` — `{m.excerpt}`"
-                )
+                lines.append(f"    - `{m.other_repo_slug}/{m.file}:{m.line}`")
             if len(h.matches) > max_matches_per_hit:
                 lines.append(
                     f"    - … and {len(h.matches) - max_matches_per_hit} more"
@@ -205,7 +208,7 @@ def _is_interesting(value: str) -> bool:
     if not (3 <= len(value) <= 200):
         return False
     v = value.strip()
-    if not v:
+    if not v or v.startswith("-"):
         return False
     # all spaces / pure punctuation
     if not any(c.isalnum() for c in v):
@@ -375,9 +378,11 @@ def _grep_repo(
         return []
     try:
         result = subprocess.run(
+            # `--`: a value is a literal from the diff, and one that starts
+            # with "-" was read as an option — `--regexp=` matches every line.
             [
                 "grep", "-rnF", *_GREP_INCLUDES,
-                value, str(repo_path),
+                "--", value, str(repo_path),
             ],
             capture_output=True,
             text=True,
