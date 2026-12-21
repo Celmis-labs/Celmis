@@ -20,8 +20,10 @@ from tests.factory.factory_world import (
     API,
     B_RUN,
     B_TASK,
+    JUNK_IDS,
     factory_world,
     no_secrets,
+    nul_refused_like_postgres,
 )
 
 READS = (f"{API}/tasks", f"{API}/tasks/{A_TASK_NEW}", f"{API}/runs/{A_RUN_2}")
@@ -261,3 +263,94 @@ async def test_a_task_is_shown_only_when_every_one_of_its_repositories_is_readab
     assert (await get(fw, f"{API}/tasks/{A_TASK_NEW}", "editor_a")).status_code == 404
     assert (await get(fw, f"{API}/tasks", "editor_a")).json()["tasks"] == []
     assert (await get(fw, f"{API}/tasks/{A_TASK_NEW}", "owner_a")).status_code == 200
+
+
+# ─── ids that are not ids ────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("junk", JUNK_IDS)
+async def test_a_path_id_that_is_not_a_uuid_is_not_found_and_never_queried(fw, junk):
+    """A NUL byte in /tasks/{id} or /runs/{id} reached PostgreSQL, which refused
+    the statement: a bare 500. A malformed id is answered like an unknown one."""
+    with nul_refused_like_postgres():
+        for path, detail in ((f"{API}/tasks/{junk}", "No such task"),
+                             (f"{API}/runs/{junk}", "No such run")):
+            r = await get(fw, path)
+            assert r.status_code == 404, path
+            assert r.json() == {"detail": detail}
+
+
+async def test_a_uuid_in_capitals_names_the_same_task(fw):
+    assert (await get(fw, f"{API}/tasks/{A_TASK_NEW.upper()}")).json()["id"] == A_TASK_NEW
+    assert (await get(fw, f"{API}/runs/{A_RUN_2.upper()}")).json()["id"] == A_RUN_2
+
+
+# ─── queued is not running ───────────────────────────────────────────
+
+
+def test_a_task_is_running_only_while_a_runner_holds_its_run() -> None:
+    from src.api.routers.factory import attention_word
+
+    # A task typed in a moment ago has no run: nothing works on it yet.
+    assert attention_word("new", None) == "queued"
+    assert attention_word("new", "pending") == "queued"
+    # Started again after an attempt that ended: queued until a runner claims it.
+    assert attention_word("new", "complete") == "queued"
+    assert attention_word("new", "active") == "running"
+    assert attention_word("planning", "pending") == "queued"
+    assert attention_word("planning", "active") == "running"
+    # The other groups are what the state machine says, whatever the run.
+    assert attention_word("new", "awaiting_input") == "needs_you"
+    assert attention_word("new", "stale") == "failed"
+    assert attention_word("pr_open", "pending") == "waiting"
+    assert attention_word("merged", "pending") == "done"
+
+
+async def test_a_cursor_whose_id_is_not_a_uuid_is_refused_before_a_query(fw):
+    import base64
+
+    bad = base64.urlsafe_b64encode(b"2026-12-01T09:00:00+00:00|x\x00y").decode()
+    with nul_refused_like_postgres():
+        r = await get(fw, f"{API}/tasks?cursor={bad}")
+    assert (r.status_code, r.json()) == (422, {"detail": "Invalid cursor"})
+
+
+async def test_a_new_task_whose_run_no_runner_claimed_reads_as_queued(fw):
+    [task] = (await get(fw, f"{API}/tasks", "su", "ws-b")).json()["tasks"]
+    assert (task["status"], task["latest_run"]["status"]) == ("new", "pending")
+    assert task["attention"] == "queued"
+
+
+# ─── whom to ask ─────────────────────────────────────────────────────
+
+
+async def _set_role(fw, who: str, ws_slug: str, role: str | None) -> None:
+    from src.db.models import WorkspaceMember
+
+    async with fw.factory() as s:
+        m = await s.get(WorkspaceMember, (fw.ws[ws_slug], fw.uid(who)))
+        if role is None:
+            await s.delete(m)
+        elif m is None:
+            s.add(WorkspaceMember(workspace_id=fw.ws[ws_slug], user_id=fw.uid(who), role=role))
+        else:
+            m.role = role
+        await s.commit()
+
+
+async def test_the_superadmin_is_not_named_beside_the_workspaces_owners(fw):
+    await _set_role(fw, "su", "ws-a", "owner")
+    plain = (await get(fw, f"{API}/status", "member_a")).json()
+    assert [g["id"] for g in plain["grantors"]] == [fw.uid("owner_a")]
+
+
+async def test_without_an_owner_the_superadmin_is_whom_to_ask(fw):
+    # B has an admin and members and no owner.
+    plain = (await get(fw, f"{API}/status", "member_b", "ws-b")).json()
+    assert plain["has_access"] is False
+    assert plain["grantors"] == [{"id": "master-admin", "name": "su",
+                                  "email": fw.users["su"].email}]
+    # The superadmin as the only owner is named too.
+    await _set_role(fw, "su", "ws-b", "owner")
+    plain = (await get(fw, f"{API}/status", "member_b", "ws-b")).json()
+    assert [g["id"] for g in plain["grantors"]] == ["master-admin"]

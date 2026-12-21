@@ -40,6 +40,7 @@ from src.api.routers.factory import (
     iso,
     require_factory_access,
     task_out,
+    user_id_or_404,
 )
 from src.ee import installation
 from src.ee.factory import entitlement
@@ -206,10 +207,32 @@ def list_access(
     return {"people": out}
 
 
+_NOT_A_MEMBER = "No such member of this workspace"
+
+
+def _member_or_404(session: Any, workspace_id: str, user_id: str) -> Any:
+    """The path's person as a member of this workspace, or 404 (PUT and DELETE
+    alike). The id is checked first, so junk never reaches the query."""
+    from src.db.models import WorkspaceMember
+
+    member = session.get(WorkspaceMember, (workspace_id, user_id_or_404(user_id)))
+    if member is None:
+        raise HTTPException(status_code=404, detail=_NOT_A_MEMBER)
+    return member
+
+
 @router.put("/access/{user_id}", status_code=204)
 def grant_access(user_id: str, request: Request,
-                 caller: Caller = Depends(require_grantor)) -> Response:
+                 caller: Caller = Depends(require_grantor),
+                 users: UserStore = Depends(get_users)) -> Response:
+    """Idempotent. A member who has access already (a live grant, the workspace's
+    owner, the superadmin) is left as they are: no row is written, a grant keeps
+    who gave it and when, and nothing is audited."""
     with _session() as s:
+        _member_or_404(s, caller.workspace_id, user_id)
+        target = users.get_by_id(user_id)
+        if target is not None and access.user_has_access(s, target, caller.workspace_id):
+            return Response(status_code=204)
         try:
             change = access.grant(s, actor=caller.actor, workspace_id=caller.workspace_id,
                                   user_id=user_id)
@@ -219,8 +242,7 @@ def grant_access(user_id: str, request: Request,
             raise HTTPException(status_code=403, detail=str(exc)) from None
         except ValueError:
             s.rollback()
-            raise HTTPException(status_code=404,
-                                detail="No such member of this workspace") from None
+            raise HTTPException(status_code=404, detail=_NOT_A_MEMBER) from None
     access.record_access_changes([change], actor=caller.user.email, ip=client_ip(request))
     return Response(status_code=204)
 
@@ -228,7 +250,10 @@ def grant_access(user_id: str, request: Request,
 @router.delete("/access/{user_id}", status_code=204)
 def revoke_access(user_id: str, request: Request,
                   caller: Caller = Depends(require_grantor)) -> Response:
+    """404 for a person who is not a member, as PUT answers. 204 for a member,
+    whether or not there was a grant to take; only a real change is audited."""
     with _session() as s:
+        _member_or_404(s, caller.workspace_id, user_id)
         try:
             change = access.revoke(s, actor=caller.actor, workspace_id=caller.workspace_id,
                                    user_id=user_id)

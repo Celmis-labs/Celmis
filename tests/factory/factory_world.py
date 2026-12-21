@@ -25,11 +25,12 @@ from tests.api.sharing_world import WS_A, WS_B, shared_world
 HIDDEN = ("LEASE-HASH-SECRET", "RUNNER-TOKEN-HASH-SECRET", "SNAPSHOT-HASH-SECRET")
 T0 = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 
-#: Fixed ids, so a test can name them.
-A_TASK_OLD, A_TASK_NEW = "task-a-old", "task-a-new"
-B_TASK, B_RUN = "task-b", "run-b"
-A_RUN_1, A_RUN_2 = "run-a-1", "run-a-2"
-A_RUN_OLD = "run-a-old"
+#: Fixed ids, so a test can name them. Tasks and runs have UUID ids, as the
+#: models give them; the API answers 404 to anything else before a query.
+A_TASK_OLD, A_TASK_NEW = "a0000000-0000-4000-8000-000000000001", "a0000000-0000-4000-8000-000000000002"
+B_TASK, B_RUN = "b0000000-0000-4000-8000-000000000001", "b0000000-0000-4000-8000-0000000000f1"
+A_RUN_1, A_RUN_2 = "a0000000-0000-4000-8000-0000000000f1", "a0000000-0000-4000-8000-0000000000f2"
+A_RUN_OLD = "a0000000-0000-4000-8000-0000000000f0"
 #: A's second repository: registered, and granted to no team, so only the owner,
 #: the workspace's admins and the superadmin read it.
 A_REPO2 = "github_aco-second"
@@ -132,3 +133,29 @@ def no_secrets(*responses) -> None:
         text = json.dumps(r.json())
         for marker in (B_SECRET, *HIDDEN, "lease_hash", "token_hash", "snapshot_hash"):
             assert marker not in text, marker
+
+
+#: Path ids no task, run or person has: junk, and the NUL byte PostgreSQL refuses.
+JUNK_IDS = ("x%00y", "%00", "not-a-uuid", "a0000000-0000-4000-8000-00000000000g")
+
+
+@contextlib.contextmanager
+def nul_refused_like_postgres():
+    """SQLite stores a NUL byte; PostgreSQL refuses the whole statement
+    (``psycopg.DataError``), which ended the request in a bare 500. While this
+    is on, any statement with a NUL in a parameter fails the same way."""
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    def refuse(conn, cursor, statement, parameters, context, executemany):  # noqa: ARG001
+        rows = parameters if executemany else [parameters]
+        for row in rows or []:
+            values = row.values() if isinstance(row, dict) else (row or ())
+            if any(isinstance(v, str) and "\x00" in v for v in values):
+                raise ValueError("PostgreSQL text fields cannot contain NUL (0x00) bytes")
+
+    event.listen(Engine, "before_cursor_execute", refuse)
+    try:
+        yield
+    finally:
+        event.remove(Engine, "before_cursor_execute", refuse)

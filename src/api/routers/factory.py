@@ -26,6 +26,8 @@ from __future__ import annotations
 
 import base64
 import binascii
+import re
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -36,7 +38,7 @@ from sqlalchemy.orm import Session
 
 from src.api.deps import current_workspace_id, get_current_user, get_users
 from src.factory import access
-from src.factory.states import Attention, TaskStatus, attention
+from src.factory.states import Attention, RunStatus, TaskStatus, attention
 from src.users import User, UserStore
 
 router = APIRouter(prefix="/api/factory", tags=["factory"])
@@ -48,7 +50,8 @@ ENTITLEMENT_ATTR = "celmis_factory_entitlement"
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
 
-#: The page's words for ``src.factory.states.Attention``.
+#: The page's words for ``src.factory.states.Attention``. ``queued`` is the
+#: API's split of WORKING (see :func:`attention_word`).
 _ATTENTION = {
     Attention.WAITING_ON_ME: "needs_you",
     Attention.WORKING: "running",
@@ -70,6 +73,32 @@ def iso(value: datetime | None) -> str | None:
     if value.tzinfo is None:
         value = value.replace(tzinfo=UTC)
     return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+# ─── ids in a path ───────────────────────────────────────────────────
+
+#: What a user id looks like: a UUID, or one of the platform accounts' fixed ids
+#: (``master-admin``, ``default``). Not every user id is a UUID, so the user id
+#: is held to the characters user ids are made of rather than to a UUID.
+_USER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+
+
+def uuid_or_404(value: str, detail: str) -> str:
+    """The canonical spelling of a task's or a run's id, or the same 404 an
+    unknown id gets. Checked before the id reaches a query: a NUL byte or other
+    junk in the path made PostgreSQL refuse the statement, and the request
+    ended in a bare 500."""
+    try:
+        return str(uuid.UUID(value))
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(status_code=404, detail=detail) from None
+
+
+def user_id_or_404(value: str) -> str:
+    """A path's user id, or the 404 a person who is not a member gets."""
+    if not _USER_ID.fullmatch(value or ""):
+        raise HTTPException(status_code=404, detail="No such member of this workspace")
+    return value
 
 
 # ─── who is asking ───────────────────────────────────────────────────
@@ -196,12 +225,28 @@ def _utc(value: datetime | None) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
+def attention_word(task_status: str, run_status: str | None) -> str:
+    """The page's group for a task whose latest run is ``run_status``.
+
+    ``src.factory.states.attention`` puts a new task with the working ones; the
+    page tells them apart. Nothing works on a task until a runner holds its run,
+    so a working-group task is ``queued`` while its latest run is missing, has
+    not been claimed (pending) or is over (a new task started again), and
+    ``running`` only while that run is active."""
+    group = attention(task_status, run_status)
+    if group is Attention.WORKING and (
+            run_status == RunStatus.PENDING
+            or (TaskStatus(task_status) is TaskStatus.NEW and run_status != RunStatus.ACTIVE)):
+        return "queued"
+    return _ATTENTION[group]
+
+
 def task_out(task: Any, latest: Any | None, people: _People) -> dict[str, Any]:
     return {
         "id": task.id, "source": task.source, "external_key": task.external_key,
         "external_url": task.external_url, "title": task.title, "status": task.status,
         "status_reason": task.status_reason,
-        "attention": _ATTENTION[attention(task.status, latest.status if latest else None)],
+        "attention": attention_word(task.status, latest.status if latest else None),
         "size_class": task.size_class, "repo_slugs": list(task.repo_slugs or []),
         "accountable_user": people.get(task.accountable_user_id),
         "created_at": iso(task.created_at), "updated_at": iso(task.updated_at),
@@ -243,10 +288,7 @@ def factory_status(
             owners = s.scalars(sa.select(WorkspaceMember.user_id).where(
                 WorkspaceMember.workspace_id == workspace_id,
                 WorkspaceMember.role.in_(sorted(access.FACTORY_GRANTOR_ROLES)))).all()
-            for uid in owners:
-                u = users.get_by_id(uid)
-                if u is not None and u.is_active:
-                    grantors.append({"id": u.id, "name": u.name or u.email, "email": u.email})
+            grantors = _grantors(users, owners)
     limits = ent.get("limits")
     repos_used: int | None = None
     trial_repos: list[str] = []
@@ -269,6 +311,34 @@ def factory_status(
     }
 
 
+def _grantors(users: UserStore, owner_ids: Any) -> list[dict[str, str]]:
+    """Whom a member without access can ask: the workspace's owners, people they
+    can reach. The superadmin is named only when the workspace has no other
+    owner, so the installation's master account is not shown to every member."""
+    from src.users.roles import MASTER_ADMIN_ID, is_superadmin, master_email
+
+    def card(u: User) -> dict[str, str]:
+        return {"id": u.id, "name": u.name or u.email, "email": u.email}
+
+    found: dict[str, User] = {}
+    for uid in owner_ids:
+        u = users.get_by_id(uid)
+        if u is not None and u.is_active:
+            found[u.id] = u
+    owners = sorted((u for u in found.values() if not is_superadmin(u)),
+                    key=lambda u: ((u.name or u.email).lower(), u.id))
+    if owners:
+        return [card(u) for u in owners]
+    root = next((u for u in found.values() if is_superadmin(u)), None)
+    if root is None:
+        email = master_email()
+        for u in (users.get_by_id(MASTER_ADMIN_ID), users.get_by_email(email) if email else None):
+            if u is not None and is_superadmin(u):
+                root = u
+                break
+    return [card(root)] if root is not None else []
+
+
 def _encode_cursor(task: Any) -> str:
     raw = f"{_utc(task.updated_at).isoformat()}|{task.id}"
     return base64.urlsafe_b64encode(raw.encode()).decode()
@@ -277,7 +347,8 @@ def _encode_cursor(task: Any) -> str:
 def _decode_cursor(cursor: str) -> tuple[datetime, str]:
     try:
         stamp, task_id = base64.urlsafe_b64decode(cursor.encode()).decode().split("|", 1)
-        return datetime.fromisoformat(stamp), task_id
+        # The id goes into the query: held to a UUID, as a path id is.
+        return datetime.fromisoformat(stamp), str(uuid.UUID(task_id))
     except (ValueError, binascii.Error, UnicodeDecodeError):
         raise HTTPException(status_code=422, detail="Invalid cursor") from None
 
@@ -347,6 +418,7 @@ def get_task(
 ) -> dict[str, Any]:
     from src.db.models import FactoryApproval, FactoryArtifact, FactoryRun
 
+    task_id = uuid_or_404(task_id, "No such task")
     ws = caller.workspace_id
     with _session() as s:
         task = _task_or_404(s, ws, task_id)
@@ -383,6 +455,7 @@ def get_run(
 ) -> dict[str, Any]:
     from src.db.models import FactoryEvidence, FactoryRun, FactoryTask
 
+    run_id = uuid_or_404(run_id, "No such run")
     ws = caller.workspace_id
     with _session() as s:
         run = s.scalar(sa.select(FactoryRun).where(
@@ -402,5 +475,6 @@ def get_run(
         return body
 
 
-__all__ = ["Caller", "ENTITLEMENT_ATTR", "Visible", "installation_repos", "caller_of", "iso", "latest_runs", "router",
-           "require_factory_access", "task_out"]
+__all__ = ["Caller", "ENTITLEMENT_ATTR", "Visible", "attention_word", "caller_of",
+           "installation_repos", "iso", "latest_runs", "require_factory_access", "router", "task_out", "user_id_or_404",
+           "uuid_or_404"]

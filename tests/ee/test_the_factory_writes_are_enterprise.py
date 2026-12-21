@@ -17,11 +17,16 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from src.db.models import FactoryArtifact, FactoryTask
+from src.db.models import FactoryAccess, FactoryArtifact, FactoryTask
 from src.ee import installation, runtime
 from tests.api.rbac_world import A_REPO, B_REPO
 from tests.ee.factory_support import API, add_repo, licensed_factory, relicense
-from tests.factory.factory_world import A_TASK_NEW, no_secrets
+from tests.factory.factory_world import (
+    A_TASK_NEW,
+    JUNK_IDS,
+    no_secrets,
+    nul_refused_like_postgres,
+)
 
 NEW = {"title": "Add a retry", "description": "Retry the fetch twice.",
        "repo_slugs": [A_REPO]}
@@ -173,7 +178,7 @@ async def test_a_task_typed_by_hand_is_stored_with_its_brief_and_audited(paid):
     assert r.status_code == 201
     body = r.json()
     assert body["source"] == "manual" and body["title"] == "Add a retry"
-    assert body["status"] == "new" and body["attention"] == "running"
+    assert body["status"] == "new" and body["attention"] == "queued"
     assert body["repo_slugs"] == [A_REPO] and body["latest_run"] is None
     assert body["accountable_user"] == {"id": paid.uid("owner_a"), "name": "owner_a"}
     no_secrets(r)
@@ -328,6 +333,70 @@ async def test_access_goes_to_a_member_of_this_workspace_only(paid):
     for uid in (paid.uid("admin_b"), "no-such-user"):
         assert (await paid.client.put(f"{API}/access/{uid}", headers=h)).status_code == 404
     assert not [a for a in paid.audit if a["action"].startswith("factory.access")]
+
+
+async def test_taking_access_from_somebody_who_is_not_a_member_is_404_as_giving_it_is(paid):
+    h = paid.h("owner_a", "ws-a")
+    for uid in (paid.uid("admin_b"), "no-such-user", "00000000-0000-0000-0000-000000000000"):
+        for method in (paid.client.put, paid.client.delete):
+            r = await method(f"{API}/access/{uid}", headers=h)
+            assert (r.status_code, r.json()) == (
+                404, {"detail": "No such member of this workspace"}), (method, uid)
+    assert not [a for a in paid.audit if a["action"].startswith("factory.access")]
+
+
+@pytest.mark.parametrize("junk", JUNK_IDS[:2] + ("a" * 65, "owner%20a", "-dash-first"))
+async def test_a_user_id_that_is_not_an_id_is_not_found_and_never_queried(paid, junk):
+    h = paid.h("owner_a", "ws-a")
+    with nul_refused_like_postgres():
+        for method in (paid.client.put, paid.client.delete):
+            r = await method(f"{API}/access/{junk}", headers=h)
+            assert r.status_code == 404, (method, junk)
+            assert r.json() == {"detail": "No such member of this workspace"}
+
+
+def _grant_rows(w, workspace="wsid-a"):
+    with Session(w.engine) as s:
+        return {g.user_id: (g.granted_by, g.granted_at, g.revoked_at)
+                for g in s.scalars(select(FactoryAccess).where(
+                    FactoryAccess.workspace_id == workspace))}
+
+
+async def test_giving_access_to_somebody_who_has_it_writes_and_audits_nothing(paid):
+    """The owner and the superadmin have access by who they are; a granted
+    member has it by the grant, and a second grant must not rewrite who gave it."""
+    from src.db.models import WorkspaceMember
+
+    with Session(paid.engine) as s:
+        s.add(WorkspaceMember(workspace_id="wsid-a", user_id=paid.uid("su"), role="admin"))
+        s.commit()
+    before = _grant_rows(paid)
+    assert set(before) == {paid.uid("editor_a")}
+    for who in ("owner_a", "su"):
+        for target in ("owner_a", "su", "editor_a"):
+            r = await paid.client.put(f"{API}/access/{paid.uid(target)}",
+                                      headers=paid.h(who, "ws-a"))
+            assert r.status_code == 204, (who, target)
+    assert _grant_rows(paid) == before
+    assert not [a for a in paid.audit if a["action"].startswith("factory.access")]
+    people = {p["id"]: p for p in (await paid.client.get(
+        f"{API}/access", headers=paid.h("owner_a", "ws-a"))).json()["people"]}
+    assert people[paid.uid("editor_a")]["granted_by"] == {"id": paid.uid("owner_a"),
+                                                          "name": "owner_a"}
+    assert people[paid.uid("su")]["has_access"] is True
+    assert people[paid.uid("su")]["granted_by"] is None
+
+
+async def test_a_second_grant_after_a_revoke_is_a_real_change_and_audited(paid):
+    h = paid.h("owner_a", "ws-a")
+    uid = paid.uid("member_a")
+    assert (await paid.client.put(f"{API}/access/{uid}", headers=h)).status_code == 204
+    assert (await paid.client.put(f"{API}/access/{uid}", headers=h)).status_code == 204
+    assert (await paid.client.delete(f"{API}/access/{uid}", headers=h)).status_code == 204
+    assert (await paid.client.put(f"{API}/access/{uid}", headers=h)).status_code == 204
+    actions = [a["action"] for a in paid.audit if a["action"].startswith("factory.access")]
+    assert actions == ["factory.access_granted", "factory.access_revoked",
+                       "factory.access_granted"]
 
 
 async def test_the_owner_sees_the_people_and_what_each_may_do(paid):
