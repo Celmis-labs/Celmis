@@ -345,6 +345,100 @@ derives it from there.
   in `web/app`, `web/components` and `web/ee`. It strips comments with a scanner that tracks
   strings, needs no Node, and reports 574 places on the tree of 3.2.10.
 
+### Security
+
+A security review of the code, the deployment scripts and the release pipeline. Nothing below
+needs action unless it is listed under **Before updating**.
+
+**Before updating**
+
+- **A self-hosted model server on your network** (Ollama, vLLM, LM Studio: provider
+  `openai_compatible`, or a workspace base URL that resolves to a private address) is now used only
+  if its host is listed in `LOCAL_LLM_ALLOWED_HOSTS` (a JSON list), or, on a single-tenant install,
+  with `EGRESS_ALLOW_PRIVATE_NETWORK=1`. The "Test connection" button already asked for the second.
+  Cloud metadata, link-local addresses and the stack's own services are never accepted.
+- **Multi-tenant installs that pay for every workspace's model calls with the provider keys in
+  `.env`** must now set `LLM_HOUSE_ACCOUNT_FOR_EVERY_WORKSPACE=true`. Without it those keys serve
+  only the default workspace, and other workspaces bring their own. Single-tenant installs are
+  unchanged.
+- **The sandbox can no longer reach the private network or cloud metadata.** If a project's tests
+  need a host on your LAN, set `CELMIS_SANDBOX_REACHES_PRIVATE_NETWORK=1` in `.env`. Metadata
+  stays closed regardless.
+- **The LiteLLM gateway gets its own Postgres role.** On the next start `litellm-init` creates a
+  role `litellm` that has no privileges outside its own database, and hands the existing gateway
+  database to it in one transaction. Run `./scripts/init-env.sh` to give the role its own password
+  (`LITELLM_DB_PASSWORD`). Until you do, it uses `POSTGRES_PASSWORD`.
+- **Releases are built only from a `v*` tag**, and the workflow waits on a GitHub environment
+  named `release`. Add required reviewers and a `v*` tag rule to it in the repository settings. A
+  manual run must pick the tag under "Use workflow from".
+- **Backups no longer include `jwt.key`, and leave out `.master.key` when `CREDENTIAL_MASTER_KEY` is
+  set.** Keep that variable somewhere other than the backups, or a restore will not open the
+  stored credentials. On an install where the key exists only as a file, the file is still backed
+  up and the script warns.
+
+**Repositories and the code they contain**
+
+- A repository's own git configuration no longer makes the API run any program, including during
+  an agent session's commit and push, which now pushes only where the session said. A repository
+  is cloned only from its provider, never from a path on the server.
+- Attachments and dependency audits no longer follow links that a repository commits. A dependency
+  audit reads only that clone's own files, never runs the
+  repository's build code, and gets none of the API's secrets. A verification run no longer sends
+  the sandbox files that git ignores.
+- Code running in the sandbox can no longer reach cloud metadata or addresses on the private
+  network. The deploy script installs the rule and the boot unit reinstates it.
+
+**Workspaces and who may see what**
+
+- A team grant can only name a repository of the team's own workspace, and every repository
+  permission is checked against that workspace first. A review's policy, its MCP credentials and
+  the review shown in the MCP tools all belong to one repository of one workspace.
+- Continuing a chat follows the same rule as reading it. Regenerating notes reads and writes only
+  that repository's vault, and only a workspace member may ask for it.
+- A cross-repository drift check names where a removed value is still used, but no longer quotes
+  another repository's source into the review.
+- A text search matches and scores each line as the caller sees it, with masked values masked. It
+  can no longer be used to confirm a guess at a secret.
+
+**Accounts, tokens and keys**
+
+- An OAuth client that a workspace owner registers must use the redirect allowlist, and is trusted
+  only in that workspace. A token's label can no longer make a person's token pass for a project
+  token.
+- When an existing account is linked to Google or single sign-on, its password, sessions and MCP
+  tokens from before the link stop working.
+- The operator's provider keys in `.env` are never shown, even partly, to workspace members, and
+  reach only the workspaces listed under **Before updating**.
+- The agent session's MCP token is revoked when the session ends, instead of staying valid for
+  hours.
+
+**Reviews and bots**
+
+- On a public repository, a stranger can no longer make the bot publish Jira tasks. Text a review
+  model wrote is posted as the bot only after the same rules as a chat answer. Apply-fix never
+  creates a branch in the base repository at a fork's commit.
+
+**The server and its operation**
+
+- A self-hosted LLM base URL can no longer point the API at cloud metadata, the stack's own
+  services or an unlisted private host (see **Before updating**).
+- A Web Push subscription must point to a browser push service, and a delivery follows no
+  redirect.
+- A regular expression sent by a caller or chosen by the model now runs in a separate process with
+  a time limit, so it can no longer stall the API.
+- The operator log view (`/api/ops/logs`) masks tokens and webhook keys in every message and
+  traceback it keeps.
+- `scripts/init-env.sh` makes `.env` readable by its owner only on every run, not only on runs
+  that filled in a value.
+- `scripts/backup.sh` makes the backup directory and its files readable by their owner only.
+  `scripts/restore.sh` checks a data archive before changing anything, and unpacks only the data
+  directory, to the place the backup took it from.
+- The LiteLLM gateway no longer connects as the Postgres superuser (see **Before updating**).
+- The release workflow builds only the tag, never a branch of the same name. With
+  `CELMIS_VERIFY_IMAGES=1` in `.env`, `scripts/deploy-on-server.sh` starts only images whose digest
+  carries the release workflow's signed attestation from a `v*` tag. This needs `gh` on the server,
+  logged in, so it is off unless you set it.
+
 ## [3.2.10] — 2026-12-21
 
 ### Security
