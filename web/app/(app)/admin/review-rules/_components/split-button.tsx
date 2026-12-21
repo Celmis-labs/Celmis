@@ -77,10 +77,23 @@ export function SplitButton({
           {items.map((item) => (
             <React.Fragment key={item.key}>
               {item.separatorBefore && <DropdownMenuSeparator />}
+              {/* An unavailable item stays focusable (aria-disabled, not
+                  Radix's `disabled`, which the arrows skip): its note, part
+                  of its name, says why, and a keyboard or screen reader user
+                  has to reach it to hear that. Choosing it does nothing. */}
               <DropdownMenuItem
-                disabled={item.disabled}
-                onSelect={() => item.onSelect()}
-                className="items-start gap-2"
+                aria-disabled={item.disabled || undefined}
+                onSelect={(e) => {
+                  if (item.disabled) {
+                    e.preventDefault();
+                    return;
+                  }
+                  item.onSelect();
+                }}
+                className={cn(
+                  "items-start gap-2",
+                  item.disabled && "cursor-default text-[var(--color-muted-foreground)] focus:text-[var(--color-muted-foreground)]",
+                )}
               >
                 {item.icon && <span aria-hidden className="mt-0.5 shrink-0 [&_svg]:size-4">{item.icon}</span>}
                 <span className="flex min-w-0 flex-col">

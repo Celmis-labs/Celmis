@@ -57,10 +57,11 @@ import { SidePanel } from "@/components/ui/side-panel";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { OriginTag as OriginPill } from "@/components/ui/status";
 import {
-  RulesHeader, RulesKindNav, ScopeSelect, StatePill, StateToolbar,
+  RulesHeader, RulesKindNav, ScopeSelect, StatePill, StateToolbar, useWideTable,
 } from "../admin/review-rules/_components/rules-frame";
 import {
-  matchesQuery, paginate, PROPOSAL_STATES, toProposalFilter, type StateFilter,
+  columnsForWidth, matchesQuery, neighbourOf, paginate, PROPOSAL_STATES, staysInFilter, toProposalFilter,
+  type StateFilter,
 } from "../admin/review-rules/_components/rules-logic";
 import { useSearchSync } from "../admin/review-rules/_components/use-search-sync";
 
@@ -101,6 +102,7 @@ function MemoriesView() {
   // Owner / admin / editor only (`require_memories_access`): a viewer or member
   // is told so instead of being shown a page whose every request is a 403.
   const allowed = useCanEditPrompts();
+  const wide = useWideTable();
 
   const { values, set } = useUrlFilters(SCHEMA);
   const repo = (values.repo as string) || null;
@@ -186,6 +188,19 @@ function MemoriesView() {
     onError: (e) => toast.error(t("memories.saveFailed", { message: (e as Error).message })),
   });
 
+  // Approving or rejecting the open memory while the list shows only Pending
+  // takes it out of the list: the panel moves on to the next one instead of
+  // saying the memory no longer exists.
+  const decide = (id: number, status: MemoryStatus) => {
+    const ids = visible.map((r) => String(r.id));
+    const wasOpen = openId === String(id);
+    one.mutate({ id, status }, {
+      onSuccess: () => {
+        if (wasOpen && !staysInFilter(filter, status)) set({ open: neighbourOf(ids, String(id)) ?? undefined });
+      },
+    });
+  };
+
   const removeMany = async (ids: number[], onDone?: () => void) => {
     const ok = await confirm({
       title: t("memories.confirmDelete", { count: ids.length }),
@@ -219,9 +234,9 @@ function MemoriesView() {
     </Button>
   );
 
-  const columns: DataTableColumn<Memory>[] = [
+  const columns: DataTableColumn<Memory>[] = columnsForWidth<DataTableColumn<Memory>>([
     {
-      id: "text", header: t("memories.colMemory"), priority: 1, className: "min-w-[18rem]",
+      id: "text", header: t("memories.colMemory"), priority: 1, className: "min-w-[12rem] xl:min-w-[18rem]",
       cell: (m) => (
         <span className="block max-w-[40rem] truncate font-medium" title={m.text}>{m.text}</span>
       ),
@@ -245,20 +260,20 @@ function MemoriesView() {
       id: "state", header: t("memories.colState"), priority: 2,
       cell: (m) => <StatePill state={m.status} label={t(`memories.status.${m.status}`)} />,
     },
-  ];
+  ], wide, ["source"]);
 
   const rowMenu = (m: Memory): RowMenuItem[] => {
     const items: RowMenuItem[] = [];
     if (m.status !== "active") {
       items.push({
         id: "approve", label: t("memories.approve"), icon: <CheckIcon />,
-        onSelect: () => one.mutate({ id: m.id, status: "active" }),
+        onSelect: () => decide(m.id, "active"),
       });
     }
     if (m.status === "pending") {
       items.push({
         id: "reject", label: t("memories.reject"), icon: <XIcon />,
-        onSelect: () => one.mutate({ id: m.id, status: "rejected" }),
+        onSelect: () => decide(m.id, "rejected"),
       });
     }
     items.push({ id: "edit", label: t("memories.edit"), icon: <PencilIcon />, onSelect: () => setEditing(m) });
@@ -278,10 +293,8 @@ function MemoriesView() {
 
   const header = (
     <RulesHeader
+      current="memories"
       tour="page-memories"
-      scope={allowed === true
-        ? <ScopeSelect repo={repo} repoSlugs={repoSlugs} onChange={chooseRepo} />
-        : undefined}
       primary={allowed === true && canEdit && !firstUse ? addButton : undefined}
       overflow={allowed === true ? [{ key: "learning", label: t("memories.learningLink"), href: learningHref }] : []}
     />
@@ -313,6 +326,7 @@ function MemoriesView() {
         repo={repo}
         showMemories
         pending={{ count: counts?.pending ?? 0, onShow: filter === "pending" ? undefined : () => chooseFilter("pending") }}
+        scope={<ScopeSelect repo={repo} repoSlugs={repoSlugs} onChange={chooseRepo} />}
       />
 
       {list.data && !canEdit && (
@@ -410,6 +424,11 @@ function MemoriesView() {
             limit={budget.budget}
             unit={t("memories.unitChars")}
           />
+          {/* The room counts what a review is told, which for a repository
+              includes the workspace memories its list does not show. */}
+          <p className="text-xs text-[var(--color-muted-foreground)]">
+            {repo ? t("memories.budgetHintRepo", { repo }) : t("memories.budgetHintWorkspace")}
+          </p>
           {!budget.enabled && <Callout tone="warning">{t("memories.disabled")}</Callout>}
           {budget.omitted > 0 && (
             <Callout tone="warning">{t("memories.budgetOmitted", { count: budget.omitted })}</Callout>
@@ -425,7 +444,7 @@ function MemoriesView() {
           onClose={() => set({ open: undefined })}
           onPrevious={openIndex > 0 ? () => goTo(openIndex - 1) : undefined}
           onNext={openIndex >= 0 && openIndex < visible.length - 1 ? () => goTo(openIndex + 1) : undefined}
-          onStatus={(status) => openRow && one.mutate({ id: openRow.id, status })}
+          onStatus={(status) => openRow && decide(openRow.id, status)}
           onEdit={() => openRow && setEditing(openRow)}
           busy={one.isPending}
         />

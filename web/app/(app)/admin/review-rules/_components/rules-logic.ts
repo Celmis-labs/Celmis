@@ -127,3 +127,62 @@ export function isoDay(value: string | null | undefined): string {
 export function toProposalFilter(value: string): ProposalFilter {
   return toStateFilter(value, PROPOSAL_STATES) as ProposalFilter;
 }
+
+// ─── the open panel after a decision ────────────────────────────────────
+
+/** Does a row whose state became `next` stay in a list filtered by `filter`? */
+export function staysInFilter(filter: StateFilter, next: string): boolean {
+  return filter === "all" || filter === next;
+}
+
+/**
+ * The row to open when the open one leaves the list (approved while the list
+ * shows Pending): the one after it, else the one before, else none. Without
+ * this the panel was left on an id the list no longer had and said "This
+ * item no longer exists" right after a toast said it was approved.
+ */
+export function neighbourOf(ids: readonly string[], id: string): string | null {
+  const at = ids.indexOf(id);
+  if (at < 0) return null;
+  return ids[at + 1] ?? ids[at - 1] ?? null;
+}
+
+// ─── the kind strip ─────────────────────────────────────────────────────
+
+/** Where an arrow key moves focus in the strip of `count` links: Left and
+ *  Right wrap around, Home and End go to the ends; any other key is not the
+ *  strip's (null). */
+export function stripKeyTarget(key: string, index: number, count: number): number | null {
+  if (count <= 0) return null;
+  switch (key) {
+    case "ArrowRight": return (index + 1 + count) % count;
+    case "ArrowLeft": return (index - 1 + count) % count;
+    case "Home": return 0;
+    case "End": return count - 1;
+    default: return null;
+  }
+}
+
+// ─── a refusal, said in words ───────────────────────────────────────────
+
+/** The text to show for a failed write: `forbidden` for a 403 (the API's own
+ *  text is "Admin scope required"), the error's message otherwise. */
+export function failureText(error: unknown, forbidden: string): string {
+  const status = error && typeof error === "object" ? (error as { status?: unknown }).status : undefined;
+  if (status === 403) return forbidden;
+  if (error instanceof Error) return error.message;
+  return typeof error === "string" ? error : "";
+}
+
+// ─── columns on a narrow table ──────────────────────────────────────────
+
+/** The table between 768 and 1279px: columns named in `wideOnly` are left
+ *  out, so the first column and the state stay on screen without a sideways
+ *  scroll. Everything else keeps its order. */
+export function columnsForWidth<C extends { id: string }>(
+  columns: readonly C[],
+  wide: boolean,
+  wideOnly: readonly string[],
+): C[] {
+  return wide ? [...columns] : columns.filter((c) => !wideOnly.includes(c.id));
+}

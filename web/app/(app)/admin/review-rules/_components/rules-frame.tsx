@@ -15,8 +15,11 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
 import { StatusPill, type RunStatus } from "@/components/ui/status";
 import { useT } from "@/lib/i18n";
+import { keepCurrentInView } from "@/lib/keep-in-view";
+import { useMediaQuery } from "@/lib/use-media-query";
+import { useNavAccess } from "@/lib/use-nav-access";
 import { cn } from "@/lib/utils";
-import { STATE_FILTERS, type StateFilter } from "./rules-logic";
+import { STATE_FILTERS, stripKeyTarget, type StateFilter } from "./rules-logic";
 
 export type RulesKind = "rules" | "memories" | "checks" | "deprecations";
 
@@ -31,13 +34,14 @@ const KIND_HAS_SCOPE: Record<RulesKind, boolean> = {
   rules: true, memories: true, checks: false, deprecations: false,
 };
 
-/** The header every Rules page wears: one title, one short line, the
- *  destination's tabs, and the page's own actions. */
+/** The header every Rules page wears: the name of the kind that is open (the
+ *  same word as the current entry of the kind strip and of the section tab),
+ *  one short line, the destination's tabs, and the page's own actions. */
 export function RulesHeader({
-  tour, scope, primary, overflow = [],
+  current, tour, primary, overflow = [],
 }: {
+  current: RulesKind;
   tour?: string;
-  scope?: React.ReactNode;
   primary?: React.ReactNode;
   /** Page-specific items; "Review settings" is always last. */
   overflow?: PageHeaderMenuItem[];
@@ -47,10 +51,9 @@ export function RulesHeader({
     <PageHeader
       variant="current"
       tour={tour}
-      title={t("admin.reviewRules.pageTitle")}
+      title={t(`admin.reviewRules.kind.${current}`)}
       description={t("admin.reviewRules.pageDesc")}
       tabs={<SectionTabs set="review" />}
-      secondary={scope ? [scope] : undefined}
       primary={primary}
       overflow={[
         ...overflow,
@@ -60,10 +63,37 @@ export function RulesHeader({
   );
 }
 
+/** Blocking checks and deprecations are written with `require_admin`
+ *  (src/api/deps.py): a global administrator only, whatever the role in the
+ *  workspace. Anybody else gets a 403 on every write, so the controls are not
+ *  drawn for them. The API stays the real gate; this only decides what to draw. */
+export function useAdminScope(): boolean {
+  return useNavAccess().isAdmin;
+}
+
+/** Wide enough for every column of a Rules table without a sideways scroll. */
+export function useWideTable(): boolean {
+  return useMediaQuery("(min-width: 1280px)", true);
+}
+
+/** A side panel's title that wraps instead of being cut: a rule's title can be
+ *  200 characters, and on a phone the panel was the only place to read it. */
+export function PanelTitle({ text, mono = false }: { text: string; mono?: boolean }) {
+  return (
+    <span
+      title={text}
+      data-panel-title
+      className={cn("block whitespace-normal break-words [overflow-wrap:anywhere]", mono && "font-mono text-sm")}
+    >
+      {text}
+    </span>
+  );
+}
+
 /** Rules | Memories | Blocking checks | Deprecations: four routes, one strip.
  *  Plain links, so each page keeps its own URL; the current one is marked. */
 export function RulesKindNav({
-  current, repo, showMemories, pending,
+  current, repo, showMemories, pending, scope,
 }: {
   current: RulesKind;
   repo: string | null;
@@ -71,54 +101,81 @@ export function RulesKindNav({
   showMemories: boolean;
   /** Proposals waiting for a person, for the page that is open. */
   pending?: { count: number; onShow?: () => void };
+  /** The repository picker (rules and memories). It sits on this row, with
+   *  the list it narrows, not beside the title: at 768px the picker and the
+   *  page's buttons left the title three letters wide. */
+  scope?: React.ReactNode;
 }) {
   const t = useT();
+  const navRef = React.useRef<HTMLElement>(null);
   const kinds: RulesKind[] = ["rules", ...(showMemories || current === "memories" ? ["memories" as const] : []), "checks", "deprecations"];
   const hrefFor = (k: RulesKind) =>
     repo && KIND_HAS_SCOPE[k] ? `${KIND_HREF[k]}?repo=${encodeURIComponent(repo)}` : KIND_HREF[k];
 
+  // On a phone the strip scrolls: the open kind is scrolled into view, or
+  // "Deprecations" sits past the right edge and reads "Dep".
+  React.useLayoutEffect(() => {
+    keepCurrentInView(navRef.current);
+  }, [current, kinds.length]);
+
+  // Links, so Tab goes through them; the arrows move along the strip as they
+  // do in every other row of tabs.
+  const onKeyDown = (e: React.KeyboardEvent<HTMLUListElement>) => {
+    const links = Array.from(e.currentTarget.querySelectorAll<HTMLAnchorElement>("a"));
+    const at = links.indexOf(document.activeElement as HTMLAnchorElement);
+    if (at < 0) return;
+    const to = stripKeyTarget(e.key, at, links.length);
+    if (to === null) return;
+    e.preventDefault();
+    links[to]?.focus();
+  };
+
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <nav
-          aria-label={t("admin.reviewRules.kind.label")}
-          className="-mx-1 max-w-full overflow-x-auto px-1 py-1"
-        >
-          <ul className="m-0 inline-flex list-none gap-0.5 rounded-lg bg-[var(--color-muted)] p-0.5">
-            {kinds.map((k) => {
-              const active = k === current;
-              return (
-                <li key={k}>
-                  <Link
-                    href={hrefFor(k)}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(
-                      "inline-flex h-10 items-center whitespace-nowrap rounded-md px-3 text-sm transition-colors sm:h-8",
-                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]",
-                      active
-                        ? "bg-[var(--color-card)] font-medium text-[var(--color-foreground)] shadow-[var(--shadow-xs)]"
-                        : "text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]",
-                    )}
-                  >
-                    {t(`admin.reviewRules.kind.${k}`)}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
-        {pending && pending.count > 0 && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={pending.onShow}
-            disabled={!pending.onShow}
-            className="text-[var(--color-foreground)]"
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-2">
+          <nav
+            ref={navRef}
+            aria-label={t("admin.reviewRules.kind.label")}
+            className="-mx-1 max-w-full overflow-x-auto px-1 py-1"
           >
-            {t("admin.reviewRules.pendingReview")}
-            <StatusPill status="waiting" label={String(pending.count)} icon />
-          </Button>
-        )}
+            <ul onKeyDown={onKeyDown} className="m-0 inline-flex list-none gap-0.5 rounded-lg bg-[var(--color-muted)] p-0.5">
+              {kinds.map((k) => {
+                const active = k === current;
+                return (
+                  <li key={k}>
+                    <Link
+                      href={hrefFor(k)}
+                      aria-current={active ? "page" : undefined}
+                      className={cn(
+                        "inline-flex h-10 items-center whitespace-nowrap rounded-md px-3 text-sm transition-colors sm:h-8",
+                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]",
+                        active
+                          ? "bg-[var(--color-card)] font-medium text-[var(--color-foreground)] shadow-[var(--shadow-xs)]"
+                          : "text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]",
+                      )}
+                    >
+                      {t(`admin.reviewRules.kind.${k}`)}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+          {pending && pending.count > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={pending.onShow}
+              disabled={!pending.onShow}
+              className="text-[var(--color-foreground)]"
+            >
+              {t("admin.reviewRules.pendingReview")}
+              <StatusPill status="waiting" label={String(pending.count)} icon />
+            </Button>
+          )}
+        </div>
+        {scope}
       </div>
       <p className="text-sm text-[var(--color-muted-foreground)]">{t(`admin.reviewRules.hint.${current}`)}</p>
     </div>
@@ -126,7 +183,7 @@ export function RulesKindNav({
 }
 
 /** Which repository the list is for: the whole workspace, or one repository.
- *  One control in the header instead of a card of its own. */
+ *  One control on the kind strip's row instead of a card of its own. */
 export function ScopeSelect({
   repo, repoSlugs, onChange,
 }: {

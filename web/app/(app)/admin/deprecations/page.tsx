@@ -25,6 +25,7 @@ import { useT } from "@/lib/i18n";
 import { PageShell } from "@/components/page-shell";
 import { Tag } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { DataTable, type DataTableColumn, type RowMenuItem } from "@/components/ui/data-table";
 import {
@@ -38,9 +39,11 @@ import { KeyValueList } from "@/components/ui/key-value";
 import { SidePanel } from "@/components/ui/side-panel";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import {
-  RulesHeader, RulesKindNav, StateToolbar,
+  PanelTitle, RulesHeader, RulesKindNav, StateToolbar, useAdminScope, useWideTable,
 } from "../review-rules/_components/rules-frame";
-import { isoDay, matchesQuery, paginate } from "../review-rules/_components/rules-logic";
+import {
+  columnsForWidth, failureText, isoDay, matchesQuery, paginate,
+} from "../review-rules/_components/rules-logic";
 import { useSearchSync } from "../review-rules/_components/use-search-sync";
 
 const SCHEMA = { q: {}, open: {} } as const;
@@ -62,6 +65,11 @@ function DeprecationsView() {
   const t = useT();
   const { confirm, dialog } = useConfirm();
   const canSeeMemories = useCanEditPrompts();
+  // Adding, scanning and removing are `require_admin`: nobody else is shown
+  // a control whose every use is a 403.
+  const canWrite = useAdminScope();
+  const wide = useWideTable();
+  const refusal = (e: unknown) => failureText(e, t("admin.deprecations.adminOnly"));
 
   const { values, set } = useUrlFilters(SCHEMA);
   const urlQuery = values.q as string;
@@ -94,7 +102,7 @@ function DeprecationsView() {
       if (openId === d.id) set({ open: undefined });
       toast.success(t("admin.deprecations.toastRemoved"));
     },
-    onError: (e: Error) => toast.error(t("admin.deprecations.deleteFailed", { message: e.message })),
+    onError: (e: Error) => toast.error(t("admin.deprecations.deleteFailed", { message: refusal(e) })),
   });
   const scan = useMutation({
     mutationFn: (d: Deprecation) => intelApi.scanDeprecation(token!, d.id),
@@ -102,7 +110,7 @@ function DeprecationsView() {
       refresh();
       toast.success(t("admin.deprecations.scanComplete", { count: r.consumers.length }));
     },
-    onError: (e: Error) => toast.error(t("admin.deprecations.scanFailed", { message: e.message })),
+    onError: (e: Error) => toast.error(t("admin.deprecations.scanFailed", { message: refusal(e) })),
   });
 
   const askDelete = async (d: Deprecation) => {
@@ -122,9 +130,9 @@ function DeprecationsView() {
   );
   const scanning = (d: Deprecation) => scan.isPending && scan.variables?.id === d.id;
 
-  const columns: DataTableColumn<Deprecation>[] = [
+  const columns: DataTableColumn<Deprecation>[] = columnsForWidth<DataTableColumn<Deprecation>>([
     {
-      id: "symbol", header: t("admin.deprecations.symbolLabel"), priority: 1, mono: true, className: "min-w-[14rem]",
+      id: "symbol", header: t("admin.deprecations.symbolLabel"), priority: 1, mono: true, className: "min-w-[12rem] xl:min-w-[14rem]",
       cell: (d) => (
         <span className="block max-w-[28rem] truncate font-mono text-xs font-medium" title={d.symbol}>{d.symbol}</span>
       ),
@@ -154,7 +162,7 @@ function DeprecationsView() {
         </span>
       ),
     },
-  ];
+  ], wide, ["replacement", "removal"]);
 
   const rowMenu = (d: Deprecation): RowMenuItem[] => [
     {
@@ -177,11 +185,16 @@ function DeprecationsView() {
   return (
     <PageShell width="wide">
       <RulesHeader
-        primary={!firstUse ? addButton : undefined}
+        current="deprecations"
+        primary={canWrite && !firstUse ? addButton : undefined}
         overflow={[{ key: "help", label: t("admin.deprecations.helpTitle"), onSelect: () => setHelpOpen(true) }]}
       />
 
       <RulesKindNav current="deprecations" repo={null} showMemories={canSeeMemories !== false} />
+
+      {list.data && !canWrite && (
+        <Callout tone="info">{t("admin.deprecations.adminOnly")}</Callout>
+      )}
 
       <DataTable
         label={t("admin.deprecations.title")}
@@ -191,7 +204,7 @@ function DeprecationsView() {
         rowLabel={(d) => d.symbol}
         onOpen={(d) => set({ open: d.id })}
         openId={openRow?.id ?? null}
-        rowMenu={rowMenu}
+        rowMenu={canWrite ? rowMenu : undefined}
         toolbar={
           <StateToolbar
             states={[]}
@@ -216,7 +229,7 @@ function DeprecationsView() {
             icon={TimerIcon}
             title={t("admin.deprecations.emptyTitle")}
             description={t("admin.deprecations.emptyDesc")}
-            action={addButton}
+            action={canWrite ? addButton : undefined}
           />
         }
         filteredEmpty={
@@ -242,12 +255,13 @@ function DeprecationsView() {
           onClose={() => set({ open: undefined })}
           onPrevious={openIndex > 0 ? () => goTo(openIndex - 1) : undefined}
           onNext={openIndex >= 0 && openIndex < visible.length - 1 ? () => goTo(openIndex + 1) : undefined}
-          onScan={() => openRow && scan.mutate(openRow)}
+          onScan={canWrite ? () => openRow && scan.mutate(openRow) : undefined}
         />
       )}
 
       {creating && (
         <NewDeprecationDialog
+          refusal={refusal}
           onClose={() => setCreating(false)}
           onSave={async (payload) => {
             await intelApi.createDeprecation(token!, payload);
@@ -312,7 +326,8 @@ function DeprecationPanel({
   onClose: () => void;
   onPrevious?: () => void;
   onNext?: () => void;
-  onScan: () => void;
+  /** Absent for somebody who may not scan: no Scan is drawn. */
+  onScan?: () => void;
 }) {
   const t = useT();
   if (!row) {
@@ -329,16 +344,16 @@ function DeprecationPanel({
     <SidePanel
       open
       onClose={onClose}
-      title={<span className="font-mono text-sm">{row.symbol}</span>}
+      title={<PanelTitle text={row.symbol} mono />}
       onPrevious={onPrevious}
       onNext={onNext}
-      footer={(
+      footer={onScan ? (
         <div className="flex justify-end">
           <Button variant="outline" onClick={onScan} loading={scanning}>
             <RadarIcon /> {t("admin.deprecations.scanButton")}
           </Button>
         </div>
-      )}
+      ) : undefined}
     >
       <div className="space-y-5">
         {row.reason && <p className="text-sm">{row.reason}</p>}
@@ -384,10 +399,12 @@ function DeprecationPanel({
 
 /** Marking a symbol as deprecated. Mounted only while open. */
 function NewDeprecationDialog({
-  onSave, onClose,
+  onSave, onClose, refusal,
 }: {
   onSave: (p: Partial<Deprecation>) => Promise<void>;
   onClose: () => void;
+  /** The reason for a failed save; a 403 is said in words. */
+  refusal: (e: unknown) => string;
 }) {
   const t = useT();
   const [repo, setRepo] = useState("");
@@ -413,11 +430,12 @@ function NewDeprecationDialog({
       onOpenChange={(o) => { if (!o) onClose(); }}
       size="md"
       title={t("admin.deprecations.newTitle")}
+      description={t("admin.deprecations.newDesc")}
       submitLabel={t("admin.deprecations.addButton")}
       submitting={create.isPending}
       submitDisabled={!repo.trim() || !sym.trim()}
       onSubmit={() => create.mutate()}
-      error={create.error ? t("admin.deprecations.createFailed", { message: (create.error as Error).message }) : undefined}
+      error={create.error ? t("admin.deprecations.createFailed", { message: refusal(create.error) }) : undefined}
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField
@@ -437,6 +455,7 @@ function NewDeprecationDialog({
           value={repl}
           onChange={(e) => setRepl(e.target.value)}
           placeholder="module.new_function"
+          optional
         />
         <TextField
           label={t("admin.deprecations.targetRemovalShort")}

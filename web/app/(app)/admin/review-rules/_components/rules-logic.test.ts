@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  columnsForWidth,
+  failureText,
   initialSearch,
   isoDay,
   matchesQuery,
+  neighbourOf,
   paginate,
   reduceSearch,
+  staysInFilter,
+  stripKeyTarget,
   SWITCH_STATES,
   toStateFilter,
   type SearchAction,
@@ -128,5 +133,62 @@ describe("dates", () => {
   it("keeps the day only", () => {
     expect(isoDay("2027-01-01T00:00:00Z")).toBe("2027-01-01");
     expect(isoDay(null)).toBe("");
+  });
+});
+
+describe("the open panel after a decision", () => {
+  it("knows when an approved row leaves the list", () => {
+    expect(staysInFilter("pending", "active")).toBe(false);
+    expect(staysInFilter("all", "active")).toBe(true);
+    expect(staysInFilter("active", "active")).toBe(true);
+    expect(staysInFilter("pending", "rejected")).toBe(false);
+  });
+
+  it("opens the next row, else the previous, else none", () => {
+    expect(neighbourOf(["1", "2", "3"], "2")).toBe("3");
+    expect(neighbourOf(["1", "2", "3"], "3")).toBe("2");
+    expect(neighbourOf(["1"], "1")).toBeNull();
+    expect(neighbourOf(["1", "2"], "9")).toBeNull();
+  });
+});
+
+describe("the kind strip and the keyboard", () => {
+  it("moves with the arrows and wraps around", () => {
+    expect(stripKeyTarget("ArrowRight", 0, 4)).toBe(1);
+    expect(stripKeyTarget("ArrowRight", 3, 4)).toBe(0);
+    expect(stripKeyTarget("ArrowLeft", 0, 4)).toBe(3);
+    expect(stripKeyTarget("Home", 2, 4)).toBe(0);
+    expect(stripKeyTarget("End", 0, 4)).toBe(3);
+  });
+
+  it("leaves other keys and an empty strip alone", () => {
+    expect(stripKeyTarget("Enter", 0, 4)).toBeNull();
+    expect(stripKeyTarget("ArrowRight", 0, 0)).toBeNull();
+  });
+});
+
+describe("a refused write", () => {
+  it("says the refusal in words instead of the API's text", () => {
+    const refused = Object.assign(new Error("Admin scope required"), { status: 403 });
+    expect(failureText(refused, "Only global administrators can.")).toBe("Only global administrators can.");
+  });
+
+  it("keeps any other failure's message", () => {
+    const broken = Object.assign(new Error("Name is taken"), { status: 409 });
+    expect(failureText(broken, "x")).toBe("Name is taken");
+    expect(failureText("offline", "x")).toBe("offline");
+  });
+});
+
+describe("columns on a narrow table", () => {
+  const cols = [{ id: "title" }, { id: "applies" }, { id: "severity" }, { id: "source" }, { id: "state" }];
+
+  it("leaves out the wide-only columns below 1280px and keeps the order", () => {
+    expect(columnsForWidth(cols, false, ["severity", "source"]).map((c) => c.id))
+      .toEqual(["title", "applies", "state"]);
+  });
+
+  it("keeps every column on a wide screen", () => {
+    expect(columnsForWidth(cols, true, ["severity"])).toHaveLength(5);
   });
 });

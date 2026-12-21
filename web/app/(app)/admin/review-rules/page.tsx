@@ -74,10 +74,11 @@ import { SidePanel } from "@/components/ui/side-panel";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { OriginTag as OriginPill, SeverityBadge as SeverityPill } from "@/components/ui/status";
 import {
-  RulesHeader, RulesKindNav, ScopeSelect, StatePill, StateToolbar,
+  PanelTitle, RulesHeader, RulesKindNav, ScopeSelect, StatePill, StateToolbar, useWideTable,
 } from "./_components/rules-frame";
 import {
-  matchesQuery, paginate, PROPOSAL_STATES, toProposalFilter, type StateFilter,
+  columnsForWidth, matchesQuery, neighbourOf, paginate, PROPOSAL_STATES, staysInFilter, toProposalFilter,
+  type StateFilter,
 } from "./_components/rules-logic";
 import { SplitButton, type SplitMenuItem } from "./_components/split-button";
 import { useSearchSync } from "./_components/use-search-sync";
@@ -127,6 +128,7 @@ function ReviewRulesView() {
   const qc = useQueryClient();
   const { confirm, dialog } = useConfirm();
   const canSeeMemories = useCanEditPrompts();
+  const wide = useWideTable();
 
   const { values, set } = useUrlFilters(SCHEMA);
   const repo = (values.repo as string) || null;
@@ -237,6 +239,19 @@ function ReviewRulesView() {
     onError: (e) => toast.error(t("admin.reviewRules.saveFailed", { message: (e as Error).message })),
   });
 
+  // Approving or rejecting the open rule while the list shows only Pending
+  // takes it out of the list: the panel moves on to the next one instead of
+  // saying the rule no longer exists.
+  const decide = (id: number, status: ReviewRuleStatus) => {
+    const ids = visible.map((r) => String(r.id));
+    const wasOpen = openId === String(id);
+    setStatus.mutate({ id, status }, {
+      onSuccess: () => {
+        if (wasOpen && !staysInFilter(filter, status)) set({ open: neighbourOf(ids, String(id)) ?? undefined });
+      },
+    });
+  };
+
   const removeMany = async (ids: number[], onDone?: () => void) => {
     const ok = await confirm({
       title: t("admin.reviewRules.confirmDelete", { count: ids.length }),
@@ -296,9 +311,9 @@ function ReviewRulesView() {
     />
   );
 
-  const columns: DataTableColumn<ReviewRule>[] = [
+  const columns: DataTableColumn<ReviewRule>[] = columnsForWidth<DataTableColumn<ReviewRule>>([
     {
-      id: "title", header: t("admin.reviewRules.colTitle"), priority: 1, className: "min-w-[16rem]",
+      id: "title", header: t("admin.reviewRules.colTitle"), priority: 1, className: "min-w-[12rem] xl:min-w-[16rem]",
       cell: (r) => (
         <span className="block max-w-[34rem] truncate font-medium" title={r.title}>{r.title}</span>
       ),
@@ -326,7 +341,7 @@ function ReviewRulesView() {
       id: "state", header: t("admin.reviewRules.colState"), priority: 2,
       cell: (r) => <StatePill state={r.status} label={t(`admin.reviewRules.status.${r.status}`)} />,
     },
-  ];
+  ], wide, ["severity", "source"]);
 
   const rowMenu = (r: ReviewRule): RowMenuItem[] => {
     if (!canEdit) return [];
@@ -334,13 +349,13 @@ function ReviewRulesView() {
     if (r.status !== "active") {
       items.push({
         id: "approve", label: t("admin.reviewRules.approve"), icon: <CheckIcon />,
-        onSelect: () => setStatus.mutate({ id: r.id, status: "active" }),
+        onSelect: () => decide(r.id, "active"),
       });
     }
     if (r.status === "pending") {
       items.push({
         id: "reject", label: t("admin.reviewRules.reject"), icon: <XIcon />,
-        onSelect: () => setStatus.mutate({ id: r.id, status: "rejected" }),
+        onSelect: () => decide(r.id, "rejected"),
       });
     }
     items.push({ id: "edit", label: t("common.edit"), icon: <PencilIcon />, onSelect: () => setEditing(r) });
@@ -371,8 +386,8 @@ function ReviewRulesView() {
   return (
     <PageShell width="wide">
       <RulesHeader
+        current="rules"
         tour="page-review-rules"
-        scope={<ScopeSelect repo={repo} repoSlugs={repoSlugs} onChange={chooseRepo} />}
         primary={canEdit && !firstUse ? addButton : undefined}
       />
 
@@ -381,6 +396,7 @@ function ReviewRulesView() {
         repo={repo}
         showMemories={canSeeMemories !== false}
         pending={{ count: counts?.pending ?? 0, onShow: filter === "pending" ? undefined : () => chooseFilter("pending") }}
+        scope={<ScopeSelect repo={repo} repoSlugs={repoSlugs} onChange={chooseRepo} />}
       />
 
       {list.data && !canEdit && (
@@ -501,7 +517,7 @@ function ReviewRulesView() {
           onClose={() => set({ open: undefined })}
           onPrevious={openIndex > 0 ? () => goTo(openIndex - 1) : undefined}
           onNext={openIndex >= 0 && openIndex < visible.length - 1 ? () => goTo(openIndex + 1) : undefined}
-          onStatus={(status) => openRow && setStatus.mutate({ id: openRow.id, status })}
+          onStatus={(status) => openRow && decide(openRow.id, status)}
           onEdit={() => openRow && setEditing(openRow)}
           busy={setStatus.isPending}
         />
@@ -608,7 +624,7 @@ function RulePanel({
     <SidePanel
       open
       onClose={onClose}
-      title={rule.title}
+      title={<PanelTitle text={rule.title} />}
       status={<StatePill state={rule.status} label={t(`admin.reviewRules.status.${rule.status}`)} />}
       onPrevious={onPrevious}
       onNext={onNext}
@@ -841,7 +857,10 @@ function LibraryDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="md" className="max-h-[85vh] overflow-y-auto">
+      {/* The list scrolls between a fixed header and footer: on a phone the
+          dialog is the screen, and "Add selected" stays where the thumb is
+          instead of after a hundred rules. */}
+      <DialogContent size="md" className="flex flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>{t("admin.reviewRules.libraryTitle")}</DialogTitle>
           <DialogDescription>
@@ -850,7 +869,7 @@ function LibraryDialog({
               : t("admin.reviewRules.libraryDescWorkspace")}
           </DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-2 sm:flex-row">
+        <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
           <div className="flex-1">
             <SearchField
               value={q}
@@ -870,7 +889,7 @@ function LibraryDialog({
             ]}
           />
         </div>
-        <div className="space-y-2">
+        <div data-library-list className="-mx-1 min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-1 py-0.5">
           {library.isLoading && <SkeletonRows rows={4} />}
           {library.error && (
             <ErrorState error={library.error} onRetry={() => library.refetch()} retrying={library.isFetching} />
@@ -906,7 +925,7 @@ function LibraryDialog({
             <p className="text-sm text-[var(--color-muted-foreground)]">{t("admin.reviewRules.libraryEmpty")}</p>
           )}
         </div>
-        <DialogFooter className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <DialogFooter className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center">
           <Select
             className="sm:w-48"
             value={status}

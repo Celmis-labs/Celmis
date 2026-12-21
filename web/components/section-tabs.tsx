@@ -15,6 +15,7 @@
  */
 
 import Link from "next/link";
+import { useLayoutEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { ChevronDownIcon } from "lucide-react";
 import { useSession } from "next-auth/react";
@@ -25,6 +26,7 @@ import { featureOff, useCapabilities, useFeatureOff } from "@/lib/use-capabiliti
 import { cn } from "@/lib/utils";
 import { tabsFor } from "@/lib/navigation";
 import { useFactoryAccess } from "@/lib/use-nav-access";
+import { keepCurrentInView } from "@/lib/keep-in-view";
 import { useUiVersion } from "@/components/ui-version";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
@@ -312,6 +314,13 @@ export function SectionTabs({
             alsoUnder: d.alsoUnder,
           }))
       : []);
+  // On a phone the row scrolls sideways: the current tab is scrolled into it,
+  // or a tab past the right edge reads "Mem" until somebody swipes.
+  const rowRef = useRef<HTMLElement>(null);
+  const tabsKey = tabs.map((tab) => tab.label).join("\n");
+  useLayoutEffect(() => {
+    keepCurrentInView(rowRef.current);
+  }, [pathname, tabsKey]);
   if (tabs.length === 0 || (v2Tabs && tabs.length === 1)) return null;
   const primary = tabs.filter((tab) => !tab.more);
   const more = tabs.filter((tab) => tab.more);
@@ -329,6 +338,7 @@ export function SectionTabs({
 
   return (
     <nav
+      ref={rowRef}
       aria-label={t("nav.sectionTabs")}
       className={cn(
         "flex gap-1 overflow-x-auto border-b border-[var(--color-border)]",

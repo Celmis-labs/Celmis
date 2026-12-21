@@ -28,6 +28,7 @@ import { useT } from "@/lib/i18n";
 import { PageShell } from "@/components/page-shell";
 import { Tag } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { DataTable, type DataTableColumn, type RowMenuItem } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -41,10 +42,10 @@ import { SkeletonRows } from "@/components/ui/skeleton";
 import { SeverityBadge } from "@/components/ui/status";
 import { Switch } from "@/components/ui/switch";
 import {
-  RulesHeader, RulesKindNav, StatePill, StateToolbar,
+  PanelTitle, RulesHeader, RulesKindNav, StatePill, StateToolbar, useAdminScope, useWideTable,
 } from "../review-rules/_components/rules-frame";
 import {
-  matchesQuery, paginate, SWITCH_STATES, toStateFilter, type StateFilter,
+  columnsForWidth, failureText, matchesQuery, paginate, SWITCH_STATES, toStateFilter, type StateFilter,
 } from "../review-rules/_components/rules-logic";
 import { useSearchSync } from "../review-rules/_components/use-search-sync";
 
@@ -88,6 +89,12 @@ function ComplianceView() {
   const t = useT();
   const { confirm, dialog } = useConfirm();
   const canSeeMemories = useCanEditPrompts();
+  // Checks are written with `require_admin`: nobody else is shown a control
+  // whose every use is a 403.
+  const canWrite = useAdminScope();
+  const wide = useWideTable();
+  const failed = (e: unknown) =>
+    t("admin.compliance.saveFailed", { message: failureText(e, t("admin.compliance.adminOnly")) });
 
   const { values, set } = useUrlFilters(SCHEMA);
   const filter: StateFilter = toStateFilter(values.status as string, SWITCH_STATES);
@@ -129,7 +136,7 @@ function ComplianceView() {
     mutationFn: (row: ComplianceCheck) =>
       complianceApi.update(token!, row.id, { ...toInput(row), enabled: !row.enabled }),
     onSuccess: () => { refresh(); toast.success(t("admin.compliance.saved")); },
-    onError: (e) => toast.error(t("admin.compliance.saveFailed", { message: (e as Error).message })),
+    onError: (e) => toast.error(failed(e)),
   });
 
   const remove = useMutation({
@@ -139,7 +146,7 @@ function ComplianceView() {
       if (openId === row.id) set({ open: undefined });
       toast.success(t("admin.compliance.removed"));
     },
-    onError: (e) => toast.error(t("admin.compliance.saveFailed", { message: (e as Error).message })),
+    onError: (e) => toast.error(failed(e)),
   });
 
   const askRemove = async (row: ComplianceCheck) => {
@@ -158,9 +165,9 @@ function ComplianceView() {
     </Button>
   );
 
-  const columns: DataTableColumn<ComplianceCheck>[] = [
+  const columns: DataTableColumn<ComplianceCheck>[] = columnsForWidth<DataTableColumn<ComplianceCheck>>([
     {
-      id: "name", header: t("admin.compliance.labelName"), priority: 1, className: "min-w-[14rem]",
+      id: "name", header: t("admin.compliance.labelName"), priority: 1, className: "min-w-[12rem] xl:min-w-[14rem]",
       cell: (r) => (
         <span className="block max-w-[30rem] truncate font-medium" title={r.name}>{r.name}</span>
       ),
@@ -201,7 +208,7 @@ function ComplianceView() {
         />
       ),
     },
-  ];
+  ], wide, ["severity", "blocking"]);
 
   const rowMenu = (r: ComplianceCheck): RowMenuItem[] => [
     { id: "edit", label: t("common.edit"), icon: <PencilIcon />, onSelect: () => setEditing(r) },
@@ -226,9 +233,13 @@ function ComplianceView() {
 
   return (
     <PageShell width="wide">
-      <RulesHeader primary={!firstUse ? addButton : undefined} />
+      <RulesHeader current="checks" primary={canWrite && !firstUse ? addButton : undefined} />
 
       <RulesKindNav current="checks" repo={null} showMemories={canSeeMemories !== false} />
+
+      {list.data && !canWrite && (
+        <Callout tone="info">{t("admin.compliance.adminOnly")}</Callout>
+      )}
 
       <DataTable
         label={t("admin.compliance.title")}
@@ -238,7 +249,7 @@ function ComplianceView() {
         rowLabel={(r) => r.name}
         onOpen={(r) => set({ open: r.id })}
         openId={openRow?.id ?? null}
-        rowMenu={rowMenu}
+        rowMenu={canWrite ? rowMenu : undefined}
         toolbar={
           <StateToolbar
             states={SWITCH_STATES}
@@ -268,7 +279,7 @@ function ComplianceView() {
             icon={ShieldAlertIcon}
             title={t("admin.compliance.emptyTitle")}
             description={t("admin.compliance.emptyDesc")}
-            action={addButton}
+            action={canWrite ? addButton : undefined}
           />
         }
         filteredEmpty={
@@ -291,7 +302,7 @@ function ComplianceView() {
           onClose={() => set({ open: undefined })}
           onPrevious={openIndex > 0 ? () => goTo(openIndex - 1) : undefined}
           onNext={openIndex >= 0 && openIndex < visible.length - 1 ? () => goTo(openIndex + 1) : undefined}
-          onEdit={() => openRow && setEditing(openRow)}
+          onEdit={canWrite ? () => openRow && setEditing(openRow) : undefined}
         />
       )}
 
@@ -299,6 +310,7 @@ function ComplianceView() {
         <CheckFormDialog
           initial={EMPTY}
           onClose={() => setCreating(false)}
+          failed={failed}
           onSave={async (payload) => {
             await complianceApi.create(token!, payload);
             refresh();
@@ -312,6 +324,7 @@ function ComplianceView() {
           check={editing}
           initial={toInput(editing)}
           onClose={() => setEditing(null)}
+          failed={failed}
           onSave={async (payload) => {
             await complianceApi.update(token!, editing.id, payload);
             refresh();
@@ -333,7 +346,8 @@ function CheckPanel({
   onClose: () => void;
   onPrevious?: () => void;
   onNext?: () => void;
-  onEdit: () => void;
+  /** Absent for somebody who may not change checks: no Edit is drawn. */
+  onEdit?: () => void;
 }) {
   const t = useT();
   if (!row) {
@@ -350,7 +364,7 @@ function CheckPanel({
     <SidePanel
       open
       onClose={onClose}
-      title={row.name}
+      title={<PanelTitle text={row.name} />}
       status={(
         <StatePill
           state={row.enabled ? "active" : "disabled"}
@@ -359,13 +373,13 @@ function CheckPanel({
       )}
       onPrevious={onPrevious}
       onNext={onNext}
-      footer={(
+      footer={onEdit ? (
         <div className="flex justify-end">
           <Button variant="outline" onClick={onEdit}>
             <PencilIcon /> {t("common.edit")}
           </Button>
         </div>
-      )}
+      ) : undefined}
     >
       <div className="space-y-5">
         {row.description && <p className="text-sm">{row.description}</p>}
@@ -400,12 +414,14 @@ function CheckPanel({
 
 /** Adding or editing one check. Mounted only while open. */
 function CheckFormDialog({
-  check, initial, onSave, onClose,
+  check, initial, onSave, onClose, failed,
 }: {
   check?: ComplianceCheck;
   initial: ComplianceCheckIn;
   onSave: (p: ComplianceCheckIn) => Promise<void>;
   onClose: () => void;
+  /** The sentence for a failed save; a 403 is said in words. */
+  failed: (e: unknown) => string;
 }) {
   const t = useT();
   const [name, setName] = useState(initial.name);
@@ -435,7 +451,7 @@ function CheckFormDialog({
       submitting={save.isPending}
       submitDisabled={!name.trim() || !rule.trim()}
       onSubmit={() => save.mutate()}
-      error={save.error ? t("admin.compliance.saveFailed", { message: (save.error as Error).message }) : undefined}
+      error={save.error ? failed(save.error) : undefined}
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField
