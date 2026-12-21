@@ -1,0 +1,342 @@
+"""Software Factory, the reads: what the page lists and shows (design §11.1, §16.7).
+
+    GET /api/factory/status          what the licence allows and what the caller may do here
+    GET /api/factory/tasks           the workspace's tasks, newest change first
+    GET /api/factory/tasks/{id}      one task with its artifacts, approvals and runs
+    GET /api/factory/runs/{id}       one run with its evidence
+
+The shapes are the contract in docs/handoff/factory-api-v1.md. Everything that
+creates work or gives access (``POST /tasks``, ``/access``) is Enterprise and
+lives in ``src/ee/factory``; this module imports nothing from ``src.ee`` and is
+always mounted, so a lapsed licence leaves what exists readable.
+
+Who may: every route but ``/status`` answers 403 to a person without factory
+access in the active workspace (``src.factory.access.user_has_access``: a grant,
+the workspace's owner, or the superadmin; a role such as admin is not access).
+A task or run of another workspace is 404, never 403, and is looked up with the
+workspace in the WHERE clause. A lease hash, a runner's token hash and a
+tracker snapshot are not columns this module ever selects into a response.
+
+``/status`` learns the licence from ``app.state.celmis_factory_entitlement``, a
+callable the Enterprise package leaves there (nothing is imported from it);
+without one the answer is "not licensed".
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+import sqlalchemy as sa
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy.orm import Session
+
+from src.api.deps import current_workspace_id, get_current_user, get_users
+from src.factory import access
+from src.factory.states import Attention, TaskStatus, attention
+from src.users import User, UserStore
+
+router = APIRouter(prefix="/api/factory", tags=["factory"])
+
+#: Where the Enterprise package leaves what the licence allows (a zero-argument
+#: callable returning a dict; see ``src/ee/factory/entitlement.py``).
+ENTITLEMENT_ATTR = "celmis_factory_entitlement"
+
+DEFAULT_LIMIT = 50
+MAX_LIMIT = 200
+
+#: The page's words for ``src.factory.states.Attention``.
+_ATTENTION = {
+    Attention.WAITING_ON_ME: "needs_you",
+    Attention.WORKING: "running",
+    Attention.READY_FOR_REVIEW: "waiting",
+    Attention.FAILED: "failed",
+    Attention.DONE: "done",
+}
+
+
+def _session() -> Session:
+    from src.access.resolver import _sync_engine
+
+    return Session(_sync_engine())
+
+
+def iso(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+# ─── who is asking ───────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Caller:
+    user: User
+    workspace_id: str
+    actor: access.Actor
+
+
+def caller_of(user: User, workspace_id: str) -> Caller:
+    with _session() as s:
+        return Caller(user, workspace_id, access.actor_for(s, user, workspace_id))
+
+
+def require_factory_access(
+    user: User = Depends(get_current_user),
+    workspace_id: str = Depends(current_workspace_id),
+) -> Caller:
+    """403 unless the caller has factory access in the active workspace."""
+    with _session() as s:
+        actor = access.actor_for(s, user, workspace_id)
+        granted = access.is_granted(s, workspace_id, user.id)
+    if not access.has_access(actor, granted=granted):
+        raise HTTPException(status_code=403, detail="You do not have access to the Software "
+                            "Factory in this workspace. Ask an owner of the workspace for it.")
+    return Caller(user, workspace_id, actor)
+
+
+def entitlement(request: Request) -> dict[str, Any]:
+    provider = getattr(request.app.state, ENTITLEMENT_ATTR, None)
+    if callable(provider):
+        try:
+            return dict(provider())
+        except Exception:  # noqa: BLE001 - a status page must not 500 on a licence problem
+            pass
+    return {"licensed": False, "trial": False, "expires_at": None, "limits": None,
+            "tasks_used": 0, "installation_id": None}
+
+
+# ─── shapes ──────────────────────────────────────────────────────────
+
+
+class _People:
+    """Names for user ids, looked up once per response."""
+
+    def __init__(self, users: UserStore) -> None:
+        self._users, self._seen = users, {}
+
+    def get(self, user_id: str | None) -> dict[str, str] | None:
+        if not user_id:
+            return None
+        if user_id not in self._seen:
+            u = self._users.get_by_id(user_id)
+            self._seen[user_id] = {"id": user_id, "name": (u.name or u.email) if u else ""}
+        return self._seen[user_id]
+
+
+def run_out(run: Any) -> dict[str, Any]:
+    return {
+        "id": run.id, "task_id": run.task_id, "stage": run.stage, "attempt": run.attempt,
+        "status": run.status, "status_reason": run.status_reason,
+        "placement": run.placement, "engine": run.engine, "model_source": run.model_source,
+        "branch": run.branch, "pr_url": run.pr_url, "agent_session_id": run.agent_session_id,
+        "budget_usd": run.budget_usd, "spent_usd": run.spent_usd,
+        "tokens_in": run.tokens_in, "tokens_out": run.tokens_out,
+        "created_at": iso(run.created_at), "started_at": iso(run.started_at),
+        "finished_at": iso(run.finished_at), "heartbeat_at": iso(run.heartbeat_at),
+    }
+
+
+def _newest(runs: list[Any]) -> Any | None:
+    return max(runs, key=lambda r: (_utc(r.created_at), r.attempt), default=None)
+
+
+def _utc(value: datetime | None) -> datetime:
+    if value is None:
+        return datetime.min.replace(tzinfo=UTC)
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def task_out(task: Any, latest: Any | None, people: _People) -> dict[str, Any]:
+    return {
+        "id": task.id, "source": task.source, "external_key": task.external_key,
+        "external_url": task.external_url, "title": task.title, "status": task.status,
+        "status_reason": task.status_reason,
+        "attention": _ATTENTION[attention(task.status, latest.status if latest else None)],
+        "size_class": task.size_class, "repo_slugs": list(task.repo_slugs or []),
+        "accountable_user": people.get(task.accountable_user_id),
+        "created_at": iso(task.created_at), "updated_at": iso(task.updated_at),
+        "latest_run": run_out(latest) if latest is not None else None,
+    }
+
+
+def latest_runs(session: Session, workspace_id: str, task_ids: list[str]) -> dict[str, Any]:
+    from src.db.models import FactoryRun
+
+    by_task: dict[str, list[Any]] = {}
+    if task_ids:
+        for run in session.scalars(sa.select(FactoryRun).where(
+                FactoryRun.workspace_id == workspace_id, FactoryRun.task_id.in_(task_ids))):
+            by_task.setdefault(run.task_id, []).append(run)
+    return {tid: _newest(runs) for tid, runs in by_task.items()}
+
+
+# ─── routes ──────────────────────────────────────────────────────────
+
+
+@router.get("/status")
+def factory_status(
+    request: Request,
+    user: User = Depends(get_current_user),
+    workspace_id: str = Depends(current_workspace_id),
+    users: UserStore = Depends(get_users),
+) -> dict[str, Any]:
+    """What the licence allows, and whether the caller may use the factory here.
+    The one route that answers a person without access: it says whom to ask."""
+    from src.db.models import WorkspaceMember
+
+    ent = entitlement(request)
+    with _session() as s:
+        actor = access.actor_for(s, user, workspace_id)
+        has = access.has_access(actor, granted=access.is_granted(s, workspace_id, user.id))
+        grantors: list[dict[str, str]] = []
+        if not has:
+            owners = s.scalars(sa.select(WorkspaceMember.user_id).where(
+                WorkspaceMember.workspace_id == workspace_id,
+                WorkspaceMember.role.in_(sorted(access.FACTORY_GRANTOR_ROLES)))).all()
+            for uid in owners:
+                u = users.get_by_id(uid)
+                if u is not None and u.is_active:
+                    grantors.append({"id": u.id, "name": u.name or u.email, "email": u.email})
+    return {
+        "licensed": bool(ent.get("licensed")), "trial": bool(ent.get("trial")),
+        "expires_at": ent.get("expires_at"), "limits": ent.get("limits"),
+        "tasks_used": int(ent.get("tasks_used") or 0),
+        "installation_id": ent.get("installation_id"),
+        "has_access": has, "can_grant": access.can_grant(actor, workspace_id),
+        "grantors": grantors,
+    }
+
+
+def _encode_cursor(task: Any) -> str:
+    raw = f"{_utc(task.updated_at).isoformat()}|{task.id}"
+    return base64.urlsafe_b64encode(raw.encode()).decode()
+
+
+def _decode_cursor(cursor: str) -> tuple[datetime, str]:
+    try:
+        stamp, task_id = base64.urlsafe_b64decode(cursor.encode()).decode().split("|", 1)
+        return datetime.fromisoformat(stamp), task_id
+    except (ValueError, binascii.Error, UnicodeDecodeError):
+        raise HTTPException(status_code=422, detail="Invalid cursor") from None
+
+
+@router.get("/tasks")
+def list_tasks(
+    status: str | None = Query(default=None),
+    repo: str | None = Query(default=None, max_length=300),
+    limit: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
+    cursor: str | None = Query(default=None, max_length=300),
+    caller: Caller = Depends(require_factory_access),
+    users: UserStore = Depends(get_users),
+) -> dict[str, Any]:
+    from src.db.models import FactoryTask
+
+    if status is not None and status not in {s.value for s in TaskStatus}:
+        raise HTTPException(status_code=422, detail="Unknown status")
+    after = _decode_cursor(cursor) if cursor else None
+    with _session() as s:
+        query = (sa.select(FactoryTask).where(FactoryTask.workspace_id == caller.workspace_id)
+                 .order_by(FactoryTask.updated_at.desc(), FactoryTask.id.desc()))
+        if status is not None:
+            query = query.where(FactoryTask.status == status)
+        if after is not None:
+            when, task_id = after
+            query = query.where(sa.or_(
+                FactoryTask.updated_at < when,
+                sa.and_(FactoryTask.updated_at == when, FactoryTask.id < task_id)))
+        picked: list[Any] = []
+        offset = 0
+        # The repository filter is applied here, not in SQL: a JSON array
+        # contains-test is not the same on every database this runs on.
+        while len(picked) <= limit:
+            chunk = s.scalars(query.limit(MAX_LIMIT).offset(offset)).all()
+            offset += len(chunk)
+            picked += [t for t in chunk if repo is None or repo in (t.repo_slugs or [])]
+            if len(chunk) < MAX_LIMIT:
+                break
+        more = len(picked) > limit
+        page = picked[:limit]
+        runs = latest_runs(s, caller.workspace_id, [t.id for t in page])
+        people = _People(users)
+        return {"tasks": [task_out(t, runs.get(t.id), people) for t in page],
+                "next_cursor": _encode_cursor(page[-1]) if more else None}
+
+
+def _task_or_404(session: Session, workspace_id: str, task_id: str) -> Any:
+    from src.db.models import FactoryTask
+
+    task = session.scalar(sa.select(FactoryTask).where(
+        FactoryTask.id == task_id, FactoryTask.workspace_id == workspace_id))
+    if task is None:
+        raise HTTPException(status_code=404, detail="No such task")
+    return task
+
+
+@router.get("/tasks/{task_id}")
+def get_task(
+    task_id: str,
+    caller: Caller = Depends(require_factory_access),
+    users: UserStore = Depends(get_users),
+) -> dict[str, Any]:
+    from src.db.models import FactoryApproval, FactoryArtifact, FactoryRun
+
+    ws = caller.workspace_id
+    with _session() as s:
+        task = _task_or_404(s, ws, task_id)
+        runs = list(s.scalars(sa.select(FactoryRun).where(
+            FactoryRun.workspace_id == ws, FactoryRun.task_id == task.id)))
+        runs.sort(key=lambda r: (_utc(r.created_at), r.attempt))
+        artifacts = list(s.scalars(sa.select(FactoryArtifact).where(
+            FactoryArtifact.workspace_id == ws, FactoryArtifact.task_id == task.id)))
+        artifacts.sort(key=lambda a: (_utc(a.created_at), a.kind, a.version))
+        approvals = list(s.scalars(sa.select(FactoryApproval).where(
+            FactoryApproval.workspace_id == ws, FactoryApproval.task_id == task.id)))
+        approvals.sort(key=lambda a: _utc(a.decided_at))
+        people = _People(users)
+        body = task_out(task, _newest(runs), people)
+        body["artifacts"] = [
+            {"id": a.id, "kind": a.kind, "version": a.version, "author": a.author,
+             "sha256": a.sha256, "created_at": iso(a.created_at), "content": a.content}
+            for a in artifacts]
+        body["approvals"] = [
+            {"id": a.id, "gate": a.gate, "decision": a.decision, "artifact_id": a.artifact_id,
+             "artifact_sha256": a.artifact_sha256, "decided_by": people.get(a.decided_by),
+             "decided_at": iso(a.decided_at), "comments": list(a.comments or [])}
+            for a in approvals]
+        body["runs"] = [run_out(r) for r in runs]
+        return body
+
+
+@router.get("/runs/{run_id}")
+def get_run(
+    run_id: str,
+    caller: Caller = Depends(require_factory_access),
+) -> dict[str, Any]:
+    from src.db.models import FactoryEvidence, FactoryRun
+
+    ws = caller.workspace_id
+    with _session() as s:
+        run = s.scalar(sa.select(FactoryRun).where(
+            FactoryRun.id == run_id, FactoryRun.workspace_id == ws))
+        if run is None:
+            raise HTTPException(status_code=404, detail="No such run")
+        evidence = list(s.scalars(sa.select(FactoryEvidence).where(
+            FactoryEvidence.workspace_id == ws, FactoryEvidence.run_id == run.id)))
+        evidence.sort(key=lambda e: _utc(e.created_at))
+        body = run_out(run)
+        body["evidence"] = [
+            {"id": e.id, "kind": e.kind, "title": e.title, "outcome": e.outcome,
+             "source": e.source, "detail": dict(e.detail or {}), "created_at": iso(e.created_at)}
+            for e in evidence]
+        return body
+
+
+__all__ = ["Caller", "ENTITLEMENT_ATTR", "caller_of", "iso", "latest_runs", "router",
+           "require_factory_access", "task_out"]

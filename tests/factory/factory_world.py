@@ -1,0 +1,124 @@
+"""The Software Factory over HTTP: two tenants, the real routers, SQLite.
+
+Not a test module (no ``test_`` prefix). It rides on `tests/api/sharing_world.py`
+(two workspaces, a cast of roles, the real `current_workspace_id`) and mounts the
+AGPL factory router beside them. The licence is NOT applied here: tests/ee builds
+on this world and mounts one.
+
+Workspace A (``wsid-a``): ``owner_a`` owns it, ``admin_a`` administers it,
+``editor_a`` holds a grant, ``member_a`` and ``viewer_a`` have none. B (``wsid-b``)
+holds a task and a run whose every visible string carries ``B_SECRET``.
+Every row that must never reach a response carries one of ``HIDDEN``.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy.orm import Session
+
+from tests.api.rbac_world import B_SECRET
+from tests.api.sharing_world import WS_A, WS_B, shared_world
+
+HIDDEN = ("LEASE-HASH-SECRET", "RUNNER-TOKEN-HASH-SECRET", "SNAPSHOT-HASH-SECRET")
+T0 = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+
+#: Fixed ids, so a test can name them.
+A_TASK_OLD, A_TASK_NEW = "task-a-old", "task-a-new"
+B_TASK, B_RUN = "task-b", "run-b"
+A_RUN_1, A_RUN_2 = "run-a-1", "run-a-2"
+
+
+def seed(w) -> None:
+    from src.db.models import (
+        FactoryAccess,
+        FactoryApproval,
+        FactoryArtifact,
+        FactoryEvidence,
+        FactoryRun,
+        FactoryRunner,
+        FactoryTask,
+    )
+
+    def task(id_, ws, title, status, updated, repos, who=None):
+        return FactoryTask(
+            id=id_, workspace_id=ws, source="jira_cloud", site="x", external_id=id_,
+            external_key=f"PROJ-{id_[-3:]}", external_url="https://x/browse/" + id_,
+            title=title, status=status, size_class="small", accountable_user_id=who,
+            repo_slugs=repos, snapshot_hash=HIDDEN[2], created_at=T0, updated_at=updated)
+
+    def run(id_, ws, task_id, attempt, status, created, **over):
+        base = dict(id=id_, workspace_id=ws, task_id=task_id, stage="plan", attempt=attempt,
+                    runner_id="runner-a", placement="local", engine="claude_code",
+                    model_source="api_key", lease_hash=HIDDEN[0], status=status,
+                    branch="celmis/x", pr_url="", budget_usd=2.5, spent_usd=0.5,
+                    tokens_in=10, tokens_out=20, created_at=created)
+        base.update(over)
+        return FactoryRun(**base)
+
+    with Session(w.engine) as s:
+        s.add(FactoryRunner(id="runner-a", workspace_id=WS_A, owner_user_id=w.uid("editor_a"),
+                            placement="local", token_hash=HIDDEN[1]))
+        s.add_all([
+            task(A_TASK_OLD, WS_A, "Old one", "merged", T0 + timedelta(hours=1),
+                 ["aco/other"], w.uid("owner_a")),
+            task(A_TASK_NEW, WS_A, "New one", "planning", T0 + timedelta(hours=5),
+                 ["github_aco-app"], w.uid("editor_a")),
+            task(B_TASK, WS_B, f"{B_SECRET} task", "new", T0 + timedelta(hours=9),
+                 ["github_bco-b_secret"]),
+        ])
+        s.flush()
+        s.add_all([
+            run(A_RUN_1, WS_A, A_TASK_NEW, 1, "error", T0 + timedelta(hours=2)),
+            run(A_RUN_2, WS_A, A_TASK_NEW, 2, "awaiting_input", T0 + timedelta(hours=3),
+                started_at=T0 + timedelta(hours=3), heartbeat_at=T0 + timedelta(hours=4)),
+            FactoryRun(id=B_RUN, workspace_id=WS_B, task_id=B_TASK, stage="plan", attempt=1,
+                       placement="local", engine="claude_code", model_source="api_key",
+                       lease_hash=HIDDEN[0], status="pending", status_reason=B_SECRET,
+                       created_at=T0),
+        ])
+        s.flush()
+        s.add_all([
+            FactoryArtifact(id="art-1", workspace_id=WS_A, task_id=A_TASK_NEW, kind="plan",
+                            version=1, content="first plan", sha256="a" * 64, author="agent:run-a-1",
+                            created_at=T0 + timedelta(hours=2)),
+            FactoryArtifact(id="art-2", workspace_id=WS_A, task_id=A_TASK_NEW, kind="plan",
+                            version=2, content="second plan", sha256="b" * 64,
+                            author=f"user:{w.uid('owner_a')}", created_at=T0 + timedelta(hours=3)),
+            FactoryApproval(id="appr-1", workspace_id=WS_A, task_id=A_TASK_NEW,
+                            artifact_id="art-1", artifact_sha256="a" * 64,
+                            snapshot_hash=HIDDEN[2], gate="plan", decision="changes_requested",
+                            comments=[{"text": "tighter"}], decided_by=w.uid("owner_a"),
+                            decided_at=T0 + timedelta(hours=2, minutes=30)),
+            FactoryEvidence(id="ev-1", workspace_id=WS_A, run_id=A_RUN_2, kind="tests",
+                            title="pytest", outcome="passed", source="harness",
+                            detail={"passed": 12}, created_at=T0 + timedelta(hours=3)),
+            FactoryEvidence(id="ev-0", workspace_id=WS_A, run_id=A_RUN_2, kind="claim",
+                            title="it works", outcome="not_run", source="agent_claim",
+                            detail={}, created_at=T0 + timedelta(hours=2)),
+            FactoryAccess(workspace_id=WS_A, user_id=w.uid("editor_a"),
+                          granted_by=w.uid("owner_a"), granted_at=datetime.now(UTC)),
+        ])
+        s.commit()
+
+
+@contextlib.asynccontextmanager
+async def factory_world(tmp_path, monkeypatch):
+    from src.api.routers import factory
+
+    async with shared_world(tmp_path, monkeypatch, extra_routers=(factory.router,)) as w:
+        seed(w)
+        yield w
+
+
+API = "/api/factory"
+
+
+def no_secrets(*responses) -> None:
+    """Nothing of B, no hash of a lease, a runner token or a tracker snapshot."""
+    for r in responses:
+        text = json.dumps(r.json())
+        for marker in (B_SECRET, *HIDDEN, "lease_hash", "token_hash", "snapshot_hash"):
+            assert marker not in text, marker

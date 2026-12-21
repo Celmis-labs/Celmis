@@ -150,6 +150,12 @@ def _router_for(feature: str) -> APIRouter:
         # exists running to its own end and takes only the making of new ones away.
         from src.ee.sharing.router import router
         return router
+    if feature == "factory":
+        # The licensed acts of the Software Factory: a task typed in by hand, and
+        # who may use it. The reads (src/api/routers/factory.py) are AGPL and always
+        # mounted, so a lapsed licence leaves everything that exists readable.
+        from src.ee.factory.router import router
+        return router
     raise KeyError(feature)
 
 
@@ -256,7 +262,7 @@ def apply_license(app: Any, loaded: Loaded) -> Runtime:
             try:
                 rt.mounted[feature] = _mount_feature(app, feature)
             except KeyError:
-                # A feature granted with nothing to mount yet (`factory`).
+                # A feature granted with nothing to mount yet (`factory_outcomes`).
                 continue
             logger.info("enterprise_feature_mounted feature=%s", feature)
             changed = True
@@ -264,6 +270,10 @@ def apply_license(app: Any, loaded: Loaded) -> Runtime:
             # FastAPI memoises the schema; capabilities reads it.
             app.openapi_schema = None
         setattr(app.state, STATE_ATTR, lic.summary() if lic else None)
+        # What the AGPL factory status says about the licence; computed per call.
+        from src.ee.factory import entitlement
+
+        entitlement.publish(app, lambda: rt.license)
     return rt
 
 

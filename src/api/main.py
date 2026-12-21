@@ -615,6 +615,10 @@ def build_app() -> FastAPI:
     app.include_router(sharing_router.router)
     from src.api.routers import automation as automation_router
     app.include_router(automation_router.router)
+    # Software Factory reads (list, task, run, status): free in every build. Creating
+    # a task and giving access are Enterprise (src/ee/factory), mounted below.
+    from src.api.routers import factory as factory_router
+    app.include_router(factory_router.router)
     # Public, unauthenticated download of the code plugin for Codex, Cursor and
     # Agent Plugins clients, built for this server's own address. Public content only.
     from src.client_plugins import router as client_plugins_router

@@ -296,6 +296,12 @@ class License:
             "features": sorted(self.features),
             "seats": self.seats,
             "sso_seats": self.sso_seats,
+            # What the Software Factory status needs: a trial is only a trial
+            # (its limits are not enforced on a paid licence) and a feature
+            # lapses with its own last key, which is not the aggregate's expiry.
+            "trial": self.trial,
+            "limits": dict(self.limits) if self.trial and self.limits else None,
+            "feature_expires": {f: self.expires_for(f).isoformat() for f in sorted(self.features)},
         }
 
     def sso_allowance(self, free: int) -> int | None:
@@ -563,6 +569,9 @@ def combine(keys: Sequence[License]) -> License | None:
         seats=seats,
         sso_seats=sso_seats,
         trial=not paid,
+        # A trial's limits hold only while nothing is paid for: beside a paid
+        # key the installation is not on trial.
+        limits=() if paid else next((k.limits for k in keys if k.trial), ()),
         feature_expiry=tuple(sorted(
             (f, max(k.expires_at for k in keys if f in k.features)) for f in features)),
         paid_keys=paid,

@@ -251,5 +251,54 @@ def trials_used() -> list[str]:
     return [r[0] for r in rows]
 
 
-__all__ = ["CLOCK_TOLERANCE", "LEDGER_UNREADABLE", "admit_trial", "installation_id",
-           "observe_clock", "trials_used", "try_installation_id"]
+def tasks_used() -> int:
+    """Tasks counted against this installation's trial (``license_trials.tasks_used``),
+    0 when there is no trial record or the ledger cannot be read."""
+    table = LicenseTrial.__table__
+    try:
+        inst = installation_id()
+        with _engine().connect() as conn:
+            row = conn.execute(select(table.c.tasks_used)
+                               .where(table.c.installation_id == inst)).first()
+    except Exception as exc:  # noqa: BLE001 — shown as 0, never a 500
+        logger.warning("license_trial_ledger_unreadable err=%s", type(exc).__name__)
+        return 0
+    return int(row[0]) if row else 0
+
+
+def take_task_slot(limit: int) -> bool:
+    """Count one more task against the trial, unless ``limit`` tasks are already
+    counted. One conditional UPDATE, so two requests at the limit cannot both
+    pass. False = the limit is reached (or there is no trial record: a trial
+    key that was not admitted gets nothing). Raises LicenseError when the
+    ledger cannot be written, which fails closed."""
+    table = LicenseTrial.__table__
+    try:
+        inst = installation_id()
+        with _engine().begin() as conn:
+            done = conn.execute(
+                update(table)
+                .where(table.c.installation_id == inst, table.c.tasks_used < limit)
+                .values(tasks_used=table.c.tasks_used + 1))
+        return done.rowcount == 1
+    except Exception as exc:  # noqa: BLE001 — fails closed
+        logger.warning("license_trial_ledger_unreadable err=%s", type(exc).__name__)
+        raise LicenseError(LEDGER_UNREADABLE) from None
+
+
+def give_back_task_slot() -> None:
+    """Undo :func:`take_task_slot` when the task was not created after all."""
+    table = LicenseTrial.__table__
+    try:
+        inst = installation_id()
+        with _engine().begin() as conn:
+            conn.execute(update(table)
+                         .where(table.c.installation_id == inst, table.c.tasks_used > 0)
+                         .values(tasks_used=table.c.tasks_used - 1))
+    except Exception as exc:  # noqa: BLE001 — best effort: the trial then counts one task too many
+        logger.warning("license_trial_ledger_unreadable err=%s", type(exc).__name__)
+
+
+__all__ = ["CLOCK_TOLERANCE", "LEDGER_UNREADABLE", "admit_trial", "give_back_task_slot",
+           "installation_id", "observe_clock", "take_task_slot", "tasks_used",
+           "trials_used", "try_installation_id"]
