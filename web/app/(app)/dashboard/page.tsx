@@ -35,6 +35,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { classifyError } from "@/components/ui/error-sentence";
 import { StatTile, StatTileGrid } from "@/components/ui/stat-tile";
+import { Badge } from "@/components/ui/badge";
 import { StatusPill } from "@/components/ui/status";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { SectionTabs } from "@/components/section-tabs";
@@ -139,6 +140,14 @@ export default function DashboardPage() {
     });
   }
 
+  // A source that failed (other than "you may not see that", which hides its
+  // rows by design) must not read as "nothing is waiting".
+  const waitingSources = [history, accessPending, proposals];
+  const failedSource = waitingSources.find(
+    (q) => q.isError && classifyError(q.error).kind !== "forbidden",
+  );
+  const waitingError = failedSource?.error;
+
   // ── Tiles: each is a link to the list it counts, and absent when the
   //    person cannot open that list. ──
   const forbidden = (q: { isError: boolean; error: unknown }) =>
@@ -219,6 +228,9 @@ export default function DashboardPage() {
               {number != null ? `#${number}` : (repo || t("reviews.unknownRef"))}
             </span>
             {line && <span className="block truncate text-xs text-[var(--color-muted-foreground)]">{line}</span>}
+            {r.cross_repo_callers > 0 && (
+              <Badge variant="brand" className="mt-1">{t("dashboard.crossRepoCallers", { count: r.cross_repo_callers })}</Badge>
+            )}
           </span>
         );
       },
@@ -237,7 +249,12 @@ export default function DashboardPage() {
     },
     {
       id: "when", header: t("dashboard.col.when"), priority: 5,
-      cell: (r) => <span className="whitespace-nowrap tabular-nums text-[var(--color-muted-foreground)]">{formatDateTime(r.started_at)}</span>,
+      cell: (r) => (
+        <span className="whitespace-nowrap tabular-nums text-[var(--color-muted-foreground)]">
+          {formatDateTime(r.started_at)}
+          {r.elapsed_seconds != null && ` · ${Math.round(r.elapsed_seconds)}s`}
+        </span>
+      ),
     },
   ];
 
@@ -278,7 +295,13 @@ export default function DashboardPage() {
         />
       ) : (
         <>
-          <WaitingList rows={waiting} loading={history.isPending} />
+          <WaitingList
+            rows={waiting}
+            loading={history.isPending}
+            error={waitingError}
+            onRetry={() => { for (const q of waitingSources) if (q.isError) void q.refetch(); }}
+            retrying={waitingSources.some((q) => q.isFetching)}
+          />
 
           <StatTileGrid>{tiles}</StatTileGrid>
 

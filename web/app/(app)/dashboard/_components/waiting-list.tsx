@@ -11,6 +11,9 @@
 import Link from "next/link";
 import { ArrowRightIcon } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
+import { ErrorState } from "@/components/ui/error-state";
 import { StatusPill, type RunStatus } from "@/components/ui/status";
 import { useT } from "@/lib/i18n";
 
@@ -23,7 +26,13 @@ export type WaitingRow = {
   action: string;
 };
 
-export function WaitingList({ rows, loading }: { rows: WaitingRow[]; loading: boolean }) {
+export function WaitingList({
+  rows, loading, error, onRetry, retrying = false,
+}: {
+  rows: WaitingRow[]; loading: boolean;
+  /** A source of these rows failed to load: never say "nothing is waiting". */
+  error?: unknown; onRetry?: () => void; retrying?: boolean;
+}) {
   const t = useT();
   return (
     <section aria-labelledby="home-waiting" className="space-y-2">
@@ -37,6 +46,8 @@ export function WaitingList({ rows, loading }: { rows: WaitingRow[]; loading: bo
       </div>
       {loading ? (
         <div aria-busy="true" className="h-14 animate-pulse rounded-xl border border-[var(--color-border)] bg-[var(--color-muted)]/50 motion-reduce:animate-none" />
+      ) : rows.length === 0 && error ? (
+        <ErrorState error={error} onRetry={onRetry} retrying={retrying} className="py-6" />
       ) : rows.length === 0 ? (
         <p className="rounded-xl border border-dashed border-[var(--color-border)] px-4 py-3 text-sm text-[var(--color-muted-foreground)]">
           {t("dashboard.waiting.none")}
@@ -62,6 +73,19 @@ export function WaitingList({ rows, loading }: { rows: WaitingRow[]; loading: bo
             </li>
           ))}
         </ul>
+      )}
+      {!loading && rows.length > 0 && error != null && (
+        <Callout
+          tone="danger"
+          variant="soft"
+          action={onRetry && (
+            <Button type="button" size="sm" variant="outline" loading={retrying} onClick={onRetry}>
+              {t("common.retry")}
+            </Button>
+          )}
+        >
+          {t("dashboard.waiting.partial")}
+        </Callout>
       )}
     </section>
   );

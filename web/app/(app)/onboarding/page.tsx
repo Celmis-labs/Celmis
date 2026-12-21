@@ -52,8 +52,9 @@ import { TokenScopes, type TokenScope } from "@/components/ui/token-scopes";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { SectionTabs } from "@/components/section-tabs";
 import {
-  ADMIN_STEPS, CHANGE_HREF, SETUP_STEPS, newlyDone, providerSummary, type SetupStepId,
+  ADMIN_STEPS, CHANGE_HREF, JOB_LIMIT_MS, SETUP_STEPS, newlyDone, providerSummary, type SetupStepId,
 } from "./_components/setup-logic";
+import { useSetupJob } from "./_components/use-setup-job";
 import { useSetupProgress } from "./_components/use-setup-progress";
 
 const LLM_PROVIDERS = [
@@ -102,6 +103,7 @@ export default function OnboardingPage() {
   // Progress is announced when a step completes: a polite live region, written
   // only when the set of done steps gained a member.
   const before = useRef<boolean[] | null>(null);
+  const stepsRef = useRef<HTMLDivElement>(null);
   const [announcement, setAnnouncement] = useState("");
   useEffect(() => {
     if (p.loading) return;
@@ -110,6 +112,15 @@ export default function OnboardingPage() {
       setAnnouncement(t("onboarding.setup.announce", {
         step: t(`onboarding.setup.step.${finished}`), done: p.doneCount, total: p.total,
       }));
+      // The button that finished the step has unmounted with its body: put
+      // focus on the title of the step that opened, unless the person has
+      // already moved somewhere else on the page.
+      const root = stepsRef.current;
+      const active = document.activeElement;
+      if (root && (!active || active === document.body || root.contains(active))) {
+        const title = root.querySelector<HTMLElement>('li[aria-current="step"] > div > span');
+        if (title) { title.tabIndex = -1; title.focus(); }
+      }
     }
     before.current = p.steps;
     // `p.steps` is a new array each render; its content is what matters.
@@ -137,10 +148,19 @@ export default function OnboardingPage() {
   const doneById = Object.fromEntries(SETUP_STEPS.map((id, i) => [id, p.steps[i]])) as Record<SetupStepId, boolean>;
   // A person who cannot write a workspace key sees that step locked, with who
   // to ask, instead of a form the server would refuse.
-  const needsAdmin = (id: SetupStepId) => ADMIN_STEPS.includes(id) && canManage === false && !doneById[id];
-  // The open step is the first one not done that this person can act on.
+  // Creating a workspace is the superadmin's alone, so for anyone else that
+  // step is locked with who to ask, and does not hold the checklist back.
+  const { data: session, status: sessionStatus } = useSession();
+  const needsAdmin = (id: SetupStepId) =>
+    !doneById[id] && (
+      (ADMIN_STEPS.includes(id) && canManage === false) ||
+      (id === "workspace" && sessionStatus === "authenticated" && !session?.isSuperadmin)
+    );
+  // The open step is the first one not done that this person can act on. The
+  // optional Claude step never holds the checklist back: it is offered under
+  // the open step instead (see ClaudeOptional).
   const current: SetupStepId =
-    SETUP_STEPS.find((id) => !doneById[id] && !needsAdmin(id)) ?? "proof";
+    SETUP_STEPS.find((id) => !doneById[id] && !needsAdmin(id) && id !== "claude") ?? "proof";
 
   const reposList = p.repos.data ?? [];
   const indexedRepo = reposList.find((r) => r.indexed);
@@ -148,6 +168,7 @@ export default function OnboardingPage() {
   const audit = p.depsRun.data?.summary as { repos_scanned?: number } | undefined;
 
   const lock = (id: SetupStepId): string | undefined => {
+    if (id === "workspace" && needsAdmin(id)) return t("onboarding.ws.askSuperadmin");
     if (needsAdmin(id)) return t("onboarding.setup.askAdmin");
     if (doneById[id]) return undefined;
     if (id === "docs" && !p.repoIndexed) return t("onboarding.setup.needIndexed");
@@ -165,9 +186,46 @@ export default function OnboardingPage() {
       ? t("onboarding.setup.sum.repo", { name: indexedRepo.full_name, count: reposList.filter((r) => r.indexed).length })
       : undefined,
     docs: readySlugs.size > 0 ? [...readySlugs].join(", ") : undefined,
-    claude: p.claudeConnected ? t("onboarding.setup.sum.claudeOn") : t("onboarding.setup.sum.claudeSkipped"),
+    claude: p.claudeConnected ? t("onboarding.setup.sum.claudeOn") : p.claudeDone ? t("onboarding.setup.sum.claudeSkipped") : undefined,
     proof: t("onboarding.setup.sum.proof", { count: audit?.repos_scanned ?? 0 }),
   };
+
+  const claudeBody = (
+    <div className="space-y-3">
+      <p className="text-sm text-[var(--color-muted-foreground)]">{t("onboarding.claude.body")}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Link href="/claude" className={buttonVariants({ variant: "outline", size: "sm" })}>
+          {t("onboarding.claude.cta")}
+        </Link>
+        {whereLink("/claude", '[data-tour="claude-connect"]', "tour.spot.claude.title", "tour.spot.claude.desc")}
+        {!p.claudeDone && (
+          <Button type="button" size="sm" variant="ghost" onClick={p.skipClaude}>
+            {t("onboarding.claude.skip")}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+  // While the optional Claude step is undecided and the open step is a later
+  // one, its two choices sit under the open step.
+  const claudeOffered = !p.claudeDone && SETUP_STEPS.indexOf(current) > SETUP_STEPS.indexOf("claude");
+  const withClaudeOffer = (id: SetupStepId, node: React.ReactNode) =>
+    id === current && claudeOffered ? (
+      <div className="space-y-4">
+        {node}
+        <div className="space-y-2 border-t border-[var(--color-border)] pt-3">
+          <p className="text-xs text-[var(--color-muted-foreground)]">{t("onboarding.setup.claudeOptional")}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href="/claude" className={buttonVariants({ variant: "outline", size: "sm" })}>
+              {t("onboarding.claude.cta")}
+            </Link>
+            <Button type="button" size="sm" variant="ghost" onClick={p.skipClaude}>
+              {t("onboarding.claude.skip")}
+            </Button>
+          </div>
+        </div>
+      </div>
+    ) : node;
 
   const body: Record<SetupStepId, React.ReactNode> = {
     workspace: (
@@ -186,22 +244,7 @@ export default function OnboardingPage() {
         refetch={() => qc.invalidateQueries({ queryKey: ["qa-available-repos"] })}
         where={whereLink("/repositories", '[data-tour="generate-vault"]', "tour.spot.vault.title", "tour.spot.vault.desc")} />
     ),
-    claude: (
-      <div className="space-y-3">
-        <p className="text-sm text-[var(--color-muted-foreground)]">{t("onboarding.claude.body")}</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link href="/claude" className={buttonVariants({ variant: "outline", size: "sm" })}>
-            {t("onboarding.claude.cta")}
-          </Link>
-          {whereLink("/claude", '[data-tour="claude-connect"]', "tour.spot.claude.title", "tour.spot.claude.desc")}
-          {!p.claudeDone && (
-            <Button type="button" size="sm" variant="ghost" onClick={p.skipClaude}>
-              {t("onboarding.claude.skip")}
-            </Button>
-          )}
-        </div>
-      </div>
-    ),
+    claude: claudeBody,
     proof: (
       <div className="space-y-3">
         <p className="text-sm text-[var(--color-muted-foreground)]">{t("onboarding.proof.body")}</p>
@@ -216,7 +259,7 @@ export default function OnboardingPage() {
     summary: summaryOf[id],
     optional: id === "claude",
     lockedReason: lock(id),
-    body: body[id],
+    body: withClaudeOffer(id, body[id]),
   }));
 
   return (
@@ -257,30 +300,33 @@ export default function OnboardingPage() {
         {p.loading ? (
           <SkeletonRows rows={7} />
         ) : (
-          <Stepper
-            steps={items}
-            current={current}
-            label={t("onboarding.setup.title")}
-            onChange={(id) => router.push(CHANGE_HREF[id as SetupStepId])}
-          />
+          <div ref={stepsRef}>
+            <Stepper
+              steps={items}
+              current={current}
+              label={t("onboarding.setup.title")}
+              onChange={(id) => router.push(CHANGE_HREF[id as SetupStepId])}
+            />
+          </div>
         )}
 
         {/* The scenario cards of the old "What you can do" page, folded away
             at the foot: a reference, not a step. */}
         <section aria-labelledby="setup-guides" className="border-t border-[var(--color-border)] pt-4">
           <h2 id="setup-guides" className="text-sm font-semibold">
-            <button
+            <Button
               type="button"
+              variant="ghost"
               aria-expanded={guidesOpen}
               aria-controls="setup-guides-panel"
               onClick={() => setGuidesOpen((o) => !o)}
-              className="flex min-h-11 w-full items-center gap-2 rounded-md py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] sm:min-h-9"
+              className="h-auto min-h-11 w-full justify-start gap-2 whitespace-normal px-0 py-2 text-left text-[var(--color-foreground)] hover:bg-transparent sm:min-h-9"
             >
               <ChevronRightIcon aria-hidden
                 className={cn("size-4 shrink-0 text-[var(--color-muted-foreground)] transition-transform duration-150 motion-reduce:transition-none", guidesOpen && "rotate-90")} />
               {t("onboarding.guides.title")}
               <span className="font-normal text-[var(--color-muted-foreground)]">{t("onboarding.guides.hint")}</span>
-            </button>
+            </Button>
           </h2>
           <div id="setup-guides-panel" hidden={!guidesOpen} className="pt-3">
             {guidesOpen && <ScenarioCards heading={false} />}
@@ -547,10 +593,10 @@ function RepoStep({
   const token = useToken();
   const t = useT();
   const [url, setUrl] = useState("");
-  // The repository whose index job is known to be running; the list is polled
-  // until its badge flips.
-  const [indexing, setIndexing] = useState<string | null>(null);
   const repo = repos.find((r) => !r.indexed) ?? repos[0];
+  // The index job is known to be running from the moment it started (kept
+  // across a reload) until the badge flips, a new error appears, or the limit.
+  const job = useSetupJob("celmis:setup-job:index", repo?.slug, JOB_LIMIT_MS.index, repo?.last_index_error);
 
   const add = useMutation({
     mutationFn: (u: string) => {
@@ -562,20 +608,23 @@ function RepoStep({
       (indexInFlight(r) || r.index_status === "already_indexed" ? toast.success : toast.info)(t(addedKey(r), { name }));
       setUrl("");
       await refetch();
-      if (indexInFlight(r)) setIndexing(r.slug);
+      if (indexInFlight(r)) job.start(r.slug);
     },
     onError: (e: Error) => toast.error(e.message),
   });
   const indexNow = useMutation({
     mutationFn: () => api<RepoOut>(`/api/repos/${repo!.slug}/index`, { method: "POST", token }),
-    onMutate: () => setIndexing(repo!.slug),
+    onMutate: () => job.start(),
     onSuccess: async () => { toast.success(t("repositories.indexedSuccess")); await refetch(); },
-    onError: (e: Error) => toast.error(t("repositories.indexFailed", { message: e.message })),
-    onSettled: () => setIndexing(null),
+    onError: async (e: Error) => {
+      toast.error(t("repositories.indexFailed", { message: e.message }));
+      await refetch();
+    },
+    onSettled: () => job.stop(),
   });
 
-  const running = !!repo && !repo.indexed && (indexNow.isPending || indexing === repo.slug);
-  usePoll(running && !indexNow.isPending, refetch, 5000);
+  const running = !!repo && !repo.indexed && (indexNow.isPending || job.phase === "running");
+  usePoll(running && !indexNow.isPending, () => { job.expired(); return refetch(); }, 5000);
 
   if (!repo) {
     return (
@@ -616,6 +665,9 @@ function RepoStep({
               <span className="break-words">{repo.last_index_error}</span>
             </Callout>
           )}
+          {job.phase === "stalled" && !repo.indexed && (
+            <Callout tone="warning" variant="soft">{t("onboarding.setup.jobStalled")}</Callout>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" className={SUBMIT} onClick={() => indexNow.mutate()}>
               {t("onboarding.setup.indexNow")}
@@ -636,9 +688,11 @@ function DocsStep({
 }) {
   const token = useToken();
   const t = useT();
-  const [generating, setGenerating] = useState<string | null>(null);
   // The repository from step 4: the first indexed one without documentation.
   const repo = repos.find((r) => r.indexed && !ready.has(r.slug));
+  // The server does not report a documentation run's own state, so the start
+  // is remembered (across a reload) and believed only up to a limit.
+  const job = useSetupJob("celmis:setup-job:docs", repo?.slug, JOB_LIMIT_MS.docs, undefined);
 
   const generate = useMutation({
     mutationFn: () =>
@@ -650,13 +704,13 @@ function DocsStep({
       // A deduped request is not a started one; say so and keep the button.
       if (r.queued === false) { toast.info(r.detail); return; }
       toast.success(r.detail);
-      setGenerating(repo!.slug);
+      job.start();
     },
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const running = !!repo && generating === repo.slug;
-  usePoll(running, refetch, 6000);
+  const running = !!repo && job.phase === "running";
+  usePoll(running, () => { job.expired(); return refetch(); }, 6000);
 
   if (!repo) return <p className="text-sm text-[var(--color-muted-foreground)]">{t("onboarding.setup.needIndexed")}</p>;
   return (
@@ -673,6 +727,9 @@ function DocsStep({
         />
       ) : (
         <>
+          {job.phase === "stalled" && (
+            <Callout tone="warning" variant="soft">{t("onboarding.setup.jobStalled")}</Callout>
+          )}
           <Callout tone="info" variant="soft">{t("onboarding.setup.callsModel")}</Callout>
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" className={SUBMIT} loading={generate.isPending} onClick={() => generate.mutate()}>

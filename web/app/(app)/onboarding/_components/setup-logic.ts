@@ -52,3 +52,31 @@ export function providerSummary(
 ): string {
   return keys.filter((k) => k.connected).map((k) => label(k.provider)).join(", ");
 }
+
+/** How long a background job started from Setup is believed to be running
+ *  before the page says it may have failed (the server tells the page nothing
+ *  about a job's own state, so the page keeps a start mark and a limit). */
+export const JOB_LIMIT_MS = { index: 20 * 60_000, docs: 30 * 60_000 } as const;
+
+export type JobMark = { startedAt: number; baseline: string };
+export type JobPhase = "idle" | "running" | "stalled";
+
+export const encodeJob = (m: JobMark): string => `${m.startedAt}|${m.baseline}`;
+export function decodeJob(raw: string | null): JobMark | null {
+  if (!raw) return null;
+  const at = raw.indexOf("|");
+  const startedAt = Number(at < 0 ? raw : raw.slice(0, at));
+  return Number.isFinite(startedAt) && startedAt > 0
+    ? { startedAt, baseline: at < 0 ? "" : raw.slice(at + 1) }
+    : null;
+}
+
+/** idle: nothing started (or it failed with a new error, or it finished);
+ *  running: started and inside its limit; stalled: past the limit. */
+export function jobPhase(
+  mark: JobMark | null, now: number, limitMs: number, error: string | null | undefined,
+): JobPhase {
+  if (!mark) return "idle";
+  if (error && error !== mark.baseline) return "idle";
+  return now - mark.startedAt > limitMs ? "stalled" : "running";
+}

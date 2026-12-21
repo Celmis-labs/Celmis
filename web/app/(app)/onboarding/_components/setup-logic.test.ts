@@ -45,3 +45,20 @@ describe("providerSummary", () => {
     expect(providerSummary(keys, (p) => p.toUpperCase())).toBe("GOOGLE, ANTHROPIC");
   });
 });
+
+import { decodeJob, encodeJob, jobPhase } from "./setup-logic";
+
+describe("background jobs started from Setup", () => {
+  const mark = { startedAt: 1000, baseline: "old error" };
+  it("survive a round trip through storage", () => {
+    expect(decodeJob(encodeJob(mark))).toEqual(mark);
+    expect(decodeJob(null)).toBeNull();
+    expect(decodeJob("junk|x")).toBeNull();
+  });
+  it("run until a new error appears or the limit passes", () => {
+    expect(jobPhase(null, 2000, 5000, null)).toBe("idle");
+    expect(jobPhase(mark, 2000, 5000, "old error")).toBe("running");
+    expect(jobPhase(mark, 2000, 5000, "new error")).toBe("idle");
+    expect(jobPhase(mark, 7000, 5000, "old error")).toBe("stalled");
+  });
+});
