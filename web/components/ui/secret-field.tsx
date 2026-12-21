@@ -56,10 +56,18 @@ export function SecretField({
   }
   const inputRef = React.useRef<HTMLInputElement>(null);
   const focusInput = React.useRef(false);
+  const focusReplace = React.useRef(false);
+  const replaceRef = React.useRef<HTMLButtonElement>(null);
   React.useEffect(() => {
     if (focusInput.current && mode === "entering") {
       focusInput.current = false;
       inputRef.current?.focus();
+    }
+    // Cancel removes the button that had focus; the Replace button it gives
+    // way to is where the keyboard user was.
+    if (focusReplace.current && mode === "saved") {
+      focusReplace.current = false;
+      replaceRef.current?.focus();
     }
   }, [mode]);
 
@@ -78,6 +86,7 @@ export function SecretField({
           </span>
           <span className="flex items-center gap-1">
             <Button
+              ref={replaceRef}
               type="button"
               variant="outline"
               size="xs"
@@ -139,7 +148,7 @@ export function SecretField({
               type="button"
               variant="ghost"
               disabled={disabled}
-              onClick={() => { setReplacing(false); setRevealed(false); onChange(""); }}
+              onClick={() => { focusReplace.current = true; setReplacing(false); setRevealed(false); onChange(""); }}
             >
               {t("ui.forms.secret.cancelReplace")}
             </Button>

@@ -4,6 +4,8 @@ import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 
+import { focusReturnTarget } from "@/components/ui/focus-return";
+import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 const Dialog = DialogPrimitive.Root;
@@ -62,13 +64,34 @@ type DialogContentProps = React.ComponentPropsWithoutRef<typeof DialogPrimitive.
   closeLabel?: string;
 };
 
+/** Mounted inside the content, so it renders once per opening, before the
+ *  dialog moves focus (an autoFocus child included): whatever has focus then
+ *  is the opener. Render-phase read on purpose; the effect hands it up. */
+function OpenerCapture({ onCapture }: { onCapture: (el: HTMLElement | null) => void }) {
+  const [opener] = React.useState<HTMLElement | null>(() =>
+    typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null,
+  );
+  React.useEffect(() => {
+    // Not cleared on unmount: Radix reads onCloseAutoFocus after the content
+    // is gone. The next opening overwrites it.
+    onCapture(opener);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
+}
+
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   DialogContentProps
 >(({
-  className, children, size = "default", dismissible = true, inline = false, closeLabel = "Close",
-  onEscapeKeyDown, onPointerDownOutside, onInteractOutside, onOpenAutoFocus, ...props
+  className, children, size = "default", dismissible = true, inline = false, closeLabel,
+  onEscapeKeyDown, onPointerDownOutside, onInteractOutside, onOpenAutoFocus, onCloseAutoFocus, ...props
 }, ref) => {
+  const t = useT();
+  const openerRef = React.useRef<HTMLElement | null>(null);
+  const setOpener = React.useCallback((el: HTMLElement | null) => { openerRef.current = el; }, []);
   const content = (
     <DialogPrimitive.Content
       ref={ref}
@@ -87,6 +110,15 @@ const DialogContent = React.forwardRef<
       onOpenAutoFocus={(e) => {
         onOpenAutoFocus?.(e);
         if (inline) e.preventDefault();
+      }}
+      onCloseAutoFocus={(e) => {
+        onCloseAutoFocus?.(e);
+        if (e.defaultPrevented || inline) return;
+        const target = focusReturnTarget(openerRef.current);
+        if (target) {
+          e.preventDefault();
+          target.focus();
+        }
       }}
       className={cn(
         inline
@@ -110,11 +142,12 @@ const DialogContent = React.forwardRef<
       )}
       {...props}
     >
+      {!inline && <OpenerCapture onCapture={setOpener} />}
       {children}
       {dismissible && (
         <DialogPrimitive.Close className="absolute right-3 top-3 grid size-8 place-items-center rounded-md text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]">
           <X className="h-4 w-4" />
-          <span className="sr-only">{closeLabel}</span>
+          <span className="sr-only">{closeLabel ?? t("ui.forms.dialog.close")}</span>
         </DialogPrimitive.Close>
       )}
     </DialogPrimitive.Content>

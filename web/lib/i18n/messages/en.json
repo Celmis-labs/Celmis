@@ -5010,5 +5010,11 @@
   "runState.failed": "Failed",
   "runState.stale": "Stale",
   "runState.skipped": "Skipped",
-  "runState.deferred": "Waiting for model"
+  "runState.deferred": "Waiting for model",
+  "uiKit.forms.modal.open.form": "Open 480px form dialog",
+  "uiKit.forms.modal.open.steps": "Open 640px dialog with steps",
+  "uiKit.forms.modal.open.confirm": "Open confirmation with typing",
+  "uiKit.forms.modal.open.secret": "Open one-time secret dialog",
+  "uiKit.forms.s.modal": "Real modal dialogs",
+  "uiKit.forms.modal.hint": "These open over the page, so focus trap, Esc, outside click and focus return can be tried."
 }

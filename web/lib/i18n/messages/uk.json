@@ -5010,5 +5010,11 @@
   "runState.failed": "Помилка",
   "runState.stale": "Застаріло",
   "runState.skipped": "Пропущено",
-  "runState.deferred": "Чекає на модель"
+  "runState.deferred": "Чекає на модель",
+  "uiKit.forms.modal.open.form": "Відкрити форму 480px",
+  "uiKit.forms.modal.open.steps": "Відкрити діалог 640px з кроками",
+  "uiKit.forms.modal.open.confirm": "Відкрити підтвердження з введенням",
+  "uiKit.forms.modal.open.secret": "Відкрити діалог разового секрету",
+  "uiKit.forms.s.modal": "Справжні модальні діалоги",
+  "uiKit.forms.modal.hint": "Ці відкриваються поверх сторінки, тож можна перевірити пастку фокуса, Esc, клік поза діалогом і повернення фокуса."
 }

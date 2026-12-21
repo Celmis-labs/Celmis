@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { PageHeader, PageShell } from "@/components/page-shell";
+import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/ui/code-block";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FileDrop } from "@/components/ui/file-drop";
@@ -30,6 +31,8 @@ import { useT } from "@/lib/i18n";
  */
 
 const noop = () => {};
+
+type ModalKind = "form" | "steps" | "confirm" | "secret" | null;
 
 function Block({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -61,6 +64,8 @@ export default function UiKitFormsPage() {
   const [noTags, setNoTags] = useState<string[]>([]);
   const [auto, setAuto] = useState(false);
   const [file, setFile] = useState<{ name: string; size: number } | null>(null);
+  const [modal, setModal] = useState<ModalKind>(null);
+  const closeModal = () => setModal(null);
 
   const steps: StepItem[] = [
     { id: "host", title: t("uiKit.forms.step.host"), summary: t("uiKit.forms.step.hostSummary") },
@@ -436,6 +441,64 @@ export default function UiKitFormsPage() {
             </FormDialog>
           </div>
         </Specimen>
+      </Block>
+
+      <Block title={t("uiKit.forms.s.modal")}>
+        <p className="text-sm text-muted-foreground">{t("uiKit.forms.modal.hint")}</p>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setModal("form")}>{t("uiKit.forms.modal.open.form")}</Button>
+          <Button variant="outline" onClick={() => setModal("steps")}>{t("uiKit.forms.modal.open.steps")}</Button>
+          <Button variant="outline" onClick={() => setModal("confirm")}>{t("uiKit.forms.modal.open.confirm")}</Button>
+          <Button variant="outline" onClick={() => setModal("secret")}>{t("uiKit.forms.modal.open.secret")}</Button>
+        </div>
+        <FormDialog
+          open={modal === "form"}
+          onOpenChange={(o) => { if (!o) closeModal(); }}
+          title={t("uiKit.forms.dialog.title")}
+          description={t("uiKit.forms.dialog.description")}
+          submitLabel={t("uiKit.forms.dialog.create")}
+          onSubmit={closeModal}
+        >
+          <TextField label={t("uiKit.forms.f.name")} value={name} onChange={(e) => setName(e.target.value)} />
+        </FormDialog>
+        <FormDialog
+          open={modal === "steps"}
+          onOpenChange={(o) => { if (!o) closeModal(); }}
+          size="md"
+          title={t("uiKit.forms.dialog.stepsTitle")}
+          description={t("uiKit.forms.dialog.stepsDescription")}
+          submitLabel={t("uiKit.forms.dialog.next")}
+          onBack={closeModal}
+          onSubmit={closeModal}
+        >
+          <Stepper orientation="horizontal" steps={dialogSteps} current="token" label={t("uiKit.forms.dialog.stepsTitle")} />
+          <TextField label={t("uiKit.forms.step.tokenField")} placeholder="ghp_…" value="" onChange={noop} hint={t("uiKit.forms.step.tokenBody")} />
+        </FormDialog>
+        <ConfirmDialog
+          open={modal === "confirm"}
+          onConfirm={closeModal}
+          onCancel={closeModal}
+          options={{
+            title: t("uiKit.forms.confirm.namedTitle"),
+            description: t("uiKit.forms.confirm.namedBody"),
+            subject: "acme/api",
+            consequences: [t("uiKit.forms.confirm.c1")],
+            typedConfirmation: "acme/api",
+            confirmLabel: t("uiKit.forms.confirm.namedOk"),
+            danger: true,
+          }}
+        />
+        <FormDialog
+          open={modal === "secret"}
+          onOpenChange={(o) => { if (!o) closeModal(); }}
+          title={t("uiKit.forms.dialog.secretTitle")}
+          description={t("uiKit.forms.dialog.secretBody")}
+          submitLabel=""
+          onSubmit={noop}
+          oneTimeSecret
+        >
+          <CodeBlock code="clm_live_9f3a1c0d5e7b42a8b6d1" label={t("uiKit.forms.code.token")} shownOnce />
+        </FormDialog>
       </Block>
 
       <Block title={t("uiKit.forms.s.stepper")}>

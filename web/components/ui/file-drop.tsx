@@ -70,7 +70,18 @@ export function FileDrop({
   };
   const message = error ?? (problem ? say(problem) : null);
   const open = () => input.current?.click();
-  const clear = () => { setProblem(null); onChange(null); };
+  // Remove takes away the button that had focus; the file chooser that takes
+  // its place gets it, not <body>. Focused after the parent has re-rendered
+  // with no file, by the id of the chooser (the area's or the compact one's).
+  const chooser = React.useRef<HTMLButtonElement>(null);
+  const refocus = React.useRef(false);
+  React.useEffect(() => {
+    if (refocus.current && !value) {
+      refocus.current = false;
+      chooser.current?.focus();
+    }
+  }, [value]);
+  const clear = () => { refocus.current = true; setProblem(null); onChange(null); };
 
   const hidden = (
     <input
@@ -98,6 +109,7 @@ export function FileDrop({
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
+            ref={chooser}
             variant="outline"
             id={id}
             disabled={disabled}
@@ -191,6 +203,7 @@ export function FileDrop({
             </p>
             <Button
               type="button"
+              ref={chooser}
               variant="outline"
               id={id}
               disabled={disabled}
