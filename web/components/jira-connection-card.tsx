@@ -21,6 +21,7 @@ import {
 } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useT } from "@/lib/i18n";
+import { useReturnFocus } from "@/lib/return-focus";
 import { useToken } from "@/lib/use-token";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
@@ -36,6 +37,7 @@ import { Field, FULL_SCREEN_ON_PHONE } from "@/app/(app)/connections/_components
 import { ProviderRow, RowMenu } from "@/app/(app)/connections/_components/provider-row";
 import { SidePanel } from "@/app/(app)/connections/_components/side-panel";
 import { useRowState } from "@/app/(app)/connections/_components/use-connection-check";
+import { ErrorDetails, verifyErrorSentence } from "@/app/(app)/connections/_components/verify-error";
 
 const KEY_RE = /^[A-Z][A-Z0-9_]{1,9}-\d{1,9}$/;
 
@@ -56,6 +58,7 @@ export function JiraConnectionCard({
   const connected = Boolean(current?.connected);
   const { check, state } = useRowState("jira", current);
   const [open, setOpen] = useState(false);
+  const focus = useReturnFocus(open);
   const [previewOpen, setPreviewOpen] = useState(false);
   const siteUrl = String(current?.metadata?.jira_base_url ?? "");
 
@@ -72,20 +75,22 @@ export function JiraConnectionCard({
       api<ConnectionVerifyResult>("/api/connections/jira/verify", { method: "POST", token }),
     onSuccess: (res) => {
       qc.setQueryData(["connection-check", "jira", current?.updated_at ?? null], res);
-      return res.ok
-        ? toast.success(t("connections.tokenStillWorks", {
-            name: "Jira", status: res.username ?? t("connections.ok"),
-          }))
-        : toast.error(t("connections.providerError", {
-            name: "Jira", error: res.error ?? t("connections.verifyFailed"),
-          }));
+      // A failure is not toasted: the row says it, once, next to the provider.
+      if (res.ok) {
+        toast.success(t("connections.tokenStillWorks", {
+          name: "Jira", status: res.username ?? t("connections.ok"),
+        }));
+      }
     },
   });
 
   const detail = !connected ? (
     t("connections.jira.rowDesc")
   ) : state.failed ? (
-    state.error
+    <>
+      {state.error}
+      <ErrorDetails raw={state.raw} />
+    </>
   ) : (
     <>
       {t("connections.savedAsShort", {
@@ -138,7 +143,10 @@ export function JiraConnectionCard({
                   {
                     label: t("connections.replaceToken"),
                     icon: <KeyRoundIcon />,
-                    onSelect: () => setOpen(true),
+                    onSelect: (trigger) => {
+                      focus.remember(trigger);
+                      setOpen(true);
+                    },
                   },
                   {
                     label: t("connections.remove"),
@@ -164,6 +172,7 @@ export function JiraConnectionCard({
         bitbucket={bitbucket}
         open={open}
         onOpenChange={setOpen}
+        onCloseAutoFocus={focus.onCloseAutoFocus}
         onSaved={() => {
           onUpdated();
           setOpen(false);
@@ -187,12 +196,15 @@ function JiraDialog({
   bitbucket,
   open,
   onOpenChange,
+  onCloseAutoFocus,
   onSaved,
 }: {
   current: ConnectionStatus | undefined;
   bitbucket: ConnectionStatus | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Gives focus back to what opened the dialog. */
+  onCloseAutoFocus: (event: Event) => void;
   onSaved: () => void;
 }) {
   const token = useToken();
@@ -218,7 +230,7 @@ function JiraDialog({
         },
       }),
     onSuccess: (res) => {
-      setFormError(res.ok ? null : (res.error ?? t("connections.verificationFailed")));
+      setFormError(res.ok ? null : (res.error ?? ""));
       if (res.ok) {
         toast.success(
           res.username
@@ -251,7 +263,10 @@ function JiraDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={cn("sm:max-w-lg", FULL_SCREEN_ON_PHONE)}>
+      <DialogContent
+        className={cn("sm:max-w-lg", FULL_SCREEN_ON_PHONE)}
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         <DialogHeader className="pr-8">
           <DialogTitle>
             {connected
@@ -315,7 +330,7 @@ function JiraDialog({
                 id="jira-token"
                 label={t("connections.jira.tokenLabel")}
                 hint={t("connections.jira.tokenHelp")}
-                error={formError}
+                error={formError === null ? null : verifyErrorSentence(t, "Jira", formError)}
               >
                 <Input
                   id="jira-token"
@@ -332,9 +347,10 @@ function JiraDialog({
           )}
           {reuse && formError && (
             <p role="alert" className="text-sm text-[var(--color-destructive)]">
-              {formError}
+              {verifyErrorSentence(t, "Jira", formError)}
             </p>
           )}
+          {formError && <ErrorDetails raw={formError} />}
         </form>
 
         <a

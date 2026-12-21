@@ -11,6 +11,7 @@ import { api, type ConnectionStatus, type ConnectionVerifyResult } from "@/lib/a
 import { useToken } from "@/lib/use-token";
 import { useT } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/format";
+import { useReturnFocus } from "@/lib/return-focus";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -26,6 +27,7 @@ import { Disclosure, Field, FULL_SCREEN_ON_PHONE } from "./field";
 import { ProviderRow, RowMenu } from "./provider-row";
 import { ScopesDisclosure } from "./scopes-disclosure";
 import { useRowState } from "./use-connection-check";
+import { ErrorDetails, verifyErrorSentence } from "./verify-error";
 
 export type CodeHost = "github" | "gitlab" | "bitbucket";
 
@@ -122,6 +124,7 @@ export function CodeHostRow({
   const connected = Boolean(current?.connected);
   const { check, state } = useRowState(provider, current);
   const [open, setOpen] = useState(false);
+  const focus = useReturnFocus(open);
   const webhooks = useWebhookSetups();
   const webhook = (webhooks.data ?? []).find((w) => w.provider === provider);
 
@@ -154,19 +157,15 @@ export function CodeHostRow({
         );
         return;
       }
-      return res.ok
-        ? toast.success(
-            t("connections.tokenStillWorks", {
-              name: info.name,
-              status: res.username ?? t("connections.ok"),
-            }),
-          )
-        : toast.error(
-            t("connections.providerError", {
-              name: info.name,
-              error: res.error ?? t("connections.verifyFailed"),
-            }),
-          );
+      // A failure is not toasted: the row says it, once, next to the provider.
+      if (res.ok) {
+        toast.success(
+          t("connections.tokenStillWorks", {
+            name: info.name,
+            status: res.username ?? t("connections.ok"),
+          }),
+        );
+      }
     },
   });
 
@@ -175,7 +174,10 @@ export function CodeHostRow({
   const detail = !connected ? (
     t(`connections.hostDesc.${provider}`)
   ) : state.failed ? (
-    state.error
+    <>
+      {state.error}
+      <ErrorDetails raw={state.raw} />
+    </>
   ) : (
     <>
       {t("connections.savedAsShort", { account, updated: formatDateTime(current?.updated_at) })}
@@ -242,7 +244,10 @@ export function CodeHostRow({
                   {
                     label: t("connections.replaceToken"),
                     icon: <KeyRoundIcon />,
-                    onSelect: () => setOpen(true),
+                    onSelect: (trigger) => {
+                      focus.remember(trigger);
+                      setOpen(true);
+                    },
                   },
                   {
                     label: t("connections.remove"),
@@ -268,6 +273,7 @@ export function CodeHostRow({
         current={current}
         open={open}
         onOpenChange={setOpen}
+        onCloseAutoFocus={focus.onCloseAutoFocus}
         checked={check.data}
         // The refetch changes updated_at, which gives the row's check a new key and a fresh verify.
         onSaved={() => onUpdated()}
@@ -282,6 +288,7 @@ function ConnectDialog({
   current,
   open,
   onOpenChange,
+  onCloseAutoFocus,
   checked,
   onSaved,
 }: {
@@ -289,6 +296,8 @@ function ConnectDialog({
   current: ConnectionStatus | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Gives focus back to what opened the dialog. */
+  onCloseAutoFocus: (event: Event) => void;
   /** The row's last check of the saved token (from Verify or on load). */
   checked?: ConnectionVerifyResult;
   onSaved: (res: ConnectionVerifyResult) => void;
@@ -298,7 +307,10 @@ function ConnectDialog({
   const connected = Boolean(current?.connected);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={cn("sm:max-w-lg", FULL_SCREEN_ON_PHONE)}>
+      <DialogContent
+        className={cn("sm:max-w-lg", FULL_SCREEN_ON_PHONE)}
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         {/* The body unmounts with the dialog, so a reopened dialog starts clean. */}
         <ConnectForm
           provider={provider}
@@ -338,6 +350,7 @@ function ConnectForm({
   const connected = Boolean(current?.connected);
   // An error the server returned for the last save, shown under the token —
   // a toast disappears before anyone has read "resolves to a private address".
+  // The raw text is kept for "Show details"; the sentence under the field is derived from it.
   const [formError, setFormError] = useState<string | null>(null);
   const [urlError, setUrlError] = useState<string | null>(null);
   // What the last save found; before it, what the saved connection recorded.
@@ -374,7 +387,7 @@ function ConnectForm({
         json: { provider, ...form },
       }),
     onSuccess: (res) => {
-      setFormError(res.ok ? null : (res.error ?? t("connections.verificationFailed")));
+      setFormError(res.ok ? null : (res.error ?? ""));
       if (res.ok) setLastResult(res);
       if (res.ok && res.missing_scopes?.length) {
         toast.warning(
@@ -392,14 +405,8 @@ function ConnectForm({
         );
         onSaved(res);
         onOpenChange(false);
-      } else {
-        toast.error(
-          t("connections.providerError", {
-            name: info.name,
-            error: res.error ?? t("connections.verificationFailed"),
-          }),
-        );
       }
+      // A refusal is shown once, under the token field: no toast repeats it.
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -479,7 +486,8 @@ function ConnectForm({
               />
             </Field>
           )}
-          <Field id={`${provider}-token`} label={t("connections.tokenLabel")} error={formError}>
+          <Field id={`${provider}-token`} label={t("connections.tokenLabel")}
+            error={formError === null ? null : verifyErrorSentence(t, info.name, formError)}>
             <Input
               id={`${provider}-token`}
               name="token"
@@ -491,6 +499,7 @@ function ConnectForm({
               required
             />
           </Field>
+          {formError && <ErrorDetails raw={formError} />}
         </form>
 
         {missingNow && (

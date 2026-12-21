@@ -2,7 +2,7 @@
 "use client";
 
 import { MoreHorizontalIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -94,17 +94,19 @@ export function ProviderGroup({
 export type RowMenuItem = {
   label: string;
   icon?: ReactNode;
-  onSelect: () => void;
+  /** Gets the menu button, which is where focus should return if the item opens a dialog. */
+  onSelect: (trigger: HTMLElement | null) => void;
   danger?: boolean;
   disabled?: boolean;
 };
 
 /** The row's overflow menu: a ghost icon button with an accessible name. */
 export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] }) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label={label} title={label}>
+        <Button ref={triggerRef} variant="ghost" size="icon-sm" aria-label={label} title={label}>
           <MoreHorizontalIcon />
         </Button>
       </DropdownMenuTrigger>
@@ -114,7 +116,7 @@ export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] 
             {it.danger && i > 0 && <DropdownMenuSeparator />}
             <DropdownMenuItem
               disabled={it.disabled}
-              onSelect={it.onSelect}
+              onSelect={() => it.onSelect(triggerRef.current)}
               className={cn(
                 "min-h-9 gap-2 [&_svg]:size-4",
                 it.danger && "text-[var(--color-destructive)] focus:text-[var(--color-destructive)]",

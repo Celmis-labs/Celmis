@@ -3,6 +3,8 @@
 
 import type { ReactNode } from "react";
 
+import { useReturnFocus } from "@/lib/return-focus";
+
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
@@ -25,9 +27,11 @@ export function SidePanel({
   description?: string;
   children: ReactNode;
 }) {
+  const focus = useReturnFocus(open);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        onCloseAutoFocus={focus.onCloseAutoFocus}
         className={cn(
           "left-auto right-0 top-0 h-dvh max-h-none w-full max-w-xl translate-x-0 translate-y-0 content-start rounded-none sm:rounded-none sm:rounded-l-xl",
         )}

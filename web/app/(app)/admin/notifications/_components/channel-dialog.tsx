@@ -56,17 +56,23 @@ export function ChannelDialog({
   mode,
   events,
   onOpenChange,
+  onCloseAutoFocus,
   onChanged,
 }: {
   mode: ChannelDialogMode | null;
   /** Value and label of each event a route can name (kept in page.tsx). */
   events: { v: string; label: string }[];
   onOpenChange: (open: boolean) => void;
+  /** Gives focus back to what opened the dialog. */
+  onCloseAutoFocus: (event: Event) => void;
   onChanged: () => void;
 }) {
   return (
     <Dialog open={mode !== null} onOpenChange={onOpenChange}>
-      <DialogContent className={cn("sm:max-w-lg", FULL_SCREEN_ON_PHONE)}>
+      <DialogContent
+        className={cn("sm:max-w-lg", FULL_SCREEN_ON_PHONE)}
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         {mode && (
           <DialogBody
             // A different channel or a fresh "new" starts from a clean form.

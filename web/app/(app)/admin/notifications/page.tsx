@@ -24,6 +24,7 @@ import { QueryState } from "@/components/ui/query-state";
 import { StatusPill } from "@/components/ui/status";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { useT } from "@/lib/i18n";
+import { useReturnFocus } from "@/lib/return-focus";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { SectionTabs } from "@/components/section-tabs";
 import { RowMenu } from "@/app/(app)/connections/_components/provider-row";
@@ -66,6 +67,7 @@ export default function NotificationsPage() {
   const token = useToken();
   const qc = useQueryClient();
   const [dialog, setDialog] = useState<ChannelDialogMode | null>(null);
+  const focus = useReturnFocus(dialog !== null);
 
   const channels = useQuery({
     queryKey: ["notif", "channels"],
@@ -144,7 +146,10 @@ export default function NotificationsPage() {
                     routesReady={bindings.isSuccess}
                     routesFailed={bindings.isError}
                     onRetryRoutes={() => bindings.refetch()}
-                    onAddRoute={() => setDialog({ kind: "route", channel: c })}
+                    onAddRoute={(trigger) => {
+                      focus.remember(trigger);
+                      setDialog({ kind: "route", channel: c });
+                    }}
                     onChanged={refresh}
                   />
                 ))}
@@ -159,6 +164,7 @@ export default function NotificationsPage() {
         mode={dialog}
         events={EVENT_OPTIONS}
         onOpenChange={(open) => { if (!open) setDialog(null); }}
+        onCloseAutoFocus={focus.onCloseAutoFocus}
         onChanged={refresh}
       />
     </PageShell>
@@ -180,7 +186,8 @@ function ChannelRow({
   routesReady: boolean;
   routesFailed: boolean;
   onRetryRoutes: () => void;
-  onAddRoute: () => void;
+  /** `trigger` is the element focus should return to, when it is not the one clicked. */
+  onAddRoute: (trigger: HTMLElement | null) => void;
   onChanged: () => void;
 }) {
   const t = useT();
@@ -232,7 +239,7 @@ function ChannelRow({
         ) : !routesReady ? null : routes.length === 0 ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <StatusPill status="partial" label={t("admin.notifications.nothingYet")} icon />
-            <Button variant="link" size="xs" onClick={onAddRoute}>
+            <Button variant="link" size="xs" onClick={() => onAddRoute(null)}>
               {t("admin.notifications.addRoute")} ›
             </Button>
           </div>
