@@ -73,6 +73,9 @@ def _do_push(monkeypatch, repo=None) -> _Calls:
     calls = _Calls()
     ws = type("WS", (), {"session_id": "b8960e01-dead", "repos": [repo or _FakeRepo()]})()
     monkeypatch.setattr(workspace, "_run", calls)
+    # No real git directory behind the fake path: its checks have their own
+    # test (test_the_agent_cannot_steer_the_runners_git.py).
+    monkeypatch.setattr(workspace, "_trusted_git", lambda repo: list(workspace._GIT_BASE))
     monkeypatch.setattr(workspace, "_commit_message", lambda *a, **k: "msg")
     monkeypatch.setattr(workspace, "_compare_url", lambda *a, **k: None)
     workspace.commit_and_push(ws)
@@ -237,10 +240,14 @@ def test_run_adds_nothing_to_the_environment_unless_asked(monkeypatch):
     set a password for all callers left the whole file green.
     """
     env = _env_of(monkeypatch)
-    assert env == {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "echo",
-                   "PATH": "/usr/bin:/bin:/usr/local/bin"}, (
+    expected = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "echo",
+                "PATH": "/usr/bin:/bin:/usr/local/bin",
+                # No system or user git config (src/agent/workspace.py `_run`).
+                "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+                "HOME": "/nonexistent"}
+    assert env == expected, (
         f"_run puts something else in the environment of every git call: "
-        f"{sorted(set(env) - {'GIT_TERMINAL_PROMPT', 'GIT_ASKPASS', 'PATH'})}"
+        f"{sorted(set(env) - set(expected))}"
     )
 
 

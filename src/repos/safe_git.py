@@ -42,6 +42,12 @@ _HARDENING = (
 )
 
 
+#: The keys of :data:`_HARDENING` that only switch programs off. A git that has
+#: to reach a remote (the agent session's clone and push) takes these and pins
+#: its protocols itself.
+PROGRAMS_OFF = tuple(k for k in _HARDENING if not k.startswith("protocol."))
+
+
 def git_env() -> dict[str, str]:
     """The whole environment a git child gets: nothing of the API's secrets."""
     return {
