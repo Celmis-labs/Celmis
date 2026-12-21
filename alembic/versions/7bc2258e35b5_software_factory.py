@@ -82,7 +82,7 @@ def upgrade() -> None:
             _text("title"), _text("status", "new"), _text("status_reason", ""),
             _text("size_class", "small"), _text("accountable_user_id", nullable=True),
             _json("repo_slugs", "[]"), _text("snapshot_hash", ""),
-            _json("approved_fragments", "[]"),
+            _json("approved_fragments", "{}"),
             _ts("created_at", nullable=False, now=True), _ts("updated_at", nullable=False, now=True),
             sa.PrimaryKeyConstraint("id"),
             sa.UniqueConstraint("workspace_id", "source", "site", "external_id",
@@ -117,6 +117,8 @@ def upgrade() -> None:
             _ts("created_at", nullable=False, now=True), _ts("last_seen_at"), _ts("revoked_at"),
             sa.PrimaryKeyConstraint("id"),
             sa.UniqueConstraint("token_hash", name="uq_factory_runners_token_hash"),
+            sa.CheckConstraint("placement IN ('local', 'server')",
+                               name="ck_factory_runners_placement"),
         )
     if not _has_table("factory_runs"):
         op.create_table(
@@ -125,7 +127,7 @@ def upgrade() -> None:
             _text("stage"), sa.Column("attempt", sa.Integer(), nullable=False, server_default="1"),
             _fk("runner_id", "factory_runners.id", nullable=True, ondelete="SET NULL"),
             _text("placement"), _text("engine"), _text("engine_version", ""), _text("model_source"),
-            sa.Column("lease", sa.Integer(), nullable=False, server_default="0"),
+            _text("lease_hash", ""),
             sa.Column("last_seq", sa.Integer(), nullable=False, server_default="-1"),
             _text("agent_session_id", nullable=True), _text("status", "pending"),
             _text("status_reason", ""), _text("branch", ""), _text("pr_url", ""),
@@ -137,6 +139,12 @@ def upgrade() -> None:
             _ts("created_at", nullable=False, now=True), _ts("heartbeat_at"),
             _ts("started_at"), _ts("finished_at"),
             sa.PrimaryKeyConstraint("id"),
+            sa.UniqueConstraint("task_id", "stage", "attempt", name="uq_factory_runs_attempt"),
+            sa.CheckConstraint("placement IN ('local', 'server')", name="ck_factory_runs_placement"),
+            sa.CheckConstraint("model_source IN ('subscription', 'api_key', 'local_model')",
+                               name="ck_factory_runs_model_source"),
+            sa.CheckConstraint("NOT (placement = 'server' AND model_source = 'subscription')",
+                               name="ck_factory_runs_no_subscription_on_server"),
         )
     if not _has_table("factory_evidence"):
         op.create_table(

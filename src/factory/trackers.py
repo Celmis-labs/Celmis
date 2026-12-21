@@ -20,9 +20,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Protocol, runtime_checkable
 
 
@@ -57,6 +59,19 @@ class Fragment:
     #: The tracker's id for a comment; "" for the description.
     fragment_id: str = ""
 
+    def content_hash(self) -> str:
+        """What an approval of this fragment pins: its kind, id, author and
+        text. An edit after the approval changes it, and the edited text is
+        held back again until a person looks at it."""
+        raw = json.dumps([self.kind, self.fragment_id, self.author_id, self.text],
+                         ensure_ascii=False, separators=(",", ":"))
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+#: fragment id → content hash at the approval.
+Approved = Mapping[str, str]
+_NONE: Approved = MappingProxyType({})
+
 
 @dataclass(frozen=True)
 class TrackerIssue:
@@ -87,18 +102,23 @@ class TrackerIssue:
         raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
-    def prompt_fragments(self, approved: frozenset[str] = frozenset()) -> tuple[Fragment, ...]:
+    def prompt_fragments(self, approved: Approved = _NONE) -> tuple[Fragment, ...]:
         """The fragments an agent may read: members' own, plus any other a
-        person approved by its fragment id ("" approves the description)."""
+        person approved, AS IT WAS when they approved it. ``approved`` maps a
+        fragment id ("" for the description) to its :meth:`Fragment.content_hash`
+        at the approval (FactoryTask.approved_fragments)."""
         return tuple(f for f in self.fragments if _readable(f, approved))
 
-    def held_back(self, approved: frozenset[str] = frozenset()) -> tuple[Fragment, ...]:
+    def held_back(self, approved: Approved = _NONE) -> tuple[Fragment, ...]:
         """The fragments a person has to look at before the agent may."""
         return tuple(f for f in self.fragments if not _readable(f, approved))
 
 
-def _readable(fragment: Fragment, approved: frozenset[str]) -> bool:
-    return fragment.trust is Trust.MEMBER or fragment.fragment_id in approved
+def _readable(fragment: Fragment, approved: Approved) -> bool:
+    if fragment.trust is Trust.MEMBER:
+        return True
+    pinned = approved.get(fragment.fragment_id)
+    return pinned is not None and pinned == fragment.content_hash()
 
 
 class TriggerKind(StrEnum):
@@ -161,6 +181,7 @@ class TrackerAdapter(Protocol):
 
 
 __all__ = [
+    "Approved",
     "Delivery",
     "Fragment",
     "TrackerAdapter",

@@ -24,17 +24,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from src.factory.protocol import Claim, Event, Placement
-
-
-class ModelSource(StrEnum):
-    #: The developer's own plan, through the vendor's own program and sign-in.
-    SUBSCRIPTION = "subscription"
-    #: An API key: the workspace's through llm-proxy with a per-run virtual key
-    #: on the server, or the developer's own on their machine.
-    API_KEY = "api_key"
-    #: A model the customer runs (Ollama, vLLM, …) behind LiteLLM.
-    LOCAL_MODEL = "local_model"
+from src.factory.protocol import Claim, Event, ModelSource, Placement
 
 
 class Launch(StrEnum):
@@ -53,7 +43,9 @@ class EngineSpec:
     acp_command: tuple[str, ...] = ()
     #: Model sources per placement.
     sources: dict[Placement, frozenset[ModelSource]] = field(default_factory=dict)
-    #: Why the table says what it says; shown next to a refused choice.
+    #: Why this engine runs on no subscription of its vendor's, or on which
+    #: one it does. Shown only when a SUBSCRIPTION is refused on the
+    #: developer's own machine; every other refusal has its own reason.
     terms_note: str = ""
 
 
@@ -69,14 +61,15 @@ ENGINES: dict[str, EngineSpec] = {
             sources={L: frozenset({SUB, KEY}), S: frozenset({KEY})},
             terms_note=(
                 "Your own unmodified claude, signed in by you, on your machine. On "
-                "the server an Anthropic API key only: Anthropic's terms do not "
-                "allow a third-party product to send requests on a subscription."),
+                "the server Celmis drives Claude Code through the Agent SDK, which "
+                "Anthropic requires to run on an API key or a cloud provider's "
+                "credential, not on a Claude subscription."),
         ),
         EngineSpec(
             name="antigravity", title="Antigravity CLI",
             launch={L: Launch.ACP, S: Launch.ACP}, acp_command=("agy", "acp"),
             sources={L: frozenset({SUB, KEY}), S: frozenset({KEY})},
-            terms_note="Google's terms allow third-party interfaces for Antigravity.",
+            terms_note="Antigravity, signed in by you, on your machine.",
         ),
         EngineSpec(
             name="gemini-cli", title="Gemini CLI",
@@ -98,7 +91,7 @@ ENGINES: dict[str, EngineSpec] = {
             name="grok-build", title="Grok Build",
             launch={L: Launch.ACP, S: Launch.ACP}, acp_command=("grok", "agent", "stdio"),
             sources={L: frozenset({SUB, KEY}), S: frozenset({KEY})},
-            terms_note="xAI documents ACP clients for Grok Build.",
+            terms_note="Grok Build, signed in by you, on your machine.",
         ),
         EngineSpec(
             name="opencode", title="OpenCode",
@@ -114,17 +107,44 @@ class EngineNotAllowed(ValueError):
     """This engine may not run here on this model source. The message says why."""
 
 
+#: The reason for every server + subscription cell, whatever the engine.
+SERVER_NEVER_SUBSCRIPTION = (
+    "A subscription is used only on your own machine, in the vendor's own program "
+    "signed in by you. A server runner uses an API key or a local model.")
+
+
+def _local_model_engines() -> str:
+    names = [s.title for s in ENGINES.values()
+             if any(LOCAL_MODEL in sources for sources in s.sources.values())]
+    return ", ".join(names) or "none"
+
+
 def check(engine: str, placement: Placement | str, source: ModelSource | str) -> EngineSpec:
-    """The spec, if ``engine`` may run at ``placement`` on ``source``; else refuse."""
+    """The spec, if ``engine`` may run at ``placement`` on ``source``; else
+    EngineNotAllowed, whose message gives the reason for that refused cell."""
     spec = ENGINES.get(engine)
     if spec is None:
         raise EngineNotAllowed(f"unknown engine {engine!r}")
-    where, what = Placement(placement), ModelSource(source)
+    try:
+        where = Placement(placement)
+    except ValueError:
+        raise EngineNotAllowed(f"unknown placement {placement!r}") from None
+    try:
+        what = ModelSource(source)
+    except ValueError:
+        raise EngineNotAllowed(f"unknown model source {source!r}") from None
     if where not in spec.launch:
         raise EngineNotAllowed(f"{spec.title} does not run on a {where} runner")
-    if what not in spec.sources.get(where, frozenset()):
-        raise EngineNotAllowed(f"{spec.title} on a {where} runner cannot use {what}. {spec.terms_note}")
-    return spec
+    if what in spec.sources.get(where, frozenset()):
+        return spec
+    if what is SUB and where is S:
+        raise EngineNotAllowed(f"{spec.title} on the server: {SERVER_NEVER_SUBSCRIPTION}")
+    if what is SUB:
+        raise EngineNotAllowed(f"{spec.title} does not run on a subscription. {spec.terms_note}")
+    if what is LOCAL_MODEL:
+        raise EngineNotAllowed(
+            f"{spec.title} does not run on a local model; these do: {_local_model_engines()}")
+    raise EngineNotAllowed(f"{spec.title} on a {where} runner cannot use {what}")
 
 
 # ─── the runtime contract ────────────────────────────────────────────
@@ -169,6 +189,7 @@ __all__ = [
     "EngineSession",
     "EngineSpec",
     "EngineStart",
+    "SERVER_NEVER_SUBSCRIPTION",
     "Launch",
     "ModelSource",
     "check",

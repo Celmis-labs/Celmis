@@ -173,6 +173,8 @@ async def change_memberships(
     await _release_packs_on_removal(session, actor=actor, user_id=user_id, planned=planned)
     revoked_tokens = await _revoke_tokens_on_removal(
         session, actor=actor, user_id=user_id, planned=planned)
+    factory_ended = await _end_factory_access_on_removal(
+        session, actor=actor, user_id=user_id, planned=planned)
     resolved = None
     if via != "access_request":
         resolved = await _resolve_pending_request(
@@ -191,6 +193,9 @@ async def change_memberships(
     record_token_revocations(
         revoked_tokens, actor=actor.email, actor_id=actor.id, user_id=user_id,
         via=via, ip=ip)
+    from src.factory.access import record_access_changes
+
+    record_access_changes(factory_ended, actor=actor.email, ip=ip, via=via)
     if resolved is not None:
         record_action(
             action="access_request.resolved_by_grant", actor=actor.email,
@@ -373,6 +378,23 @@ async def _revoke_tokens_on_removal(
 
     return await session.run_sync(lambda s: token_store.revoke_held(
         s, by=f"membership_removed:{actor.id}", user_id=user_id, workspace_ids=removed))
+
+
+async def _end_factory_access_on_removal(
+    session: AsyncSession, *, actor: User, user_id: str,
+    planned: list[tuple[str, WorkspaceMember | None, str | None, str | None]],
+) -> list:
+    """Stage the end of a removed member's Software Factory grant and runners
+    in the workspaces they left. A grant must not outlive the membership: an
+    admin who removes and re-invites somebody would otherwise hand back access
+    only an owner may give. Audited by the caller after the commit."""
+    removed = [ws_id for ws_id, _row, old, new in planned if old is not None and new is None]
+    if not removed:
+        return []
+    from src.factory import access as factory_access
+
+    return await session.run_sync(lambda s: factory_access.end_on_removal(
+        s, user_id=user_id, workspace_ids=removed, by=f"membership_removed:{actor.id}"))
 
 
 def record_token_revocations(

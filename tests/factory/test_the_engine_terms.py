@@ -6,14 +6,25 @@ from __future__ import annotations
 
 import pytest
 
-from src.factory.engines import ENGINES, EngineNotAllowed, ModelSource, check
+from src.factory.engines import (
+    ENGINES,
+    SERVER_NEVER_SUBSCRIPTION,
+    EngineNotAllowed,
+    Launch,
+    ModelSource,
+    check,
+)
 from src.factory.protocol import Placement
 
 
 @pytest.mark.parametrize("engine", sorted(ENGINES))
 def test_no_engine_uses_a_subscription_on_the_server(engine) -> None:
-    with pytest.raises(EngineNotAllowed):
+    """One reason for every engine, and not that engine's own note: the rule is
+    Celmis's, whatever the vendor allows on a developer's machine."""
+    with pytest.raises(EngineNotAllowed) as exc:
         check(engine, Placement.SERVER, ModelSource.SUBSCRIPTION)
+    assert SERVER_NEVER_SUBSCRIPTION in str(exc.value)
+    assert ENGINES[engine].terms_note not in str(exc.value)
 
 
 @pytest.mark.parametrize("engine", sorted(ENGINES))
@@ -43,3 +54,28 @@ def test_local_models_go_through_an_engine_without_a_vendor() -> None:
 def test_an_unknown_engine_is_refused() -> None:
     with pytest.raises(EngineNotAllowed):
         check("something-new", Placement.LOCAL, ModelSource.API_KEY)
+
+
+@pytest.mark.parametrize("engine", sorted(set(ENGINES) - {"opencode"}))
+@pytest.mark.parametrize("placement", list(Placement))
+def test_a_refused_local_model_says_which_engine_runs_one(engine, placement) -> None:
+    with pytest.raises(EngineNotAllowed) as exc:
+        check(engine, placement, ModelSource.LOCAL_MODEL)
+    assert "local model" in str(exc.value) and "OpenCode" in str(exc.value)
+
+
+@pytest.mark.parametrize(("placement", "source"), [
+    ("Server", "api_key"), ("cloud", "api_key"), ("local", "API_KEY"), ("local", "oauth")])
+def test_an_unknown_placement_or_source_is_a_refusal_not_a_crash(placement, source) -> None:
+    with pytest.raises(EngineNotAllowed, match="unknown"):
+        check("opencode", placement, source)
+
+
+def test_claude_code_runs_through_the_sdk_on_the_server_and_the_cli_locally() -> None:
+    assert ENGINES["claude-code"].launch == {Placement.SERVER: Launch.CLAUDE_SDK,
+                                              Placement.LOCAL: Launch.CLAUDE_CLI}
+
+
+def test_the_claude_note_says_what_anthropic_requires_of_the_sdk() -> None:
+    note = ENGINES["claude-code"].terms_note
+    assert "Agent SDK" in note and "API key" in note

@@ -64,6 +64,68 @@ def test_nothing_is_built_without_an_approved_plan() -> None:
                         TaskStatus.CHANGES_REQUESTED}
 
 
+def test_a_plan_can_be_redone_from_every_stage_after_it() -> None:
+    """Review asks for a different approach, or the tracker text changed after
+    the approval: back to PLANNING, never straight on."""
+    redo = {s for s in TaskStatus if can_move_task(s, TaskStatus.PLANNING)}
+    assert redo == {TaskStatus.CLARIFYING, TaskStatus.AWAITING_SPEC_APPROVAL,
+                    TaskStatus.AWAITING_PLAN_APPROVAL, TaskStatus.IMPLEMENTING,
+                    TaskStatus.VERIFYING, TaskStatus.CHANGES_REQUESTED}
+
+
+def test_the_spec_gate_is_passed_only_by_approval_or_rework() -> None:
+    assert {t for t in TaskStatus if can_move_task(TaskStatus.SPECIFYING, t)} == {
+        TaskStatus.AWAITING_SPEC_APPROVAL, TaskStatus.FAILED, TaskStatus.CANCELLED}
+    assert {s for s in TaskStatus if can_move_task(s, TaskStatus.AWAITING_SPEC_APPROVAL)} == {
+        TaskStatus.SPECIFYING}
+
+
+def test_a_measurement_can_be_given_up_or_restarted() -> None:
+    assert {t for t in TaskStatus if can_move_task(TaskStatus.MEASURING, t)} == {
+        TaskStatus.MEASURED, TaskStatus.NEW, TaskStatus.CANCELLED, TaskStatus.FAILED}
+    assert {t for t in TaskStatus if can_move_task(TaskStatus.MERGED, t)} == {
+        TaskStatus.MEASURING, TaskStatus.NEW}
+
+
+def test_finished_runs_are_exactly_these_and_go_nowhere() -> None:
+    expected = {RunStatus.ERROR, RunStatus.COMPLETE, RunStatus.STALE, RunStatus.CANCELLED}
+    assert expected == RUN_FINISHED
+    for status in RUN_FINISHED:
+        assert not [t for t in RunStatus if can_move_run(status, t)]
+
+
+def test_the_whole_transition_table_is_a_decision() -> None:
+    """A golden copy: any edge added or removed is a deliberate edit here."""
+    table = {s.value: sorted(t.value for t in TaskStatus if can_move_task(s, t))
+             for s in TaskStatus}
+    assert table == {
+        "new": ["awaiting_task_approval", "cancelled", "clarifying", "failed", "needs_triage"],
+        "needs_triage": ["awaiting_task_approval", "cancelled", "clarifying", "failed"],
+        "awaiting_task_approval": ["cancelled", "clarifying", "failed"],
+        "clarifying": ["cancelled", "failed", "planning", "specifying"],
+        "specifying": ["awaiting_spec_approval", "cancelled", "failed"],
+        "awaiting_spec_approval": ["cancelled", "failed", "planning", "specifying"],
+        "planning": ["awaiting_plan_approval", "cancelled", "failed"],
+        "awaiting_plan_approval": ["cancelled", "failed", "implementing", "planning"],
+        "implementing": ["cancelled", "failed", "planning", "verifying"],
+        "verifying": ["cancelled", "failed", "implementing", "planning", "pr_open"],
+        "pr_open": ["cancelled", "changes_requested", "failed", "merged"],
+        "changes_requested": ["cancelled", "failed", "implementing", "planning"],
+        "merged": ["measuring", "new"],
+        "measuring": ["cancelled", "failed", "measured", "new"],
+        "measured": ["new"],
+        "failed": ["new"],
+        "cancelled": ["new"],
+    }
+    runs = {s.value: sorted(t.value for t in RunStatus if can_move_run(s, t)) for s in RunStatus}
+    assert runs == {
+        "pending": ["active", "cancelled"],
+        "active": ["awaiting_input", "cancelled", "complete", "error", "stale"],
+        "awaiting_input": ["active", "cancelled", "error", "stale"],
+        "error": [], "complete": [], "stale": [], "cancelled": [],
+    }
+
+
 def test_a_pr_opens_only_after_verification() -> None:
     assert {s for s in TaskStatus if can_move_task(s, TaskStatus.PR_OPEN)} == {TaskStatus.VERIFYING}
 

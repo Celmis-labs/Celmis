@@ -2870,8 +2870,10 @@ class FactoryTask(Base, TimestampMixin):
     repo_slugs: Mapped[list] = mapped_column(JSONB, nullable=False, server_default="[]")
     #: TrackerIssue.snapshot_hash() at the last read.
     snapshot_hash: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
-    #: Fragment ids a person approved for the prompt (trust is per fragment).
-    approved_fragments: Mapped[list] = mapped_column(JSONB, nullable=False, server_default="[]")
+    #: Fragments a person approved for the prompt (trust is per fragment):
+    #: fragment id → Fragment.content_hash() at the approval, so an edit after
+    #: it is held back again.
+    approved_fragments: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default="{}")
 
     __table_args__ = (
         UniqueConstraint("workspace_id", "source", "site", "external_id",
@@ -2949,15 +2951,22 @@ class FactoryRunner(Base):
     last_seen_at: Mapped[datetime | None] = _ts()
     revoked_at: Mapped[datetime | None] = _ts()
 
-    __table_args__ = (Index("ix_factory_runners_ws", "workspace_id"),)
+    __table_args__ = (
+        Index("ix_factory_runners_ws", "workspace_id"),
+        CheckConstraint("placement IN ('local', 'server')", name="placement"),
+    )
 
 
 class FactoryRun(Base):
     """One attempt at one stage on one runner.
 
-    `lease` grows with every claim; a report carrying an older lease is
-    refused. `last_seq` is the highest event stored, so a resent batch is
-    harmless. Events, transcript and SSE live in agent_sessions."""
+    `lease_hash` is the hash of the claim's lease token (src/factory/leases.py);
+    a report is accepted only from `runner_id` with that lease while the run is
+    not finished. `last_seq` is the highest event stored; events arrive with
+    no gaps, so a resent batch is harmless and a lost one is noticed. The
+    placement × model source cell is checked again here: the database refuses
+    a subscription on the server whatever wrote the row. Events, transcript and
+    SSE live in agent_sessions."""
 
     __tablename__ = "factory_runs"
 
@@ -2973,7 +2982,7 @@ class FactoryRun(Base):
     engine: Mapped[str] = mapped_column(Text, nullable=False)
     engine_version: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     model_source: Mapped[str] = mapped_column(Text, nullable=False)
-    lease: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    lease_hash: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     last_seq: Mapped[int] = mapped_column(Integer, nullable=False, server_default="-1")
     agent_session_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
@@ -2993,6 +3002,12 @@ class FactoryRun(Base):
     __table_args__ = (
         Index("ix_factory_runs_task", "task_id"),
         Index("ix_factory_runs_ws_status", "workspace_id", "status"),
+        UniqueConstraint("task_id", "stage", "attempt", name="uq_factory_runs_attempt"),
+        CheckConstraint("placement IN ('local', 'server')", name="placement"),
+        CheckConstraint("model_source IN ('subscription', 'api_key', 'local_model')",
+                        name="model_source"),
+        CheckConstraint("NOT (placement = 'server' AND model_source = 'subscription')",
+                        name="no_subscription_on_server"),
     )
 
 

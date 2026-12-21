@@ -606,6 +606,10 @@ def delete_account(
         # BEFORE the membership rows go: the teams and invites to end are found through them.
         revoked_invites = release_account_sync(s, user_id=user.id, email=user.email)
         revoked_tokens = revoke_account_tokens_sync(s, user_id=user.id)
+        from src.factory import access as factory_access
+
+        factory_ended = factory_access.end_for_account(
+            s, user_id=user.id, by=f"account_deleted:{user.id}")
         revoked_project_tokens: dict[str, list[str]] = {}
         ended_shares: list[str] = []
         share_owners: dict[str, str] = {}
@@ -633,6 +637,7 @@ def delete_account(
             ended_shares = repo_shares.revoke_for_workspace(
                 s, ws.id, reason="workspace_deleted", by=user.id)
             share_owners = repo_shares.owner_workspaces(s, ended_shares)
+            factory_access.delete_workspace_sync(s, ws.id)
             s.delete(ws)
         s.commit()
 
@@ -648,6 +653,8 @@ def delete_account(
         revoked_tokens, actor=user.email, actor_id=user.id, user_id=user.id,
         via="account_deleted", ip=client_ip(request),
         project_revoked=revoked_project_tokens)
+    factory_access.record_access_changes(
+        factory_ended, actor=user.email, ip=client_ip(request), via="account_deleted")
     if ended_shares:
         from src.access import shares as repo_shares
 

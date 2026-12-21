@@ -72,12 +72,16 @@ _TASK_MOVES: dict[TaskStatus, frozenset[TaskStatus]] = {
     T.PLANNING: frozenset({T.AWAITING_PLAN_APPROVAL}),
     T.AWAITING_PLAN_APPROVAL: frozenset({T.IMPLEMENTING, T.PLANNING}),
     T.IMPLEMENTING: frozenset({T.VERIFYING, T.PLANNING}),
-    # Red checks send the task back for another attempt, up to the policy's limit.
-    T.VERIFYING: frozenset({T.PR_OPEN, T.IMPLEMENTING}),
+    # Red checks send the task back for another attempt, up to the policy's
+    # limit; a change of tracker text since the approval sends it back to the plan.
+    T.VERIFYING: frozenset({T.PR_OPEN, T.IMPLEMENTING, T.PLANNING}),
     T.PR_OPEN: frozenset({T.MERGED, T.CHANGES_REQUESTED}),
-    T.CHANGES_REQUESTED: frozenset({T.IMPLEMENTING}),
+    # Review asks for a fix inside the plan (IMPLEMENTING) or a different one (PLANNING).
+    T.CHANGES_REQUESTED: frozenset({T.IMPLEMENTING, T.PLANNING}),
     T.MERGED: frozenset({T.MEASURING, T.NEW}),
-    T.MEASURING: frozenset({T.MEASURED}),
+    # A new trigger during the measurement starts the task again; a person
+    # may give the measurement up.
+    T.MEASURING: frozenset({T.MEASURED, T.NEW, T.CANCELLED}),
     T.MEASURED: frozenset({T.NEW}),
     # A new trigger on a finished task starts it again: one task per tracker
     # issue, as many attempts as people ask for (design §15.3).

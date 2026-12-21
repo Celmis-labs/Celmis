@@ -44,8 +44,11 @@ audit work: [MCP access](mcp-access.md).
 - Software Factory access is a grant to a person in one workspace, not a
   consequence of a role: an admin or an editor without a grant has none and
   cannot give it. The workspace's owner gives and takes it away there; the
-  superadmin in any workspace. A grant does not outlive the membership, and
-  every grant and revoke is in the audit log with who made it.
+  superadmin (the master account; a global admin from SSO is not it) in any
+  workspace. A grant does not outlive the membership: removing the person,
+  deleting their account or deleting the workspace ends it with their runners
+  and runs, and inviting them back brings nothing back. Every grant and revoke
+  is in the audit log with who made it.
 
 - Codebase packs have two layers. The role decides who may read the section at
   all (any role) and who may create a pack (editor and above). What a person

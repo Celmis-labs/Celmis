@@ -81,17 +81,26 @@ def test_every_table_arrives_with_exactly_the_columns_the_model_maps(engine) -> 
                 == {c.name for c in model.__table__.columns}), table
 
 
-def test_the_indexes_and_unique_keys_the_models_declare_arrive_too(engine) -> None:
+def test_the_keys_the_models_declare_arrive_on_the_same_columns(engine) -> None:
+    """By name AND columns: an index that kept its name but lost a column is
+    drift the ORM never notices."""
     _run(engine, "upgrade")
     inspector = sa.inspect(engine)
     for model in _models():
-        wanted = {i.name for i in model.__table__.indexes}
-        have = {i["name"] for i in inspector.get_indexes(model.__tablename__)}
-        assert wanted <= have, (model.__tablename__, wanted - have)
-        uniques = {u["name"] for u in inspector.get_unique_constraints(model.__tablename__)}
+        table = model.__tablename__
+        have = {i["name"]: i["column_names"] for i in inspector.get_indexes(table)}
+        for index in model.__table__.indexes:
+            assert have.get(index.name) == [c.name for c in index.columns], (table, index.name)
+        uniques = {u["name"]: u["column_names"] for u in inspector.get_unique_constraints(table)}
+        for c in model.__table__.constraints:
+            if isinstance(c, sa.UniqueConstraint) and c.name:
+                assert uniques.get(c.name) == [col.name for col in c.columns], (table, c.name)
+        assert (inspector.get_pk_constraint(table)["constrained_columns"]
+                == [c.name for c in model.__table__.primary_key.columns]), table
+        checks = {c["name"] for c in inspector.get_check_constraints(table)}
         declared = {c.name for c in model.__table__.constraints
-                    if isinstance(c, sa.UniqueConstraint) and c.name}
-        assert declared <= uniques, (model.__tablename__, declared - uniques)
+                    if isinstance(c, sa.CheckConstraint) and c.name}
+        assert declared <= checks, (table, declared - checks)
 
 
 def test_the_orm_writes_through_the_migrated_tables_with_their_defaults(engine) -> None:
@@ -109,9 +118,9 @@ def test_the_orm_writes_through_the_migrated_tables_with_their_defaults(engine) 
         task = s.query(FactoryTask).one()
         run = s.query(FactoryRun).one()
         assert (task.status, task.size_class, task.repo_slugs, task.approved_fragments) == (
-            "new", "small", [], [])
-        assert (run.status, run.lease, run.last_seq, run.attempt, run.spent_usd) == (
-            "pending", 0, -1, 1, 0)
+            "new", "small", [], {})
+        assert (run.status, run.lease_hash, run.last_seq, run.attempt, run.spent_usd) == (
+            "pending", "", -1, 1, 0)
 
 
 def test_one_tracker_issue_is_one_task(engine) -> None:
@@ -126,6 +135,66 @@ def test_one_tracker_issue_is_one_task(engine) -> None:
                               external_id="10001", external_key=key, title="t"))
         with pytest.raises(sa.exc.IntegrityError):
             s.commit()
+
+
+def test_the_same_issue_in_two_workspaces_is_two_tasks(engine) -> None:
+    from src.db.models import FactoryTask
+
+    _run(engine, "upgrade")
+    with Session(engine) as s:
+        for ws in ("ws-a", "ws-b"):
+            s.add(FactoryTask(workspace_id=ws, source="jira_cloud", site="x.atlassian.net",
+                              external_id="10001", title="t"))
+        s.commit()
+        assert s.query(FactoryTask).count() == 2
+
+
+def _task(s, ws="ws"):
+    from src.db.models import FactoryTask
+
+    task = FactoryTask(workspace_id=ws, source="manual", external_id=f"m-{ws}", title="t")
+    s.add(task)
+    s.flush()
+    return task
+
+
+@pytest.mark.parametrize(("placement", "source"), [
+    ("server", "subscription"), ("cloud", "api_key"), ("local", "oauth")])
+def test_the_database_refuses_a_run_the_contract_refuses(engine, placement, source) -> None:
+    """Whatever wrote the row: no subscription on the server, no unknown cell."""
+    from src.db.models import FactoryRun
+
+    _run(engine, "upgrade")
+    with Session(engine) as s:
+        task = _task(s)
+        s.add(FactoryRun(workspace_id="ws", task_id=task.id, stage="plan", placement=placement,
+                         engine="claude-code", model_source=source))
+        with pytest.raises(sa.exc.IntegrityError):
+            s.commit()
+
+
+def test_two_triggers_cannot_make_the_same_attempt_twice(engine) -> None:
+    from src.db.models import FactoryRun
+
+    _run(engine, "upgrade")
+    with Session(engine) as s:
+        task = _task(s)
+        for _ in range(2):
+            s.add(FactoryRun(workspace_id="ws", task_id=task.id, stage="implement", attempt=2,
+                             placement="local", engine="claude-code", model_source="api_key"))
+        with pytest.raises(sa.exc.IntegrityError):
+            s.commit()
+
+
+def test_one_person_can_hold_access_in_two_workspaces(engine) -> None:
+    from src.db.models import FactoryAccess
+
+    _run(engine, "upgrade")
+    with Session(engine) as s:
+        for ws in ("ws-a", "ws-b"):
+            s.add(FactoryAccess(workspace_id=ws, user_id="u1", granted_by="owner"))
+        s.commit()
+        assert s.query(FactoryAccess).count() == 2
 
 
 def test_an_artifact_version_is_written_once(engine) -> None:

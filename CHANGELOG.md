@@ -82,8 +82,16 @@ derives it from there.
   the developer's own machine and only where the vendor allows third-party use; never on the
   server), the tracker adapter with trust per fragment of issue text
   (`src/factory/trackers.py`), and who may use the factory (`src/factory/access.py`: a grant to a
-  person, given and taken only by the workspace's owner or the superadmin). No route reads or
-  writes any of it until the licence grants `factory`.
+  person, given and taken only by the workspace's owner or the superadmin, which here means the
+  master account and not any global admin). A grant ends with the membership: removing the person,
+  deleting their account or deleting the workspace revokes it and the person's runners and cancels
+  their runs in the same transaction, so inviting them back restores nothing. The contracts refuse
+  the wrong mix on their own: a server claim gets a bundle and never a git remote, loads no
+  settings files and never runs on a subscription (the database refuses that row as well); a
+  local remote carries no credentials; a local run pushes only the branch the API assigned; a
+  lease is an unguessable token kept as a hash; events arrive without gaps; and an approved
+  tracker comment is pinned by its content, so an edit after the approval is held back again. No
+  route reads or writes any of it until the licence grants `factory`.
 
 ### Fixed
 
