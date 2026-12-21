@@ -189,6 +189,8 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
     labelKey: "nav2.personal",
     pages: [
       { href: "/settings", labelKey: "nav.account", exact: true },
+      { href: "/settings/appearance", labelKey: "settings.appearance.title" },
+      { href: "/settings/notifications", labelKey: "settings.notifications.title" },
       { href: "/settings/mcp", labelKey: "nav2.editorAccess" },
     ],
   },

@@ -180,13 +180,6 @@ describe("the classic definitions are readable", () => {
   });
 });
 
-/** Pages that exist before the navigation model lists them (the personal
- *  settings package adds the routes, the navigation package adds the entries).
- *  Listed here they may have no place yet; once the model lists them they must
- *  have exactly one, like every other page. Remove a route from here when its
- *  entry lands. */
-const AWAITING_AN_ENTRY = ["/settings/appearance", "/settings/notifications"];
-
 describe("every page has one place", () => {
   it.each(pageRoutes())("%s is in the model exactly once, or is a redirect or an unlisted page", (route) => {
     const places = [
@@ -194,7 +187,6 @@ describe("every page has one place", () => {
       ...UNLISTED_PAGES.filter((entry) => matchesEntry(route, entry)).map((entry) => `unlisted ${entry.href}`),
       ...(isStub(route) ? ["redirect stub"] : []),
     ];
-    if (places.length === 0 && AWAITING_AN_ENTRY.includes(route)) return;
     expect(places, `${route} is claimed by: ${places.join(", ") || "nothing"}`).toHaveLength(1);
   });
 
@@ -298,6 +290,19 @@ describe("the shape of the model", () => {
     expect(SETTINGS_GROUPS.map((g) => g.id)).toEqual(["personal", "workspace", "instance"]);
   });
 
+  it("lists the personal pages in the order Account, Appearance, Notifications, Editor access", () => {
+    const personal = SETTINGS_GROUPS.find((g) => g.id === "personal");
+    expect(personal?.pages.map((page) => page.href)).toEqual([
+      "/settings", "/settings/appearance", "/settings/notifications", "/settings/mcp",
+    ]);
+  });
+
+  it.each(Object.entries(ROLES))("shows a %s every personal page", (_name, who) => {
+    const personal = visibleSettingsGroups(who).find(({ group }) => group.id === "personal");
+    expect(personal?.pages.map((page) => page.href)).toEqual(
+      expect.arrayContaining(["/settings/appearance", "/settings/notifications"]));
+  });
+
   it("has no destination with a single tab, except the documented one", () => {
     for (const destination of DESTINATIONS) {
       if (destination.tabs.length === 1) {
@@ -344,6 +349,8 @@ describe("the shape of the model", () => {
     expect(DESTINATIONS.map((d) => en[d.labelKey])).toEqual(["Home", "Code", "Ask", "Review", "Factory", "Operations"]);
     expect(label("/issues")).toBe("Findings");
     expect(label("/settings/mcp")).toBe("Editor access");
+    expect(label("/settings/appearance")).toBe("Appearance and language");
+    expect(label("/settings/notifications")).toBe("Notifications to me");
     expect(label("/settings/llm")).toBe("Models and providers");
     expect(label("/connections")).toBe("Connections");
   });
@@ -405,7 +412,10 @@ describe("where a route is", () => {
   });
 
   it("knows the settings context", () => {
-    for (const route of ["/settings", "/settings/llm", "/connections", "/review-settings", "/admin/workspaces", "/admin/health"]) {
+    for (const route of [
+      "/settings", "/settings/appearance", "/settings/notifications", "/settings/llm", "/connections",
+      "/review-settings", "/admin/workspaces", "/admin/health",
+    ]) {
       expect(inSettings(route), route).toBe(true);
     }
     for (const route of ["/dashboard", "/admin/usage", "/admin/jobs", "/admin/intel", "/codebase/join/abc", "/nowhere"]) {
@@ -425,6 +435,8 @@ describe("where a route is", () => {
     expect(breadcrumbFor("/issues")).toEqual(["nav2.review", "nav2.findings"]);
     expect(breadcrumbFor("/projects/7/chats/9")).toEqual(["nav2.ask", "nav.projects"]);
     expect(breadcrumbFor("/settings/mcp")).toEqual(["nav.settings", "nav2.personal", "nav2.editorAccess"]);
+    expect(breadcrumbFor("/settings/appearance")).toEqual(["nav.settings", "nav2.personal", "settings.appearance.title"]);
+    expect(breadcrumbFor("/settings/notifications")).toEqual(["nav.settings", "nav2.personal", "settings.notifications.title"]);
     expect(breadcrumbFor("/admin/logs")).toEqual(["nav.settings", "nav2.instance", "nav.logs"]);
     expect(breadcrumbFor("/automation")).toEqual(["nav.automation"]);
     expect(breadcrumbFor("/nowhere")).toEqual([]);

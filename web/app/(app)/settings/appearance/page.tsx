@@ -3,7 +3,6 @@
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { LanguageSelect } from "@/components/language-switcher";
 import { ThemeChoiceControl } from "@/components/theme-toggle";
-import { useUiVersion } from "@/components/ui-version";
 import { FormSection, FormSections } from "@/components/ui/form-section";
 import { Label } from "@/components/ui/label";
 import { LOCALES, useT } from "@/lib/i18n";
@@ -17,7 +16,6 @@ import { SavedFlag, useSavedFlag } from "../_components/saved-flag";
  */
 export default function AppearancePage() {
   const t = useT();
-  const { v2 } = useUiVersion();
   const theme = useSavedFlag();
   const language = useSavedFlag();
   return (
@@ -26,10 +24,6 @@ export default function AppearancePage() {
         variant="current"
         title={t("settings.appearance.title")}
         description={t("settings.appearance.subtitle")}
-        // The classic navigation has no entry for this page: a way back. The
-        // new one lists it in the settings sidebar.
-        backHref={v2 ? undefined : "/settings"}
-        backLabel={t("nav.account")}
       />
       <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-card)] p-4 sm:p-6">
         <FormSections>
