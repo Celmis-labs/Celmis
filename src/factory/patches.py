@@ -10,9 +10,13 @@ READ BEFORE APPLY. :func:`inspect` asks git what the series touches
 (``git apply --numstat --summary -z`` against a bare clone, never a working
 tree). :func:`protected` says which of those files a person has to look at
 first: symlinks (mode 120000), submodules (160000), ``.gitmodules``,
-``.gitattributes``, ``.lfsconfig``, anything under a ``.git*`` name, and the
-workspace policy's own globs (§9.4). Such a series goes no further unless a
-person approved that exact series (its sha256).
+``.gitattributes``, ``.gitignore``, ``.lfsconfig``, ``.mailmap`` (it rewrites
+author identities), each of those under any name git itself treats as the
+same file (NTFS short names such as ``GITMOD~1``, trailing dots and spaces,
+characters HFS+ ignores), anything under a ``.git*`` name, and the workspace
+policy's own globs (§9.4). Such a series goes no further unless a person
+approved exactly what was shown: :func:`approval_token` binds the approval to
+the series' sha256, the base commit and the protected list itself.
 
 NO WORKING TREE. :func:`build_commits` applies each patch to a temporary index
 (``read-tree``, ``apply --cached``, ``write-tree``, ``commit-tree``) in a bare
@@ -24,8 +28,9 @@ pushed, not what a parser of the patch text thought it said.
 CELMIS WRITES THE COMMIT. Author and committer are the bot
 (``src.agent.workspace.AGENT_GIT_NAME``/``AGENT_GIT_EMAIL``), the subject is
 fixed, the agent's own words are quoted in the body with the keywords that act
-on other systems taken out (``Fixes #N`` and its relatives, ``[skip ci]`` and
-its relatives, ``Signed-off-by``, ``Co-authored-by``, Jira smart-commit
+on other systems taken out (``Fixes #N``, ``Closes ENG-12`` and their relatives
+on GitHub, GitLab, Linear and GitLab's Jira integration, ``[skip ci]`` and its
+relatives, ``Signed-off-by``, ``Co-authored-by``, Jira smart-commit
 ``#commands``), and the last line is the trailer ``Agent-Run: <id>``.
 
 PUSH TO A REF NOTHING BUILDS. :func:`push_commits` pushes to
@@ -33,8 +38,9 @@ PUSH TO A REF NOTHING BUILDS. :func:`push_commits` pushes to
 reacts to, so that a person reviews the diff in Celmis before any CI with
 secrets sees it (§17.9 item 1). A ``celmis/<key>-a<N>`` branch is pushed only
 when the caller asks for one. The token reaches git through a credential
-helper reading the environment, never argv and never the URL, and the push is
-believed only after ``ls-remote`` shows the ref at the expected commit.
+helper reading the environment, never argv and never the URL; push and
+``ls-remote`` follow no HTTP redirect (``http.followRedirects=false``), and the
+push is believed only after ``ls-remote`` shows the ref at the expected commit.
 
 Every git call goes through :mod:`src.factory.gitops`.
 """
@@ -43,6 +49,7 @@ from __future__ import annotations
 
 import email.policy
 import hashlib
+import json
 import re
 import tempfile
 import unicodedata
@@ -55,18 +62,19 @@ from urllib.parse import urlsplit
 from src.agent.workspace import AGENT_GIT_EMAIL, AGENT_GIT_NAME
 from src.factory.gitops import (
     CREDENTIAL_ARGS,
+    NETWORK_ARGS,
     GitFailed,
     SafeGit,
     credential_env,
     get_safe_git,
     redact,
     run_checked,
+    stderr_tail,
 )
 from src.factory.protocol import (
     BRANCH_PREFIX,
     PatchFile,
     _remote_without_credentials,
-    _valid_branch,
 )
 
 #: The namespace a series is pushed to before a person has reviewed it.
@@ -83,12 +91,25 @@ NETWORK_TIMEOUT = 300.0
 
 SYMLINK = "120000"
 GITLINK = "160000"
+#: Files git (or git-lfs) reads from the tree, without the leading dot: the
+#: prefix of the NTFS fall-back short name git's own path.c refuses as a
+#: symlink (``is_ntfs_dotgitmodules`` and its relatives; ``.lfsconfig`` has
+#: none there), and why a person must see the file.
+_DOTFILES: Mapping[str, tuple[str | None, str]] = {
+    "gitmodules": ("gi7eba", "git reads it as configuration"),
+    "gitattributes": ("gi7d29", "git reads it as configuration"),
+    "gitignore": ("gi250a", "git reads it as configuration"),
+    "lfsconfig": (None, "git reads it as configuration"),
+    "mailmap": ("maba30", "git reads it as configuration and rewrites author identities "
+                          "with it"),
+}
 #: Files git itself reads as configuration from the tree.
-GIT_CONFIG_FILES: frozenset[str] = frozenset({".gitmodules", ".gitattributes", ".lfsconfig"})
+GIT_CONFIG_FILES: frozenset[str] = frozenset(f".{name}" for name in _DOTFILES)
 
-_SHA = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
-_TASK_KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-_RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+# Whole-string matches only: `$` alone would let a trailing newline through.
+_SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+_TASK_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+_RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 #: The line `git format-patch` starts every message with.
 _MESSAGE_START = re.compile(rb"^From [0-9a-f]{40}(?:[0-9a-f]{24})? Mon Sep 17 00:00:00 2001\n", re.M)
 
@@ -112,12 +133,17 @@ class PatchDoesNotApply(PatchRefused):
 
 
 class ProtectedChange(PatchRefused):
-    """The series touches protected paths and nobody approved this series."""
+    """The series touches protected paths and nobody approved what is listed.
 
-    def __init__(self, items: Sequence[ProtectedItem]) -> None:
+    ``approval_token`` is what a person's approval of exactly ``items``, for
+    this series on this base, is passed back as (:func:`approval_token`).
+    """
+
+    def __init__(self, items: Sequence[ProtectedItem], approval_token: str) -> None:
         listed = "; ".join(f"{i.path}: {', '.join(i.reasons)}" for i in items)
         super().__init__(f"the series changes protected paths and needs a person's approval: {listed}")
         self.items = list(items)
+        self.approval_token = approval_token
 
 
 class InvalidRef(ValueError):
@@ -303,20 +329,85 @@ def _is_git_name(component: str) -> bool:
     # Characters a case-insensitive or Unicode-normalising file system
     # ignores must not hide a `.git` (".GIT", ".g\u200cit"), and NTFS knows
     # `.git` by its short name too.
-    folded = "".join(ch for ch in component if not _ignorable(ch)).lower()
+    folded = _without_ignorable(component).lower()
     return folded.startswith(".git") or folded.startswith("git~")
 
 
 def _ignorable(ch: str) -> bool:
+    # Every code point git's HFS+ check skips (U+200C-200F, U+202A-202E,
+    # U+206A-206F, U+FEFF) is in category Cf; the rest of Cf is skipped too.
     return unicodedata.category(ch) == "Cf"
+
+
+def _without_ignorable(component: str) -> str:
+    return "".join(ch for ch in component if not _ignorable(ch))
+
+
+def _ntfs_names(component: str, name: str, short: str | None) -> bool:
+    """Whether NTFS opens ``component`` as ``.<name>``: git's
+    ``is_ntfs_dot_generic`` (path.c), ported.
+
+    ``.<name>`` in any case, the regular short name (the first six letters,
+    ``~1`` to ``~4``) and the fall-back short name (``short`` and ``~<digits>``,
+    eight characters in all), each followed by nothing but spaces and dots up
+    to the end or a ``:`` (an alternate data stream).
+    """
+    def padding_from(at: int) -> bool:
+        for ch in component[at:]:
+            if ch == ":":
+                return True
+            if ch not in " .":
+                return False
+        return True
+
+    if component[:1] == "." and component[1:1 + len(name)].lower() == name:
+        return padding_from(1 + len(name))
+    if (component[:6].lower() == name[:6] and component[6:7] == "~"
+            and component[7:8] in ("1", "2", "3", "4")):
+        return padding_from(8)
+    if short is None:
+        return False
+    at, saw_tilde = 0, False
+    while at < 8:
+        if at >= len(component):
+            return False
+        ch = component[at]
+        if saw_tilde:
+            if ch not in "0123456789":
+                return False
+        elif ch == "~":
+            at += 1
+            if at >= len(component) or component[at] not in "123456789":
+                return False
+            saw_tilde = True
+        elif at >= 6 or ord(ch) >= 0x80 or ch.lower() != short[at]:
+            return False
+        at += 1
+    return padding_from(8)
+
+
+def git_dotfile(component: str) -> str | None:
+    """The file of :data:`GIT_CONFIG_FILES` git treats ``component`` as, or None.
+
+    Git's own rule for which names are the same file on HFS+ (ignored code
+    points, case) and NTFS (short names, trailing dots and spaces), applied to
+    every one of those files and not only to the symlinks git refuses.
+    """
+    stripped = _without_ignorable(component)
+    for name, (short, _why) in _DOTFILES.items():
+        if stripped.lower() == f".{name}":
+            return f".{name}"
+        if any(_ntfs_names(form, name, short) for form in dict.fromkeys((component, stripped))):
+            return f".{name}"
+    return None
 
 
 def _reasons(path: str, policy_extra: Sequence[str]) -> list[str]:
     reasons: list[str] = []
     parts = PurePosixPath(path).parts
-    name = "".join(ch for ch in (parts[-1] if parts else path) if not _ignorable(ch)).lower()
-    if name in GIT_CONFIG_FILES:
-        reasons.append(f"{name}: git reads it as configuration")
+    dotfile = git_dotfile(parts[-1] if parts else path)
+    if dotfile is not None:
+        reasons.append(f"{dotfile}: {_DOTFILES[dotfile[1:]][1]}")
     elif any(_is_git_name(part) for part in parts):
         reasons.append("under a .git* name: git metadata or CI configuration")
     for glob in policy_extra:
@@ -347,6 +438,21 @@ def protected(changes: Iterable[FileChange], policy_extra: Sequence[str] = (),
             for path, reasons in found.items() if reasons]
 
 
+def approval_token(series_sha256: str, base_sha: str, items: Sequence[ProtectedItem]) -> str:
+    """What a person's approval of ``items`` is recorded and passed back as.
+
+    A sha256 over the series, the base commit it is applied to and the exact
+    protected list shown (paths, reasons, symlink targets, in order): an
+    approval counts for that list on that base and for nothing else. A
+    different base, a policy that protects one more path or a symlink that
+    now points elsewhere is a list nobody has seen.
+    """
+    shown = {"v": 1, "series": series_sha256, "base": base_sha,
+             "protected": [[i.path, list(i.reasons), i.symlink_target] for i in items]}
+    canonical = json.dumps(shown, ensure_ascii=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("ascii")).hexdigest()
+
+
 # ─── the series → commits ────────────────────────────────────────────
 
 
@@ -364,10 +470,34 @@ _CONTROL_IN_TEXT = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 #: A whole line: these are trailers to git and to the forges, wherever they sit.
 _TRAILER_LINE = re.compile(r"^.*\b(?:signed-off-by|co-authored-by|agent-run)\b.*(?:\n|$)",
                            re.I | re.M)
-#: GitHub's and GitLab's closing keywords, with any of the references they take.
+#: Words that act on an issue when a reference follows them, from each
+#: system's documentation (checked 2026-12):
+#:
+#:   GitHub     close, closes, closed, fix, fixes, fixed, resolve, resolves,
+#:              resolved
+#:   GitLab     its default closing pattern: clos(e|es|ed|ing), fix(es|ed|ing),
+#:              resolv(e|es|ed|ing), implement(s|ed|ing), with an optional
+#:              ``issue``/``issues`` and a list of references joined by
+#:              commas or ``and``; the same pattern takes a Jira key
+#:              (``[A-Z][A-Z0-9_]+-\d+``), and GitLab's Jira integration
+#:              closes that Jira issue on ``Resolves``/``Closes``/``Fixes``
+#:   Linear     closing: close, closes, closed, closing, fix, fixes, fixed,
+#:              fixing, resolve, resolves, resolved, resolving, complete,
+#:              completes, completed, completing, implement, implements,
+#:              implemented, implementing, ``linear issue``; non-closing (they
+#:              link the issue and move it along): ref, refs, references,
+#:              part of, contributes to, toward, towards
+#:
+#: Matched in any case and with an optional ``:``; a reference is ``#N``,
+#: ``group/project#N``, ``!N``, ``GH-N``, a tracker key (``ENG-123``,
+#: ``PROJ-42``) or a URL.
+_KEYWORD = (r"(?:clos(?:e|es|ed|ing)|fix(?:es|ed|ing)?|resolv(?:e|es|ed|ing)"
+            r"|implement(?:s|ed|ing)?|complet(?:e|es|ed|ing)|linear\s+issue"
+            r"|refs?|references|part\s+of|contributes\s+to|towards?)")
+_REFERENCE = r"(?:(?:[\w.-]+/)*[\w.-]*[#!]\d+|[A-Za-z][A-Za-z0-9_]*-\d+|https?://\S+)"
 _CLOSING = re.compile(
-    r"\b(?:clos(?:e|es|ed|ing)|fix(?:es|ed|ing)?|resolv(?:e|es|ed|ing)|implement(?:s|ed|ing)?)\b"
-    r"\s*:?\s*(?:(?:[\w.-]+/)*[\w.-]*[#!]\d+|GH-\d+|https?://\S+)",
+    rf"\b{_KEYWORD}\b\s*:?\s*(?:issues?\s+)?{_REFERENCE}"
+    rf"(?:\s*,?\s*(?:and\s+)?{_REFERENCE})*",
     re.I,
 )
 #: [skip ci], [ci skip], [no ci], [skip actions], ***NO_CI***, skip-checks: true …
@@ -445,17 +575,17 @@ def _agent_text(message: bytes) -> str:
 
 
 def _check_sha(sha: str, what: str) -> None:
-    if not isinstance(sha, str) or not _SHA.match(sha):
+    if not isinstance(sha, str) or not _SHA.fullmatch(sha):
         raise PatchRefused(f"{what} is not a full commit id")
 
 
 def _check_key(task_key: str) -> None:
-    if not isinstance(task_key, str) or not _TASK_KEY.match(task_key):
+    if not isinstance(task_key, str) or not _TASK_KEY.fullmatch(task_key):
         raise PatchRefused("a task key is letters, digits, '.', '_' and '-'")
 
 
 def _check_run_id(run_id: str) -> None:
-    if not isinstance(run_id, str) or not _RUN_ID.match(run_id):
+    if not isinstance(run_id, str) or not _RUN_ID.fullmatch(run_id):
         raise PatchRefused("a run id is letters, digits, '.', '_', ':' and '-'")
 
 
@@ -497,7 +627,7 @@ def _tree_changes(git: SafeGit, bare_repo: Path, old_tree: str,
 
 def build_commits(bare_repo: Path, base_sha: str, patch: PatchFile, data: bytes, *,
                   run_id: str, task_key: str, agent_summary: str,
-                  policy_extra: Sequence[str] = (), approved_sha256: str | None = None,
+                  policy_extra: Sequence[str] = (), approval: str | None = None,
                   git: SafeGit | None = None) -> list[str]:
     """One bot commit per message of the series, on ``base_sha``; their ids, in order.
 
@@ -506,8 +636,9 @@ def build_commits(bare_repo: Path, base_sha: str, patch: PatchFile, data: bytes,
     only as objects in ``bare_repo``: no ref is created or moved, so a refusal
     halfway leaves nothing anyone can see.
 
-    ``approved_sha256`` is the series a person approved after seeing its
-    protected changes. It counts only if it is this series.
+    ``approval`` is the :attr:`ProtectedChange.approval_token` of the list a
+    person approved. It counts only if this series on this base yields that
+    same list (:func:`approval_token`).
     """
     git = git or get_safe_git()
     _check_sha(base_sha, "the base")
@@ -533,7 +664,11 @@ def build_commits(bare_repo: Path, base_sha: str, patch: PatchFile, data: bytes,
     if resolved.decode().strip() != base_sha:
         raise PatchRefused("the base commit is not in the API's clone")
 
-    approved = approved_sha256 is not None and approved_sha256 == patch.sha256
+    def refuse_unless_approved(items: list[ProtectedItem]) -> None:
+        token = approval_token(patch.sha256, base_sha, items)
+        if approval != token:
+            raise ProtectedChange(items, token)
+
     read = inspect(data, bare_repo=bare_repo, git=git)
     try:
         built, written, targets = _apply_series(
@@ -543,15 +678,14 @@ def build_commits(bare_repo: Path, base_sha: str, patch: PatchFile, data: bytes,
         # A series git will not apply may still be one that touches protected
         # paths (git refuses a `.git/…` path outright); that is the refusal a
         # person needs to see.
-        if not approved and (early := protected(read, policy_extra)):
-            raise ProtectedChange(early) from None
+        if early := protected(read, policy_extra):
+            refuse_unless_approved(early)
         raise
     # Git's reading of the patch and the objects it wrote, together: a symlink
     # re-pointed or a submodule moved shows its mode only in the objects, and
     # the symlink target shown is the blob that would be pushed.
-    found = protected([*read, *written], policy_extra, targets)
-    if found and not approved:
-        raise ProtectedChange(found)
+    if found := protected([*read, *written], policy_extra, targets):
+        refuse_unless_approved(found)
     return built
 
 
@@ -577,8 +711,7 @@ def _apply_series(git: SafeGit, bare_repo: Path, base_sha: str, messages: list[b
                               git_dir=bare_repo, env_extra=env, input=message,
                               timeout=LOCAL_TIMEOUT)
             if applied.returncode != 0:
-                detail = (applied.stderr or b"").decode("utf-8", "replace").strip()
-                raise PatchDoesNotApply(index, total, redact(detail[-600:]))
+                raise PatchDoesNotApply(index, total, stderr_tail(applied.stderr))
             tree = run_checked(git, ["write-tree"], git_dir=bare_repo, env_extra=env,
                                timeout=LOCAL_TIMEOUT, what="write-tree").decode().strip()
             for change, blob in _tree_changes(git, bare_repo, parent_tree, tree):
@@ -603,27 +736,43 @@ def _apply_series(git: SafeGit, bare_repo: Path, base_sha: str, messages: list[b
 # ─── push ────────────────────────────────────────────────────────────
 
 
+_REF_NAME = re.compile(r"[A-Za-z0-9._/-]{1,200}")
+
+
+def _check_ref_name(name: str) -> None:
+    """``git check-ref-format``'s rules, and a narrower alphabet.
+
+    Only letters, digits, ``.``, ``_``, ``-`` and ``/`` (so no control
+    character, space, ``~ ^ : ? * [ \\ @``), the whole string; no ``..``; no
+    empty component (no leading, trailing or doubled ``/``); no component
+    that starts with ``.`` or ends with ``.lock``; no trailing ``.``.
+    """
+    if not _REF_NAME.fullmatch(name):
+        raise InvalidRef("a factory ref name is [A-Za-z0-9._/-], 1 to 200 of them")
+    if ".." in name or "@{" in name or name.endswith("."):
+        raise InvalidRef("not a valid git ref name")
+    for part in name.split("/"):
+        if not part or part.startswith(".") or part.endswith(".lock"):
+            raise InvalidRef("not a valid git ref name")
+
+
 def check_ref(ref: str, *, as_branch: bool = False) -> str:
     """The full ref name a factory push may write, or :class:`InvalidRef`.
 
     ``refs/celmis/<name>`` by default; ``celmis/<name>`` (a branch) only with
-    ``as_branch``. ``<name>`` follows the branch rules of the runner protocol.
+    ``as_branch``. ``<name>`` follows :func:`_check_ref_name`.
     """
     if not isinstance(ref, str):
         raise InvalidRef("a ref is a string")
-    try:
-        if as_branch:
-            if not ref.startswith(BRANCH_PREFIX):
-                raise InvalidRef(f"a factory branch is {BRANCH_PREFIX}…")
-            return "refs/heads/" + _valid_branch(ref)
-        if not ref.startswith(REF_NAMESPACE):
-            raise InvalidRef(f"a factory push goes to {REF_NAMESPACE}… unless a branch is asked for")
-        _valid_branch(BRANCH_PREFIX + ref[len(REF_NAMESPACE):])
-        return ref
-    except InvalidRef:
-        raise
-    except ValueError as exc:
-        raise InvalidRef(str(exc)) from None
+    if as_branch:
+        if not ref.startswith(BRANCH_PREFIX):
+            raise InvalidRef(f"a factory branch is {BRANCH_PREFIX}…")
+        _check_ref_name(ref[len(BRANCH_PREFIX):])
+        return "refs/heads/" + ref
+    if not ref.startswith(REF_NAMESPACE):
+        raise InvalidRef(f"a factory push goes to {REF_NAMESPACE}… unless a branch is asked for")
+    _check_ref_name(ref[len(REF_NAMESPACE):])
+    return ref
 
 
 def attempt_ref(task_key: str, attempt: int, *, as_branch: bool = False) -> str:
@@ -658,7 +807,29 @@ def check_remote(url: str, *, schemes: frozenset[str] = PUSH_SCHEMES) -> str:
         parts = urlsplit(url)
         if parts.query or parts.fragment or ("@" in parts.netloc and scheme != "ssh"):
             raise RemoteRefused("a remote URL carries no credentials, query or fragment")
+    if scheme != "file":
+        _check_no_option_in_remote(url)
     return scheme
+
+
+def _check_no_option_in_remote(url: str) -> None:
+    """No host or user name that a program on the way could read as an option.
+
+    Git refuses these itself; this does not rely on it.
+    """
+    if "://" in url:
+        parts = urlsplit(url)
+        host = parts.netloc.rpartition("@")[2]
+        user = parts.username or ""
+        try:
+            _ = parts.port  # urlsplit checks the port only when asked
+        except ValueError:
+            raise RemoteRefused("a remote URL's port is a number") from None
+    else:
+        userhost = url.partition(":")[0]
+        user, _, host = userhost.rpartition("@")
+    if not host or host.startswith("-") or user.startswith("-"):
+        raise RemoteRefused("a remote's host and user never start with '-'")
 
 
 def push_commits(bare_repo: Path, remote_url: str, ref: str, expected_sha: str,
@@ -688,7 +859,7 @@ def push_commits(bare_repo: Path, remote_url: str, ref: str, expected_sha: str,
     if found.decode().strip() != expected_sha:
         raise PushFailed("the commit to push is not in the API's clone")
 
-    cred = list(CREDENTIAL_ARGS) if token else []
+    cred = [*NETWORK_ARGS, *(CREDENTIAL_ARGS if token else ())]
     env = credential_env(username, token) if token else None
     force = "+" if full_ref.startswith(REF_NAMESPACE) else ""
     try:
@@ -730,12 +901,14 @@ __all__ = [
     "PushFailed",
     "PushNotVerified",
     "RemoteRefused",
+    "approval_token",
     "attempt_ref",
     "build_commits",
     "check_ref",
     "check_remote",
     "clean_agent_text",
     "compose_message",
+    "git_dotfile",
     "inspect",
     "parse_apply_report",
     "protected",

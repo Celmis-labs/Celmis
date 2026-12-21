@@ -17,22 +17,38 @@ import pytest
 
 from src.agent.workspace import AGENT_GIT_EMAIL, AGENT_GIT_NAME
 from src.factory import gitops
-from src.factory.gitops import CREDENTIAL_ARGS, NOT_WIRED, check_env_extra, credential_env
+from src.factory.gitops import (
+    CALLER_CONFIG,
+    CREDENTIAL_ARGS,
+    NETWORK_ARGS,
+    NOT_WIRED,
+    GitFailed,
+    check_args,
+    check_env_extra,
+    credential_env,
+    run_checked,
+)
 from src.factory.patches import (
+    FileChange,
     InvalidRef,
     PatchDoesNotApply,
     PatchRefused,
     ProtectedChange,
+    ProtectedItem,
     PushFailed,
     PushNotVerified,
     RemoteRefused,
+    approval_token,
     attempt_ref,
     build_commits,
     check_ref,
     check_remote,
     clean_agent_text,
+    compose_message,
+    git_dotfile,
     inspect,
     parse_apply_report,
+    protected,
     push_commits,
 )
 from src.factory.protocol import PatchFile
@@ -201,14 +217,80 @@ def test_a_protected_change_is_refused_with_its_reason_until_that_series_is_appr
     assert path in items and any(reason in r for r in items[path].reasons), items
     if setup is _symlink:
         assert items[path].symlink_target == "../../../etc/passwd"
+    shown = refused.value.items
+    token = refused.value.approval_token
+    assert token == approval_token(patch.sha256, world.base, shown)
 
-    # An approval of some other series does not count …
+    # The series' sha256 alone is no longer an approval …
+    for not_this in ("0" * 64, patch.sha256,
+                     # … nor one of the same series on another base …
+                     approval_token(patch.sha256, "f" * 40, shown),
+                     # … nor one of a list other than the one shown.
+                     approval_token(patch.sha256, world.base, shown[:-1]),
+                     approval_token(patch.sha256, world.base,
+                                    [*shown, ProtectedItem("extra", ("x",))])):
+        with pytest.raises(ProtectedChange):
+            world.build(patch, data, policy_extra=policy, approval=not_this)
+    # A policy that protects one more path shows a longer list: the earlier
+    # approval does not cover it.
     with pytest.raises(ProtectedChange):
-        world.build(patch, data, policy_extra=policy, approved_sha256="0" * 64)
-    # … an approval of this one does.
-    shas = world.build(patch, data, policy_extra=policy, approved_sha256=patch.sha256)
+        world.build(patch, data, policy_extra=(*policy, "**"), approval=token)
+    # The approval of exactly what was shown does.
+    shas = world.build(patch, data, policy_extra=policy, approval=token)
     assert len(shas) == 1
     assert world.remote_refs() == ""
+
+
+def test_an_approval_token_changes_with_every_part_of_what_was_shown():
+    items = [ProtectedItem("docs/secrets", ("symlink (mode 120000)",), "../x")]
+    base = approval_token("a" * 64, "b" * 40, items)
+    for other in (approval_token("c" * 64, "b" * 40, items),
+                  approval_token("a" * 64, "d" * 40, items),
+                  approval_token("a" * 64, "b" * 40, [ProtectedItem("docs/secrets",
+                                                                     ("symlink (mode 120000)",),
+                                                                     "../y")]),
+                  approval_token("a" * 64, "b" * 40, [ProtectedItem("docs/other",
+                                                                     items[0].reasons, "../x")]),
+                  approval_token("a" * 64, "b" * 40, [])):
+        assert other != base
+
+
+def test_a_mailmap_is_protected_because_it_rewrites_who_wrote_what(world):
+    patch, data = _patch_for(
+        world, "names", lambda src: (src / ".mailmap").write_text(
+            "Trusted Person <t@corp.test> <m@evil.test>\n"))
+    with pytest.raises(ProtectedChange) as refused:
+        world.build(patch, data)
+    [item] = refused.value.items
+    assert item.path == ".mailmap" and "author identities" in item.reasons[0]
+
+
+@pytest.mark.parametrize(("name", "same_as"), [
+    ("GITMOD~1", ".gitmodules"), ("gitmod~4", ".gitmodules"), ("GI7EBA~1", ".gitmodules"),
+    ("gi7eb~12", ".gitmodules"), (".gitmodules.", ".gitmodules"), (".gitmodules ", ".gitmodules"),
+    (".GitModules . ", ".gitmodules"), (".gitmodules:$DATA", ".gitmodules"),
+    (".git\u200cmodules", ".gitmodules"), ("\ufeff.gitmodules", ".gitmodules"),
+    ("GITATT~1", ".gitattributes"), ("gi7d29~1", ".gitattributes"),
+    ("GITIGN~2", ".gitignore"), ("gi250a~1", ".gitignore"),
+    (".mailmap", ".mailmap"), (".MAILMAP", ".mailmap"), ("MAILMA~1", ".mailmap"),
+    ("maba30~1", ".mailmap"), (".mailmap. .", ".mailmap"), ("LFSCON~1", ".lfsconfig"),
+])
+def test_every_name_git_treats_as_one_of_its_files_is_that_file(name, same_as):
+    assert git_dotfile(name) == same_as
+    for path in (name, f"sub/dir/{name}"):
+        [item] = protected([FileChange(path=path, change="create", new_mode="100644")])
+        assert item.reasons[0].startswith(same_as), item
+    # A symlink by such a name, the case git itself refuses, says both.
+    [item] = protected([FileChange(path=name, change="create", new_mode="120000")])
+    assert "symlink" in item.reasons[0] and item.reasons[1].startswith(same_as)
+
+
+@pytest.mark.parametrize("name", ["gitmodules.txt", "GITMOD~5", "GITMOD~", "gi7eba~0", "gi7eba",
+                                  "gi7ebb~1", "mailmap", "README.md", "MAILMA~1x",
+                                  "gi7eba~12", "maba300~1"])
+def test_a_name_that_is_not_one_of_gits_files_is_not_taken_for_one(name):
+    assert git_dotfile(name) is None
+    assert protected([FileChange(path=name, change="create", new_mode="100644")]) == []
 
 
 def test_a_path_under_dot_git_is_refused_and_named(world):
@@ -226,7 +308,7 @@ def test_a_path_under_dot_git_is_refused_and_named(world):
     assert item.path == ".git/config" and "under a .git* name" in item.reasons[0]
     # Approval or not, git itself does not write there.
     with pytest.raises(PatchDoesNotApply):
-        world.build(patch, data, approved_sha256=patch.sha256)
+        world.build(patch, data, approval=refused.value.approval_token)
 
 
 def test_a_series_that_does_not_apply_to_the_base_is_refused_and_no_ref_appears(world):
@@ -325,10 +407,61 @@ def test_the_token_reaches_git_through_the_environment_only(world):
     assert len(networked) == 2
     for call in networked:
         assert call.env_extra["CELMIS_GIT_PW"] == TOKEN
+        # No HTTP redirect is followed, before the subcommand where git reads it.
+        sub = call.argv.index("push" if "push" in call.argv else "ls-remote")
+        assert _contains(call.argv[:sub], list(NETWORK_ARGS))
         # The helper list is reset before ours, and `--` keeps the URL an operand.
         assert _contains(call.argv, list(CREDENTIAL_ARGS))
         assert call.argv[call.argv.index("--") + 1] == world.remote_url()
     assert all("CELMIS_GIT_PW" not in c.env_extra for c in world.git.calls if c not in networked)
+
+
+@pytest.mark.parametrize("args", [
+    ["-c", "core.hooksPath=/tmp/hooks", "status"],
+    ["-c", "protocol.ext.allow=always", "ls-remote", "--", "ext::sh -c x"],
+    [*CREDENTIAL_ARGS, "-c", "protocol.file.allow=always", "ls-remote", "--", "u"],
+    ["-c", "core.fsmonitor=/tmp/x", *CREDENTIAL_ARGS, "status"],
+    ["--git-dir=/elsewhere", "status"], ["--git-dir", "/elsewhere", "status"],
+    ["status", "--git-dir=/elsewhere"], ["--work-tree=/", "status"],
+    ["status", "--work-tree", "/"], ["-C", "/elsewhere", "status"], ["status", "-C", "/"],
+    ["--exec-path=/tmp", "status"], ["status", "--exec-path", "/tmp"],
+    ["log", "-c", "core.pager=x"], ["--namespace=x", "status"], ["--bare", "status"],
+    ["--config-env=core.hooksPath=X", "status"], ["-p", "status"],
+    ["push", "--receive-pack=sh -c x", "--", "u", "r"],
+    ["ls-remote", "--upload-pack", "x", "--", "u"],
+    ["-c"], [], ["-c", "credential.helper="], ["status\0"], ["Status"],
+])
+def test_a_caller_cannot_override_what_safe_git_sets(world, args):
+    with pytest.raises(ValueError):
+        check_args(args)
+    # The test implementation checks before it records or runs anything.
+    with pytest.raises(ValueError):
+        world.git.run(args, git_dir=world.tmp, timeout=5)
+    assert world.git.calls == []
+
+
+def test_the_options_a_caller_may_give_are_the_credential_helper_and_no_redirects():
+    assert {CREDENTIAL_ARGS[1], CREDENTIAL_ARGS[3], "http.followRedirects=false"} == CALLER_CONFIG
+    for args in ([*CREDENTIAL_ARGS, "ls-remote", "--", "https://h.test/o/r"],
+                 [*NETWORK_ARGS, *CREDENTIAL_ARGS, "push", "--", "u", "a:b"],
+                 [*NETWORK_ARGS, "ls-remote", "--", "u"],
+                 ["rev-parse", "--verify", "--end-of-options", "x"]):
+        check_args(args)
+
+
+def test_push_and_ls_remote_follow_no_redirect_with_or_without_a_token(world):
+    assert list(NETWORK_ARGS) == ["-c", "http.followRedirects=false"]
+    commit(world.src, "edit", {"app.py": "x = 5\n"})
+    world.clone()
+    shas = world.build(*world.series())
+    push_commits(world.bare, world.remote_url(), "refs/celmis/KEY-1-a1", shas[-1], None,
+                 schemes=TEST_SCHEMES, git=world.git)
+    networked = [c for c in world.git.calls if "push" in c.argv or "ls-remote" in c.argv]
+    assert len(networked) == 2
+    for call in networked:
+        sub = call.argv.index("push" if "push" in call.argv else "ls-remote")
+        assert _contains(call.argv[:sub], list(NETWORK_ARGS)), call.argv
+        assert not any("credential.helper" in a for a in call.argv)
 
 
 def test_the_credential_helper_hands_git_exactly_that_token(world):
@@ -352,6 +485,56 @@ def test_a_failed_push_says_so_without_the_token(world, tmp_path):
     text = f"{failed.value!s} {failed.value!r} {failed.value.__cause__!r} {failed.value.__context__!r}"
     assert TOKEN not in text
     assert "push failed" in str(failed.value)
+
+
+class _FailsWith:
+    def __init__(self, stderr: bytes) -> None:
+        self.stderr = stderr
+
+    def run(self, args, **kw):
+        check_args(args)
+        return subprocess.CompletedProcess(["git", *args], 1, b"", self.stderr)
+
+
+@pytest.mark.parametrize("cut_at", [1, 8, len(TOKEN) // 2, len(TOKEN) - 1])
+def test_a_secret_cut_in_half_by_the_stderr_tail_is_still_redacted(world, cut_at):
+    # The tail is 600 characters: put the token where that cut falls, so a
+    # redaction after the cut would see only part of it.
+    tail_after = "y" * (600 - (len(TOKEN) - cut_at))
+    stderr = ("x" * 900 + TOKEN + tail_after).encode()
+    with pytest.raises(GitFailed) as failed:
+        run_checked(_FailsWith(stderr), ["status"], git_dir=world.tmp, what="status",
+                    timeout=1, secrets=[TOKEN])
+    _assert_no_piece_of(TOKEN, str(failed.value))
+    # The percent-encoded form of a secret goes too.
+    with pytest.raises(GitFailed) as failed:
+        run_checked(_FailsWith(b"fatal: https://h.test/?t=a%2Fb%3Dc"), ["status"],
+                    git_dir=world.tmp, what="status", timeout=1, secrets=["a/b=c"])
+    assert "a%2Fb%3Dc" not in str(failed.value)
+
+
+def test_a_failed_push_with_the_token_at_the_cut_says_nothing_of_it(world):
+    commit(world.src, "edit", {"app.py": "x = 6\n"})
+    world.clone()
+    shas = world.build(*world.series())
+
+    class _PushFails(SubprocessSafeGit):
+        def run(self, args, **kw):
+            if "push" in args:
+                check_args(args)
+                stderr = ("x" * 900 + TOKEN + "y" * (600 - len(TOKEN) // 2)).encode()
+                return subprocess.CompletedProcess(["git", *args], 1, b"", stderr)
+            return super().run(args, **kw)
+
+    with pytest.raises(PushFailed) as failed:
+        push_commits(world.bare, world.remote_url(), "refs/celmis/KEY-1-a1", shas[-1], TOKEN,
+                     schemes=TEST_SCHEMES, git=_PushFails())
+    _assert_no_piece_of(TOKEN, f"{failed.value!s} {failed.value!r}")
+
+
+def _assert_no_piece_of(secret: str, text: str, piece: int = 6) -> None:
+    for at in range(len(secret) - piece + 1):
+        assert secret[at:at + piece] not in text, (secret[at:at + piece], text[-80:])
 
 
 class _RemoteSaysOtherwise(SubprocessSafeGit):
@@ -407,6 +590,12 @@ def test_a_retry_replaces_its_own_celmis_ref_but_a_branch_is_never_forced(world)
     "refs/celmis/../heads/main", "refs/celmis/a b", "refs/heads/main", "main", "refs/celmis/",
     "refs/celmis/x.lock", "refs/celmis/.hidden", "refs/celmis/a//b", "refs/celmis/a@{1}",
     "celmis/KEY-1-a1", "refs/heads/celmis/KEY-1-a1", "-f", "refs/celmis/a\nb",
+    # Each rule of `git check-ref-format`, and a trailing newline `$` lets through.
+    "refs/celmis/a\n", "refs/celmis/a.lock/b", "refs/celmis/b/c.lock", "refs/celmis/a/",
+    "refs/celmis/a.", "refs/celmis/a/.b", "refs/celmis/a..b", "refs/celmis/a\x7f",
+    "refs/celmis/a\x01b", "refs/celmis/a~1", "refs/celmis/a^", "refs/celmis/a:b",
+    "refs/celmis/a?", "refs/celmis/a*", "refs/celmis/a[b", "refs/celmis/a\\b",
+    "refs/celmis/@", "refs/celmis//a",
 ])
 def test_a_ref_outside_the_celmis_namespace_or_with_a_trick_in_it_is_refused(ref, world):
     with pytest.raises(InvalidRef):
@@ -420,13 +609,31 @@ def test_a_ref_outside_the_celmis_namespace_or_with_a_trick_in_it_is_refused(ref
 def test_a_branch_is_pushed_only_when_asked_for_and_only_under_celmis():
     assert check_ref("refs/celmis/KEY-1-a1") == "refs/celmis/KEY-1-a1"
     assert check_ref("celmis/KEY-1-a1", as_branch=True) == "refs/heads/celmis/KEY-1-a1"
-    for ref in ("main", "refs/celmis/KEY-1-a1", "celmis/../main", "feature/x"):
+    for ref in ("main", "refs/celmis/KEY-1-a1", "celmis/../main", "feature/x", "celmis/a\n",
+                "celmis/a.lock/b", "celmis/", "celmis/a/"):
         with pytest.raises(InvalidRef):
             check_ref(ref, as_branch=True)
     assert attempt_ref("PROJ-12", 3) == "refs/celmis/PROJ-12-a3"
-    for key, n in (("PROJ 1", 1), ("../x", 1), ("K", 0), ("K", True)):
+    for key, n in (("PROJ 1", 1), ("../x", 1), ("K", 0), ("K", True), ("K\n", 1)):
         with pytest.raises((InvalidRef, PatchRefused)):
             attempt_ref(key, n)
+
+
+@pytest.mark.parametrize(("what", "call"), [
+    ("sha", lambda w: push_commits(w.tmp, w.remote_url(), "refs/celmis/K-a1", "a" * 40 + "\n",
+                                   None, schemes=TEST_SCHEMES, git=w.git)),
+    ("sha", lambda w: build_commits(w.tmp, "a" * 40 + "\n", PatchFile(repo_slug="o/r",
+                                    sha256="0" * 64, commits=0), b"", run_id="r",
+                                    task_key="K", agent_summary="", git=w.git)),
+    ("key", lambda w: compose_message(task_key="K\n", run_id="r", index=1, total=1,
+                                      agent_text="")),
+    ("run", lambda w: compose_message(task_key="K", run_id="r\n", index=1, total=1,
+                                      agent_text="")),
+])
+def test_a_trailing_newline_is_not_part_of_a_valid_id(world, what, call):
+    with pytest.raises(PatchRefused):
+        call(world)
+    assert world.git.calls == []
 
 
 @pytest.mark.parametrize("url", [
@@ -435,6 +642,11 @@ def test_a_branch_is_pushed_only_when_asked_for_and_only_under_celmis():
     "http://github.com/o/r.git", "ext::sh -c touch% /tmp/x", "-uhttps://github.com/o/r",
     "git://github.com/o/r.git", "file:///tmp/r.git", "/tmp/r.git", "https://github.com/o/r .git",
     "ssh://git:pw@github.com/o/r.git",
+    # A host or user that reads as an option, in every URL form.
+    "ssh://-oProxyCommand=x/o/r.git", "ssh://git@-oProxyCommand=x/o/r.git",
+    "ssh://-oProxyCommand@github.com/o/r.git", "ssh://git@-host/o/r.git",
+    "git@-oProxyCommand:o/r.git", "-user@github.com:o/r.git", "https://-host.test/o/r.git",
+    "ssh://git@github.com:x/o/r.git",
 ])
 def test_a_remote_with_a_credential_or_an_unexpected_transport_is_refused(url):
     with pytest.raises(RemoteRefused):
@@ -486,6 +698,25 @@ def test_a_report_git_does_not_print_refuses_the_series():
     [moved] = parse_apply_report(b"0\t0\tx/{y}/new\0 rename x/{y}/{old => new} (90%)\n"
                                  b" mode change 100644 => 120000\n")
     assert moved.old_path == "x/{y}/old" and moved.symlink
+
+
+@pytest.mark.parametrize("text", [
+    "Fixes ENG-123", "Closes PROJ-42", "Resolves ABC-1", "fixes: ENG-9", "FIXED eng-10",
+    "Closing ENG-11", "Completes ENG-12", "completed: ENG-13", "Implements ENG-14",
+    "implementing ENG-15", "Linear issue ENG-16", "Ref ENG-17", "refs ENG-18",
+    "References ENG-19", "Part of ENG-20", "contributes to ENG-21", "Toward ENG-22",
+    "towards ENG-23", "Closes issue #24", "Fixes issues #25, #26 and #27",
+    "Fixes ENG-28, ENG-29 and ENG-30", "resolving MY_PROJ-31",
+])
+def test_a_keyword_that_moves_a_tracker_issue_goes_with_the_issue_it_names(text):
+    cleaned = clean_agent_text(f"Did the work. {text}. Thanks")
+    assert cleaned.startswith("Did the work.") and cleaned.endswith("Thanks")
+    for number in range(9, 32):
+        assert f"-{number}" not in cleaned and f"#{number}" not in cleaned, cleaned
+    low = cleaned.lower()
+    for word in ("fix", "clos", "resolv", "complet", "implement", "linear issue", "ref",
+                 "part of", "contributes", "toward"):
+        assert word not in low, cleaned
 
 
 def test_the_agents_text_loses_every_keyword_that_acts_elsewhere():

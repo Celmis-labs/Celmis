@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.factory.gitops import REQUIRED_CONFIG, REQUIRED_ENV, check_env_extra
+from src.factory.gitops import REQUIRED_CONFIG, REQUIRED_ENV, check_args, check_env_extra
 
 
 @dataclass(frozen=True)
@@ -33,6 +33,7 @@ class SubprocessSafeGit:
     def run(self, args: list[str], *, git_dir: Path, work_tree: Path | None = None,
             env_extra: Mapping[str, str] | None = None, input: bytes | None = None,
             timeout: float) -> subprocess.CompletedProcess[bytes]:
+        check_args(args)
         check_env_extra(env_extra)
         argv = ["git"]
         for option in REQUIRED_CONFIG:

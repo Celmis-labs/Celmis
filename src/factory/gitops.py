@@ -7,7 +7,9 @@ deal of configuration on its own (system and user config, hooks, attribute
 files, filter drivers, the file system monitor), and several of those run
 programs. So nothing in `src/factory/` starts git itself. It asks a
 :class:`SafeGit` for it, and a guard test fails the build on any module there
-that imports ``subprocess`` or names ``git`` on a command line of its own
+that can start a program on its own, imports a module of src/ that can
+(followed through every import, this module excepted), imports by name, or
+writes a git command line of its own
 (tests/factory/test_factory_git_goes_through_safe_git.py).
 
 WHAT AN IMPLEMENTATION MUST DO, every call, whatever the caller passes:
@@ -24,6 +26,11 @@ WHAT AN IMPLEMENTATION MUST DO, every call, whatever the caller passes:
     location      ``--git-dir=<git_dir>`` always, ``--work-tree=<work_tree>``
                   when given, both explicit; never the current directory and
                   never a ``.git`` found by walking up from it
+    args          checked by :func:`check_args` before anything else, so a
+                  caller cannot override the options above: before the
+                  subcommand only ``-c`` pairs from :data:`CALLER_CONFIG`, and
+                  nowhere a ``-c``, ``-C``, ``--git-dir``, ``--work-tree``,
+                  ``--exec-path`` or an option that names a program
     env_extra     only the names in :data:`ENV_EXTRA_ALLOWED`
                   (:func:`check_env_extra`); a credential arrives here and
                   nowhere else, never in ``args``
@@ -44,6 +51,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from types import MappingProxyType
 from typing import Protocol
+from urllib.parse import quote
 
 # The credential helper is the one the existing product code already uses for
 # `ls-remote` (src/repos/freshness.py): the token travels in the environment
@@ -84,6 +92,25 @@ ENV_EXTRA_ALLOWED: frozenset[str] = frozenset({
 #: Global options that hand git a credential without putting it in argv.
 CREDENTIAL_ARGS: tuple[str, ...] = tuple(_CREDENTIAL_ARGS)
 
+#: Global options every call that crosses the network carries: a redirect
+#: would send the credential helper's answer to a host nobody checked.
+NETWORK_ARGS: tuple[str, ...] = ("-c", "http.followRedirects=false")
+
+#: The only ``-c`` values a caller may put before the subcommand.
+CALLER_CONFIG: frozenset[str] = frozenset(
+    value for flag, value in zip(CREDENTIAL_ARGS[::2], CREDENTIAL_ARGS[1::2], strict=True)
+    if flag == "-c") | frozenset(NETWORK_ARGS[1::2])
+
+#: Options only an implementation sets, refused anywhere in ``args``; with
+#: ``=`` too where git takes one.
+_IMPL_ONLY_EXACT = frozenset({"-c", "-C", "--git-dir", "--work-tree", "--exec-path",
+                              "--namespace", "--config-env", "--super-prefix", "--bare",
+                              "--upload-pack", "--receive-pack", "--exec"})
+_IMPL_ONLY_PREFIX = ("--git-dir=", "--work-tree=", "--exec-path=", "--namespace=",
+                     "--config-env=", "--super-prefix=", "--upload-pack=", "--receive-pack=",
+                     "--exec=")
+_SUBCOMMAND = re.compile(r"[a-z][a-z0-9-]{0,40}")
+
 NOT_WIRED = "factory git runs only through safe_git, which is not wired in this build"
 
 #: How much of git's stderr an error carries.
@@ -103,7 +130,9 @@ class SafeGit(Protocol):
 
     ``args`` is everything after the implementation's own options: global
     options of the caller's (``-c credential.helper=…``), the subcommand and
-    its arguments. Never ``git`` itself, never ``--git-dir``.
+    its arguments. Never ``git`` itself, never ``--git-dir``. An
+    implementation calls :func:`check_args` and :func:`check_env_extra` before
+    it does anything else.
     """
 
     def run(self, args: list[str], *, git_dir: Path, work_tree: Path | None = None,
@@ -155,6 +184,34 @@ def check_env_extra(env_extra: Mapping[str, str] | None) -> None:
             raise ValueError(f"{name} has a NUL or a newline in it")
 
 
+def check_args(args: list[str]) -> None:
+    """Refuse ``args`` that would override what an implementation sets.
+
+    Every implementation calls this first, before it builds argv. Before the
+    subcommand: only ``-c <value>`` pairs with a value in
+    :data:`CALLER_CONFIG` (the credential helper, :data:`NETWORK_ARGS`).
+    Anywhere: no ``-c`` or ``-C``, no ``--git-dir``, ``--work-tree``,
+    ``--exec-path`` and their relatives, no option that names a program for
+    the other side to run, and no NUL.
+    """
+    if not isinstance(args, list | tuple) or not all(isinstance(a, str) for a in args):
+        raise ValueError("git arguments are a list of strings")
+    if any("\0" in a for a in args):
+        raise ValueError("a git argument has a NUL in it")
+    at = 0
+    while at < len(args) and args[at].startswith("-"):
+        if args[at] != "-c" or at + 1 >= len(args) or args[at + 1] not in CALLER_CONFIG:
+            raise ValueError(f"{args[at]!r} before the subcommand is not an option a caller "
+                             "may give factory git")
+        at += 2
+    if at >= len(args) or not _SUBCOMMAND.fullmatch(args[at]):
+        raise ValueError("factory git needs a subcommand")
+    for arg in args[at + 1:]:
+        if arg in _IMPL_ONLY_EXACT or arg.startswith(_IMPL_ONLY_PREFIX):
+            raise ValueError(f"{arg.split('=', 1)[0]!r} is set by the SafeGit "
+                             "implementation, never by a caller")
+
+
 def credential_env(username: str, token: str) -> dict[str, str]:
     """The variables :data:`CREDENTIAL_ARGS` reads."""
     return {"CELMIS_GIT_USER": username, "CELMIS_GIT_PW": token}
@@ -164,11 +221,20 @@ _URL_USERINFO = re.compile(r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*://)[^/@\s]+@")
 
 
 def redact(text: str, secrets: Iterable[str | None] = ()) -> str:
-    """``text`` without any of ``secrets`` and without userinfo in a URL."""
+    """``text`` without any of ``secrets`` (as given and percent-encoded) and
+    without userinfo in a URL."""
     for secret in secrets:
         if secret:
-            text = text.replace(secret, "***")
+            for form in dict.fromkeys((secret, quote(secret, safe=""))):
+                text = text.replace(form, "***")
     return _URL_USERINFO.sub(r"\g<scheme>***@", text)
+
+
+def stderr_tail(stderr: bytes | None, secrets: Iterable[str | None] = ()) -> str:
+    """The end of git's stderr for an error message: redacted first, cut after,
+    so the cut cannot leave half a secret that no longer matches."""
+    text = redact((stderr or b"").decode("utf-8", "replace").strip(), secrets)
+    return text[-_STDERR_TAIL:]
 
 
 def run_checked(git: SafeGit, args: list[str], *, git_dir: Path, what: str,
@@ -179,24 +245,27 @@ def run_checked(git: SafeGit, args: list[str], *, git_dir: Path, what: str,
     proc = git.run(args, git_dir=git_dir, work_tree=work_tree, env_extra=env_extra,
                    input=input, timeout=timeout)
     if proc.returncode != 0:
-        tail = (proc.stderr or b"").decode("utf-8", "replace").strip()[-_STDERR_TAIL:]
-        raise GitFailed(what, proc.returncode, redact(tail, secrets))
+        raise GitFailed(what, proc.returncode, stderr_tail(proc.stderr, secrets))
     return proc.stdout or b""
 
 
 __all__ = [
+    "CALLER_CONFIG",
     "CREDENTIAL_ARGS",
     "ENV_EXTRA_ALLOWED",
+    "NETWORK_ARGS",
     "NOT_WIRED",
     "REQUIRED_CONFIG",
     "REQUIRED_ENV",
     "GitCompleted",
     "GitFailed",
     "SafeGit",
+    "check_args",
     "check_env_extra",
     "credential_env",
     "get_safe_git",
     "redact",
     "run_checked",
     "set_safe_git",
+    "stderr_tail",
 ]
