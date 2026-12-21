@@ -180,6 +180,13 @@ describe("the classic definitions are readable", () => {
   });
 });
 
+/** Pages that exist before the navigation model lists them (the personal
+ *  settings package adds the routes, the navigation package adds the entries).
+ *  Listed here they may have no place yet; once the model lists them they must
+ *  have exactly one, like every other page. Remove a route from here when its
+ *  entry lands. */
+const AWAITING_AN_ENTRY = ["/settings/appearance", "/settings/notifications"];
+
 describe("every page has one place", () => {
   it.each(pageRoutes())("%s is in the model exactly once, or is a redirect or an unlisted page", (route) => {
     const places = [
@@ -187,6 +194,7 @@ describe("every page has one place", () => {
       ...UNLISTED_PAGES.filter((entry) => matchesEntry(route, entry)).map((entry) => `unlisted ${entry.href}`),
       ...(isStub(route) ? ["redirect stub"] : []),
     ];
+    if (places.length === 0 && AWAITING_AN_ENTRY.includes(route)) return;
     expect(places, `${route} is claimed by: ${places.join(", ") || "nothing"}`).toHaveLength(1);
   });
 
