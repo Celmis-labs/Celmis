@@ -251,8 +251,10 @@ class Claim(_Strict):
     budget_usd: float = Field(ge=0, le=1_000_000)
     deadline_seconds: int = Field(ge=60, le=24 * 3600)
     #: Which Claude Code settings the engine may load. Server: none, always.
-    #: Local: `user` by default, never the cloned branch's project settings
-    #: unless the workspace policy allows it (design §16.2).
+    #: Local: `user` by default. The instance may narrow that to none, never
+    #: widen it: whether a repository's `project` or `local` settings load is
+    #: the developer's own choice in the companion's config (design §17.1
+    #: item 2), so a claim that asks for them is refused.
     setting_sources: list[Literal["user", "project", "local"]] | None = None
     #: The run's own MCP token (``src.factory.run_token.mint_run_token``):
     #: ``read:code`` and ``read:graph`` on this run's repositories only, for
@@ -288,6 +290,9 @@ class Claim(_Strict):
                 _remote_without_credentials(repo.remote_url)
         if server and self.setting_sources:
             raise ValueError("a server runner loads no settings files")
+        if not server and set(self.setting_sources or ()) - {"user"}:
+            raise ValueError("project and local settings are the developer's choice on the "
+                             "laptop, never the instance's")
         from src.factory.engines import check
 
         check(self.engine, self.placement, self.model_source)
@@ -406,7 +411,10 @@ class ServerResult(_Result):
 class PushedBranch(_Strict):
     repo_slug: Short
     branch: Branch
-    #: The API checks the remote has exactly this commit before trusting it.
+    #: Only the runner's word until it is checked: before any gate or PR uses
+    #: it, the pipeline checks the remote has exactly this commit
+    #: (``patches.check_ref`` through SafeGit). Storing the result checks
+    #: only that it names this run's repositories and branch.
     head_sha: Sha
 
 
