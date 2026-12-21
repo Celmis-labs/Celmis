@@ -647,7 +647,7 @@ def status(user_id: str, workspace_id: str) -> dict:
         "personal_state": STATE_ABSENT, "personal_verified_at": None,
         "personal_reason": None,
         "workspace_state": STATE_ABSENT, "workspace_verified_at": None,
-        "workspace_reason": None,
+        "workspace_reason": None, "personal_kind": None,
     }
     for key, slot in (("personal", user_id), ("workspace", _ws_slot(workspace_id))):
         try:
@@ -664,6 +664,9 @@ def status(user_id: str, workspace_id: str) -> dict:
         out[f"{key}_reason"] = reason
         if key == "workspace":
             out["workspace_saved_by"] = meta.get("saved_by")
+        else:
+            # The kind, never the value: which of the two the page must warn about.
+            out["personal_kind"] = credential_kind(row.secret)
     return out
 
 

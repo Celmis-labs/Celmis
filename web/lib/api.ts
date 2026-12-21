@@ -3534,6 +3534,8 @@ export type ClaudeConnectionStatus = {
   personal: boolean;
   workspace: boolean;
   workspace_saved_by?: string | null;
+  /** "oauth" = a stored subscription token, which the page warns about. */
+  personal_kind?: "oauth" | "api_key" | null;
 };
 
 /** How a session runs — see src/agent/modes.py for what each one changes. */
@@ -3587,9 +3589,12 @@ export type AgentSession = {
 export const claudeApi = {
   connection: (token: string) =>
     api<ClaudeConnectionStatus>("/api/claude/connection", { token }),
-  connect: (token: string, oauthToken: string, scope: "personal" | "workspace") =>
+  connect: (token: string, oauthToken: string, scope: "personal" | "workspace",
+            acknowledgeSubscriptionTerms = false) =>
     api<ClaudeConnectionStatus>("/api/claude/connection", {
-      token, method: "PUT", json: { token: oauthToken, scope },
+      token, method: "PUT",
+      json: { token: oauthToken, scope,
+              acknowledge_subscription_terms: acknowledgeSubscriptionTerms },
     }),
   disconnect: (token: string, scope: "personal" | "workspace") =>
     api<void>(`/api/claude/connection/${scope}`, { token, method: "DELETE" }),

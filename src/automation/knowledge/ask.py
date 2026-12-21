@@ -62,15 +62,18 @@ inside your installation and the runner commits, pushes a branch and opens a
 pull request (never to the default branch). Sessions keep running after you
 close the tab.
 
-Connect a subscription once:
-1. Press "Connect Claude account".
-2. On any machine with Node.js: `npm install -g @anthropic-ai/claude-code`,
-   then `claude setup-token`; finish the browser sign-in and copy the
-   `sk-ant-oat…` token the terminal prints.
-3. Paste it, choose "Personal — my sessions only", press "Save token". A
-   workspace-shared slot ("Workspace — shared API key") takes an Anthropic API
-   key and only an owner or admin may save it.
-Needs a Claude Pro or Max subscription.
+Connect a Claude account once:
+1. In console.anthropic.com open API keys, create a key and copy it
+   (`sk-ant-api…`). Usage is billed per token to the key's owner.
+2. Press "Connect Claude account", paste the key, choose "Personal — my
+   sessions only" or "Workspace — shared API key" (only an owner or admin may
+   save the workspace one), press "Save token".
+A subscription token from `claude setup-token` (`sk-ant-oat…`) is a different
+thing: Anthropic's terms do not allow a third-party product to store one or to
+send requests on a subscription, and Anthropic may block such use. The
+workspace slot refuses it; the personal slot takes it only after you confirm
+that warning. A coming release stops using stored subscription tokens on the
+server.
 
 Run one: under "New session" pick up to five repositories or a project,
 describe the task (a stack trace, alert text or plain words), choose the mode

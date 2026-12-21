@@ -3,8 +3,9 @@
 /**
  * /claude — embedded Claude Code agent.
  *
- * Cursor-style: connect a Claude subscription (setup-token), then run
- * headless agent sessions against a registered repo. Mobile-first — a
+ * Connect a Claude account (an Anthropic API key; a subscription token only
+ * past the terms warning), then run headless agent sessions against a
+ * registered repo. Mobile-first — a
  * session started here keeps running server-side after the tab closes.
  */
 
@@ -30,6 +31,8 @@ import { PageHeader, PageShell } from "@/components/page-shell";
 import { SectionTabs } from "@/components/section-tabs";
 import { HelpButton } from "@/components/ui/help-button";
 import { Badge } from "@/components/ui/badge";
+import { Callout } from "@/components/ui/callout";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import {
   Card, CardContent, CardDescription, CardHeader, CardTitle,
@@ -163,7 +166,10 @@ export default function ClaudePage() {
 function ConnectionCard({
   status, onChanged,
 }: {
-  status?: { personal: boolean; workspace: boolean; workspace_saved_by?: string | null };
+  status?: {
+    personal: boolean; workspace: boolean; workspace_saved_by?: string | null;
+    personal_kind?: "oauth" | "api_key" | null;
+  };
   onChanged: () => void;
 }) {
   const t = useT();
@@ -172,13 +178,18 @@ function ConnectionCard({
   const [helpOpen, setHelpOpen] = useState(false);
   const [scope, setScope] = useState<"personal" | "workspace">("personal");
   const [oat, setOat] = useState("");
+  const [acknowledged, setAcknowledged] = useState(false);
+  // A subscription token goes to the personal slot only past a named risk
+  // (src/api/routers/claude_code.py SUBSCRIPTION_TERMS); a key needs none.
+  const isSubscriptionToken = scope === "personal" && oat.trim().startsWith("sk-ant-oat");
 
   const connect = useMutation({
-    mutationFn: () => claudeApi.connect(token!, oat.trim(), scope),
+    mutationFn: () => claudeApi.connect(token!, oat.trim(), scope, acknowledged),
     onSuccess: () => {
       toast.success(t("claude.connected"));
       setOpen(false);
       setOat("");
+      setAcknowledged(false);
       onChanged();
     },
     onError: (e) => toast.error((e as Error).message),
@@ -212,7 +223,6 @@ function ConnectionCard({
             </div>
             <div>
               <div className="mb-1 font-medium">{t("claude.helpStep1")}</div>
-              <pre className="mb-1 rounded-md border border-[var(--color-border)] bg-[var(--color-muted)]/40 px-3 py-2 text-xs">npm install -g @anthropic-ai/claude-code{"\n"}claude setup-token</pre>
               <p className="text-xs text-[var(--color-muted-foreground)]">{t("claude.helpStep1Body")}</p>
             </div>
             <div>
@@ -240,6 +250,9 @@ function ConnectionCard({
           connected={Boolean(status?.personal)}
           onDisconnect={() => disconnect.mutate("personal")}
         />
+        {status?.personal_kind === "oauth" && (
+          <Callout tone="warning">{t("claude.subscriptionStoredWarning")}</Callout>
+        )}
         <ConnRow
           label={t("claude.workspaceToken")}
           hint={status?.workspace_saved_by ? t("claude.savedBy", { email: status.workspace_saved_by }) : undefined}
@@ -258,9 +271,6 @@ function ConnectionCard({
             <DialogDescription>{t("claude.connectHowTo")}</DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
-            <pre className="rounded-md border border-[var(--color-border)] bg-[var(--color-muted)]/40 px-3 py-2 text-xs">
-              claude setup-token
-            </pre>
             <Select
               value={scope}
               onChange={(v) => setScope(v as "personal" | "workspace")}
@@ -275,13 +285,25 @@ function ConnectionCard({
             )}
             <Input
               type="password"
-              placeholder="sk-ant-oat…"
+              placeholder="sk-ant-api…"
               value={oat}
               onChange={(e) => setOat(e.target.value)}
             />
+            {isSubscriptionToken && (
+              <Callout tone="warning">
+                <p>{t("claude.subscriptionTermsWarning")}</p>
+                <label className="mt-2 flex items-start gap-2">
+                  <Checkbox
+                    checked={acknowledged}
+                    onChange={(e) => setAcknowledged(e.target.checked)}
+                  />
+                  <span>{t("claude.subscriptionTermsAccept")}</span>
+                </label>
+              </Callout>
+            )}
             <Button
               className="w-full"
-              disabled={!oat.trim() || connect.isPending}
+              disabled={!oat.trim() || connect.isPending || (isSubscriptionToken && !acknowledged)}
               onClick={() => connect.mutate()}
             >
               {connect.isPending ? t("common.saving") : t("claude.saveToken")}

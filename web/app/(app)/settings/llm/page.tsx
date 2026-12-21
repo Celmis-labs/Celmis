@@ -824,6 +824,11 @@ function ProfileCard({
             <div className="flex items-end pb-1 text-xs text-[var(--color-muted-foreground)]">
               {claudeEngine ? t("settings.llm.engineClaudeHint") : t("settings.llm.engineApiHint")}
             </div>
+            {claudeEngine && (
+              <Callout tone="warning" className="sm:col-span-2">
+                {t("settings.llm.engineClaudeTermsWarning")}
+              </Callout>
+            )}
           </div>
         )}
         {isReview && (

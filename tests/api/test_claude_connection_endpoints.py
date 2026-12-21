@@ -111,11 +111,12 @@ def _refused():
         "type": "authentication_error", "message": "OAuth token has been revoked"}})
 
 
-def _save(user=_MEMBER, scope="personal", token=None):
+def _save(user=_MEMBER, scope="personal", token=None, acknowledge=True):
     return routes.save_connection(
         routes.ConnectionIn(
             token=token or (API_KEY if scope == "workspace" else TOKEN),
             scope=scope,
+            acknowledge_subscription_terms=acknowledge,
         ),
         user=user, workspace_id=WS)
 
@@ -306,3 +307,39 @@ def test_our_own_refusal_is_not_blamed_on_anthropic(store):
         "to go and look at their account"
     )
 
+
+
+
+# ─── a subscription token is saved only past a named risk ────────────
+
+
+def test_a_subscription_token_is_refused_until_the_terms_risk_is_acknowledged(store):
+    """Anthropic's terms do not let a product store subscription tokens. The
+    personal slot stays (owner's decision), but not silently: without the
+    acknowledgement nothing is probed and nothing is stored."""
+    patcher, client = _transport(_accepted())
+    with patcher, pytest.raises(HTTPException) as exc:
+        _save(acknowledge=False)
+
+    assert exc.value.status_code == 422
+    assert "Anthropic's terms" in exc.value.detail
+    assert "API key" in exc.value.detail
+    assert store.rows == {}
+    assert client.calls == [], "the token was sent to Anthropic before the refusal"
+
+
+def test_an_api_key_in_the_personal_slot_needs_no_acknowledgement(store):
+    patcher, _ = _transport(_accepted())
+    with patcher:
+        out = _save(token=API_KEY, acknowledge=False)
+    assert out.personal is True
+    assert out.personal_kind == conn.KIND_API_KEY
+
+
+def test_the_status_says_which_kind_the_personal_slot_holds(store):
+    """So the page can keep the warning beside a stored subscription token."""
+    patcher, _ = _transport(_accepted())
+    with patcher:
+        out = _save()
+    assert out.personal_kind == conn.KIND_OAUTH
+    assert TOKEN not in out.model_dump_json()
