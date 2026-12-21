@@ -1,8 +1,9 @@
 /**
- * The keyboard rule of a tab list, kept free of React so it can be tested in
- * plain node (the WAI-ARIA Tabs pattern, horizontal, automatic activation):
- * Left and Right move to the neighbour and wrap, Home and End jump to the
- * ends. Everything else is not the tab list's key.
+ * The rules of a tab list, kept free of React so they can be tested in plain
+ * node (the WAI-ARIA Tabs pattern, horizontal, automatic activation): the
+ * keys (Left and Right move to the neighbour and wrap, Home and End jump to
+ * the ends; everything else is not the tab list's key), which tab is the stop
+ * in the Tab order, and when a tab may name its panel.
  */
 
 /** The index a key moves to in a list of `count` tabs, or null when the key
@@ -23,6 +24,39 @@ export function tabKeyTarget(key: string, current: number, count: number): numbe
     default:
       return null;
   }
+}
+
+/** The value of the one tab in the page's Tab order (roving tabindex): the
+ *  selected one, or the first when the value matches none of `values`, or the
+ *  list could not be reached by keyboard at all. `values` are the tabs in
+ *  document order; empty while they are not known yet (the server render),
+ *  when the selected value is the best guess. */
+export function tabStop(values: readonly string[], selected: string): string {
+  if (values.length === 0 || values.includes(selected)) return selected;
+  return values[0];
+}
+
+/** How many mounted panels carry each value, after one mounts (+1) or
+ *  unmounts (-1). A new map: the old one is React state. */
+export function countPanel(
+  counts: ReadonlyMap<string, number>, value: string, delta: 1 | -1,
+): ReadonlyMap<string, number> {
+  const next = new Map(counts);
+  const n = (next.get(value) ?? 0) + delta;
+  if (n > 0) next.set(value, n);
+  else next.delete(value);
+  return next;
+}
+
+/** The tab's `aria-controls`: its panel's id, only when the tab is selected
+ *  and a panel for it is mounted. A tab row used as a plain switch, with no
+ *  panels, points at nothing; a reference to an id that is not in the
+ *  document is an error, not a hint. */
+export function tabControls(
+  base: string, value: string, selected: string, panels: ReadonlyMap<string, number>,
+): string | undefined {
+  if (value !== selected || !panels.has(value)) return undefined;
+  return tabDomId(base, "panel", value);
 }
 
 /** The DOM id of a tab or of its panel. `aria-controls` and `aria-labelledby`

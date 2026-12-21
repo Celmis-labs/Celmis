@@ -77,8 +77,9 @@ derives it from there.
 
 - **Tabs can be used from the keyboard.** The shared `Tabs` had the roles and nothing else. Left
   and Right now move between tabs and wrap, Home and End jump to the ends, the list is one stop in
-  the Tab order (the selected tab), and each tab and its panel name each other. A panel with
-  nothing focusable in it is itself the next stop.
+  the Tab order (the selected tab, or the first when none is), and a tab and its panel name each
+  other where the page renders panels; a tab row used as a plain switch points at nothing. A
+  panel with nothing focusable in it is itself the next stop.
 - **The language menu is a menu.** It was a hand-made list over a full-screen click-away layer,
   with no menu role and no Escape. It is now the same Radix menu as every other one: arrow keys,
   type-ahead, Escape, focus back on the button, the current language announced as checked.

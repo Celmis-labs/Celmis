@@ -1,16 +1,29 @@
 "use client";
 import * as React from "react";
 import { cn } from "@/lib/utils";
-import { tabDomId, tabKeyTarget } from "@/components/ui/tabs-keys";
+import { countPanel, tabControls, tabDomId, tabKeyTarget, tabStop } from "@/components/ui/tabs-keys";
 
 interface TabsContextValue {
   value: string;
   setValue: (v: string) => void;
   /** Prefix of the tab and panel ids, so each can name the other. */
   baseId: string;
+  /** The value of the one tab in the Tab order (tabStop). */
+  stop: string;
+  /** The tabs' values in document order, as the list last found them. */
+  triggers: readonly string[];
+  setTriggers: (values: readonly string[]) => void;
+  /** The panels mounted now, by value, so a tab points only at a panel that
+   *  is there. */
+  panels: ReadonlyMap<string, number>;
+  /** Called by a panel on mount; returns its unmount. */
+  registerPanel: (value: string) => () => void;
 }
 
 const TabsContext = React.createContext<TabsContextValue | null>(null);
+
+const sameValues = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((v, i) => v === b[i]);
 
 export function Tabs({
   defaultValue,
@@ -26,14 +39,25 @@ export function Tabs({
   className?: string;
 }) {
   const [internal, setInternal] = React.useState(defaultValue ?? "");
+  const [triggers, setTriggers] = React.useState<readonly string[]>([]);
+  const [panels, setPanels] = React.useState<ReadonlyMap<string, number>>(() => new Map());
   const baseId = React.useId();
   const current = value ?? internal;
   const setValue = (v: string) => {
     if (value === undefined) setInternal(v);
     onValueChange?.(v);
   };
+  const registerPanel = React.useCallback((v: string) => {
+    setPanels((p) => countPanel(p, v, 1));
+    return () => setPanels((p) => countPanel(p, v, -1));
+  }, []);
   return (
-    <TabsContext.Provider value={{ value: current, setValue, baseId }}>
+    <TabsContext.Provider
+      value={{
+        value: current, setValue, baseId, stop: tabStop(triggers, current),
+        triggers, setTriggers, panels, registerPanel,
+      }}
+    >
       <div className={cn("flex flex-col gap-4", className)}>{children}</div>
     </TabsContext.Provider>
   );
@@ -41,16 +65,22 @@ export function Tabs({
 
 export function TabsList({ className, children }: { className?: string; children: React.ReactNode }) {
   const ref = React.useRef<HTMLDivElement>(null);
+  const ctx = React.useContext(TabsContext);
 
   // Roving tabindex: the list is ONE stop in the page's Tab order, the selected
-  // tab. When no tab is selected (a value that matches none of them) the first
-  // one takes the stop, or the list could not be reached by keyboard at all.
-  // After every render, because which triggers exist is the children's
-  // business and nothing here is told when it changes.
+  // tab, or the first when no tab is selected (tabStop). Which tab that is
+  // comes from state, never from setting tabIndex by hand: React does not undo
+  // a hand-set value, and a first tab that kept it after another was selected
+  // made two stops. The tabs are read from the document after every render,
+  // because which triggers exist is the children's business and nothing here
+  // is told when it changes; state is set only when they did change.
   React.useEffect(() => {
-    const tabs = ref.current?.querySelectorAll<HTMLElement>('[role="tab"]');
-    if (!tabs?.length) return;
-    if (!Array.from(tabs).some((tab) => tab.tabIndex === 0)) tabs[0].tabIndex = 0;
+    if (!ctx) return;
+    const values = Array.from(
+      ref.current?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [],
+      (tab) => tab.dataset.value ?? "",
+    );
+    if (!sameValues(values, ctx.triggers)) ctx.setTriggers(values);
   });
 
   // Left / Right / Home / End move focus and select with it (automatic
@@ -107,11 +137,12 @@ export function TabsTrigger({
       type="button"
       role="tab"
       id={tabDomId(ctx.baseId, "tab", value)}
+      data-value={value}
       aria-selected={active}
-      // Only the selected tab's panel is in the document, and a reference to
-      // an id that is not there is an error, not a hint.
-      aria-controls={active ? tabDomId(ctx.baseId, "panel", value) : undefined}
-      tabIndex={active ? 0 : -1}
+      // Only the selected tab's panel is in the document, and only when the
+      // page renders panels at all (tabControls).
+      aria-controls={tabControls(ctx.baseId, value, ctx.value, ctx.panels)}
+      tabIndex={ctx.stop === value ? 0 : -1}
       onClick={() => ctx.setValue(value)}
       className={cn(
         // Fills the track, so the target is the track's height and the
@@ -140,6 +171,10 @@ export function TabsContent({
 }) {
   const ctx = React.useContext(TabsContext);
   const ref = React.useRef<HTMLDivElement>(null);
+  // Mounted, the panel tells the tabs it exists, whether or not it is the one
+  // shown: its tab may point at it from the moment it is selected.
+  const registerPanel = ctx?.registerPanel;
+  React.useEffect(() => registerPanel?.(value), [registerPanel, value]);
   // A panel with nothing in it that takes focus (a paragraph, a table) is
   // itself the stop after the tab list, or Tab would jump past what was just
   // selected. A panel that starts with a form is not: that would be one more

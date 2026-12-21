@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { tabDomId, tabKeyTarget } from "@/components/ui/tabs-keys";
+import { countPanel, tabControls, tabDomId, tabKeyTarget, tabStop } from "@/components/ui/tabs-keys";
 
 describe("tabKeyTarget", () => {
   it("moves to the neighbour with the arrows", () => {
@@ -41,6 +41,62 @@ describe("tabKeyTarget", () => {
   it("handles nothing in an empty list", () => {
     expect(tabKeyTarget("ArrowRight", 0, 0)).toBeNull();
     expect(tabKeyTarget("Home", -1, 0)).toBeNull();
+  });
+});
+
+describe("tabStop", () => {
+  it("is the selected tab when there is one", () => {
+    expect(tabStop(["url", "browse"], "browse")).toBe("browse");
+  });
+
+  it("is the first tab when the value matches none, and only that one", () => {
+    expect(tabStop(["url", "browse"], "archive")).toBe("url");
+    expect(tabStop(["url", "browse"], "")).toBe("url");
+  });
+
+  it("moves to the selected tab once one is selected, so the first gives the stop back", () => {
+    // The bug this pins: the first tab was given tabIndex 0 by hand and kept
+    // it after another was selected, so two tabs were in the Tab order.
+    const tabs = ["url", "browse"];
+    const before = tabStop(tabs, "none");
+    const after = tabStop(tabs, "browse");
+    expect(before).toBe("url");
+    expect(after).toBe("browse");
+    expect(tabs.filter((v) => v === after)).toHaveLength(1);
+  });
+
+  it("is the selected value while the tabs are not known yet (the server render)", () => {
+    expect(tabStop([], "url")).toBe("url");
+  });
+});
+
+describe("tabControls", () => {
+  const one = countPanel(new Map(), "url", 1);
+
+  it("points the selected tab at its panel when that panel is mounted", () => {
+    expect(tabControls("r1", "url", "url", one)).toBe(tabDomId("r1", "panel", "url"));
+  });
+
+  it("points nowhere when no panel for the tab is mounted", () => {
+    expect(tabControls("r1", "url", "url", new Map())).toBeUndefined();
+    expect(tabControls("r1", "browse", "browse", one)).toBeUndefined();
+  });
+
+  it("points nowhere from a tab that is not selected", () => {
+    expect(tabControls("r1", "url", "browse", one)).toBeUndefined();
+  });
+
+  it("counts panels, so one of two with the same value unmounting keeps the other", () => {
+    const two = countPanel(one, "url", 1);
+    const back = countPanel(two, "url", -1);
+    expect(tabControls("r1", "url", "url", back)).toBe(tabDomId("r1", "panel", "url"));
+    expect(tabControls("r1", "url", "url", countPanel(back, "url", -1))).toBeUndefined();
+  });
+
+  it("does not change the map it was given", () => {
+    const before = new Map([["url", 1]]);
+    countPanel(before, "url", 1);
+    expect(before.get("url")).toBe(1);
   });
 });
 
@@ -89,14 +145,33 @@ describe("Tabs markup", () => {
     expect(attr(tagOf(html, "Browse"), "aria-selected")).toBe("true");
   });
 
-  it("ties the selected tab and its panel to each other", () => {
+  it("labels the panel by its tab, under the id the tab will point at", () => {
     const html = render("url");
     const tab = tagOf(html, "URL");
     const panel = tagOf(html, "one");
     expect(attr(panel, "role")).toBe("tabpanel");
-    expect(attr(tab, "aria-controls")).toBe(attr(panel, "id"));
     expect(attr(panel, "aria-labelledby")).toBe(attr(tab, "id"));
     expect(attr(tab, "id")).toBeTruthy();
+    // `aria-controls` is set once the panel has mounted and said so (an
+    // effect, which a server render does not run); the id it will carry:
+    expect(tabControls("", "url", "url", countPanel(new Map(), "url", 1)))
+      .toBe(tabDomId("", "panel", "url"));
+    expect(attr(panel, "id")?.endsWith(tabDomId("", "panel", "url"))).toBe(true);
+  });
+
+  it("points no tab at a panel when the page renders no panels at all", () => {
+    // The claude and chats pages use the tab row as a switch and draw their
+    // own content: an aria-controls there named an id that did not exist.
+    const html = renderToStaticMarkup(
+      h(Tabs, { value: "url" },
+        h(TabsList, null,
+          h(TabsTrigger, { value: "url" }, "URL"),
+          h(TabsTrigger, { value: "browse" }, "Browse"),
+        ),
+      ),
+    );
+    expect(attr(tagOf(html, "URL"), "aria-controls")).toBeUndefined();
+    expect(html).not.toContain("aria-controls");
   });
 
   it("does not point an unselected tab at a panel that is not rendered", () => {
