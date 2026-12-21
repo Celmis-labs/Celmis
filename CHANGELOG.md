@@ -289,9 +289,37 @@ derives it from there.
   refused comment or link, `TrackerAuthError` for a refused token on a read, `TrackerIssueGone`,
   `TrackerRateLimited` with `retry_after`, and `TrackerAPIError` with no status when no answer
   came, none of them quoting the token or the tracker's answer.
+- **Software Factory: a server runner's patch series becomes bot commits and a pushed ref, not
+  mounted yet.** `src/factory/patches.py` reads the series with `git apply --numstat --summary`
+  against the API's bare clone, and refuses one that touches a symlink, a submodule,
+  `.gitmodules`, `.gitattributes`, `.lfsconfig`, anything under a `.git*` name or a path the
+  policy protects, naming each file and why (with a symlink's target), unless a person approved
+  that exact series by its hash. It then builds one commit per patch without a working tree (a
+  temporary index, `apply --cached`, `write-tree`, `commit-tree`) and reads modes and symlink
+  targets back from the objects it wrote. Author and committer are the agent bot, the subject is
+  fixed, the agent's own words are quoted with `Fixes #N` and its relatives, `[skip ci]` and its
+  relatives, `Signed-off-by`, `Co-authored-by` and Jira smart-commit commands taken out, and the
+  last line is `Agent-Run: <id>`. `push_commits` pushes to `refs/celmis/<key>-a<N>` (a branch
+  `celmis/<key>-a<N>` only when asked, and never forced), with the token in the environment for
+  the existing credential helper and never in argv or the URL, and believes the push only once
+  `ls-remote` shows the expected commit. Every factory git call goes through one interface,
+  `src/factory/gitops.py`, which states the environment any implementation must apply (no
+  system or user config, no hooks, no fsmonitor, no attributes file outside the repository, LFS
+  smudge off, https and ssh only); this build ships no implementation, so a factory call to git
+  refuses until one is injected, and a test fails the build on any factory module that imports
+  `subprocess` or builds a git command line of its own.
 
 ### Fixed
 
+- **A section opens with its own tab in view.** On a phone the section tab strip is wider than the
+  screen, and a page past the first few tabs (Dependencies, for one) opened with its tab hidden off
+  to the right. The strip now scrolls itself so the current tab shows; the page does not move.
+- **The new sidebar keeps its parts inside it.** On the collapsed rail each link is the rail's width
+  and its tooltip sits next to the icon, instead of an invisible link reaching over the page and a
+  tooltip far to the right. The account menu is as wide as the account row and no longer sticks out
+  past the sidebar. On a phone, Search in the drawer closes the drawer and opens the command palette
+  in its place, and the button that opens the drawer is called Main navigation rather than Expand
+  sidebar.
 - **The sidebar drawer on a phone behaves like a modal panel.** Opening it moves focus into it, Tab
   and Shift+Tab stay inside it, Escape closes it, and focus goes back to the menu button instead
   of falling to the page. Screen readers hear it as a dialog while it is open. This holds for the

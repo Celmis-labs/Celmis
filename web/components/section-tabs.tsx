@@ -14,8 +14,8 @@
  * them rather than trusted (see sectionOwning).
  */
 
+import { useEffect, useRef } from "react";
 import Link from "next/link";
-import { useLayoutEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { ChevronDownIcon } from "lucide-react";
 import { useSession } from "next-auth/react";
@@ -26,7 +26,6 @@ import { featureOff, useCapabilities, useFeatureOff } from "@/lib/use-capabiliti
 import { cn } from "@/lib/utils";
 import { tabsFor } from "@/lib/navigation";
 import { useFactoryAccess } from "@/lib/use-nav-access";
-import { keepCurrentInView } from "@/lib/keep-in-view";
 import { useUiVersion } from "@/components/ui-version";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
@@ -149,7 +148,6 @@ export const SECTION_TABS = {
   settings: [
     { href: "/settings", labelKey: "nav.account", exact: true },
     { href: "/settings/llm", labelKey: "nav.llm" },
-    { href: "/settings/models", labelKey: "nav.models" },
     { href: "/connections", labelKey: "nav.connections", workspaceAdminOnly: true },
     { href: "/settings/mcp", labelKey: "nav.mcp" },
   ],
@@ -314,13 +312,20 @@ export function SectionTabs({
             alsoUnder: d.alsoUnder,
           }))
       : []);
-  // On a phone the row scrolls sideways: the current tab is scrolled into it,
-  // or a tab past the right edge reads "Mem" until somebody swipes.
-  const rowRef = useRef<HTMLElement>(null);
-  const tabsKey = tabs.map((tab) => tab.label).join("\n");
-  useLayoutEffect(() => {
-    keepCurrentInView(rowRef.current);
-  }, [pathname, tabsKey]);
+  // On a phone the strip is wider than the screen: bring the current tab
+  // into view inside the strip (never by scrolling the page), so a section
+  // past the fold does not open with its own tab hidden off to the right.
+  const stripRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const strip = stripRef.current;
+    const current = strip?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!strip || !current) return;
+    const s = strip.getBoundingClientRect();
+    const c = current.getBoundingClientRect();
+    if (c.left < s.left) strip.scrollLeft -= s.left - c.left + 16;
+    else if (c.right > s.right) strip.scrollLeft += c.right - s.right + 16;
+  }, [pathname]);
+
   if (tabs.length === 0 || (v2Tabs && tabs.length === 1)) return null;
   const primary = tabs.filter((tab) => !tab.more);
   const more = tabs.filter((tab) => tab.more);
@@ -338,7 +343,7 @@ export function SectionTabs({
 
   return (
     <nav
-      ref={rowRef}
+      ref={stripRef}
       aria-label={t("nav.sectionTabs")}
       className={cn(
         "flex gap-1 overflow-x-auto border-b border-[var(--color-border)]",

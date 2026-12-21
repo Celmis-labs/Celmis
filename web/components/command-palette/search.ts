@@ -57,6 +57,11 @@ function scoreWord(item: PaletteItem, word: string): number {
   return NO_MATCH;
 }
 
+/** The repository's own page. */
+export function repoHref(slug: string): string {
+  return `/repositories/${encodeURIComponent(slug)}`;
+}
+
 export function queryWords(query: string): string[] {
   return normalizeText(query).split(/\s+/).filter(Boolean);
 }
