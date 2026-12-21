@@ -336,6 +336,9 @@ export function ReviewSettings() {
   const unknownRepo = !!repo && !!overview.data && !repoSummary;
   const loadError = (scope.kind === "repo" ? policy.error : defaults.error) as Error | null;
   const View = SECTION_VIEW[section];
+  // Delivery holds no review setting: it reads its own data, so it does not
+  // wait for (or fail with) the review defaults.
+  const standalone = section === "delivery";
   const sections = sectionsFor(!!repo);
   const activeCounts = ready ? overriddenBySection(draft, scope.kind) : new Map<SectionId, number>();
   const overriddenTotal = [...activeCounts.values()].reduce((a, b) => a + b, 0);
@@ -373,6 +376,7 @@ export function ReviewSettings() {
         </aside>
 
         <div className="@container min-w-0 max-w-[62rem] space-y-6">
+          {!standalone && (
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <div className="min-w-0 text-sm text-[var(--color-muted-foreground)]">
               {!ready ? (
@@ -413,8 +417,9 @@ export function ReviewSettings() {
               </Button>
             )}
           </div>
+          )}
 
-          {readOnlyReason && (
+          {!standalone && readOnlyReason && (
             <Callout tone="info" className="flex items-start gap-2">
               <LockIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
               <span>{readOnlyReason}</span>
@@ -424,7 +429,9 @@ export function ReviewSettings() {
             <Callout tone="warning">{t("reviewSettings.scope.unknownRepo", { repo: repo ?? "" })}</Callout>
           )}
 
-          {loadError && !source ? (
+          {standalone ? (
+            <View />
+          ) : loadError && !source ? (
             <ErrorState
               error={loadError}
               onRetry={() => void (scope.kind === "repo" ? policy : defaults).refetch()}
@@ -449,7 +456,12 @@ export function ReviewSettings() {
             dirty={changeCount}
             saving={save.isPending}
             error={dirty && blockers[0] ? blockers[0] : undefined}
-            onSave={() => { if (canSave) save.mutate(); }}
+            onSave={() => {
+              if (canSave) save.mutate();
+              // Save and Cmd/Ctrl+S are live while something is changed; say why a
+              // blocked one did nothing instead of ignoring it.
+              else if (dirty && blockers[0] && !save.isPending) toast.error(blockers[0]);
+            }}
             onDiscard={() => setLoaded((prev) => (prev ? { ...prev, draft: prev.original } : prev))}
           />
         </div>

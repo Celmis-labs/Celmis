@@ -14,6 +14,7 @@
 import { useT } from "@/lib/i18n";
 import type { SectionId } from "@/lib/review-settings-routes";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { SECTION_ICON } from "@/components/review-settings/section-icons";
 
@@ -63,16 +64,16 @@ export function SectionNav({
             const dirty = changed.get(s) ?? 0;
             return (
               <li key={s}>
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   data-section={s}
                   aria-current={current ? "page" : undefined}
                   onClick={() => onSelect(s)}
                   className={cn(
-                    "flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]",
-                    current
-                      ? "bg-[var(--color-selected)] font-medium text-[var(--color-selected-foreground)]"
-                      : "text-[var(--color-muted-foreground)] hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)]",
+                    "h-auto min-h-9 w-full justify-start gap-2 px-2.5 py-1.5 text-left font-normal",
+                    current && "bg-[var(--color-selected)] font-medium text-[var(--color-selected-foreground)] hover:bg-[var(--color-selected)] hover:text-[var(--color-selected-foreground)]",
                   )}
                 >
                   <Icon className="size-4 shrink-0" aria-hidden />
@@ -88,7 +89,7 @@ export function SectionNav({
                       <span className="sr-only">{countLabel(n)}</span>
                     </span>
                   )}
-                </button>
+                </Button>
               </li>
             );
           })}

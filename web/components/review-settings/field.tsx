@@ -18,6 +18,7 @@ import { Markdown } from "@/components/markdown";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CharCount } from "@/components/ui/char-count";
+import { Field, InheritNote } from "@/components/ui/field";
 import { FormSection, FormSections } from "@/components/ui/form-section";
 import { OptionCard, OptionCardGroup } from "@/components/ui/option-card";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -25,7 +26,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useSettings } from "@/components/review-settings/context";
 import {
-  canonical, effective, isSet, sameValue, type InheritableKey,
+  canonical, effective, isSet, type InheritableKey,
 } from "@/components/review-settings/model";
 
 // ─── frame ───────────────────────────────────────────────────────────
@@ -83,7 +84,12 @@ export function Group({
       <FormSection
         title={title}
         help={description}
-        className={cn("[&>div:last-child]:max-w-[45rem]", className)}
+        // The heading column only sits beside the rows when the content column is
+        // wide enough for both (the section list takes 13rem from it at 1280px).
+        className={cn(
+          "lg:grid-cols-1 @3xl:grid-cols-[280px_minmax(0,1fr)] [&>div:last-child]:max-w-[45rem]",
+          className,
+        )}
       >
         {action && <div className="flex justify-end">{action}</div>}
         {rows}
@@ -122,8 +128,10 @@ export function SetMarker({ label, className }: { label: React.ReactNode; classN
   );
 }
 
-/** Under a control whose value is set here: what it would be without this
- *  scope's choice, and the way back. Nothing when the value is inherited. */
+/** Under a control whose value is set here: the shared `InheritNote`, "Changed
+ *  from the built-in default: Off" with a Reset link, and nothing when the
+ *  value is the inherited one. A row that is not one inheritable field (the
+ *  repository instructions) passes `set`, and what it inherits is "none". */
 export function OriginNote({
   field, describeInherited, set: forcedSet, onReset,
 }: {
@@ -134,34 +142,22 @@ export function OriginNote({
 }) {
   const t = useT();
   const { scope, draft, inh, setOwn, canEdit } = useSettings();
-  const set = forcedSet ?? (field ? isSet(draft, field, scope.kind) : false);
-  if (!set) return null;
+  const own = field ? canonical(field, draft.own[field], scope.kind) : forcedSet ? true : null;
+  const set = forcedSet ?? own !== null;
+  if (!set || own === null) return null;
   const reset = onReset ?? (field ? () => setOwn(field, null) : undefined);
+  if (!reset) return null;
   const source = scope.kind === "workspace" || (field && inh.sources[field] !== "workspace")
     ? "builtin" : "workspace";
-  const from = t(`ui.forms.inherit.source.${source}`);
-  const inherited = field ? inh.values[field] : undefined;
-  let text: string;
-  if (describeInherited && field) {
-    const value = describeInherited(inherited);
-    text = sameValue(canonical(field, draft.own[field], scope.kind), inherited)
-      ? t("reviewSettings.layout.sameAs", { source: from, value })
-      : t("ui.forms.inherit.changed", { source: from, value });
-  } else {
-    text = t("reviewSettings.layout.changedFrom", { source: from });
-  }
-  const name = scope.kind === "workspace"
-    ? t("reviewSettings.reset.toBuiltin")
-    : t("reviewSettings.reset.toInherited");
   return (
-    <p className="mt-2 flex flex-wrap items-center gap-x-2 text-xs text-[var(--color-muted-foreground)]">
-      <span>{text}</span>
-      {reset && canEdit && (
-        <Button type="button" variant="link" size="xs" onClick={reset} aria-label={name} className="text-xs">
-          {t("ui.forms.inherit.reset")}
-        </Button>
-      )}
-    </p>
+    <InheritNote
+      className={cn("mt-2", !canEdit && "[&_button]:hidden")}
+      value={own}
+      inherited={field ? inh.values[field] : null}
+      format={(v) => (describeInherited ? describeInherited(v) : t("reviewSettings.value.none"))}
+      source={source}
+      onReset={reset}
+    />
   );
 }
 
@@ -181,16 +177,18 @@ export function ResetButton({
     ? t("reviewSettings.reset.toBuiltin")
     : t("reviewSettings.reset.toInherited"));
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
+      size="icon-sm"
       onClick={onClick}
       disabled={disabled}
       aria-label={name}
       title={name}
-      className="inline-grid size-8 shrink-0 place-items-center rounded-md text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] disabled:pointer-events-none disabled:opacity-40"
+      className="shrink-0"
     >
       <RotateCcwIcon className="h-3.5 w-3.5" aria-hidden />
-    </button>
+    </Button>
   );
 }
 
@@ -226,8 +224,22 @@ export function SettingRow({
   const note = (
     <OriginNote field={field} set={forcedSet} onReset={onReset} describeInherited={describeInherited} />
   );
+  const tourId = tour ?? (field ? `setting:${field}` : undefined);
+  // A row whose control is wired by id is the shared Field: label, control,
+  // the origin note, then the help line. The switch rows below stay bespoke
+  // (label and help at the left, the switch at the right).
+  if (htmlFor && !inline) {
+    return (
+      <div className="px-4 py-4" data-field={field} data-set={set ? "" : undefined} data-tour={tourId}>
+        <Field label={label} hint={description} note={set ? note : undefined} id={htmlFor}>
+          {() => control}
+        </Field>
+        {extra}
+      </div>
+    );
+  }
   return (
-    <div className="px-4 py-4" data-field={field} data-set={set ? "" : undefined} data-tour={tour ?? (field ? `setting:${field}` : undefined)}>
+    <div className="px-4 py-4" data-field={field} data-set={set ? "" : undefined} data-tour={tourId}>
       <div className={cn("flex gap-4", inline ? "items-start justify-between" : "flex-col gap-2")}>
         <div className="min-w-0 flex-1">
           <div className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1">

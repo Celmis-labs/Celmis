@@ -183,9 +183,11 @@ def test_a_field_says_where_its_value_comes_from():
     assert "inh.sources[field]" in field
     # An inherited value shows nothing (S2a); a value set here says what it
     # would be without it, and where that would come from.
-    for key in ("reviewSettings.origin.overridden", "ui.forms.inherit.source.",
-                "ui.forms.inherit.changed", "reviewSettings.reset.toInherited"):
+    # The sentence and the Reset link are the shared InheritNote's (it renders
+    # nothing when the value is the inherited one); the page does not copy it.
+    for key in ("reviewSettings.origin.overridden", "<InheritNote", "reviewSettings.reset.toInherited"):
         assert key in field, key
+    assert "ui.forms.inherit.changed" not in field
     assert "inherited_sources" in _code(MODEL)
 
 

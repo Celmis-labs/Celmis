@@ -51,3 +51,13 @@ def test_delivery_reuses_the_insights_panel_and_stays_at_the_workspace():
     assert "SyncPanel" in code and "useSyncOverview" in code
     routes = _strip_comments((WEB / "lib" / "review-settings-routes.ts").read_text(encoding="utf-8"))
     assert 'WORKSPACE_ONLY_SECTIONS: readonly SectionId[] = ["delivery"]' in routes
+
+
+def test_the_origin_note_is_the_shared_inherit_note_and_a_blocked_save_says_why():
+    field = _code("field.tsx")
+    assert "<InheritNote" in field and "reviewSettings.layout.sameAs" not in field
+    assert "<button" not in _code("section-nav.tsx") and "<button" not in field
+    shell = _code("review-settings.tsx")
+    assert "toast.error(blockers[0])" in shell
+    # Delivery reads its own data: it is rendered outside the defaults gate.
+    assert 'section === "delivery"' in shell and "standalone ? (" in shell
