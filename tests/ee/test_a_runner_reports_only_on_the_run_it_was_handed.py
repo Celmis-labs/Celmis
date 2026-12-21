@@ -77,7 +77,9 @@ async def test_a_lease_alone_opens_no_run(fw) -> None:
     _rid, token = await _local(fw)
     run_id = add_run(fw)
     lease = (await _claimed(fw, token))["lease"]
-    r = await fw.client.post(f"{BASE}/runs/{run_id}/events", json=event_batch(lease))
+    no_token = {k: v for k, v in bearer(token).items() if k != "Authorization"}
+    r = await fw.client.post(f"{BASE}/runs/{run_id}/events", json=event_batch(lease),
+                             headers=no_token)
     assert r.status_code == 401
     r = await fw.client.post(f"{BASE}/runs/{run_id}/events", json=event_batch(lease),
                              headers=bearer(lease))
@@ -535,3 +537,42 @@ async def test_a_runner_revoked_while_its_claim_waits_takes_nothing(fw) -> None:
         assert s.query(McpToken).count() == 0
     row = run_row(fw, run_id)
     assert (row.status, row.runner_id) == ("pending", None)
+
+
+# ─── the protocol version and the claim nonce (design §18.3 a, b) ────
+
+
+async def test_a_runner_that_names_no_supported_protocol_is_told_to_update(fw) -> None:
+    """Every runner request, the registration included, names its protocol
+    version; a missing or unsupported one gets 426 with the supported range,
+    and nothing is registered or handed out."""
+    from src.factory.protocol import PROTOCOL_HEADER, PROTOCOL_SUPPORTED, PROTOCOL_VERSION
+
+    _rid, token = await _local(fw)
+    run_id = add_run(fw)
+    auth = {"Authorization": f"Bearer {token}"}
+    body = {"engines": ["claude-code"], "nonce": "n" * 32}
+    for header in ({}, {PROTOCOL_HEADER: str(PROTOCOL_SUPPORTED[1] + 1)},
+                   {PROTOCOL_HEADER: "0"}, {PROTOCOL_HEADER: "one"}, {PROTOCOL_HEADER: "9" * 40}):
+        r = await fw.client.post(f"{BASE}/claim?wait=0", json=body, headers={**auth, **header})
+        assert r.status_code == 426, (header, r.text)
+        assert r.json()["detail"]["supported"] == {"min": PROTOCOL_SUPPORTED[0],
+                                                   "max": PROTOCOL_SUPPORTED[1]}
+        assert r.headers[PROTOCOL_HEADER] == str(PROTOCOL_VERSION)
+    r = await fw.client.post(f"{BASE}/register", json={"name": "old"},
+                             headers=fw.h("owner_a", "ws-a"))
+    assert r.status_code == 426, r.text
+    assert run_row(fw, run_id).status == "pending"
+    r = await register(fw)
+    assert r.status_code == 201 and r.json()["protocol"] == PROTOCOL_VERSION
+
+
+async def test_a_claim_without_a_nonce_is_refused(fw) -> None:
+    _rid, token = await _local(fw)
+    run_id = add_run(fw)
+    for body in ({"engines": ["claude-code"]}, {"engines": ["claude-code"], "nonce": ""},
+                 {"engines": ["claude-code"], "nonce": "short"}):
+        r = await fw.client.post(f"{BASE}/claim?wait=0", json=body, headers=bearer(token))
+        assert r.status_code == 422, (body, r.text)
+    assert run_row(fw, run_id).status == "pending"
+    assert (await claim(fw, token)).status_code == 200

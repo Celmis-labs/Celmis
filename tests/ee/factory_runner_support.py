@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from src.ee import license as lic
 from src.ee import mount_enterprise
+from src.factory.protocol import PROTOCOL_HEADER, PROTOCOL_VERSION
 from tests.api.rbac_world import A_REPO, _sqlite_booleans, world
 from tests.ee.licensing import mint_test_license, trust_test_key
 
@@ -91,7 +92,8 @@ async def register(w, who: str = "owner_a", ws: str = "ws-a", repos=(A_REPO,), *
     body = {"name": f"{who}-laptop", "engines": [{"name": "claude-code"}],
             "repo_slugs": list(repos)}
     body.update(over)
-    return await w.client.post(f"{BASE}/register", json=body, headers=w.h(who, ws))
+    headers = {**w.h(who, ws), PROTOCOL_HEADER: str(PROTOCOL_VERSION)}
+    return await w.client.post(f"{BASE}/register", json=body, headers=headers)
 
 
 def server_runner(w, ws: str = WS_A, repos=("*",)) -> tuple[str, str]:
@@ -152,7 +154,7 @@ def run_row(w, run_id: str):  # noqa: ANN201
 
 
 def bearer(token: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {token}"}
+    return {"Authorization": f"Bearer {token}", PROTOCOL_HEADER: str(PROTOCOL_VERSION)}
 
 
 async def claim(w, token: str, engines=("claude-code",), nonce: str | None = None):

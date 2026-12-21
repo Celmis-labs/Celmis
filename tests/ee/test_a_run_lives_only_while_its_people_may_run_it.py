@@ -274,7 +274,7 @@ async def test_a_claim_whose_runner_went_away_takes_nothing(monkeypatch) -> None
 
     runner = svc.RunnerRef(id="r", workspace_id=WS_A, placement="server", owner_user_id=None,
                            repo_slugs=("*",))
-    r = await runner_api.claim_run(ClaimIn(engines=["claude-code"]), Gone(), wait=25,
+    r = await runner_api.claim_run(ClaimIn(engines=["claude-code"], nonce=NONCE), Gone(), wait=25,
                                    runner=runner)
     assert r.status_code == 204
     assert asked == []
@@ -309,9 +309,7 @@ async def test_a_second_process_with_the_same_token_does_not_take_the_run_over(f
     first = await _claimed(fw, token, nonce=NONCE)
     run_id = first["run_id"]
     assert (await claim(fw, token, nonce="b" * 32)).status_code == 204
-    r = await fw.client.post(f"{BASE}/claim?wait=0", json={"engines": ["claude-code"]},
-                             headers=bearer(token))
-    assert r.status_code == 204
+    assert (await claim(fw, token, nonce="c" * 32)).status_code == 204
     assert not _revoked(fw, first["mcp_token"])
     r = await fw.client.post(f"{BASE}/runs/{run_id}/heartbeat", json={"lease": first["lease"]},
                              headers=bearer(token))

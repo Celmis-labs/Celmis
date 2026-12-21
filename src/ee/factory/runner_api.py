@@ -48,6 +48,9 @@ from src.ee.factory import runner_service as svc
 from src.factory import run_token
 from src.factory.protocol import (
     CLAIM_WAIT_SECONDS,
+    PROTOCOL_HEADER,
+    PROTOCOL_SUPPORTED,
+    PROTOCOL_VERSION,
     ClaimIn,
     Control,
     EventAck,
@@ -88,9 +91,26 @@ def _audit(**kw) -> None:
     audit.record_action(**kw)
 
 
-def current_runner(authorization: str | None = Header(default=None)) -> svc.RunnerRef:
+def protocol_spoken(
+    version: str | None = Header(default=None, alias=PROTOCOL_HEADER),
+) -> int:
+    """The runner protocol version the client names; 426 with the supported
+    range for a missing or unsupported one (design §18.3 a)."""
+    low, high = PROTOCOL_SUPPORTED
+    spoken = int(version) if version and version.isdigit() and len(version) <= 6 else None
+    if spoken is None or not low <= spoken <= high:
+        raise HTTPException(
+            status_code=426,
+            detail={"message": f"this instance speaks runner protocol {low}–{high}; "
+                               "update the runner", "supported": {"min": low, "max": high}},
+            headers={PROTOCOL_HEADER: str(PROTOCOL_VERSION)})
+    return spoken
+
+
+def current_runner(authorization: str | None = Header(default=None),
+                   _protocol: int = Depends(protocol_spoken)) -> svc.RunnerRef:
     """The live runner behind the bearer token; 401 for anything else, a
-    person's sign-in token included."""
+    person's sign-in token included. The protocol version is checked first."""
     token = ""
     if authorization and authorization.lower().startswith("bearer "):
         token = authorization.split(" ", 1)[1].strip()
@@ -127,6 +147,7 @@ async def register_runner(
     request: Request,
     workspace_id: str = Depends(current_workspace_id),
     user: User = Depends(get_current_user),
+    _protocol: int = Depends(protocol_spoken),
 ) -> JSONResponse:
     """Register a LOCAL runner of the signed-in person in the active
     workspace. The token is in this answer and nowhere else, ever."""
@@ -195,7 +216,7 @@ async def claim_run(
     connection drops while it travels), the runner retries with the same
     ``nonce`` and gets the same run again under a new lease
     (``runner_service.redeliver``), within one lease of the original claim;
-    a claim with another nonce, or none,
+    a claim with another nonce
     gets nothing while the runner holds a run, and a runner that never
     comes back loses it to the lease sweeper."""
 

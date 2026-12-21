@@ -58,6 +58,13 @@ MAX_TEXT = 16_000
 MAX_SHORT = 500
 #: Longest claim nonce (ClaimIn.nonce).
 MAX_NONCE = 128
+#: The runner protocol this instance speaks. Every request a runner makes
+#: names its version in PROTOCOL_HEADER; one outside PROTOCOL_SUPPORTED is
+#: answered 426 with the range, so a companion or a desktop app that ships it
+#: knows to update before it acts (design §18.3 a).
+PROTOCOL_VERSION = 1
+PROTOCOL_SUPPORTED = (1, 1)
+PROTOCOL_HEADER = "Celmis-Runner-Protocol"
 MAX_EVENTS_PER_BATCH = 500
 MAX_REPOS = 5
 #: How long a claim waits for work before answering 204 (long poll).
@@ -157,6 +164,8 @@ class RegisterOut(_Strict):
     runner_id: Short
     #: Shown once. The API keeps only its hash.
     token: Short = Field(repr=False)
+    #: The protocol version the instance speaks.
+    protocol: int = PROTOCOL_VERSION
 
 
 # ─── claim ───────────────────────────────────────────────────────────
@@ -169,9 +178,10 @@ class ClaimIn(_Strict):
     #: A random value the runner makes for one claim and sends again, unchanged,
     #: when it retries that claim. If the answer to the first try was lost,
     #: the retry with the same nonce is handed the same run under a new lease;
-    #: a claim with another nonce, or none, is not. Kept only as a hash.
-    nonce: str = Field(default="", max_length=MAX_NONCE, repr=False,
-                       pattern=r"^([A-Za-z0-9_-]{16,128})?$")
+    #: a claim with another nonce is not. Required: a claim without one is
+    #: refused, so no runner depends on a lost answer being lost for good.
+    #: Kept only as a hash.
+    nonce: str = Field(max_length=MAX_NONCE, repr=False, pattern=r"^[A-Za-z0-9_-]{16,128}$")
 
 
 def _remote_without_credentials(url: str) -> None:
