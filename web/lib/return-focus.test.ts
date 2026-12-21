@@ -24,3 +24,18 @@ describe("pickReturnTarget", () => {
     expect(pickReturnTarget(gone, gone, body)).toBeNull();
   });
 });
+
+describe("pickReturnTarget with a fallback", () => {
+  const el = (isConnected = true) => ({ isConnected });
+  it("uses the fallback when the opener and the told element are gone", () => {
+    const fallback = el();
+    expect(pickReturnTarget(el(false), el(false), el(), fallback)).toBe(fallback);
+  });
+  it("prefers a live opener over the fallback", () => {
+    const active = el();
+    expect(pickReturnTarget(null, active, el(), el())).toBe(active);
+  });
+  it("skips a fallback that is not on the page either", () => {
+    expect(pickReturnTarget(null, null, el(), el(false))).toBeNull();
+  });
+});

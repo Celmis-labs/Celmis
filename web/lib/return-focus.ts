@@ -13,8 +13,9 @@ export function pickReturnTarget<T extends { isConnected: boolean }>(
   remembered: T | null,
   active: T | null,
   body: T | null,
+  fallback: T | null = null,
 ): T | null {
-  for (const el of [remembered, active]) {
+  for (const el of [remembered, active, fallback]) {
     if (el && el !== body && el.isConnected) return el;
   }
   return null;
@@ -25,7 +26,7 @@ export function pickReturnTarget<T extends { isConnected: boolean }>(
  * `onCloseAutoFocus` to the dialog content. `remember(el)` names the element
  * when the one focused at opening is not it (a menu item that closes with the menu).
  */
-export function useReturnFocus(open: boolean) {
+export function useReturnFocus(open: boolean, fallback?: () => HTMLElement | null) {
   const opener = useRef<HTMLElement | null>(null);
   const explicit = useRef<HTMLElement | null>(null);
 
@@ -42,13 +43,15 @@ export function useReturnFocus(open: boolean) {
   }, []);
 
   const onCloseAutoFocus = useCallback((event: Event) => {
-    const target = pickReturnTarget(explicit.current, opener.current, document.body);
+    // The opener can be gone by now: saving the first channel swaps the empty
+    // state, and its button, for the list. `fallback` names where to go then.
+    const target = pickReturnTarget(explicit.current, opener.current, document.body, fallback?.() ?? null);
     explicit.current = null;
     opener.current = null;
     if (!target) return;
     event.preventDefault();
     target.focus();
-  }, []);
+  }, [fallback]);
 
   return { remember, onCloseAutoFocus };
 }

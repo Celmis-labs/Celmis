@@ -9,7 +9,7 @@
  * so its row says so.
  */
 
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -67,7 +67,11 @@ export default function NotificationsPage() {
   const token = useToken();
   const qc = useQueryClient();
   const [dialog, setDialog] = useState<ChannelDialogMode | null>(null);
-  const focus = useReturnFocus(dialog !== null);
+  // When the dialog that saved the first channel closes, the empty state's
+  // New channel button is gone; the header's takes its place.
+  const newChannelRef = useRef<HTMLButtonElement>(null);
+  const focusFallback = useCallback(() => newChannelRef.current, []);
+  const focus = useReturnFocus(dialog !== null, focusFallback);
 
   const channels = useQuery({
     queryKey: ["notif", "channels"],
@@ -98,7 +102,7 @@ export default function NotificationsPage() {
         actions={
           // With no channels the empty state carries the one New channel button.
           (channels.data?.length ?? 0) > 0 ? (
-            <Button data-tour="notifications-channel" onClick={() => setDialog({ kind: "new" })}>
+            <Button ref={newChannelRef} data-tour="notifications-channel" onClick={() => setDialog({ kind: "new" })}>
               <PlusIcon />
               {t("admin.notifications.newChannel")}
             </Button>
