@@ -36,6 +36,7 @@ import { useUrlFilters } from "@/lib/use-url-filters";
 import { useCanViewAnalytics } from "@/lib/use-analytics-access";
 import { PageShell } from "@/components/page-shell";
 import { ChartCard } from "@/components/chart-card";
+import { Table, TBody, TD, TR } from "@/components/ui/table";
 import { ErrorState } from "@/components/ui/error-state";
 import { LockedState } from "@/components/ui/locked-state";
 import { StatTile, StatTileGrid } from "@/components/ui/stat-tile";
@@ -380,16 +381,16 @@ function DailyBars({ s, field }: { s: AnalyticsSummary; field: "reviews" | "find
         <summary className="w-fit cursor-pointer rounded text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]">
           {t("analytics.tableView")}
         </summary>
-        <table className="mt-2 w-full">
-          <tbody>
+        <Table className="mt-2 text-xs">
+          <TBody>
             {data.filter((d) => d[field] > 0).map((d) => (
-              <tr key={d.date}>
-                <td className="py-0.5">{formatDate(d.date)}</td>
-                <td className="py-0.5 text-right tabular-nums">{d[field]}</td>
-              </tr>
+              <TR key={d.date}>
+                <TD className="py-0.5">{formatDate(d.date)}</TD>
+                <TD className="py-0.5 text-right tabular-nums">{d[field]}</TD>
+              </TR>
             ))}
-          </tbody>
-        </table>
+          </TBody>
+        </Table>
       </details>
     </div>
   );

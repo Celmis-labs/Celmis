@@ -43,6 +43,7 @@ export function ChartCard({
   onRetry,
   retrying = false,
   footer,
+  headingLevel = 2,
   className,
   children,
 }: {
@@ -60,10 +61,13 @@ export function ChartCard({
   retrying?: boolean;
   /** Under the chart: a note, a basis, a link. */
   footer?: React.ReactNode;
+  /** Heading level of the title: 2 by default (the page title is the h1), 3 when the card sits under a section heading. */
+  headingLevel?: 2 | 3;
   className?: string;
   children?: React.ReactNode;
 }) {
   const titleId = React.useId();
+  const Heading = headingLevel === 3 ? "h3" : "h2";
   const failed = error !== undefined && error !== null && error !== false;
   return (
     <section
@@ -77,9 +81,9 @@ export function ChartCard({
     >
       <header className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2 px-4 pb-2 pt-4">
         <div className="min-w-0 flex-1 basis-48">
-          <h3 id={titleId} className="truncate text-sm font-semibold tracking-tight text-[var(--color-foreground)]">
+          <Heading id={titleId} className="truncate text-sm font-semibold tracking-tight text-[var(--color-foreground)]">
             {title}
-          </h3>
+          </Heading>
           {description && (
             <p title={description} className="mt-0.5 truncate text-xs text-[var(--color-muted-foreground)]">
               {description}
