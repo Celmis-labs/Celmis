@@ -160,46 +160,113 @@ export type ScanResult<T> = {
  *
  * Without a predicate this is the server's own page. With one, records are
  * read in chunks and kept when they match, until the page is full, the log
- * ends, or `maxChunks` chunks have been read (a page of a rare match must not
- * turn into a read of the whole log); `nextOffset` then says where the next
- * page picks up, right after the last record this one looked at.
+ * ends, `remaining` matches have been found (the known total says there are
+ * no more, so the scan does not read on to the end of the log), or
+ * `maxChunks` chunks have been read (a page of a rare match must not turn
+ * into a read of the whole log). `nextOffset` says where the next page picks
+ * up, right after the last record this one looked at.
+ *
+ * Chunks are requested at multiples of `chunkSize`, one after another (the
+ * API rate-limits bursts), so the same chunk always has the same offset and
+ * a cache in front of `fetchChunk` serves a page that starts mid-chunk, or a
+ * page visited again, without a request.
  */
 export async function scanPage<T>(
   fetchChunk: (offset: number, limit: number) => Promise<T[]>,
-  opts: { start: number; pageSize: number; predicate?: (r: T) => boolean; chunkSize?: number; maxChunks?: number },
+  opts: {
+    start: number;
+    pageSize: number;
+    predicate?: (r: T) => boolean;
+    /** Matches known to exist from `start` on (a total minus the rows of
+     *  the earlier pages). */
+    remaining?: number;
+    chunkSize?: number;
+    maxChunks?: number;
+  },
 ): Promise<ScanResult<T>> {
-  const { start, pageSize, predicate, chunkSize = 1000, maxChunks = 10 } = opts;
+  const { start, pageSize, predicate, remaining, chunkSize = 1000, maxChunks = 10 } = opts;
   if (!predicate) {
     const recs = await fetchChunk(start, pageSize);
     return { rows: recs, nextOffset: start + recs.length, more: recs.length === pageSize, read: recs.length };
   }
+  const want = remaining == null ? pageSize : Math.max(0, Math.min(pageSize, remaining));
+  if (want === 0) return { rows: [], nextOffset: start, more: false, read: 0 };
   const rows: T[] = [];
-  let offset = start;
+  let chunkStart = Math.floor(start / chunkSize) * chunkSize;
   for (let n = 0; n < maxChunks; n++) {
-    const recs = await fetchChunk(offset, chunkSize);
-    for (let i = 0; i < recs.length; i++) {
+    const recs = await fetchChunk(chunkStart, chunkSize);
+    for (let i = Math.max(0, start - chunkStart); i < recs.length; i++) {
       if (!predicate(recs[i])) continue;
       rows.push(recs[i]);
-      if (rows.length === pageSize) {
-        const nextOffset = offset + i + 1;
-        return { rows, nextOffset, more: i + 1 < recs.length || recs.length === chunkSize, read: nextOffset - start };
+      if (rows.length === want) {
+        const nextOffset = chunkStart + i + 1;
+        const more = remaining != null
+          ? remaining > want
+          : i + 1 < recs.length || recs.length === chunkSize;
+        return { rows, nextOffset, more, read: nextOffset - start };
       }
     }
-    offset += recs.length;
-    if (recs.length < chunkSize) return { rows, nextOffset: offset, more: false, read: offset - start };
+    const end = chunkStart + recs.length;
+    if (recs.length < chunkSize) {
+      const nextOffset = Math.max(start, end);
+      return { rows, nextOffset, more: false, read: nextOffset - start };
+    }
+    chunkStart = end;
   }
-  return { rows, nextOffset: offset, more: true, read: offset - start };
+  return { rows, nextOffset: chunkStart, more: true, read: chunkStart - start };
 }
 
-/** The footer of the current page: "from–to", and whether there is a next
- *  one: the scan must say the log goes on, and a known total must agree.
- *  `before` is how many rows the earlier pages showed (a scanned page can
- *  hold fewer than a full page). */
+/** The footer of the current page: "from–to of total", and whether there is
+ *  a next one. Never an impossible range: at the end of the log the total is
+ *  the rows counted, and otherwise it is at least the last row shown (the
+ *  stats may be older than the page: the log keeps growing). `before` is how
+ *  many rows the earlier pages showed (a scanned page can hold fewer than a
+ *  full page). */
 export function pageRange(before: number, shown: number, total: number | undefined, more: boolean) {
   const from = shown === 0 ? 0 : before + 1;
   const to = before + shown;
-  const hasNext = more && (total == null || to < total);
-  return { from, to, hasNext };
+  const shownTotal = !more ? to : total != null ? Math.max(total, to) : undefined;
+  // Exactly at the total is the end; past it, the total is older than the
+  // page and the scan's "there is more" is the better answer.
+  const hasNext = more && (total == null || to !== total);
+  return { from, to, total: shownTotal, hasNext };
+}
+
+/** Same filter, other page: the part of the list's query key that names the
+ *  filter (everything but the trailing offset) is equal. Only then may the
+ *  rows on screen stay while the next page loads. */
+export function sameFilterKey(a: readonly unknown[] | undefined, b: readonly unknown[]): boolean {
+  if (!a || a.length !== b.length) return false;
+  return JSON.stringify(a.slice(0, -1)) === JSON.stringify(b.slice(0, -1));
+}
+
+/** A small cache of chunks in insertion order: the oldest goes first once
+ *  there are `max`, and an entry older than `maxAgeMs` is a miss (the log
+ *  grows; a chunk read minutes ago no longer sits at its offset). Keyed by
+ *  the caller (filter, offset, limit). */
+export class ChunkCache<T> {
+  private map = new Map<string, { value: T[]; at: number }>();
+  constructor(private max = 40, private maxAgeMs = 60_000, private now: () => number = Date.now) {}
+  get(key: string): T[] | undefined {
+    const hit = this.map.get(key);
+    if (!hit) return undefined;
+    if (this.now() - hit.at > this.maxAgeMs) {
+      this.map.delete(key);
+      return undefined;
+    }
+    return hit.value;
+  }
+  set(key: string, value: T[]): void {
+    this.map.delete(key);
+    this.map.set(key, { value, at: this.now() });
+    while (this.map.size > this.max) {
+      const oldest = this.map.keys().next().value as string;
+      this.map.delete(oldest);
+    }
+  }
+  get size(): number {
+    return this.map.size;
+  }
 }
 
 // ─── Cells ──────────────────────────────────────────────────────────────

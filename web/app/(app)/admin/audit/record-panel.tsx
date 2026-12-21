@@ -12,7 +12,7 @@ import * as React from "react";
 import { KeyValueList, type KeyValueItem } from "@/components/ui/key-value";
 import { SidePanel } from "@/components/ui/side-panel";
 import { StatusPill } from "@/components/ui/status";
-import { useT } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 
 import { dictEntries, formatDuration, type FullAuditRecord } from "./audit-logic";
 
@@ -39,7 +39,7 @@ export function RecordPanel({
   onPrevious?: () => void;
   onNext?: () => void;
 }) {
-  const t = useT();
+  const { t, locale } = useI18n();
   if (!record) return null;
   const r = record;
 
@@ -61,8 +61,8 @@ export function RecordPanel({
     ...(showWorkspace
       ? [{ key: t("admin.audit.colWorkspace"), value: r.workspace_id || t("admin.audit.noWorkspace"), mono: Boolean(r.workspace_id) }]
       : []),
-    ...(r.input_tokens_estimated > 0 ? item(t("admin.audit.statsTokensIn"), r.input_tokens_estimated.toLocaleString()) : []),
-    ...(r.output_tokens_estimated > 0 ? item(t("admin.audit.statsTokensOut"), r.output_tokens_estimated.toLocaleString()) : []),
+    ...(r.input_tokens_estimated > 0 ? item(t("admin.audit.statsTokensIn"), r.input_tokens_estimated.toLocaleString(locale)) : []),
+    ...(r.output_tokens_estimated > 0 ? item(t("admin.audit.statsTokensOut"), r.output_tokens_estimated.toLocaleString(locale)) : []),
     ...item(t("admin.audit.colDuration"), formatDuration(r.duration_ms)),
     ...item(t("admin.audit.panel.error"), r.error),
     ...item(t("admin.audit.panel.requestId"), r.request_id, { mono: true, copy: true }),

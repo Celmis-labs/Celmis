@@ -35,14 +35,14 @@
  */
 
 import * as React from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { toast } from "sonner";
 import { DownloadIcon } from "lucide-react";
 
 import { auditApi, downloadWithAuth, requestHeaders } from "@/lib/api";
 import { useToken } from "@/lib/use-token";
-import { useT } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import { useIsDesktop } from "@/lib/use-media-query";
 import { useCanManageWorkspace } from "@/lib/use-workspace-role";
 import { PageHeader, PageShell } from "@/components/page-shell";
@@ -57,8 +57,8 @@ import { LockedState } from "@/components/ui/locked-state";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 
 import {
-  SEGMENTS, SINCE_PRESETS, filterCsv, formatDuration, formatTokens, formatWhen, modelModes,
-  operationOptions, pageRange, scanPage, segmentCounts, segmentQuery, segmentTotals,
+  ChunkCache, SEGMENTS, SINCE_PRESETS, filterCsv, formatDuration, formatTokens, formatWhen, modelModes,
+  operationOptions, pageRange, sameFilterKey, scanPage, segmentCounts, segmentQuery, segmentTotals,
   sinceToFromTs, whoWhat,
   type AuditStats, type FullAuditRecord, type Segment, type Since,
 } from "./audit-logic";
@@ -92,7 +92,7 @@ function localDay(d: Date): string {
 }
 
 export default function AuditPage() {
-  const t = useT();
+  const { t, locale } = useI18n();
   const token = useToken();
   const { data: session } = useSession();
   const desktop = useIsDesktop();
@@ -104,6 +104,9 @@ export default function AuditPage() {
   // one). `undefined` means the membership is still loading — draw the page
   // rather than flash a refusal at somebody who turns out to be allowed.
   const locked = canManage === false;
+  // Nothing is asked of the API until the answer is known to be yes: a member
+  // would only collect 403s, and "still loading" is not yes.
+  const allowed = canManage === true && !!token;
 
   const [segment, setSegment] = React.useState<Segment>("all");
   const [modelMode, setModelMode] = React.useState("");
@@ -133,49 +136,69 @@ export default function AuditPage() {
     setOpenId(null);
   };
 
-  const list = useQuery({
-    queryKey: ["audit", "page", segment, mode ?? "", base, cursor.offset],
-    queryFn: async () => {
-      let scoped: boolean | undefined;
-      const page = await scanPage<FullAuditRecord>(
-        async (offset, limit) => {
-          const res = (await auditApi.list(token!, { ...base, mode, limit, offset })) as ListResponse;
-          scoped ??= res.scoped;
-          return res.records;
-        },
-        { start: cursor.offset, pageSize: PAGE_SIZE, predicate },
-      );
-      return { ...page, scoped };
-    },
-    enabled: !!token && !locked,
-    placeholderData: keepPreviousData,
-  });
   const facets = useQuery({
     queryKey: ["audit", "facets"],
     queryFn: () => auditApi.facets(token!),
-    enabled: !!token && !locked,
+    enabled: allowed,
   });
   const statsBase = useQuery({
     queryKey: ["audit", "stats", base, ""],
     queryFn: () => auditApi.stats(token!, base) as Promise<StatsResponse>,
-    enabled: !!token && !locked,
+    enabled: allowed,
   });
   const statsActions = useQuery({
     queryKey: ["audit", "stats", base, "action"],
     queryFn: () => auditApi.stats(token!, { ...base, mode: "action" }) as Promise<StatsResponse>,
-    enabled: !!token && !locked,
+    enabled: allowed,
   });
   const statsMode = useQuery({
     queryKey: ["audit", "stats", base, "mode", modelMode],
     queryFn: () => auditApi.stats(token!, { ...base, mode: modelMode }) as Promise<StatsResponse>,
-    enabled: !!token && !locked && segment === "model" && modelMode !== "",
+    enabled: allowed && segment === "model" && modelMode !== "",
   });
 
   const stats = { base: statsBase.data, actions: statsActions.data, mode: statsMode.data };
   const counts = segmentCounts(stats);
   const totals = segmentTotals(segment, modelMode, stats);
+  // The filter part of the list's key; the offset is appended. Rows of the
+  // previous page stay on screen while the next page of the SAME filter
+  // loads, never across a change of filter (they would be the wrong rows).
+  const filterKey = ["audit", "page", segment, mode ?? "", base] as const;
+  const listKey = [...filterKey, cursor.offset];
+  const filterId = JSON.stringify(filterKey);
+  // Chunks the scan has read, keyed by filter and offset and kept for a
+  // minute, so Next continues inside the chunk the last page stopped in and
+  // Previous needs no request at all.
+  const chunks = React.useRef(new ChunkCache<FullAuditRecord>());
+  const remaining = predicate && totals ? Math.max(0, totals.records - cursor.before) : undefined;
+
+  const list = useQuery({
+    queryKey: listKey,
+    queryFn: async () => {
+      let scoped: boolean | undefined;
+      const page = await scanPage<FullAuditRecord>(
+        async (offset, limit) => {
+          const key = `${filterId}|${offset}|${limit}`;
+          const hit = chunks.current.get(key);
+          if (hit) return hit;
+          const res = (await auditApi.list(token!, { ...base, mode, limit, offset })) as ListResponse;
+          scoped ??= res.scoped;
+          chunks.current.set(key, res.records);
+          return res.records;
+        },
+        { start: cursor.offset, pageSize: PAGE_SIZE, predicate, remaining },
+      );
+      return { ...page, scoped, before: cursor.before };
+    },
+    enabled: allowed,
+    // A page seen a minute ago is served from the cache (Previous).
+    staleTime: 60_000,
+    placeholderData: (prev, prevQuery) => (sameFilterKey(prevQuery?.queryKey, listKey) ? prev : undefined),
+  });
   const rows = React.useMemo(() => list.data?.rows ?? [], [list.data]);
-  const range = pageRange(cursor.before, rows.length, totals?.records, list.data?.more ?? false);
+  // From the rows on screen, which during a page change are the last page's.
+  const shownBefore = list.data?.before ?? cursor.before;
+  const range = pageRange(shownBefore, rows.length, totals?.records, list.data?.more ?? false);
 
   // Whether this list is scoped, and by how much it falls short of the whole
   // installation. Both come from the server; the session is only the fallback
@@ -288,7 +311,6 @@ export default function AuditPage() {
   const openIndex = openId == null ? -1 : rows.findIndex((r) => rowKey(r) === openId);
   const openRecord = openIndex >= 0 ? rows[openIndex] : null;
 
-  const locale = typeof navigator !== "undefined" ? navigator.language : undefined;
   const muted = "text-[var(--color-muted-foreground)]";
   const tight = "py-1";
 
@@ -384,11 +406,11 @@ export default function AuditPage() {
     <p className="text-xs tabular-nums text-[var(--color-muted-foreground)]" aria-live="polite">
       {totals.tokensIn != null && totals.tokensOut != null
         ? t("admin.audit.totals", {
-            records: totals.records.toLocaleString(),
-            tokensIn: totals.tokensIn.toLocaleString(),
-            tokensOut: totals.tokensOut.toLocaleString(),
+            records: totals.records.toLocaleString(locale),
+            tokensIn: totals.tokensIn.toLocaleString(locale),
+            tokensOut: totals.tokensOut.toLocaleString(locale),
           })
-        : t("admin.audit.totalsRecords", { records: totals.records.toLocaleString() })}
+        : t("admin.audit.totalsRecords", { records: totals.records.toLocaleString(locale) })}
     </p>
   );
 
@@ -403,7 +425,16 @@ export default function AuditPage() {
           setModelMode("");
           restart();
         }}
-        segments={SEGMENTS.map((s) => ({ value: s, label: t(`admin.audit.segment.${s}`), count: counts[s] }))}
+        // A phone gets the short labels and the small size, so the four
+        // segments and their counts fit 390px without scrolling.
+        size={desktop ? "default" : "sm"}
+        segments={SEGMENTS.map((s) => ({
+          value: s,
+          label: t(desktop || s !== "model" ? `admin.audit.segment.${s}` : "admin.audit.segment.modelShort"),
+          // The "All" count is the totals line's first number; a phone drops
+          // it from the segment to save the width.
+          count: desktop || s !== "all" ? counts[s] : undefined,
+        }))}
       />
       <FilterBar className="min-w-0 flex-1 basis-72" filters={filters} onClearAll={clearAll} />
       {since === "custom" && (
@@ -427,7 +458,7 @@ export default function AuditPage() {
       description={t("admin.audit.descriptionGeneral")}
       tabs={<SectionTabs set="monitoring" />}
       secondary={locked ? undefined : [
-        <Button key="csv" variant="outline" onClick={exportCsv} disabled={!token || exporting}>
+        <Button key="csv" variant="outline" onClick={exportCsv} disabled={!allowed || exporting}>
           <DownloadIcon aria-hidden />
           {t("admin.audit.exportCsv")}
         </Button>,
@@ -474,7 +505,7 @@ export default function AuditPage() {
           filteredEmpty={
             scanGap ? (
               <div className="flex flex-col items-center pb-4">
-                <EmptyState variant="compact" title={t("admin.audit.scanGap", { count: list.data!.read.toLocaleString() })} />
+                <EmptyState variant="compact" title={t("admin.audit.scanGap", { count: list.data!.read.toLocaleString(locale) })} />
                 <Button
                   variant="outline"
                   size="sm"
@@ -491,9 +522,9 @@ export default function AuditPage() {
           pagination={{
             from: range.from,
             to: range.to,
-            total: totals?.records,
-            hasPrevious: cursors.length > 1,
-            hasNext: range.hasNext,
+            total: range.total,
+            hasPrevious: cursors.length > 1 && !list.isPlaceholderData,
+            hasNext: range.hasNext && !list.isPlaceholderData,
             onPrevious: () => { setCursors((c) => (c.length > 1 ? c.slice(0, -1) : c)); setOpenId(null); },
             onNext: () => {
               if (!list.data) return;
@@ -510,7 +541,7 @@ export default function AuditPage() {
         {scoped && (
           <p className="text-xs text-[var(--color-muted-foreground)]">
             {hiddenCount > 0
-              ? t("admin.audit.unattributedCount", { count: hiddenCount.toLocaleString() })
+              ? t("admin.audit.unattributedCount", { count: hiddenCount.toLocaleString(locale) })
               : t("admin.audit.unattributed")}
           </p>
         )}

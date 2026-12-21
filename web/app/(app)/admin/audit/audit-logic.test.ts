@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  compactNumber, dictEntries, filterCsv, formatDuration, formatTokens, formatWhen, modelModes,
-  operationOptions, pageRange, scanPage, segmentCounts, segmentQuery, segmentTotals, sinceToFromTs,
+  ChunkCache, compactNumber, dictEntries, filterCsv, formatDuration, formatTokens, formatWhen, modelModes,
+  operationOptions, pageRange, sameFilterKey, scanPage, segmentCounts, segmentQuery, segmentTotals, sinceToFromTs,
   splitCsv, toUtcIso, whoWhat,
 } from "./audit-logic";
 
@@ -95,27 +95,95 @@ describe("scanPage", () => {
     expect(r.rows.map((x) => x.id)).toEqual([0, 4, 8]);
     expect(r).toMatchObject({ nextOffset: 9, more: true, read: 9 });
     expect(calls).toEqual([[0, 5], [5, 5]]);
+    calls.length = 0;
     const next = await scanPage(fetchChunk, { start: r.nextOffset, pageSize: 3, predicate: isError, chunkSize: 5 });
     expect(next.rows.map((x) => x.id)).toEqual([12, 16, 20]);
+    // Next starts inside the chunk the last page stopped in, at its aligned
+    // offset, so a cache in front of the fetch can answer it.
+    expect(calls[0]).toEqual([5, 5]);
     const last = await scanPage(fetchChunk, { start: next.nextOffset, pageSize: 3, predicate: isError, chunkSize: 5 });
     expect(last.rows.map((x) => x.id)).toEqual([24]);
     expect(last).toMatchObject({ nextOffset: 25, more: false });
   });
   it("stops after a bounded read and carries on from there", async () => {
     const r = await scanPage(fetchChunk, { start: 1, pageSize: 3, predicate: isError, chunkSize: 2, maxChunks: 1 });
-    expect(r).toMatchObject({ rows: [], nextOffset: 3, more: true, read: 2 });
+    expect(r).toMatchObject({ rows: [], nextOffset: 2, more: true, read: 1 });
+  });
+  it("stops once the known total is found instead of reading to the end", async () => {
+    calls.length = 0;
+    const r = await scanPage(fetchChunk, { start: 0, pageSize: 50, predicate: isError, chunkSize: 5, remaining: 2 });
+    expect(r.rows.map((x) => x.id)).toEqual([0, 4]);
+    expect(r).toMatchObject({ nextOffset: 5, more: false });
+    expect(calls).toEqual([[0, 5]]);
+    const none = await scanPage(fetchChunk, { start: 9, pageSize: 50, predicate: isError, remaining: 0 });
+    expect(none).toMatchObject({ rows: [], more: false, read: 0 });
+  });
+  it("is served by a chunk cache on the way back", async () => {
+    const cache = new ChunkCache<{ id: number; error: string | null }>();
+    calls.length = 0;
+    const cached = async (offset: number, limit: number) => {
+      const key = `${offset}|${limit}`;
+      const hit = cache.get(key);
+      if (hit) return hit;
+      const recs = await fetchChunk(offset, limit);
+      cache.set(key, recs);
+      return recs;
+    };
+    await scanPage(cached, { start: 0, pageSize: 3, predicate: isError, chunkSize: 5 });
+    await scanPage(cached, { start: 9, pageSize: 3, predicate: isError, chunkSize: 5 });
+    const before = calls.length;
+    await scanPage(cached, { start: 0, pageSize: 3, predicate: isError, chunkSize: 5 });
+    expect(calls.length).toBe(before);
   });
 });
 
 describe("pageRange", () => {
   it("reads 1–50 of 312 and knows the last page", () => {
-    expect(pageRange(0, 50, 312, true)).toEqual({ from: 1, to: 50, hasNext: true });
-    expect(pageRange(300, 12, 312, true)).toEqual({ from: 301, to: 312, hasNext: false });
+    expect(pageRange(0, 50, 312, true)).toEqual({ from: 1, to: 50, total: 312, hasNext: true });
+    expect(pageRange(300, 12, 312, false)).toEqual({ from: 301, to: 312, total: 312, hasNext: false });
   });
-  it("trusts the scan when the total is unknown or stale", () => {
-    expect(pageRange(50, 50, undefined, true)).toEqual({ from: 51, to: 100, hasNext: true });
-    expect(pageRange(50, 20, 500, false)).toEqual({ from: 51, to: 70, hasNext: false });
-    expect(pageRange(0, 0, 0, false)).toEqual({ from: 0, to: 0, hasNext: false });
+  it("never shows a range past its total", () => {
+    // The stats said 535, the log grew to 538 while paging.
+    expect(pageRange(500, 38, 535, false)).toEqual({ from: 501, to: 538, total: 538, hasNext: false });
+    expect(pageRange(500, 50, 535, true)).toEqual({ from: 501, to: 550, total: 550, hasNext: true });
+    expect(pageRange(500, 35, 535, true)).toEqual({ from: 501, to: 535, total: 535, hasNext: false });
+    // The stats count more than the log turned out to hold.
+    expect(pageRange(50, 20, 500, false)).toEqual({ from: 51, to: 70, total: 70, hasNext: false });
+  });
+  it("leaves the total out when nothing knows it", () => {
+    expect(pageRange(50, 50, undefined, true)).toEqual({ from: 51, to: 100, total: undefined, hasNext: true });
+    expect(pageRange(0, 0, 0, false)).toEqual({ from: 0, to: 0, total: 0, hasNext: false });
+  });
+});
+
+describe("sameFilterKey", () => {
+  it("keeps rows only while paging inside one filter", () => {
+    const k = (seg: string, repo: string | undefined, offset: number) => ["audit", "page", seg, "", { repo }, offset];
+    expect(sameFilterKey(k("all", undefined, 0), k("all", undefined, 50))).toBe(true);
+    expect(sameFilterKey(k("all", undefined, 0), k("model", undefined, 0))).toBe(false);
+    expect(sameFilterKey(k("all", "a/b", 50), k("all", undefined, 50))).toBe(false);
+    expect(sameFilterKey(undefined, k("all", undefined, 0))).toBe(false);
+  });
+});
+
+describe("ChunkCache", () => {
+  it("drops the oldest chunk past its size", () => {
+    const c = new ChunkCache<number>(2);
+    c.set("a", [1]);
+    c.set("b", [2]);
+    c.set("c", [3]);
+    expect(c.get("a")).toBeUndefined();
+    expect(c.get("c")).toEqual([3]);
+    expect(c.size).toBe(2);
+  });
+  it("forgets a chunk after a minute", () => {
+    let now = 0;
+    const c = new ChunkCache<number>(10, 60_000, () => now);
+    c.set("a", [1]);
+    now = 59_000;
+    expect(c.get("a")).toEqual([1]);
+    now = 61_000;
+    expect(c.get("a")).toBeUndefined();
   });
 });
 
