@@ -108,7 +108,29 @@ export const ROUTES: Route[] = [
       },
     ],
   },
-  { slug: "admin-logs", path: "/admin/logs", auth: "session" },
+  {
+    slug: "admin-logs",
+    path: "/admin/logs",
+    auth: "session",
+    masks: [
+      {
+        selector: "main div.flex.flex-wrap.items-center.justify-between > div > p",
+        reason: "the count of buffered log lines, which grows with the log",
+      },
+    ],
+    hidden: [
+      {
+        selector: "main div.font-mono.overflow-auto",
+        reason:
+          "the live tail of the API log: it refreshes every 5 seconds and every request on the instance adds " +
+          "lines; a mask cannot cover a scroll box whose content changes",
+      },
+      {
+        selector: "main pre",
+        reason: "the state snapshot: free disk space and job counts move on their own",
+      },
+    ],
+  },
 
   // Usage, team and access.
   { slug: "admin-usage", path: "/admin/usage", auth: "session", mobile: true },
@@ -159,7 +181,19 @@ export const ROUTES: Route[] = [
   },
 
   // Administration.
-  { slug: "admin-health", path: "/admin/health", auth: "session" },
+  {
+    slug: "admin-health",
+    path: "/admin/health",
+    auth: "session",
+    masks: [
+      {
+        selector: "main div.grid.gap-x-6.gap-y-2",
+        reason:
+          "the resource history: the sampler adds a point every 30 seconds, so the charts and their " +
+          "averages and maxima (CPU, RAM, requests) change between any two visits",
+      },
+    ],
+  },
   { slug: "admin-gdpr", path: "/admin/gdpr", auth: "session" },
   { slug: "admin-oauth-clients", path: "/admin/oauth-clients", auth: "session" },
   { slug: "admin-users", path: "/admin/users", auth: "session" },
