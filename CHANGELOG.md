@@ -55,6 +55,32 @@ derives it from there.
   subscription token as the way to connect, "the way Cursor does it". Celmis will stop using
   stored subscription tokens on the server; a subscription belongs in your own `claude` on your
   own computer.
+- **The interface takes the colours and typefaces of the Celmis design system, the same as the
+  site.** The action colour moves from teal to green (`#0e5537` in light, `#3dbe83` in dark), the
+  greys take a green-grey undertone, and the status colours (info, success, warning, attention,
+  danger) take the system's values. Only the values in `web/app/globals.css` changed: every
+  variable keeps its name, and the header of that file says which design token each one carries.
+  `--color-muted-foreground` and `--color-subtle-foreground` are now the same colour (the system
+  has three ranks of text, and both were its third); `--color-supporting-foreground` is new and
+  carries the middle rank for call sites that want it.
+- **In dark, `--color-muted` is now darker than a card, not lighter.** It is the "sunken" ground
+  of the design system (code, logs, wells) in both themes. A skeleton, a tab strip or a chip that
+  sits on a card with `bg-muted` is a shade below the card in dark where it used to be a shade
+  above.
+- Buttons, inputs, selects and text areas have a 6px corner (was 8px) and cards and dialogs a
+  10px one (was 12px). This is set once, in the Tailwind radius scale (`rounded-lg` is 6px and
+  `rounded-xl` is 10px), so anything else that says `rounded-lg` is 6px too.
+- The typefaces are Archivo (text) and IBM Plex Mono (code and identifiers) in place of Geist and
+  Geist Mono. Headings use Archivo's wider cut. **Archivo has no Cyrillic, Greek or CJK glyphs**:
+  Ukrainian, Japanese, Korean and Chinese text is drawn in the system's interface font, as CJK
+  already was. IBM Plex Mono covers Latin and Cyrillic.
+- **Building the web image no longer downloads fonts from Google.** The fonts were loaded with
+  `next/font/google`, which fetches them from `fonts.googleapis.com` during `next build`, so a
+  build in a closed network had no way to get them. They are files in `web/app/fonts` now (SIL
+  Open Font License 1.1, licence texts beside them, origin in `PROVENANCE.md`) and are served
+  by the instance like any other asset.
+- The brand mark is the soft accent tile with the mono "Cl" of the design system, not a solid
+  accent square. The installed app (PWA) opens on the new dark canvas, `#080a09`.
 
 ### Added
 
@@ -72,6 +98,11 @@ derives it from there.
   state instead of the dot (`icon`). `RunStatePill` (`components/ui/run-state.tsx`) is the pill
   with the icon and a fixed, translated word, so every page says "Waiting for you" the same way.
   No colour or token changed, and the existing pills look as they did.
+- `scripts/web_contrast.py` measures the WCAG contrast of the text, control-edge and focus-ring
+  pairs of both themes from `web/app/globals.css` and fails under 4.5:1 for text and 3:1 for
+  edges and rings, or when a hex in a comment is not what its OKLCH value converts to. It runs in
+  CI through `tests/web/test_the_theme_keeps_its_contrast.py`, which also holds the fonts to
+  local files and the PWA colours to the dark canvas.
 
 ### Fixed
 
@@ -83,6 +114,7 @@ derives it from there.
 - **The language menu is a menu.** It was a hand-made list over a full-screen click-away layer,
   with no menu role and no Escape. It is now the same Radix menu as every other one: arrow keys,
   type-ahead, Escape, focus back on the button, the current language announced as checked.
+
 
 ## [3.2.10] — 2026-12-21
 
