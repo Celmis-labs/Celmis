@@ -54,6 +54,11 @@ export function authDir(): string {
 export const STORAGE_STATE = () => path.join(authDir(), "state.json");
 export const RUN_FILE = () => path.join(authDir(), "run.json");
 export const STATE_OWNER = () => path.join(authDir(), "owner.json");
+/** When the form was last filled in. A saved session is reused only while it is young. */
+export const SIGNED_IN_AT = () => path.join(authDir(), "signed-in-at");
+/** The API token behind a session lasts about an hour and a saved copy cannot renew it, so a run that
+ *  reused an old session got signed out half-way (every page after that was the login form). */
+export const MAX_SESSION_AGE_MS = 20 * 60_000;
 export const BASELINE_META = () => path.join(baselineDir(), "baseline.json");
 
 /** Share of pixels that may differ before a page fails. Small on purpose:

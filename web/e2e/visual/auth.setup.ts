@@ -18,7 +18,9 @@ import {
   mode,
   requireTarget,
   retake,
+  MAX_SESSION_AGE_MS,
   RUN_FILE,
+  SIGNED_IN_AT,
   STATE_OWNER,
   STORAGE_STATE,
   workspaceSlug,
@@ -52,7 +54,9 @@ setup("sign in and fix the run", async ({ browser }) => {
   const reusable =
     fs.existsSync(STORAGE_STATE()) &&
     fs.existsSync(STATE_OWNER()) &&
-    fs.readFileSync(STATE_OWNER(), "utf8") === owner;
+    fs.readFileSync(STATE_OWNER(), "utf8") === owner &&
+    fs.existsSync(SIGNED_IN_AT()) &&
+    Date.now() - Number(fs.readFileSync(SIGNED_IN_AT(), "utf8")) < MAX_SESSION_AGE_MS;
   let context = await browser.newContext({
     baseURL: target.baseUrl,
     locale: "en-US",
@@ -87,6 +91,7 @@ setup("sign in and fix the run", async ({ browser }) => {
       "Sign-in did not leave /login: check CELMIS_E2E_EMAIL and CELMIS_E2E_PASSWORD, " +
         "and that the instance offers password sign-in.",
     ).not.toHaveURL(/\/login/, { timeout: 30_000 });
+    fs.writeFileSync(SIGNED_IN_AT(), String(Date.now()));
   }
 
   // Compare looks at the workspace the baseline was captured in.

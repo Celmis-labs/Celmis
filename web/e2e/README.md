@@ -201,7 +201,10 @@ The instance may be in use by somebody else, so:
   written), and `summary.json` lists it under `rateLimited.excluded`; pages
   that needed a retry are under `rateLimited.retried`.
 - **One sign-in.** A sign-in leaves a session record on the instance, so the
-  saved session in `web/e2e/.auth/` is used again while it works.
+  saved session in `web/e2e/.auth/` is used again while it works. It is
+  reused for 20 minutes at most after the sign-in: the token behind it lasts
+  about an hour and a saved copy cannot renew it, so an older session used to
+  end half-way through a run.
 
 ## Console, network, accessibility
 
