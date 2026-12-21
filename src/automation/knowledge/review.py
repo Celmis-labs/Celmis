@@ -136,8 +136,10 @@ icon and a line saying what the reset gives back),
 for a repository with overrides, "Reset all overrides" (deletes all of the
 repository's settings, its prompts and legacy folder rules included).
 A link opens one place: `/review-settings?repo=<repo>&section=<section>`
-with section `general`, `categories`, `filters`, `prompts`, `summary`,
-`rules`, `messages`, `commands`, `learning` or `advanced`. The sections:
+with section `general`, `categories`, `filters`, `models`, `prompts`,
+`summary`, `rules`, `messages`, `commands`, `learning`, `advanced` or
+`delivery`. "Models" and "Delivery" exist only at Global, "Advanced" only for
+a repository. The sections:
 
 1. "General" — "Review this repository" (off skips every PR) and
    "Department" (a grouping label); "Target branches" — names and globs,
@@ -155,8 +157,8 @@ with section `general`, `categories`, `filters`, `prompts`, `summary`,
    Dependencies = cve) with an On/Off switch; Compliance and Breaking change
    are "Always on"; the "Verifier" has its own switch. Each card unfolds
    "Model & limits" (model, output ceiling, reasoning, temperature; blank
-   inherits [LLM Setup](/settings/llm)). "Inherit every agent" drops this
-   repository's agent choices.
+   inherits the workspace value from "Models"). "Inherit every agent" drops
+   this repository's agent choices.
 3. "Review filters" — "Minimum severity" (a four-step scale: Info, Warning,
    Error, Critical; lower findings are neither posted nor mentioned in the
    summary, only tracked on Issues, and a review with nothing at or over the
@@ -164,21 +166,29 @@ with section `general`, `categories`, `filters`, `prompts`, `summary`,
    default 20), "Apply these filters to rule findings", "Ignored paths" (one
    glob per line; no negation, at most 200) and "Suppressed rules" (rule ids
    dropped before posting).
-4. "Custom prompts" — see the agent prompts section.
-5. "PR summary" — see the PR comments section.
-6. "Rules" — counts of active and pending rules and
+4. "Models" (Global only; link: `/review-settings?section=models`) — the
+   "Engine" ("API models (BYOK)" or "Claude Code (subscription)"), the
+   "Review model" ("Provider", "Model"), the "Fallback review model", the
+   base "Reasoning (all agents)" with "Apply to all agents" (saves that level
+   at once and clears each agent's own one), and the per-agent list: model,
+   output limit and reasoning per review agent, empty = the review model.
+   Provider keys stay on [Models and providers](/settings/llm). Saved with
+   the page's "Save settings".
+5. "Custom prompts" — see the agent prompts section.
+6. "PR summary" — see the PR comments section.
+7. "Rules" — counts of active and pending rules and
    "Open the rules library" ([Review rules](/admin/review-rules) for this
    repository).
-7. "Custom messages" — the texts of the started comment and of the
+8. "Custom messages" — the texts of the started comment and of the
    finished review header.
-8. "Commands" — what `@celmis` does in a pull request comment:
+9. "Commands" — what `@celmis` does in a pull request comment:
    "Answer comment commands" (start-review, review, help and the rest),
    "Answer questions" (a comment that addresses the bot with a question) and
    "Who may give commands" (people with repository access, participants only,
    or anyone). A repository webhook installed before comment commands existed
    shows "needs repair" on the repositories page, and "Repair all webhooks"
    fixes them in one press.
-9. "Learning" — whether reviews are told the team's memories ("Tell
+10. "Learning" — whether reviews are told the team's memories ("Tell
    reviews the team's memories"), whether a new memory waits for approval
    ("Require approval for new memories") and "Trusted commenters" (logins or
    e-mails, one per line, whose memories are active at once). "Open the
@@ -189,10 +199,14 @@ with section `general`, `categories`, `filters`, `prompts`, `summary`,
    that every review is told when it touches the files they concern; a memory
    from somebody who is not trusted is "Pending" there until an editor
    approves it, and only active ones reach a review.
-10. "Advanced" — "MCP evidence sources" (name, URL, auth, credentials key,
+11. "Advanced" — "MCP evidence sources" (name, URL, auth, credentials key,
    trigger regexes, allowed tools; queried for evidence, output treated as
    untrusted) and "Legacy folder rules" (read-only; recreate them in the
    rules library).
+12. "Delivery" (Global only; link: `/review-settings?section=delivery`) —
+   which repositories the delivery metrics of
+   [Productivity](/productivity) read, how far that has got, and what counts
+   as a deployment, a revert or a bot.
 
 Who: editor, admin or owner of the workspace (or a global admin) edits a
 repository; everyone can read.
@@ -233,8 +247,8 @@ an unset one is "Inherited from Global" (or "Built-in default") and follows
 Global. Each repository in the left panel shows how many settings it
 overrides, and its unfolded sections show where.
 
-The per-agent model and limits at Global are the same workspace settings as
-the review agents card on [LLM Setup](/settings/llm). Opt-in agents:
+The per-agent model and limits at Global are the per-agent list of the
+"Models" section. Opt-in agents:
 business_logic is off until switched on (stored as `enabled_agents`);
 performance is on. Overview of every repository's overrides:
 GET /api/review-settings/overview.

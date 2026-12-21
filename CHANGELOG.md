@@ -309,6 +309,11 @@ derives it from there.
   opening Models and providers, where they no longer are. The Chat, Agent and embeddings cards open
   on the Model choices tab, and the agent can also open the Models and Delivery sections of Review
   settings.
+- **The agent's answers say where the review models are now.** Asked about the review model, its
+  fallback, the base reasoning or one agent's model, the agent answers Review settings › Models,
+  not Models and providers, and it knows the Models and Delivery sections of Review settings. A
+  repository setting that tries to give the compliance agent a model of its own is refused with a
+  link to Review settings › Models instead of to Models and providers.
 - **The sidebar drawer on a phone behaves like a modal panel.** Opening it moves focus into it, Tab
   and Shift+Tab stay inside it, Escape closes it, and focus goes back to the menu button instead
   of falling to the page. Screen readers hear it as a dialog while it is open. This holds for the
