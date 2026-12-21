@@ -124,6 +124,7 @@ export function useCheckFreshness() {
       if (r.state === "behind") toast.success(t("freshness.toastBehind"));
       else if (r.state === "up_to_date") toast.info(t("freshness.toastUpToDate"));
       else if (r.state === "unreachable") toast.error(t("freshness.toastUnreachable"));
+      else if (r.state === "not_applicable") toast.info(t("repositories.checkNotApplicable"));
       else toast.info(t("freshness.toastNeverIndexed"));
       void qc.invalidateQueries({ queryKey: ["repos"] });
     },

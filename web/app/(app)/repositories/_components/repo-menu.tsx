@@ -79,7 +79,8 @@ export function RepoMenu({
           disabled: !indexed,
           hint: indexed ? t("repositories.generateVaultTitle") : t("repositories.needsIndexFirst"),
         })}
-        {item("check", <RefreshCwIcon aria-hidden className={ic} />, t("repositories.menuCheck"), {
+        {/* An upload has no remote to compare with: nothing to check. */}
+        {hosted && item("check", <RefreshCwIcon aria-hidden className={ic} />, t("repositories.menuCheck"), {
           disabled: !indexed, hint: t("freshness.checkNowTitle"),
         })}
         {hosted && item("branch", <GitBranchIcon aria-hidden className={ic} />, t("repositories.menuChangeBranch"), {

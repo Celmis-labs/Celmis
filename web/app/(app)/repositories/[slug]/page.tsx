@@ -210,7 +210,7 @@ function RepositoryInner() {
               <Section title={t("repositories.sectionIndex")} description={t("repositories.graphOnlyNote")}>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
                   <StatusPill status={view.status} icon label={t(view.labelKey)} />
-                  {repo.indexed && <RepoFreshness repo={repo} token={token} />}
+                  {repo.indexed && !isUpload(repo) && <RepoFreshness repo={repo} token={token} />}
                 </div>
                 {busy && (
                   <ProgressLine

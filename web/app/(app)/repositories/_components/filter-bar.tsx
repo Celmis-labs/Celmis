@@ -47,7 +47,11 @@ export function FilterBar({
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
       const el = e.target as HTMLElement | null;
-      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      // Only a place that takes text keeps the "/": a row checkbox or a
+      // radio does not, so the shortcut still reaches the search from there.
+      const textInput = el instanceof HTMLInputElement
+        && !["checkbox", "radio", "button", "submit", "reset", "range", "color", "file", "image"].includes(el.type);
+      if (el && (el.isContentEditable || textInput || /^(TEXTAREA|SELECT)$/.test(el.tagName))) return;
       e.preventDefault();
       ref.current?.focus();
     };

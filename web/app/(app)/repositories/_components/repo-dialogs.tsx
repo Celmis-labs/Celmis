@@ -168,7 +168,9 @@ export function RemoveDialog({
             {purge ? t("repositories.purgeLabel") : t("repositories.removeTitle")}
           </DialogTitle>
           <DialogDescription>
-            {t("repositories.confirmRemove", { name: target?.name ?? "" })}
+            {purge
+              ? t("repositories.confirmPurge", { name: target?.name ?? "" })
+              : t("repositories.confirmRemove", { name: target?.name ?? "" })}
           </DialogDescription>
         </DialogHeader>
         <p className="rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)] p-3 text-sm text-[var(--color-muted-foreground)]">
