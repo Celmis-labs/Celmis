@@ -1,16 +1,9 @@
 ### Changed
 
-- **Models and providers is now one page with four tabs.** Providers are rows with a key dialog, and
-  saved keys show only 'Saved · ends in xxxx' with Replace and Remove. Prices are edited inline with
-  a single Save bar. The model Catalogue is a searchable table. Links from review runs to the review
-  agents and fallback settings still open Model choices. Every API call and every per-workspace key
-  rule is unchanged.
-- **Review settings is one page with one Save, and it says what you changed from the default.** Pick
-  the workspace or a repository in the header, move between sections in the list beside the form,
-  and save everything from the bar that appears when something changes. Under a field you changed
-  you see the note "Changed from the built-in default: Off" with a Reset link; fields still at their
-  default show nothing. A save that is blocked by an invalid value tells you why. The Delivery data
-  sources are now a section here, and the hydration warning on this page is fixed.
+- **The review models are set in Review settings, under Models.** The review engine, model,
+  fallback, base reasoning with Apply to all agents and the per-agent overrides moved there from
+  Models and providers and are saved with the page's one Save. Links from Models and providers and
+  the old anchors forward to the new place.
 
 ### Fixed
 
