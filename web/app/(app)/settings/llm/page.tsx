@@ -359,7 +359,7 @@ function ProviderKeysCard({ config, isAdmin, onSaved }: { config: LLMConfig; isA
             <div key={p.id} className="grid grid-cols-[140px_1fr_auto_auto] gap-2 items-center">
               <div className="text-sm flex items-center gap-1.5">
                 {p.name}
-                {st?.connected && <Badge variant="outline" className="text-[9px]">{st.source}</Badge>}
+                {st?.connected && <Badge variant="outline" className="text-2xs">{st.source}</Badge>}
               </div>
               <div className="relative">
                 <Input
@@ -384,7 +384,7 @@ function ProviderKeysCard({ config, isAdmin, onSaved }: { config: LLMConfig; isA
           );
         })}
         <LiteLLMProxyRow config={config} isAdmin={isAdmin} onSaved={onSaved} />
-        <p className="text-[11px] text-[var(--color-muted-foreground)]">
+        <p className="text-2xs text-[var(--color-muted-foreground)]">
           {t("settings.llm.getKey")}{" "}{PROVIDERS.map((p) => (
             <a key={p.id} className="underline mr-2" href={p.tokenUrl} target="_blank" rel="noreferrer">{p.id} ↗</a>
           ))}
@@ -464,7 +464,7 @@ function LiteLLMProxyRow({ config, isAdmin, onSaved }: { config: LLMConfig; isAd
       <div className="grid grid-cols-1 gap-2 items-center sm:grid-cols-[140px_1fr_1fr_auto_auto]">
         <div className="text-sm flex items-center gap-1.5">
           {t("llm.litellm.rowName")}
-          {st?.connected && <Badge variant="outline" className="text-[9px]">{t("llm.litellm.connected")}</Badge>}
+          {st?.connected && <Badge variant="outline" className="text-2xs">{t("llm.litellm.connected")}</Badge>}
         </div>
         <Input
           aria-label={t("llm.litellm.baseUrlLabel")}
@@ -502,16 +502,16 @@ function LiteLLMProxyRow({ config, isAdmin, onSaved }: { config: LLMConfig; isAd
         </Button>
       </div>
       {st?.connected && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--color-muted-foreground)]">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-[var(--color-muted-foreground)]">
           <span>{t("llm.litellm.savedSummary", { masked: st.masked, fingerprint: st.fingerprint ?? "—" })}</span>
           {st.host && <span>{t("llm.litellm.hostLabel", { host: st.host })}</span>}
           {modelCount !== null && <span>{t("llm.litellm.modelsAvailable", { count: modelCount })}</span>}
           {models.data?.detail && savedModels === null && (
-            <span className="text-amber-600">{models.data.detail}</span>
+            <span className="text-[var(--color-warning)]">{models.data.detail}</span>
           )}
         </div>
       )}
-      <p className="text-[11px] text-[var(--color-muted-foreground)]">
+      <p className="text-2xs text-[var(--color-muted-foreground)]">
         {isAdmin ? t("llm.litellm.hint") : t("llm.litellm.adminOnly")}
       </p>
       {st?.connected && <LiteLLMModelPrices fingerprint={st.fingerprint ?? ""} />}
@@ -932,7 +932,7 @@ function ProfileCard({
           </div>
           {isEmbeddingsInfo ? <div /> : (
           <div>
-            <Label>{t("settings.llm.modelLabel")} {!isLocal && !keyConnected && <span className="text-amber-600">{sharedLitellm ? t("llm.litellm.embeddingsNotConnected") : isLitellm ? t("llm.litellm.notConfigured") : t("settings.llm.addKeyHint")}</span>}</Label>
+            <Label>{t("settings.llm.modelLabel")} {!isLocal && !keyConnected && <span className="text-[var(--color-warning)]">{sharedLitellm ? t("llm.litellm.embeddingsNotConnected") : isLitellm ? t("llm.litellm.notConfigured") : t("settings.llm.addKeyHint")}</span>}</Label>
             {isLocal ? (
               // Free text, not the catalog dropdown: the names a local server
               // serves exist nowhere but on that server, and an empty vendor
@@ -990,7 +990,7 @@ function ProfileCard({
                   ]} />
               )}
               {!!fallbackModel.trim() && fallbackModel.trim() === model.trim() && (
-                <p className="mt-1 text-[11px] text-red-600 dark:text-red-400">
+                <p className="mt-1 text-2xs text-[var(--color-destructive)]">
                   {t("settings.llm.fallbackSameAsPrimary")}
                 </p>
               )}
@@ -1059,7 +1059,7 @@ function ProfileCard({
                 <Input type="password" value={localKey} disabled={!isAdmin}
                   placeholder={localKeyStatus?.connected ? t("settings.llm.savedMasked", { masked: localKeyStatus.masked }) : ""}
                   onChange={(e) => setLocalKey(e.target.value)} />
-                <p className="mt-1 text-[11px] text-[var(--color-muted-foreground)]">{t("settings.llm.selfHostedKeyHint")}</p>
+                <p className="mt-1 text-2xs text-[var(--color-muted-foreground)]">{t("settings.llm.selfHostedKeyHint")}</p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1115,7 +1115,7 @@ function ProfileCard({
           </>
         )}
         {embeddings && config.embeddings_reindex_needed && (
-          <div className="flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+          <div className="flex items-center gap-2 rounded-md border border-[var(--color-warning)]/40 bg-[var(--color-warning-soft)] px-3 py-2 text-xs text-[var(--color-warning)]">
             <RefreshCwIcon className="h-3.5 w-3.5" /> {t("settings.llm.reindexNeeded")}
           </div>
         )}
@@ -1309,7 +1309,7 @@ function ReviewAgentsCard({ config, isAdmin }: { config: LLMConfig; isAdmin: boo
         )}
         <div className="flex items-center justify-end gap-3">
           {blocked && (
-            <span className="text-xs text-red-600 dark:text-red-400">
+            <span className="text-xs text-[var(--color-destructive)]">
               {t("settings.llm.agents.saveBlocked")}
             </span>
           )}
@@ -1346,7 +1346,7 @@ function TestResultPanel({ outcome }: { outcome: TestOutcome | null }) {
   if (!outcome) return null;
   if (outcome.error) {
     return (
-      <div className="whitespace-pre-wrap rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-700 dark:text-red-400">
+      <div className="whitespace-pre-wrap rounded-md border border-[var(--color-destructive)]/40 bg-[var(--color-destructive-soft)] px-3 py-2 text-xs text-[var(--color-destructive)]">
         {outcome.error}
       </div>
     );
@@ -1356,8 +1356,8 @@ function TestResultPanel({ outcome }: { outcome: TestOutcome | null }) {
     <div className={cn(
       "space-y-1 rounded-md border px-3 py-2 text-xs",
       r.ok
-        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-        : "border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-400",
+        ? "border-[var(--color-success)]/40 bg-[var(--color-success-soft)] text-[var(--color-success)]"
+        : "border-[var(--color-destructive)]/40 bg-[var(--color-destructive-soft)] text-[var(--color-destructive)]",
     )}>
       {typeof r.vector_width === "number" && (
         <div className="text-sm font-semibold">
@@ -1369,7 +1369,7 @@ function TestResultPanel({ outcome }: { outcome: TestOutcome | null }) {
         {r.models_available ? t("settings.llm.modelsCount", { count: r.models_available }) : ""}
       </div>
       {r.warning && (
-        <div className="whitespace-pre-wrap rounded-sm border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-amber-700 dark:text-amber-400">
+        <div className="whitespace-pre-wrap rounded-sm border border-[var(--color-warning)]/40 bg-[var(--color-warning-soft)] px-2 py-1 text-[var(--color-warning)]">
           {r.warning}
         </div>
       )}

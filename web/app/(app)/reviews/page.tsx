@@ -308,7 +308,7 @@ function ApplyFixPanel() {
                 ["line_start / line_end", "afHelpLines"], ["replacement", "afHelpReplacement"],
               ] as const).map(([field, key]) => (
                 <div key={field}>
-                  <code className="text-[11px]">{field}</code>
+                  <code className="text-2xs">{field}</code>
                   <span className="block text-[var(--color-muted-foreground)]">{t(`reviews.${key}`)}</span>
                 </div>
               ))}
@@ -460,7 +460,7 @@ function RunRow({ run, isAdmin }: { run: ReviewRunOut; isAdmin: boolean }) {
         <div className="w-full min-w-0 sm:w-auto sm:flex-1">
           {/* Refs are long and unbreakable — wrap them on a phone rather than
               letting the row set a min-content width the viewport can't hold. */}
-          <code className="block wrap-anywhere font-mono text-[13px] font-medium text-[var(--color-foreground)] sm:truncate">
+          <code className="block wrap-anywhere font-mono text-dense font-medium text-[var(--color-foreground)] sm:truncate">
             {run.pr_ref || t("reviews.unknownRef")}
           </code>
           <div className="mt-0.5 text-xs tabular-nums text-[var(--color-muted-foreground)]">

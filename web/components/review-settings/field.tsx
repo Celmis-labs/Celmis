@@ -99,7 +99,7 @@ export function OriginBadge({ field, set: forced }: { field?: InheritableKey; se
     return set ? (
       <OverriddenPill label={t("reviewSettings.origin.workspaceSet")} />
     ) : (
-      <Badge variant="outline" className="text-[10px] font-normal text-[var(--color-muted-foreground)]">
+      <Badge variant="outline" className="text-2xs font-normal text-[var(--color-muted-foreground)]">
         {t("reviewSettings.origin.builtin")}
       </Badge>
     );
@@ -109,7 +109,7 @@ export function OriginBadge({ field, set: forced }: { field?: InheritableKey; se
   }
   const from = field ? inh.sources[field] : "workspace";
   return (
-    <Badge variant="outline" className="text-[10px] font-normal text-[var(--color-muted-foreground)]">
+    <Badge variant="outline" className="text-2xs font-normal text-[var(--color-muted-foreground)]">
       {from === "workspace"
         ? t("reviewSettings.origin.inheritedWorkspace")
         : t("reviewSettings.origin.inheritedBuiltin")}
@@ -276,7 +276,7 @@ export function ChoiceCards({
           title={o.title}
           description={o.body}
           meta={o.badge ? (
-            <Badge variant="outline" className="text-[10px] font-normal text-[var(--color-muted-foreground)]">
+            <Badge variant="outline" className="text-2xs font-normal text-[var(--color-muted-foreground)]">
               {o.badge}
             </Badge>
           ) : undefined}

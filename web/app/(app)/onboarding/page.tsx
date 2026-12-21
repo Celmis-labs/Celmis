@@ -176,7 +176,7 @@ export default function OnboardingPage() {
         <SectionTabs set="dashboard" />
         <div className="mt-3 flex items-center gap-3">
           <div className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--color-muted)]">
-            <div className="h-full rounded-full bg-[var(--color-brand)] transition-all"
+            <div className="h-full rounded-full bg-[var(--color-primary)] transition-all"
                  style={{ width: `${(doneCount / steps.length) * 100}%` }} />
           </div>
           <span className="shrink-0 text-xs tabular-nums text-[var(--color-muted-foreground)]">
@@ -186,7 +186,7 @@ export default function OnboardingPage() {
       </div>
 
       {allDone && (
-        <Card className="border-[var(--color-brand)]/40 bg-[var(--color-brand-muted)]">
+        <Card className="border-[var(--color-primary)]/40 bg-[var(--color-primary-soft)]">
           <CardContent className="flex items-center justify-between gap-4 pt-6">
             <div>
               <div className="font-medium">{t("onboarding.readyTitle")}</div>
@@ -296,7 +296,7 @@ export default function OnboardingPage() {
         <Card className="transition-colors hover:bg-[var(--color-accent)]/40">
           <CardContent className="flex items-center justify-between gap-4 pt-6">
             <div className="flex items-start gap-3">
-              <CompassIcon className="mt-0.5 h-5 w-5 shrink-0 text-[var(--color-brand)]" />
+              <CompassIcon className="mt-0.5 h-5 w-5 shrink-0 text-[var(--color-primary)]" />
               <div>
                 <div className="font-medium">{t("onboarding.capabilitiesLink")}</div>
                 <div className="text-sm text-[var(--color-muted-foreground)]">
@@ -324,12 +324,12 @@ function StepShell({
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           {done
-            ? <CheckCircle2Icon className="h-5 w-5 text-[var(--color-brand)]" />
+            ? <CheckCircle2Icon className="h-5 w-5 text-[var(--color-primary)]" />
             : <CircleIcon className="h-5 w-5 text-[var(--color-muted-foreground)]" />}
           <span className="flex items-center gap-1.5">
             <span className="text-[var(--color-muted-foreground)]">{n}.</span> {icon} {title}
           </span>
-          {done && <Badge variant="outline" className="ml-1 text-[9px]">{t("onboarding.done")}</Badge>}
+          {done && <Badge variant="outline" className="ml-1 text-2xs">{t("onboarding.done")}</Badge>}
         </CardTitle>
         <CardDescription>{body}</CardDescription>
       </CardHeader>
@@ -370,7 +370,7 @@ function WorkspaceStep({
       {activeName && (
         <div className="text-xs text-[var(--color-muted-foreground)]">
           {t("onboarding.ws.current")}: <span className="font-medium text-[var(--color-foreground)]">{activeName}</span>
-          {activeSlug === "default" && <> · <span className="text-amber-600 dark:text-amber-400">{t("onboarding.ws.defaultWarn")}</span></>}
+          {activeSlug === "default" && <> · <span className="text-[var(--color-warning)]">{t("onboarding.ws.defaultWarn")}</span></>}
         </div>
       )}
       {!done && !isSuperadmin && (
@@ -440,7 +440,7 @@ function LlmStep({ done, onDone }: { done: boolean; onDone: () => void }) {
               {save.isPending ? <Loader2Icon className="h-4 w-4 animate-spin" /> : t("onboarding.llm.save")}
             </Button>
             {tested && (
-              <span className={`text-xs ${tested.ok ? "text-[var(--color-brand)]" : "text-red-600 dark:text-red-400"}`}>
+              <span className={`text-xs ${tested.ok ? "text-[var(--color-primary)]" : "text-[var(--color-destructive)]"}`}>
                 {tested.ok ? "✓ " : "✗ "}{tested.detail}
               </span>
             )}
@@ -525,22 +525,22 @@ function GitStep({ done, onDone }: { done: boolean; onDone: () => void }) {
           </Button>
 
           {result && !result.ok && (
-            <div className="flex items-start gap-1.5 text-xs text-red-600 dark:text-red-400">
+            <div className="flex items-start gap-1.5 text-xs text-[var(--color-destructive)]">
               <AlertTriangleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>{result.error || t("onboarding.git.failed")}</span>
             </div>
           )}
           {result?.ok && (
             <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-muted)]/40 p-3 text-xs">
-              <div className="font-medium text-[var(--color-brand)]">✓ {result.username}</div>
+              <div className="font-medium text-[var(--color-primary)]">✓ {result.username}</div>
               {result.scopes && result.scopes.length > 0 ? (
                 <div className="mt-1">
                   <span className="text-[var(--color-muted-foreground)]">{t("onboarding.git.scopes")}: </span>
                   {result.scopes.map((s) => (
-                    <Badge key={s} variant="outline" className="ml-1 text-[9px]">{s}</Badge>
+                    <Badge key={s} variant="outline" className="ml-1 text-2xs">{s}</Badge>
                   ))}
                   {provider === "github" && !result.scopes.includes("repo") && (
-                    <div className="mt-1 text-amber-600 dark:text-amber-400">{t("onboarding.git.scopeWarn")}</div>
+                    <div className="mt-1 text-[var(--color-warning)]">{t("onboarding.git.scopeWarn")}</div>
                   )}
                 </div>
               ) : (

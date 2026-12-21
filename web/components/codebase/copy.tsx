@@ -72,7 +72,7 @@ export function CodeBlock({
     <div className={cn("space-y-1.5", className)}>
       <pre
         className={cn(
-          "rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)]/40 p-3 text-[12px] leading-relaxed",
+          "rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)]/40 p-3 text-xs leading-relaxed",
           wrap ? "max-h-[28rem] overflow-auto whitespace-pre-wrap break-words" : "overflow-x-auto",
         )}
       >

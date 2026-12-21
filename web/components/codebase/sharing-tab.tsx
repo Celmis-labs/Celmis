@@ -339,7 +339,7 @@ function InvitesCard({ pack }: { pack: PackDetail }) {
                     <TD className="whitespace-nowrap">
                       {formatDate(invite.created_at)}
                       {invite.created_by && (
-                        <div className="text-[11px] text-[var(--color-muted-foreground)]">{invite.created_by}</div>
+                        <div className="text-2xs text-[var(--color-muted-foreground)]">{invite.created_by}</div>
                       )}
                     </TD>
                     <TD className="whitespace-nowrap">{formatDate(invite.expires_at)}</TD>
@@ -494,7 +494,7 @@ function PublishTokensCard({ pack }: { pack: PackDetail }) {
                   <TR key={row.id}>
                     <TD className="break-words">
                       {row.label}
-                      <div className="text-[11px] text-[var(--color-muted-foreground)]">
+                      <div className="text-2xs text-[var(--color-muted-foreground)]">
                         {formatDate(row.created_at)}{row.created_by ? ` · ${row.created_by}` : ""}
                       </div>
                     </TD>

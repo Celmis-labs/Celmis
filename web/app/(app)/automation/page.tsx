@@ -205,7 +205,7 @@ export default function AutomationPage() {
             <div className="flex shrink-0 items-start gap-2 border-b border-[var(--color-border)] p-3 lg:border-b-0 lg:pb-1">
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium">{t("automation.historyTitle")}</p>
-                <p className="mt-0.5 text-[11px] leading-snug text-[var(--color-muted-foreground)]">
+                <p className="mt-0.5 text-2xs leading-snug text-[var(--color-muted-foreground)]">
                   {t("automation.historyDesc")}
                 </p>
               </div>
@@ -235,16 +235,16 @@ export default function AutomationPage() {
                         className={cn(
                           "min-w-0 flex-1 rounded-lg border px-2.5 py-2 text-left transition-colors",
                           s.session_id === sessionId
-                            ? "border-[var(--color-brand)]/40 bg-[var(--color-brand-muted)]"
+                            ? "border-[var(--color-primary)]/40 bg-[var(--color-primary-soft)]"
                             : "border-transparent hover:border-[var(--color-border)] hover:bg-[var(--color-muted)]/40",
                         )}
                       >
                         {/* The first sentence asked, which is the only title a
                             session can have that nobody had to invent. */}
-                        <span className="block truncate text-[13px]">
+                        <span className="block truncate text-dense">
                           {s.title || t("automation.sessionUntitled")}
                         </span>
-                        <span className="mt-0.5 block truncate text-[11px] text-[var(--color-muted-foreground)]">
+                        <span className="mt-0.5 block truncate text-2xs text-[var(--color-muted-foreground)]">
                           {t("automation.sessionRuns", { count: String(s.runs) })}
                           {" · "}
                           {s.last_at ? new Date(s.last_at).toLocaleString() : ""}
@@ -287,7 +287,7 @@ export default function AutomationPage() {
               <ClockIcon className="h-4 w-4 text-[var(--color-muted-foreground)]" />
               {t("automation.chats")}
               {(sessions.data ?? []).length > 0 && (
-                <Badge variant="outline" className="text-[10px]">
+                <Badge variant="outline" className="text-2xs">
                   {(sessions.data ?? []).length}
                 </Badge>
               )}
@@ -309,7 +309,7 @@ export default function AutomationPage() {
                     wrong; without the sentence beside it there is no way to
                     see that it was misread. */}
                 <div className="flex justify-end">
-                  <div className="max-w-[85%] whitespace-pre-wrap wrap-anywhere rounded-lg border border-[var(--color-brand)]/30 bg-[var(--color-brand)]/10 px-3 py-2 text-sm">
+                  <div className="max-w-[85%] whitespace-pre-wrap wrap-anywhere rounded-lg border border-[var(--color-primary)]/30 bg-[var(--color-primary)]/10 px-3 py-2 text-sm">
                     {h.message}
                   </div>
                 </div>

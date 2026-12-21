@@ -12,7 +12,7 @@ export function BrandMark({
   return (
     <div
       className={cn(
-        "flex items-center justify-center rounded-lg bg-[var(--color-brand)] font-bold text-[var(--color-brand-foreground)] shadow-sm",
+        "flex items-center justify-center rounded-lg bg-[var(--color-primary)] font-bold text-[var(--color-primary-foreground)] shadow-[var(--shadow-sm)]",
         dim,
         className,
       )}

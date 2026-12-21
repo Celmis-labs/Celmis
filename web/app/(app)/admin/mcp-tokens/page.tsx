@@ -159,7 +159,7 @@ function TokensTab() {
               {t("mcpTokens.expires", { date: dayOf(issued.expires_at) })}
             </Callout>
           )}
-          <code className="block break-all rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)]/40 p-2 text-[11px]">
+          <code className="block break-all rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)]/40 p-2 text-2xs">
             {issued?.token}
           </code>
           <div className="flex gap-2">
@@ -175,7 +175,7 @@ function TokensTab() {
           <div className="text-xs text-[var(--color-muted-foreground)]">
             {t("mcpTokens.snippetHint")}
           </div>
-          <pre className="overflow-x-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)]/40 p-3 text-[11px]">
+          <pre className="overflow-x-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)]/40 p-3 text-2xs">
             <code>{JSON.stringify(issued?.mcp_json ?? {}, null, 2)}</code>
           </pre>
           <div className="text-xs">
@@ -347,11 +347,11 @@ function TokenRow({
       ) : (
         <div className="mt-2 flex flex-wrap items-center gap-1">
           {row.repos.map((r) => (
-            <code key={r} className="rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-[11px]">{r}</code>
+            <code key={r} className="rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-2xs">{r}</code>
           ))}
           {listed.map((s) => (
             <span key={s.share_id} className="inline-flex items-center gap-1">
-              <code className="rounded bg-[var(--color-info-soft)] px-1.5 py-0.5 text-[11px]">
+              <code className="rounded bg-[var(--color-info-soft)] px-1.5 py-0.5 text-2xs">
                 {s.slug}@{s.owner_name}
               </code>
               {s.status !== "active" ? (

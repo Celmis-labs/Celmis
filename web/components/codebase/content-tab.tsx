@@ -107,7 +107,7 @@ export function ContentTab({
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
                 <CardTitle className="flex items-center gap-2 text-base">
-                  <SparklesIcon aria-hidden className="size-4 text-[var(--color-brand)]" />
+                  <SparklesIcon aria-hidden className="size-4 text-[var(--color-primary)]" />
                   <span className="font-mono">{group.skill}</span>
                 </CardTitle>
                 {group.description && (

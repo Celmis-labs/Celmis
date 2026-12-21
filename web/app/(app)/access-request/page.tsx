@@ -89,9 +89,9 @@ export default function AccessRequestPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-              {req.status === "pending" && <HourglassIcon className="h-4 w-4 text-amber-500" />}
-              {req.status === "approved" && <CheckCircle2Icon className="h-4 w-4 text-emerald-500" />}
-              {req.status === "rejected" && <XCircleIcon className="h-4 w-4 text-red-500" />}
+              {req.status === "pending" && <HourglassIcon className="h-4 w-4 text-[var(--color-warning)]" />}
+              {req.status === "approved" && <CheckCircle2Icon className="h-4 w-4 text-[var(--color-success)]" />}
+              {req.status === "rejected" && <XCircleIcon className="h-4 w-4 text-[var(--color-destructive)]" />}
               {t("accessRequest.yourRequest")}
               <Badge variant="outline">{t(`accessRequest.status.${req.status}`)}</Badge>
             </CardTitle>
@@ -173,7 +173,7 @@ export default function AccessRequestPage() {
                 onChange={(e) => setComment(e.target.value)}
                 placeholder={t("accessRequest.commentPlaceholder")}
               />
-              <p className="text-right text-[11px] text-[var(--color-muted-foreground)]">
+              <p className="text-right text-2xs text-[var(--color-muted-foreground)]">
                 {comment.length}/{COMMENT_MAX}
               </p>
             </div>

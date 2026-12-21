@@ -141,7 +141,7 @@ export function Combobox({
         <ChevronDownIcon aria-hidden className="mr-1 h-3.5 w-3.5 text-[var(--color-muted-foreground)]" />
       </div>
       {open && (
-        <div className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-card)] shadow-lg">
+        <div className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-card)] shadow-[var(--shadow-lg)]">
           {rows.length > 0 && (
             <ul
               ref={listRef}

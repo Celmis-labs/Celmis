@@ -99,7 +99,7 @@ export function ItemViewer({
                     <summary className="cursor-pointer text-[var(--color-muted-foreground)]">
                       {t("codebase.viewer.frontMatter")}
                     </summary>
-                    <pre className="mt-1 overflow-x-auto rounded-md bg-[var(--color-muted)]/40 p-2 text-[11px]">
+                    <pre className="mt-1 overflow-x-auto rounded-md bg-[var(--color-muted)]/40 p-2 text-2xs">
                       <code>{parts.front}</code>
                     </pre>
                   </details>
@@ -111,7 +111,7 @@ export function ItemViewer({
                 {isMarkdownPath(data.path) && !markdown && (
                   <Callout tone="info">{t("codebase.viewer.tooLarge")}</Callout>
                 )}
-                <pre className="max-h-[60dvh] overflow-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)]/40 p-3 text-[12px] leading-relaxed">
+                <pre className="max-h-[60dvh] overflow-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)]/40 p-3 text-xs leading-relaxed">
                   <code>{data.content}</code>
                 </pre>
               </>

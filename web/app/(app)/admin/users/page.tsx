@@ -108,7 +108,7 @@ function AdminUsersInner() {
               <span>{t("admin.users.noTeamAccess")}</span>
             </label>
             {noTeam && (
-              <p className="text-[11px] text-[var(--color-muted-foreground)]">{t("admin.users.noTeamAccessHint")}</p>
+              <p className="text-2xs text-[var(--color-muted-foreground)]">{t("admin.users.noTeamAccessHint")}</p>
             )}
             {users.isLoading && (
               <p className="text-sm text-[var(--color-muted-foreground)]">{t("admin.users.loading")}</p>
@@ -131,7 +131,7 @@ function AdminUsersInner() {
                         <span className="block truncate text-xs text-[var(--color-muted-foreground)]">{u.name}</span>
                       ) : null}
                       {noTeam && u.created_at ? (
-                        <span className="block truncate text-[11px] text-[var(--color-muted-foreground)]">
+                        <span className="block truncate text-2xs text-[var(--color-muted-foreground)]">
                           {t("admin.users.joined", { when: formatDateTime(u.created_at) })}
                         </span>
                       ) : null}

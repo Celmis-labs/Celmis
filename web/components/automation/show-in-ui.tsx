@@ -97,9 +97,9 @@ export function ShowInUi({
   return (
     <div
       data-testid="show-in-ui"
-      className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--color-brand)]/30 bg-[var(--color-brand)]/5 px-3 py-2 text-xs"
+      className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--color-primary)]/30 bg-[var(--color-primary)]/5 px-3 py-2 text-xs"
     >
-      <CrosshairIcon className="h-3.5 w-3.5 shrink-0 text-[var(--color-brand)]" aria-hidden />
+      <CrosshairIcon className="h-3.5 w-3.5 shrink-0 text-[var(--color-primary)]" aria-hidden />
       <div className="min-w-0 flex-1">
         <div className="font-medium wrap-anywhere">{t("automation.ui.showing", { title: ui.title })}</div>
         {ui.repo && (
@@ -125,7 +125,7 @@ export function ShowInUi({
         <button
           type="button"
           onClick={() => { void run(); }}
-          className="inline-flex items-center gap-1 rounded-full border border-[var(--color-brand)]/40 px-2.5 py-1 font-medium text-[var(--color-brand)] hover:bg-[var(--color-brand)]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
+          className="inline-flex items-center gap-1 rounded-full border border-[var(--color-primary)]/40 px-2.5 py-1 font-medium text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
         >
           <RotateCcwIcon className="h-3 w-3" aria-hidden />
           {t("automation.ui.again")}

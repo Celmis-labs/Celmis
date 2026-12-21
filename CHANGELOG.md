@@ -68,6 +68,28 @@ derives it from there.
   subscription token as the way to connect, "the way Cursor does it". Celmis will stop using
   stored subscription tokens on the server; a subscription belongs in your own `claude` on your
   own computer.
+- **The interface takes every colour and every type size from the tokens in
+  `web/app/globals.css`.** Release 3.2.10 had 199 raw Tailwind palette classes (`text-red-600`,
+  `bg-amber-500/10`) and 252 arbitrary font sizes in `web/app`, `web/components` and `web/ee`;
+  21 are left, all in files other work has open (the Claude Code pages, the section tabs). A
+  class is mapped by what it means, not by its hue. On the jobs page a running job is now the
+  `status-running` blue and a pending one the queued grey (they were amber and blue), a failed
+  and a dead job share the failed red, and a deferred one is the attention copper. Log levels
+  use the severity scale, so ERROR is copper and CRITICAL red. Warnings, errors and confirmations
+  that carried a light and a `dark:` palette class carry one token, which has both values.
+- **Nothing is set smaller than 11px.** Two type sizes are added to the theme: `text-2xs` (11px
+  on a 16px line) and `text-dense` (13px on a 20px line). Text that was 9px or 10px is 11px, so
+  the small badges on the dependency, usage and jobs pages are wider and as tall as an ordinary
+  badge. `text-[12px]` is `text-xs`.
+- `--color-brand`, `--color-brand-foreground` and `--color-brand-muted` are no longer used in
+  `web/`; call sites say `--color-primary`, `--color-primary-foreground` and
+  `--color-primary-soft`. The three old names stay defined in `globals.css` for one release.
+  The indigo fallback `var(--color-brand,#4f46e5)` is gone.
+- The provider tiles (GH, GL, BB, Jira) take their colour from new `--color-provider-*` tokens
+  with the values they had. Menus and cards that used Tailwind's `shadow-md` / `shadow-lg` use
+  the theme's shadow token, which has a value for each theme. White text on the primary and on the
+  danger button is the matching `-foreground` token; on the dashboard's step counter that is
+  dark text on the light teal of the dark theme, where it was white.
 
 ### Added
 
@@ -116,6 +138,18 @@ derives it from there.
 - **The language menu is a menu.** It was a hand-made list over a full-screen click-away layer,
   with no menu role and no Escape. It is now the same Radix menu as every other one: arrow keys,
   type-ahead, Escape, focus back on the button, the current language announced as checked.
+
+### Removed
+
+- `tailwindcss-animate`, `@radix-ui/react-avatar` and `@radix-ui/react-slot` from
+  `web/package.json`: nothing imported them.
+
+### Tests
+
+- `tests/web/test_the_interface_paints_with_its_own_tokens.py` fails on a raw palette class, an
+  arbitrary font size, a raw shadow, `--color-brand` or a colour token with a literal fallback
+  in `web/app`, `web/components` and `web/ee`. It strips comments with a scanner that tracks
+  strings, needs no Node, and reports 574 places on the tree of 3.2.10.
 
 ## [3.2.10] — 2026-12-21
 

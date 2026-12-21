@@ -44,7 +44,7 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
         "inline-flex items-center gap-1.5 rounded text-xs text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)]",
         compact
           ? "size-9 justify-center rounded-md"
-          : "min-h-11 px-2 py-0.5 sm:min-h-0 sm:px-1.5 sm:text-[11px]",
+          : "min-h-11 px-2 py-0.5 sm:min-h-0 sm:px-1.5 sm:text-2xs",
       )}
     >
       {dark ? <MoonIcon className="h-3.5 w-3.5" /> : <SunIcon className="h-3.5 w-3.5" />}

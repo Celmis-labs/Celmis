@@ -456,7 +456,7 @@ export default function UsagePage() {
                 onClick={() => pickPreset(p)}
                 className={`rounded-md px-3 py-1.5 text-xs transition-colors ${
                   preset === p
-                    ? "bg-[var(--color-brand-muted)] text-[var(--color-brand)] font-medium"
+                    ? "bg-[var(--color-primary-soft)] text-[var(--color-primary)] font-medium"
                     : "text-[var(--color-muted-foreground)] hover:bg-[var(--color-accent)]"
                 }`}
               >
@@ -503,7 +503,7 @@ export default function UsagePage() {
                 options={BUCKETS.map((b) => ({ value: b, label: t(BUCKET_LABEL[b]) }))}
               />
             </div>
-            <div className="ml-auto text-right text-[11px] text-[var(--color-muted-foreground)]">
+            <div className="ml-auto text-right text-2xs text-[var(--color-muted-foreground)]">
               {s && (
                 <>
                   <div>{t("admin.usage.windowLabel")}</div>
@@ -525,7 +525,7 @@ export default function UsagePage() {
               <>
                 {activeFilters.map((k) => (
                   <Badge key={k} variant="brand" className="gap-1.5 py-1 font-normal">
-                    <span className="text-[10px] uppercase tracking-wide opacity-70">
+                    <span className="text-2xs uppercase tracking-wide opacity-70">
                       {t(FILTER_LABEL[k])}
                     </span>
                     <span className="font-medium">
@@ -604,7 +604,7 @@ export default function UsagePage() {
                       onClick={() => setMetric(m)}
                       className={`rounded-md px-2.5 py-1 text-xs transition-colors ${
                         metric === m
-                          ? "bg-[var(--color-brand-muted)] text-[var(--color-brand)] font-medium"
+                          ? "bg-[var(--color-primary-soft)] text-[var(--color-primary)] font-medium"
                           : "text-[var(--color-muted-foreground)] hover:bg-[var(--color-accent)]"
                       }`}
                     >
@@ -654,9 +654,9 @@ export default function UsagePage() {
                       onClick={() => setDimension(d.key)}
                       className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs
                                   transition-colors focus:outline-none focus-visible:ring-2
-                                  focus-visible:ring-[var(--color-brand)] ${
+                                  focus-visible:ring-[var(--color-primary)] ${
                         on
-                          ? "bg-[var(--color-card)] text-[var(--color-brand)] font-medium shadow-sm"
+                          ? "bg-[var(--color-card)] text-[var(--color-primary)] font-medium shadow-[var(--shadow-sm)]"
                           : "text-[var(--color-muted-foreground)] hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)]"
                       }`}
                     >
@@ -666,7 +666,7 @@ export default function UsagePage() {
                           reading another one. */}
                       {filtered && (
                         <span aria-hidden
-                              className="h-1.5 w-1.5 rounded-full bg-[var(--color-brand)]" />
+                              className="h-1.5 w-1.5 rounded-full bg-[var(--color-primary)]" />
                       )}
                     </button>
                   );
@@ -698,7 +698,7 @@ export default function UsagePage() {
                   </CardDescription>
                 </div>
                 {dimRows.length > 0 && (
-                  <span className="shrink-0 text-[11px] tabular-nums text-[var(--color-muted-foreground)]">
+                  <span className="shrink-0 text-2xs tabular-nums text-[var(--color-muted-foreground)]">
                     {t("admin.usage.rowCount", { n: fmtInt(dimRows.length) })}
                   </span>
                 )}
@@ -762,7 +762,7 @@ function StatCard({ label, value, hint }: { label: string; value: string; hint?:
       <CardContent className="pt-6">
         <div className="text-xs text-[var(--color-muted-foreground)]">{label}</div>
         <div className="mt-1 text-2xl font-semibold tracking-tight">{value}</div>
-        {hint && <div className="mt-1 text-[11px] text-[var(--color-muted-foreground)]">{hint}</div>}
+        {hint && <div className="mt-1 text-2xs text-[var(--color-muted-foreground)]">{hint}</div>}
       </CardContent>
     </Card>
   );
@@ -815,7 +815,7 @@ function TrendChart({
                 })}
               >
                 <div
-                  className="w-full rounded-t-sm bg-[var(--color-brand)]/70 transition-colors hover:bg-[var(--color-brand)]"
+                  className="w-full rounded-t-sm bg-[var(--color-primary)]/70 transition-colors hover:bg-[var(--color-primary)]"
                   style={{ height: `${v > 0 ? Math.max(pct, 2) : 0}%` }}
                 />
               </div>
@@ -823,7 +823,7 @@ function TrendChart({
           })}
         </div>
       </div>
-      <div className="flex justify-between text-[10px] tabular-nums text-[var(--color-muted-foreground)]">
+      <div className="flex justify-between text-2xs tabular-nums text-[var(--color-muted-foreground)]">
         <span>{bucketLabel(points[0].date, bucket)}</span>
         <span>
           {t("admin.usage.trendPeak", { value: fmt(
@@ -920,7 +920,7 @@ function BreakdownTable({
                 key={r.key}
                 onClick={clickable ? pick : undefined}
                 className={`${clickable ? "cursor-pointer" : ""} ${
-                  isActive ? "bg-[var(--color-brand-muted)]/50" : ""
+                  isActive ? "bg-[var(--color-primary-soft)]/50" : ""
                 }`}
               >
                 <TD className="max-w-[28rem] py-2.5">
@@ -930,7 +930,7 @@ function BreakdownTable({
                         type="button"
                         aria-pressed={isActive}
                         onClick={(e) => { e.stopPropagation(); pick(); }}
-                        className="truncate rounded text-left font-medium hover:text-[var(--color-brand)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand)]"
+                        className="truncate rounded text-left font-medium hover:text-[var(--color-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
                       >
                         {meta.label}
                       </button>
@@ -938,7 +938,7 @@ function BreakdownTable({
                       <span className="truncate font-medium">{meta.label}</span>
                     )}
                     {isActive && (
-                      <Badge variant="brand" className="shrink-0 text-[9px]">
+                      <Badge variant="brand" className="shrink-0 text-2xs">
                         {t("admin.usage.filterActive")}
                       </Badge>
                     )}
@@ -949,7 +949,7 @@ function BreakdownTable({
                     </div>
                   )}
                   <div className="mt-1.5 h-1.5 w-full max-w-[20rem] overflow-hidden rounded-full bg-[var(--color-muted)]">
-                    <div className="h-full rounded-full bg-[var(--color-brand)]"
+                    <div className="h-full rounded-full bg-[var(--color-primary)]"
                          style={{ width: `${Math.min(Math.max(pct, 1), 100)}%` }} />
                   </div>
                 </TD>
@@ -973,7 +973,7 @@ function BreakdownTable({
         // embeddings span the workspace rather than one repository" under
         // every breakdown, including "By user", where the empty row means
         // nobody was recorded — a different fact entirely.
-        <p className="mt-2 text-[11px] text-[var(--color-muted-foreground)]">
+        <p className="mt-2 text-2xs text-[var(--color-muted-foreground)]">
           {t(nullHintKey ?? "admin.usage.nullRowHint")}
         </p>
       )}
@@ -1027,12 +1027,12 @@ function BudgetCard({ onSaved }: { onSaved: () => void }) {
             </div>
             <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--color-muted)]">
               <div
-                className={`h-full rounded-full ${b.over_cap ? "bg-red-500" : b.over_alert ? "bg-amber-500" : "bg-[var(--color-brand)]"}`}
+                className={`h-full rounded-full ${b.over_cap ? "bg-[var(--color-destructive)]" : b.over_alert ? "bg-[var(--color-warning)]" : "bg-[var(--color-primary)]"}`}
                 style={{ width: `${Math.min(b.used_pct, 100)}%` }}
               />
             </div>
             {b.over_cap && (
-              <p className="text-[11px] text-red-600 dark:text-red-400">
+              <p className="text-2xs text-[var(--color-destructive)]">
                 {b.hard_stop ? t("admin.usage.overCapBlocked") : t("admin.usage.overCapWarn")}
               </p>
             )}
@@ -1044,7 +1044,7 @@ function BudgetCard({ onSaved }: { onSaved: () => void }) {
             <Label>{t("admin.usage.capLabel")}</Label>
             <Input type="number" min={0} step="1" value={capVal}
                    onChange={(e) => setCap(e.target.value)} />
-            <p className="mt-1 text-[11px] text-[var(--color-muted-foreground)]">
+            <p className="mt-1 text-2xs text-[var(--color-muted-foreground)]">
               {t("admin.usage.capHint")}
             </p>
           </div>
@@ -1062,7 +1062,7 @@ function BudgetCard({ onSaved }: { onSaved: () => void }) {
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={hardVal} onChange={(e) => setHardStop(e.target.checked)} />
           {t("admin.usage.hardStopLabel")}
-          <Badge variant="outline" className="text-[9px]">{t("admin.usage.hardStopHint")}</Badge>
+          <Badge variant="outline" className="text-2xs">{t("admin.usage.hardStopHint")}</Badge>
         </label>
       </CardContent>
     </Card>

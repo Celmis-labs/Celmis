@@ -170,7 +170,7 @@ function ScopePicker({
         <div className="flex flex-wrap gap-1">
           {selected.map((s) => (
             <button key={s} type="button" onClick={() => toggle(s)}
-              className="inline-flex items-center gap-1 rounded-full border border-[var(--color-brand)]/50 bg-[var(--color-brand-muted)] px-2 py-0.5 text-xs">
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--color-primary)]/50 bg-[var(--color-primary-soft)] px-2 py-0.5 text-xs">
               {s} <span className="opacity-60">×</span>
             </button>
           ))}
@@ -262,7 +262,7 @@ function Register({ onCreated }: { onCreated: (c: OAuthClientRegistered) => void
             </div>
             <div>
               <div className="mb-1 font-medium">{t("admin.oauthClients.helpExampleTitle")}</div>
-              <pre className="overflow-x-auto rounded-md border border-[var(--color-border)] bg-[var(--color-muted)]/40 px-3 py-2 text-[11px] leading-relaxed">
+              <pre className="overflow-x-auto rounded-md border border-[var(--color-border)] bg-[var(--color-muted)]/40 px-3 py-2 text-2xs leading-relaxed">
 {`claude mcp add celmis \\
   --transport http \\
   http://<host>/backend/mcp`}
@@ -330,12 +330,12 @@ function ClientRow({ c, onDelete }: { c: OAuthClientSummary; onDelete: () => voi
           </div>
           <div className="text-xs mt-1 flex flex-wrap gap-1">
             {(c.allowed_scopes || []).map((s) => (
-              <Badge key={s} variant="outline" className="font-mono text-[9px]">{s}</Badge>
+              <Badge key={s} variant="outline" className="font-mono text-2xs">{s}</Badge>
             ))}
           </div>
         </div>
         <Button variant="ghost" size="icon" onClick={onDelete}>
-          <Trash2Icon className="h-4 w-4 text-red-600" />
+          <Trash2Icon className="h-4 w-4 text-[var(--color-destructive)]" />
         </Button>
       </div>
     </div>

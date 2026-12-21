@@ -26,15 +26,15 @@ import { Badge } from "@/components/ui/badge";
 import { QueryState } from "@/components/ui/query-state";
 
 const STATUS_TONE: Record<string, string> = {
-  connected: "text-emerald-600",
-  healthy: "text-emerald-600",
-  enabled: "text-emerald-600",
-  configured: "text-blue-600",
+  connected: "text-[var(--color-success)]",
+  healthy: "text-[var(--color-success)]",
+  enabled: "text-[var(--color-success)]",
+  configured: "text-[var(--color-info)]",
   not_configured: "text-[var(--color-muted-foreground)]",
   disabled: "text-[var(--color-muted-foreground)]",
-  degraded: "text-amber-600 font-semibold",
-  unreachable: "text-red-600 font-semibold",
-  error: "text-red-600 font-semibold",
+  degraded: "text-[var(--color-warning)] font-semibold",
+  unreachable: "text-[var(--color-destructive)] font-semibold",
+  error: "text-[var(--color-destructive)] font-semibold",
 };
 
 /** status slug → i18n key; unknown statuses fall back to the raw slug. */
@@ -223,7 +223,7 @@ function ResourceHistory() {
                       : `avg ${a[r.key]?.avg ?? 0}${r.unit} · max ${a[r.key]?.max ?? 0}${r.unit}`}
                   </span>
                 </div>
-                <Spark data={series(r.key as keyof ResourceSampleOut)} color="var(--color-brand)" />
+                <Spark data={series(r.key as keyof ResourceSampleOut)} color="var(--color-primary)" />
               </div>
             ))}
           </div>

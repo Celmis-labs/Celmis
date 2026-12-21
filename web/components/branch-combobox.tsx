@@ -222,7 +222,7 @@ export function BranchCombobox({
     <div
       ref={panelRef}
       style={{ top: rect.top, left: rect.left, minWidth: Math.max(rect.width, 240) }}
-      className="fixed z-50 w-max max-w-[min(32rem,calc(100vw-1rem))] rounded-md border border-[var(--color-border)] bg-[var(--color-popover,var(--color-background))] p-1 shadow-[var(--shadow-md,0_4px_12px_rgb(0_0_0/0.12))]"
+      className="fixed z-50 w-max max-w-[min(32rem,calc(100vw-1rem))] rounded-md border border-[var(--color-border)] bg-[var(--color-popover,var(--color-background))] p-1 shadow-[var(--shadow-md)]"
     >
       <div className="flex items-center gap-2 border-b border-[var(--color-border)] px-2 pb-1">
         <SearchIcon className="h-3.5 w-3.5 shrink-0 opacity-60" />
@@ -272,7 +272,7 @@ export function BranchCombobox({
               )}
             </span>
             {!o.custom && checked.has(o.value) && (
-              <CheckIcon className="h-3.5 w-3.5 shrink-0 text-[var(--color-brand)]" />
+              <CheckIcon className="h-3.5 w-3.5 shrink-0 text-[var(--color-primary)]" />
             )}
           </li>
         ))}
@@ -311,7 +311,7 @@ export function BranchCombobox({
           }
         }}
         className={cn(
-          "flex h-11 items-center justify-between gap-2 rounded-md border border-[var(--color-border)] bg-transparent px-3 text-base sm:h-9 sm:text-sm transition-colors hover:bg-[var(--color-accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand)] disabled:cursor-not-allowed disabled:opacity-50",
+          "flex h-11 items-center justify-between gap-2 rounded-md border border-[var(--color-border)] bg-transparent px-3 text-base sm:h-9 sm:text-sm transition-colors hover:bg-[var(--color-accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-50",
           className,
         )}
       >

@@ -50,13 +50,13 @@ import { QueryState } from "@/components/ui/query-state";
 type ScopedJob = SyncJob & { workspace_id?: string | null };
 
 const STATUS_TONES: Record<string, string> = {
-  pending: "text-blue-600",
-  deferred: "text-violet-600",
-  running: "text-amber-600 font-semibold",
-  completed: "text-emerald-600",
-  failed: "text-orange-600",
-  cancelled: "text-zinc-500",
-  dead: "text-red-700 font-semibold",
+  pending: "text-[var(--color-status-queued)]",
+  deferred: "text-[var(--color-attention)]",
+  running: "text-[var(--color-status-running)] font-semibold",
+  completed: "text-[var(--color-status-success)]",
+  failed: "text-[var(--color-status-failed)]",
+  cancelled: "text-[var(--color-status-skipped)]",
+  dead: "text-[var(--color-status-failed)] font-semibold",
 };
 
 const STATUS_KEYS: Record<string, string> = {
@@ -138,10 +138,10 @@ export default function JobsPage() {
         {(["pending", "deferred", "running", "completed", "failed", "cancelled", "dead"] as const).map((s) => (
           <button
             key={s}
-            className={`rounded border border-[var(--color-border)] p-3 text-left hover:bg-[var(--color-accent)] ${statusFilter === s ? "ring-2 ring-[var(--color-brand,#4f46e5)]" : ""}`}
+            className={`rounded border border-[var(--color-border)] p-3 text-left hover:bg-[var(--color-accent)] ${statusFilter === s ? "ring-2 ring-[var(--color-primary)]" : ""}`}
             onClick={() => setStatusFilter(statusFilter === s ? "" : s)}
           >
-            <div className="text-[10px] uppercase tracking-wide text-[var(--color-muted-foreground)]">{t(STATUS_KEYS[s])}</div>
+            <div className="text-2xs uppercase tracking-wide text-[var(--color-muted-foreground)]">{t(STATUS_KEYS[s])}</div>
             <div className={`text-xl ${STATUS_TONES[s] ?? ""}`}>
               {totals[s] ?? 0}
             </div>
@@ -157,7 +157,7 @@ export default function JobsPage() {
       )}
 
       {totalDead > 0 && (
-        <div className="rounded border border-red-600/40 bg-red-500/5 text-red-700 p-3 text-sm">
+        <div className="rounded border border-[var(--color-destructive)]/40 bg-[var(--color-destructive-soft)] text-[var(--color-destructive)] p-3 text-sm">
           <strong>{totalDead}</strong> {t("admin.jobs.deadBanner")}
         </div>
       )}
@@ -246,12 +246,12 @@ function JobRow({
             </button>
             <Badge variant="outline">{t("admin.jobs.attempts", { attempts: j.attempts, max: j.max_attempts })}</Badge>
             {showWorkspace && (
-              <Badge variant="outline" className="font-mono text-[9px]"
+              <Badge variant="outline" className="font-mono text-2xs"
                 title={t("admin.jobs.workspaceTitle")}>
                 {j.workspace_id || t("admin.jobs.noWorkspace")}
               </Badge>
             )}
-            {j.dedup_key && <Badge variant="outline" className="font-mono text-[9px]">{j.dedup_key.slice(0, 60)}</Badge>}
+            {j.dedup_key && <Badge variant="outline" className="font-mono text-2xs">{j.dedup_key.slice(0, 60)}</Badge>}
             <span className="text-[var(--color-muted-foreground)] ml-auto">
               {j.status === "pending" ? t("admin.jobs.nextRun", { time: formatDateTime(j.next_run_at) }) : ""}
               {j.status === "deferred" ? t("admin.jobs.nextCheck", { time: formatDateTime(j.next_run_at) }) : ""}
@@ -263,7 +263,7 @@ function JobRow({
             {payloadStr.slice(0, 200)}{payloadStr.length > 200 ? "…" : ""}
           </div>
           {j.status === "deferred" && (
-            <div className="mt-1 text-violet-700" data-testid="job-deferred">
+            <div className="mt-1 text-[var(--color-attention)]" data-testid="job-deferred">
               <strong>{t("admin.jobs.waitingForModel")}</strong>
               {j.defer_reason ? <> {j.defer_reason}.</> : null}{" "}
               {j.deferred_since ? t("admin.jobs.waitingSince", { time: formatDateTime(j.deferred_since) }) : ""}{" "}
@@ -272,7 +272,7 @@ function JobRow({
           )}
           {j.last_error && (
             <details className="mt-1">
-              <summary className="cursor-pointer text-red-600">{t("admin.jobs.errorSummary")}</summary>
+              <summary className="cursor-pointer text-[var(--color-destructive)]">{t("admin.jobs.errorSummary")}</summary>
               <pre className="mt-1 bg-[var(--color-secondary)] rounded p-2 whitespace-pre-wrap overflow-x-auto">
                 {j.last_error.slice(0, 2000)}
               </pre>
@@ -293,7 +293,7 @@ function JobRow({
               </Button>
             )}
             <Button variant="ghost" size="icon" onClick={onDelete}>
-              <Trash2Icon className="h-4 w-4 text-red-600" />
+              <Trash2Icon className="h-4 w-4 text-[var(--color-destructive)]" />
             </Button>
           </div>
         )}

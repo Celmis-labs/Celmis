@@ -722,7 +722,7 @@ export default function DependenciesPage() {
                 { value: "developer", label: t("deps.scopeByDeveloper") },
               ]}
             />
-            <Badge variant={scopeIncomplete ? "destructive" : "brand"} className="shrink-0 text-[9px]">
+            <Badge variant={scopeIncomplete ? "destructive" : "brand"} className="shrink-0 text-2xs">
               {t("deps.scopeCount", { count: String(scopeCount) })}
             </Badge>
           </div>
@@ -827,7 +827,7 @@ export default function DependenciesPage() {
                 </p>
               )}
               {developerScope.length > 0 && (
-                <p className="mt-1 text-xs text-[var(--color-brand)]">
+                <p className="mt-1 text-xs text-[var(--color-primary)]">
                   {t("deps.scopeDeveloperPicked", {
                     repos: developerRepos.length,
                     people: developerScope.length,
@@ -889,8 +889,8 @@ export default function DependenciesPage() {
                     <span className="min-w-0 flex-1 truncate">{r.full_name}</span>
                     {/* The ref this repo's manifests are read from, on the
                         same line as the tick that includes it. */}
-                    <code className={`shrink-0 text-[10px] ${branchForRun
-                      ? "text-[var(--color-brand)]"
+                    <code className={`shrink-0 text-2xs ${branchForRun
+                      ? "text-[var(--color-primary)]"
                       : "text-[var(--color-muted-foreground)]"}`}>
                       {branchForRun || r.branch
                         || tf("deps.branchProviderDefault", "provider default")}
@@ -916,7 +916,7 @@ export default function DependenciesPage() {
                 {tf("deps.branchTitle", "Branch")}
               </span>
               {branchForRun && (
-                <Badge variant="brand" className="text-[9px] wrap-anywhere">
+                <Badge variant="brand" className="text-2xs wrap-anywhere">
                   {tf("deps.branchOverrideActive", "override: {branch}",
                     { branch: branchForRun })}
                 </Badge>
@@ -999,7 +999,7 @@ export default function DependenciesPage() {
         <Card>
           <CardContent className="flex items-start gap-3 py-4 text-sm">
             <RefreshCwIcon
-              className={`mt-0.5 h-4 w-4 text-[var(--color-brand)] ${stuck ? "" : "animate-spin"}`}
+              className={`mt-0.5 h-4 w-4 text-[var(--color-primary)] ${stuck ? "" : "animate-spin"}`}
             />
             <div className="min-w-0">
               <div className="font-medium">{t(`deps.phase.${phase}`)}</div>
@@ -1175,7 +1175,7 @@ export default function DependenciesPage() {
                 </span>
                 {sourceCounts.map(([name, count]) => (
                   <Badge key={name} variant={name === "osv" ? "default" : "brand"}
-                    className="text-[10px]">
+                    className="text-2xs">
                     {name} · {count}
                   </Badge>
                 ))}
@@ -1187,20 +1187,20 @@ export default function DependenciesPage() {
               </p>
             ) : (
               <div className="space-y-1.5">
-                <p className="text-xs font-medium text-amber-500">
+                <p className="text-xs font-medium text-[var(--color-warning)]">
                   {t("deps.notCheckedTitle", { n: String(notChecked.length) })}
                 </p>
                 <ul className="space-y-1 text-xs">
                   {notChecked.slice(0, 30).map((c, i) => (
                     <li key={`${c.repo}-${c.ecosystem}-${c.subproject}-${i}`}
                       className="flex flex-wrap items-baseline gap-1.5 wrap-anywhere">
-                      <Badge variant="outline" className="text-[9px]">{c.ecosystem}</Badge>
+                      <Badge variant="outline" className="text-2xs">{c.ecosystem}</Badge>
                       {/* "partial" is in this list because a scan that saw the
                           direct dependencies and not the tree is genuinely
                           incomplete — but calling it "not checked" would
                           understate it in the other direction. */}
                       {c.status === "partial" && (
-                        <Badge variant="brand" className="text-[9px]">
+                        <Badge variant="brand" className="text-2xs">
                           {tf("deps.checkPartial", "partial")}
                         </Badge>
                       )}
@@ -1260,14 +1260,14 @@ export default function DependenciesPage() {
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-base">
               <WrenchIcon className="h-4 w-4" /> {t("deps.hygieneTitle")}
-              <Badge variant="brand" className="text-[9px]">{hygiene?.total ?? 0}</Badge>
+              <Badge variant="brand" className="text-2xs">{hygiene?.total ?? 0}</Badge>
             </CardTitle>
             <CardDescription>{t("deps.hygieneDesc")}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="flex flex-wrap gap-2">
               {HYGIENE_KINDS.filter((k) => (hygiene?.by_kind?.[k] ?? 0) > 0).map((k) => (
-                <Badge key={k} variant="outline" className="text-[10px]">
+                <Badge key={k} variant="outline" className="text-2xs">
                   {t(`deps.hygieneKind.${k}`)} · {hygiene?.by_kind?.[k] ?? 0}
                 </Badge>
               ))}
@@ -1278,7 +1278,7 @@ export default function DependenciesPage() {
                   className="rounded-md border border-[var(--color-border)] p-2 text-xs wrap-anywhere">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant={HYGIENE_TONE[item.severity] ?? "default"}
-                      className="text-[9px]">
+                      className="text-2xs">
                       {t(`deps.hygieneKind.${item.kind}`)}
                     </Badge>
                     <code className="font-medium">{item.package}</code>
@@ -1292,14 +1292,14 @@ export default function DependenciesPage() {
                     )}
                   </div>
                   <p className="mt-0.5 opacity-90">{item.detail}</p>
-                  <p className="mt-0.5 font-mono text-[10px] opacity-60">
+                  <p className="mt-0.5 font-mono text-2xs opacity-60">
                     {item.location}{item.line ? `:${item.line}` : ""}
                   </p>
                   {/* The line itself. Without it this row is a claim about a
                       file, and a deterministic check whose evidence cannot be
                       looked at reads exactly like a guess. */}
                   {item.excerpt && (
-                    <code className="mt-1 block overflow-x-auto whitespace-pre rounded bg-[var(--color-muted)]/40 p-1.5 text-[10px]">
+                    <code className="mt-1 block overflow-x-auto whitespace-pre rounded bg-[var(--color-muted)]/40 p-1.5 text-2xs">
                       {item.excerpt}
                     </code>
                   )}
@@ -1359,7 +1359,7 @@ export default function DependenciesPage() {
                 and the result is written to the run before the reply. */}
             {report.isPending && (
               <div className="mt-2 flex items-start gap-2 rounded-md border border-[var(--color-border)] bg-[var(--color-muted)]/20 px-3 py-2 text-xs">
-                <RefreshCwIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-[var(--color-brand)]" />
+                <RefreshCwIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-[var(--color-primary)]" />
                 <span>
                   {tf("deps.reportRunning",
                       "Writing the report — {elapsed}s elapsed.",
@@ -1401,7 +1401,7 @@ export default function DependenciesPage() {
                 {/* Attribution inside the box, not under it: this text gets
                     copied into tickets and pasted into mail, and a report that
                     arrives without a source reads as somebody's opinion. */}
-                <p className="mb-3 border-b border-[var(--color-border)] pb-2 text-xs font-medium tracking-wide text-[var(--color-brand)]">
+                <p className="mb-3 border-b border-[var(--color-border)] pb-2 text-xs font-medium tracking-wide text-[var(--color-primary)]">
                   {tf("deps.reportStamp", "Celmis — Dependency Audit")}
                 </p>
                 <div className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed">
@@ -1415,7 +1415,7 @@ export default function DependenciesPage() {
           )}
           {run.data.summary.ai_report_error && (
             <CardContent>
-              <p className="wrap-anywhere text-xs text-red-500">
+              <p className="wrap-anywhere text-xs text-[var(--color-destructive)]">
                 {t("deps.reportFailed", { error: run.data.summary.ai_report_error })}
               </p>
             </CardContent>
@@ -1589,7 +1589,7 @@ function Stat({ label, value, accent }: { label: string; value: ReactNode; accen
   return (
     <div className="rounded-lg border border-[var(--color-border)] p-3">
       <div className="text-xs text-[var(--color-muted-foreground)]">{label}</div>
-      <div className={`text-2xl font-semibold ${accent ? "text-red-500" : ""}`}>{value}</div>
+      <div className={`text-2xl font-semibold ${accent ? "text-[var(--color-destructive)]" : ""}`}>{value}</div>
     </div>
   );
 }
@@ -1599,11 +1599,11 @@ function DriftBucket({ label, value, hint, accent }: {
 }) {
   return (
     <div className="rounded-lg border border-[var(--color-border)] p-3">
-      <div className={`text-2xl font-semibold ${accent && value > 0 ? "text-red-500" : ""}`}>
+      <div className={`text-2xl font-semibold ${accent && value > 0 ? "text-[var(--color-destructive)]" : ""}`}>
         <CountUp value={value} />
       </div>
       <div className="text-xs font-medium">{label}</div>
-      <div className="mt-0.5 text-[11px] leading-snug text-[var(--color-muted-foreground)]">
+      <div className="mt-0.5 text-2xs leading-snug text-[var(--color-muted-foreground)]">
         {hint}
       </div>
     </div>
@@ -1636,18 +1636,18 @@ function FindingRow({ f, fixOne }: { f: DepFinding; fixOne: (f: DepFinding) => v
           )}
           <code className="font-medium">{f.package}</code>
           <span className="text-xs text-[var(--color-muted-foreground)]">{f.ecosystem}</span>
-          {f.is_dev && <Badge className="text-[9px]">dev</Badge>}
+          {f.is_dev && <Badge className="text-2xs">dev</Badge>}
           {/* `title` rather than <Tooltip>: the bubble is whitespace-nowrap,
               and this explanation is a sentence, not a label. */}
           {transitive && (
-            <Badge variant="outline" className="cursor-help text-[9px]"
+            <Badge variant="outline" className="cursor-help text-2xs"
               title={t("deps.transitiveHint")}>
               <LayersIcon className="mr-1 h-3 w-3" /> {t("deps.transitive")}
             </Badge>
           )}
           {sources.map((src) => (
             <Badge key={src} variant={src === "osv" ? "default" : "brand"}
-              className="text-[9px]">
+              className="text-2xs">
               {src}
             </Badge>
           ))}
@@ -1655,7 +1655,7 @@ function FindingRow({ f, fixOne }: { f: DepFinding; fixOne: (f: DepFinding) => v
         <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
           <code>{f.current_version}</code>
           <span className="opacity-50">→</span>
-          <code className={f.outdated === "none" ? "" : "text-[var(--color-brand)]"}>
+          <code className={f.outdated === "none" ? "" : "text-[var(--color-primary)]"}>
             {f.latest_version ?? "?"}
           </code>
           {f.outdated !== "none" && <Badge variant="outline">{f.outdated}</Badge>}
@@ -1664,7 +1664,7 @@ function FindingRow({ f, fixOne }: { f: DepFinding; fixOne: (f: DepFinding) => v
           </Badge>
           {f.recommendation !== "ok" && (
             <Button size="sm" variant="outline"
-              className="h-11 px-3 text-xs sm:h-8 sm:px-2 sm:text-[10px]" onClick={() => fixOne(f)}>
+              className="h-11 px-3 text-xs sm:h-8 sm:px-2 sm:text-2xs" onClick={() => fixOne(f)}>
               <BotIcon className="mr-1 h-3 w-3" /> {t("deps.fixOne")}
             </Button>
           )}
@@ -1677,7 +1677,7 @@ function FindingRow({ f, fixOne }: { f: DepFinding; fixOne: (f: DepFinding) => v
           -2.5 = the old mt-1 minus half the added height, -3.5 = the other half. */}
       {f.vulns.length > 0 && (
         <button type="button" onClick={() => setOpen((v) => !v)}
-          className="-mt-2.5 -mb-3.5 flex w-fit min-h-11 items-center text-xs text-[var(--color-brand)] underline">
+          className="-mt-2.5 -mb-3.5 flex w-fit min-h-11 items-center text-xs text-[var(--color-primary)] underline">
           {open ? t("deps.hideVulns") : t("deps.showVulns", { count: f.vulns.length })}
         </button>
       )}
@@ -1696,13 +1696,13 @@ function FindingRow({ f, fixOne }: { f: DepFinding; fixOne: (f: DepFinding) => v
                 ) : (
                   <span className="font-mono">{v.cve || v.id}</span>
                 )}
-                <Badge variant={SEV_VARIANT[v.severity] ?? "default"} className="text-[9px]">{v.severity}</Badge>
-                <Badge variant="outline" className="text-[9px]">
+                <Badge variant={SEV_VARIANT[v.severity] ?? "default"} className="text-2xs">{v.severity}</Badge>
+                <Badge variant="outline" className="text-2xs">
                   {vulnMeta(v).source || "osv"}
                 </Badge>
                 {v.fixed_in
-                  ? <span className="text-emerald-500">{t("deps.fixedIn", { version: v.fixed_in })}</span>
-                  : <span className="text-amber-500">{t("deps.noFixYet")}</span>}
+                  ? <span className="text-[var(--color-success)]">{t("deps.fixedIn", { version: v.fixed_in })}</span>
+                  : <span className="text-[var(--color-warning)]">{t("deps.noFixYet")}</span>}
               </div>
               {v.summary && <p className="mt-0.5 opacity-80">{v.summary}</p>}
             </div>

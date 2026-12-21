@@ -151,11 +151,11 @@ export function WebhookSetup() {
                 <div className="flex items-center gap-2 font-medium">
                   {LABEL[s.provider]}
                   {s.configured ? (
-                    <Badge variant="success" className="text-[10px]">
+                    <Badge variant="success" className="text-2xs">
                       {t("webhooks.configured")}
                     </Badge>
                   ) : (
-                    <Badge variant="outline" className="text-[10px]">
+                    <Badge variant="outline" className="text-2xs">
                       {t("webhooks.notConfigured")}
                     </Badge>
                   )}
@@ -191,7 +191,7 @@ export function WebhookSetup() {
                       <Copyable value={secret} label={t("webhooks.copySecret")} />
                       {/* Shown once, and saying so is the difference between
                           copying it now and generating a second one later. */}
-                      <p className="mt-1 flex items-start gap-1.5 text-xs text-amber-600 dark:text-amber-400">
+                      <p className="mt-1 flex items-start gap-1.5 text-xs text-[var(--color-warning)]">
                         <TriangleAlertIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         {t("webhooks.shownOnce")}
                       </p>

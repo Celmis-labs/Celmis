@@ -277,7 +277,7 @@ export default function ChatPage({
               ? t("projects.chats.detail.codeOn")
               : t("projects.chats.detail.codeOff")}
           </button>
-          <span className="text-[11px] text-muted-foreground">
+          <span className="text-2xs text-muted-foreground">
             {includeCode
               ? t("projects.chats.detail.codeOnHint")
               : t("projects.chats.detail.codeOffHint")}
@@ -330,7 +330,7 @@ export default function ChatPage({
                 <summary className="cursor-pointer opacity-70 hover:opacity-100">
                   {t("projects.chats.detail.errorDetailsToggle")}
                 </summary>
-                <pre className="mt-1 max-h-24 overflow-y-auto overscroll-contain whitespace-pre-wrap wrap-anywhere rounded bg-[var(--color-secondary)] p-2 text-[11px]">
+                <pre className="mt-1 max-h-24 overflow-y-auto overscroll-contain whitespace-pre-wrap wrap-anywhere rounded bg-[var(--color-secondary)] p-2 text-2xs">
                   {streamError.hint}
                 </pre>
               </details>
@@ -408,7 +408,7 @@ function MessageBubble({
           </div>
 
           {!isUser && meta?.blocked_repos && meta.blocked_repos.length > 0 && (
-            <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+            <div className="flex items-start gap-2 rounded-md border border-[var(--color-warning)]/40 bg-[var(--color-warning-soft)] px-3 py-2 text-xs text-[var(--color-warning)]">
               <ShieldAlertIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>
                 {t("projects.chats.detail.blockedReposPrefix")}
@@ -418,13 +418,13 @@ function MessageBubble({
             </div>
           )}
           {!isUser && meta?.hidden_files_count != null && meta.hidden_files_count > 0 && (
-            <div className="flex items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-1.5 text-[11px] text-muted-foreground">
+            <div className="flex items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-1.5 text-2xs text-muted-foreground">
               <EyeOffIcon className="h-3 w-3 shrink-0" />
               {t("projects.chats.detail.hiddenFiles", { count: meta.hidden_files_count })}
             </div>
           )}
           {!isUser && meta?.citations_invalid != null && meta.citations_invalid > 0 && (
-            <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-700 dark:text-amber-400">
+            <div className="flex items-start gap-2 rounded-md border border-[var(--color-warning)]/40 bg-[var(--color-warning-soft)] px-3 py-2 text-2xs text-[var(--color-warning)]">
               <ShieldAlertIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>
                 {t("projects.chats.detail.citationsUnverified", {
@@ -444,13 +444,13 @@ function MessageBubble({
             </div>
           )}
           {!isUser && meta?.citations_total != null && meta.citations_total > 0 && (meta.citations_invalid ?? 0) === 0 && (
-            <div className="flex items-center gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-[11px] text-emerald-700 dark:text-emerald-400">
+            <div className="flex items-center gap-2 rounded-md border border-[var(--color-success)]/30 bg-[var(--color-success-soft)] px-3 py-1.5 text-2xs text-[var(--color-success)]">
               <CheckIcon className="h-3 w-3 shrink-0" />
               {t("projects.chats.detail.citationsVerified", { total: meta.citations_total })}
             </div>
           )}
           {!isUser && meta?.code_included === false && (
-            <div className="flex items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-1.5 text-[11px] text-muted-foreground">
+            <div className="flex items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-1.5 text-2xs text-muted-foreground">
               <EyeOffIcon className="h-3 w-3 shrink-0" />
               {t("projects.chats.detail.codeDisabledNotice")}
             </div>
@@ -468,7 +468,7 @@ function MessageBubble({
 
           {meta?.vault_hits && meta.vault_hits.length > 0 && (
             <div className="pt-2 border-t border-border/50 space-y-1">
-              <div className="text-[10px] text-muted-foreground uppercase tracking-wide">
+              <div className="text-2xs text-muted-foreground uppercase tracking-wide">
                 {t("projects.chats.detail.sources", { count: meta.vault_hits.length })}
                 {meta.files_read_count != null && (
                   <span> · {t("projects.chats.detail.filesRead", { count: meta.files_read_count })}</span>
@@ -476,7 +476,7 @@ function MessageBubble({
               </div>
               <div className="flex flex-wrap gap-1">
                 {meta.vault_hits.slice(0, 8).map((h, i) => (
-                  <Badge key={i} variant="outline" className="text-[10px]">
+                  <Badge key={i} variant="outline" className="text-2xs">
                     <FileTextIcon className="h-2.5 w-2.5 mr-1" />
                     {h.repo ? `${h.repo}/` : ""}{h.note_path}
                     <span className="ml-1 opacity-60">

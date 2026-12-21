@@ -46,10 +46,10 @@ const SEVERITY_VARIANT: Record<string, "destructive" | "warning" | "outline"> = 
 };
 
 const CHIP =
-  "inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-background)] px-2.5 py-1 text-xs font-medium transition-colors hover:border-[var(--color-brand)]/40 hover:bg-[var(--color-accent)] hover:text-[var(--color-brand)]";
+  "inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-background)] px-2.5 py-1 text-xs font-medium transition-colors hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-accent)] hover:text-[var(--color-primary)]";
 const ROW =
   "flex flex-wrap items-center gap-2 rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm";
-const CODE = "rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-[11px]";
+const CODE = "rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-2xs";
 
 function Muted({ children }: { children: React.ReactNode }) {
   return <p className="text-xs text-[var(--color-muted-foreground)]">{children}</p>;
@@ -88,7 +88,7 @@ function External({ href, children }: { href: unknown; children: React.ReactNode
 function Severity({ name, count }: { name: string; count: number }) {
   if (!count) return null;
   return (
-    <Badge variant={SEVERITY_VARIANT[name] ?? "outline"} className="text-[10px]">
+    <Badge variant={SEVERITY_VARIANT[name] ?? "outline"} className="text-2xs">
       {count} {name}
     </Badge>
   );
@@ -99,14 +99,14 @@ function RunRow({ run }: { run: Result }) {
   return (
     <div className={ROW}>
       <External href={run.pr_url}>
-        <code className="text-[12px]">{run.pr_ref ?? run.repo ?? run.run_id}</code>
+        <code className="text-xs">{run.pr_ref ?? run.repo ?? run.run_id}</code>
       </External>
-      <Badge variant="outline" className="text-[10px]">{run.verdict || run.status}</Badge>
+      <Badge variant="outline" className="text-2xs">{run.verdict || run.status}</Badge>
       {(["critical", "error", "warning", "info"] as const).map((k) => (
         <Severity key={k} name={k} count={Number(f[k] ?? 0)} />
       ))}
       {run.started_at && (
-        <span className="ml-auto text-[11px] text-[var(--color-muted-foreground)]">
+        <span className="ml-auto text-2xs text-[var(--color-muted-foreground)]">
           {String(run.started_at).slice(0, 16).replace("T", " ")}
         </span>
       )}
@@ -121,7 +121,7 @@ function FindingsTable({ r, t }: { r: Result; t: Translate }) {
     <div className="space-y-1">
       {list.map((f, i) => (
         <div key={f.id ?? i} className={ROW}>
-          <Badge variant={SEVERITY_VARIANT[f.severity] ?? "outline"} className="text-[10px]">
+          <Badge variant={SEVERITY_VARIANT[f.severity] ?? "outline"} className="text-2xs">
             {f.severity}
           </Badge>
           <span className="min-w-0 flex-1 wrap-anywhere">{f.title}</span>
@@ -146,11 +146,11 @@ function IssueRows({ r, t }: { r: Result; t: Translate }) {
     <div className="space-y-1">
       {list.map((i) => (
         <div key={i.id} className={ROW}>
-          <Badge variant={SEVERITY_VARIANT[i.severity] ?? "outline"} className="text-[10px]">
+          <Badge variant={SEVERITY_VARIANT[i.severity] ?? "outline"} className="text-2xs">
             {i.severity}
           </Badge>
           <span className="min-w-0 flex-1 wrap-anywhere">{i.title}</span>
-          <Badge variant="outline" className="text-[10px]">{i.status}</Badge>
+          <Badge variant="outline" className="text-2xs">{i.status}</Badge>
           {i.file && <code className={CODE}>{i.file}{i.line ? `:${i.line}` : ""}</code>}
           {i.repo && i.pr_number ? (
             <External href={i.pr_url}>
@@ -192,19 +192,19 @@ function SearchRows({ r, t }: { r: Result; t: Translate }) {
           {t("automation.verb.owner")}
         </span>
         {r.primary_owner && (
-          <Badge variant="outline" className="text-[10px]">
+          <Badge variant="outline" className="text-2xs">
             {typeof r.primary_owner === "string"
               ? r.primary_owner
               : String(r.primary_owner.name ?? r.primary_owner.email ?? "")}
           </Badge>
         )}
         {authors.map((a, i) => (
-          <Badge key={i} variant="outline" className="text-[10px]">
+          <Badge key={i} variant="outline" className="text-2xs">
             {String(a.name ?? a.email ?? a.author ?? "")}
           </Badge>
         ))}
         {codeowners.map((c, i) => (
-          <Badge key={`c${i}`} variant="outline" className="text-[10px]">{String(c)}</Badge>
+          <Badge key={`c${i}`} variant="outline" className="text-2xs">{String(c)}</Badge>
         ))}
       </div>
     );
@@ -230,14 +230,14 @@ function SearchRows({ r, t }: { r: Result; t: Translate }) {
       )}
       {rows.map((s, i) => (
         <div key={i} className={ROW}>
-          <code className="text-[12px]">{s.name}</code>
-          {s.kind && <Badge variant="outline" className="text-[10px]">{s.kind}</Badge>}
+          <code className="text-xs">{s.name}</code>
+          {s.kind && <Badge variant="outline" className="text-2xs">{s.kind}</Badge>}
           {s.file && (
             <External href={s.web_url}>
               <code className={CODE}>{s.file}{s.line ? `:${s.line}` : ""}</code>
             </External>
           )}
-          {s.repo_slug && <span className="ml-auto text-[11px] text-[var(--color-muted-foreground)]">{s.repo_slug}</span>}
+          {s.repo_slug && <span className="ml-auto text-2xs text-[var(--color-muted-foreground)]">{s.repo_slug}</span>}
         </div>
       ))}
       {notes.map((n, i) => (
@@ -324,7 +324,7 @@ export function VerbPreview({ preview, t }: { preview: VerbPreviewData; t: Trans
   return (
     <p className="mb-1 text-xs text-[var(--color-muted-foreground)]">
       {t("automation.verb.setIssues", { count: preview.ids.length })}{" "}
-      <Badge variant="outline" className="text-[10px]">{preview.status}</Badge>
+      <Badge variant="outline" className="text-2xs">{preview.status}</Badge>
       {preview.repo && <code className={`ml-1 ${CODE}`}>{preview.repo}</code>}
     </p>
   );

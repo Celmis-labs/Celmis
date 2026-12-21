@@ -155,15 +155,15 @@ function ExistingCheck({
               {row.name}
               {row.blocking && <Badge variant="brand">{t("admin.compliance.badgeBlocking")}</Badge>}
               {!row.enabled && <Badge variant="outline">{t("admin.compliance.badgeDisabled")}</Badge>}
-              <Badge variant="outline" className="font-mono text-[10px]">{row.scope}</Badge>
-              <Badge variant="outline" className="font-mono text-[10px]">{row.glob_pattern}</Badge>
+              <Badge variant="outline" className="font-mono text-2xs">{row.scope}</Badge>
+              <Badge variant="outline" className="font-mono text-2xs">{row.glob_pattern}</Badge>
             </CardTitle>
             {row.description && (
               <CardDescription className="mt-1">{row.description}</CardDescription>
             )}
           </div>
           <Button variant="ghost" size="icon" onClick={onRemove} aria-label={t("admin.compliance.deleteAria")}>
-            <Trash2Icon className="h-4 w-4 text-red-600" />
+            <Trash2Icon className="h-4 w-4 text-[var(--color-destructive)]" />
           </Button>
         </div>
       </CardHeader>

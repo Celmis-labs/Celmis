@@ -133,7 +133,7 @@ export function InviteView({
         </div>
       )}
       {(googleEnabled || ssoName) && p?.email_bound && (
-        <p className="text-[11px] text-[var(--color-muted-foreground)]">
+        <p className="text-2xs text-[var(--color-muted-foreground)]">
           {t("invite.verifiedJoinsAutomatically")}
         </p>
       )}
@@ -160,7 +160,7 @@ export function InviteView({
 
           {p && !p.valid && (
             <>
-              <div className="flex items-start gap-2 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-400">
+              <div className="flex items-start gap-2 rounded-md border border-[var(--color-destructive)]/40 bg-[var(--color-destructive-soft)] px-3 py-2 text-xs text-[var(--color-destructive)]">
                 <XCircleIcon className="mt-0.5 h-4 w-4 shrink-0" />
                 {reasonText}
               </div>
@@ -185,7 +185,7 @@ export function InviteView({
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <Badge variant="outline">{roleLabel(t, p.role)}</Badge>
                 {p.email_bound && (
-                  <span className="text-[11px] text-[var(--color-muted-foreground)]">
+                  <span className="text-2xs text-[var(--color-muted-foreground)]">
                     {t("invite.emailBound")}
                   </span>
                 )}

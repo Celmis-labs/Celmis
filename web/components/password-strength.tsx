@@ -46,7 +46,13 @@ export function passwordScore(pwd: string): number {
   return Math.max(0, Math.min(4, score));
 }
 
-const BAR = ["bg-red-500", "bg-red-500", "bg-amber-500", "bg-emerald-500", "bg-emerald-600"];
+const BAR = [
+  "bg-[var(--color-destructive)]",
+  "bg-[var(--color-destructive)]",
+  "bg-[var(--color-warning)]",
+  "bg-[var(--color-success)]",
+  "bg-[var(--color-success)]",
+];
 const LABEL_KEY = ["pw.veryWeak", "pw.weak", "pw.fair", "pw.good", "pw.strong"];
 
 export function PasswordStrength({ value, email = "" }: { value: string; email?: string }) {
@@ -64,10 +70,10 @@ export function PasswordStrength({ value, email = "" }: { value: string; email?:
           />
         ))}
       </div>
-      <div className="flex items-center justify-between gap-2 text-[11px]">
+      <div className="flex items-center justify-between gap-2 text-2xs">
         <span className="text-[var(--color-muted-foreground)]">{t(LABEL_KEY[score])}</span>
         {problems.length > 0 && (
-          <span className="text-right text-amber-600 dark:text-amber-400">
+          <span className="text-right text-[var(--color-warning)]">
             {t(problems[0])}
           </span>
         )}

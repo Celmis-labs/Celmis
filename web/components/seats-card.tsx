@@ -30,7 +30,7 @@ function CountRow({ label, count }: { label: string; count: SeatCount }) {
     <>
       <dt className="text-[var(--color-muted-foreground)]">{label}</dt>
       <dd
-        className={isOver(count) ? "font-semibold text-red-600" : undefined}
+        className={isOver(count) ? "font-semibold text-[var(--color-destructive)]" : undefined}
         data-testid="seat-count"
       >
         {count.limit === null

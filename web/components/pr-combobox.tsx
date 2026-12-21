@@ -190,7 +190,7 @@ export function PrCombobox({
         top: rect.top, bottom: rect.bottom, left: rect.left, width: rect.width,
         maxHeight: rect.room,
       }}
-      className="fixed z-50 flex flex-col overflow-hidden rounded-md border border-[var(--color-border)] bg-[var(--color-popover,var(--color-background))] p-1 shadow-[var(--shadow-md,0_4px_12px_rgb(0_0_0/0.12))]"
+      className="fixed z-50 flex flex-col overflow-hidden rounded-md border border-[var(--color-border)] bg-[var(--color-popover,var(--color-background))] p-1 shadow-[var(--shadow-md)]"
     >
       <div className="flex items-center gap-2 border-b border-[var(--color-border)] px-2 pb-1">
         <SearchIcon className="h-3.5 w-3.5 shrink-0 opacity-60" />
@@ -250,7 +250,7 @@ export function PrCombobox({
                 <span className="truncate text-xs text-[var(--color-muted-foreground)]">{line}</span>
               </span>
               {o.value === value && (
-                <CheckIcon className="h-3.5 w-3.5 shrink-0 text-[var(--color-brand)]" />
+                <CheckIcon className="h-3.5 w-3.5 shrink-0 text-[var(--color-primary)]" />
               )}
             </li>
           );
@@ -285,7 +285,7 @@ export function PrCombobox({
           }
         }}
         className={cn(
-          "flex h-11 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-[var(--color-border)] bg-transparent px-3 text-base sm:h-9 sm:text-sm transition-colors hover:bg-[var(--color-accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand)]",
+          "flex h-11 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-[var(--color-border)] bg-transparent px-3 text-base sm:h-9 sm:text-sm transition-colors hover:bg-[var(--color-accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]",
           className,
         )}
       >

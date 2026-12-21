@@ -1487,7 +1487,7 @@ function BrowseRepos({ onAdded, onIndexStart }: {
             )}
           </div>
           {developer.length > 0 && (
-            <p className="text-xs text-[var(--color-brand)]">
+            <p className="text-xs text-[var(--color-primary)]">
               {tf("repositories.browseDeveloperPicked",
                 "Showing {repos} repositories from {people} developer(s) — every page, not just this one.",
                 { repos: devRepos.length, people: developer.length })}
@@ -1591,9 +1591,9 @@ function BrowseRepos({ onAdded, onIndexStart }: {
 
 function ProviderBadge({ provider }: { provider: Provider }) {
   const map: Record<Provider, { color: string; label: string }> = {
-    github: { color: "bg-zinc-900 text-white", label: "GH" },
-    gitlab: { color: "bg-orange-600 text-white", label: "GL" },
-    bitbucket: { color: "bg-blue-600 text-white", label: "BB" },
+    github: { color: "bg-[var(--color-provider-github)] text-[var(--color-provider-foreground)]", label: "GH" },
+    gitlab: { color: "bg-[var(--color-provider-gitlab)] text-[var(--color-provider-foreground)]", label: "GL" },
+    bitbucket: { color: "bg-[var(--color-provider-bitbucket)] text-[var(--color-provider-foreground)]", label: "BB" },
   };
   const m = map[provider] || map.github;
   return (

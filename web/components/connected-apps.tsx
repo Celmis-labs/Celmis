@@ -77,7 +77,7 @@ export function ConnectedApps() {
                   </div>
                   <div className="flex flex-wrap gap-1">
                     {c.scopes.map((s) => (
-                      <Badge key={s} variant="outline" className="font-mono text-[10px]">{s}</Badge>
+                      <Badge key={s} variant="outline" className="font-mono text-2xs">{s}</Badge>
                     ))}
                   </div>
                   <div className="text-xs text-[var(--color-muted-foreground)]">

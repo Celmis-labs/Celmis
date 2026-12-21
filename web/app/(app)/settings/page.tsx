@@ -149,7 +149,7 @@ export default function SettingsPage() {
             </div>
           )}
           {usage.error && (
-            <div className="text-xs text-red-600">
+            <div className="text-xs text-[var(--color-destructive)]">
               {t("settings.loadUsageFailed", {
                 message: (usage.error as Error).message,
               })}
@@ -253,7 +253,7 @@ export default function SettingsPage() {
                           cost: d.cost_usd.toFixed(4),
                           runs: d.calls,
                         })}
-                        className="flex-1 bg-[var(--color-brand,#4f46e5)] rounded-t"
+                        className="flex-1 bg-[var(--color-primary)] rounded-t"
                         style={{
                           height: `${Math.max(2, (d.cost_usd / dailyMax) * 100)}%`,
                           opacity: 0.75,
@@ -294,16 +294,16 @@ function DeleteAccountCard() {
   });
 
   return (
-    <Card className="border-red-500/40">
+    <Card className="border-[var(--color-destructive)]/40">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-red-500">
+        <CardTitle className="flex items-center gap-2 text-[var(--color-destructive)]">
           <TrashIcon className="h-4 w-4" /> {t("settings.dangerZoneTitle")}
         </CardTitle>
         <CardDescription>{t("settings.deleteAccountDescription")}</CardDescription>
       </CardHeader>
       <CardContent>
         {!confirming ? (
-          <Button variant="outline" className="border-red-500/50 text-red-500 hover:bg-red-500/10"
+          <Button variant="outline" className="border-[var(--color-destructive)]/50 text-[var(--color-destructive)] hover:bg-[var(--color-destructive-soft)]"
             onClick={() => setConfirming(true)}>
             {t("settings.deleteAccount")}
           </Button>
@@ -315,7 +315,7 @@ function DeleteAccountCard() {
             <Button variant="outline" size="sm" onClick={() => setConfirming(false)} disabled={del.isPending}>
               {t("common.cancel")}
             </Button>
-            <Button size="sm" className="bg-red-600 hover:bg-red-700 text-white"
+            <Button size="sm" className="bg-[var(--color-danger-solid)] hover:bg-[var(--color-danger-solid-hover)] text-[var(--color-destructive-foreground)]"
               onClick={() => del.mutate()} disabled={del.isPending}>
               {del.isPending ? t("settings.deletingAccount") : t("settings.deleteAccountYes")}
             </Button>
@@ -340,12 +340,12 @@ function Metric({
 }: { label: string; value: string; hint?: string }) {
   return (
     <div className="rounded border border-[var(--color-border)] p-3">
-      <div className="text-[10px] uppercase tracking-wide text-[var(--color-muted-foreground)]">
+      <div className="text-2xs uppercase tracking-wide text-[var(--color-muted-foreground)]">
         {label}
       </div>
       <div className="text-lg font-semibold">{value}</div>
       {hint && (
-        <div className="text-[10px] text-[var(--color-muted-foreground)] mt-0.5">
+        <div className="text-2xs text-[var(--color-muted-foreground)] mt-0.5">
           {hint}
         </div>
       )}
