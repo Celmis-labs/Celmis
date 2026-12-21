@@ -428,7 +428,10 @@ def test_the_examples_are_locale_strings_too():
 def test_the_message_opens_an_empty_thread():
     """An empty transcript with a composer under it asks a question — "what am
     I allowed to type" — and answers it nowhere."""
-    assert "{thread.length === 0 && <Capabilities" in PAGE_BODY
+    # The full view hands the thread its empty state (the opening sentence,
+    # three starters, and the capabilities behind "What else can you do?").
+    assert "empty={empty}" in PAGE_BODY
+    assert "<Capabilities onPick={pick} />" in PAGE_BODY
 
 
 def test_the_message_comes_back_when_a_reply_recognised_nothing():
@@ -592,7 +595,7 @@ def test_stop_is_offered_only_while_something_is_being_read():
     gets an error toast for pressing what they were shown."""
     reading_branch = REPLY_BODY[REPLY_BODY.index(
         'if (run.status === "reading") {'):]
-    reading_branch = reading_branch[:reading_branch.index("} return (")]
+    reading_branch = reading_branch[:reading_branch.index("const isPlan")]
     assert 't("automation.stop")' in reading_branch
     assert REPLY_BODY.count('t("automation.stop")') == 1, (
         "Stop is rendered outside the reading branch"
@@ -650,7 +653,7 @@ def test_the_run_button_is_only_on_a_plan_that_is_waiting():
             "&& (" in REPLY_BODY)
     at = REPLY_BODY.index('{run.status === "planned" && !run.blocked')
     gate = REPLY_BODY[at:at + 700]
-    assert 't("automation.confirm")' in gate
+    assert 't("automation.plan.run")' in gate
     assert REPLY_BODY.count("onClick={onConfirm}") == 1
 
 

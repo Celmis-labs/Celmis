@@ -55,24 +55,32 @@
  * view has: the list of previous chats and deleting one.
  */
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import {
-  ClockIcon, Loader2Icon, PlusIcon, SendIcon, Trash2Icon, WandIcon, XIcon,
-} from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, HistoryIcon, PlusIcon } from "lucide-react";
 
 import { api } from "@/lib/api";
-import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n";
+import { ChatThread, type ThreadMessage } from "@/components/chat/chat-thread";
+import { Composer } from "@/components/chat/composer";
 import {
-  Capabilities, Reply, newSessionId, sendsOnEnter, useAutomationThread,
+  Capabilities, Reply, newSessionId, useAutomationThread, type Run,
 } from "@/components/automation/thread";
+import { assistantStatus, anchorAfterAsk } from "@/components/automation/assistant-logic";
 import { PageHeader, PageShell } from "@/components/page-shell";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup,
+  DropdownMenuRadioItem, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+
+/** The three sentences an empty thread offers, one press into the composer:
+ *  a question, a piece of work, and a how-to. */
+const STARTERS = [
+  "agentWidget.q.repos", "automation.ex1", "agentWidget.q.gitlab",
+] as const;
 
 export default function AutomationPage() {
   const t = useT();
@@ -85,31 +93,32 @@ export default function AutomationPage() {
 
   // The thread itself — session, history, polling, ask / stop / run — is the
   // same hook the floating panel uses. What is left here is what only a
-  // full page has: the list of previous conversations, and deleting one.
+  // full page has: the history menu, and deleting a chat.
   const {
-    token, sessionId, selectSession: openSession, sessions, thread, reading,
-    draft, setDraft, send, dismissed, setDismissed, scrollRef,
+    token, sessionId, selectSession, sessions, thread, reading,
+    draft, setDraft, send, dismissed, setDismissed,
     propose, stop, confirm,
   } = useAutomationThread();
-  const [sessionsOpen, setSessionsOpen] = useState(false);
-
-  const selectSession = (sid: string) => {
-    openSession(sid);
-    setSessionsOpen(false);
-  };
+  const [showCapabilities, setShowCapabilities] = useState(false);
+  // How many turns the thread had when the last sentence was sent: the turn
+  // after them is the answer to it, and is put at the top of the view.
+  const [asked, setAsked] = useState<{ sid: string | null; count: number } | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
 
   const startNewChat = () => {
     const sid = newSessionId();
     selectSession(sid);
   };
 
-  // What the thread on screen is called, for the strip a phone reads instead
-  // of the sidebar: the server's title, or the first thing typed into a
-  // sitting the sessions list has not heard of yet.
-  const openTitle = useMemo(() => {
-    const row = (sessions.data ?? []).find((s) => s.session_id === sessionId);
-    return row?.title || thread[0]?.message || "";
-  }, [sessions.data, sessionId, thread]);
+  const pick = (text: string) => {
+    setDraft(text);
+    composerRef.current?.focus();
+  };
+
+  const sendDraft = () => {
+    setAsked({ sid: sessionId, count: thread.length });
+    send();
+  };
 
   /** Forget a conversation. Not the work it started.
    *
@@ -147,222 +156,176 @@ export default function AutomationPage() {
     if (ok) remove.mutate(sid);
   };
 
+  const sessionRows = sessions.data ?? [];
+  const current = sessionRows.find((s) => s.session_id === sessionId);
+  const readingRun: Run | undefined = thread.find((r) => r.status === "reading");
+
+  const messages = useMemo<ThreadMessage[]>(() => thread.flatMap((h) => [
+    {
+      id: `${h.id}-q`,
+      role: "user" as const,
+      label: t("automation.assistant.you"),
+      // Verbatim. The plan is a reading of the sentence and can be wrong;
+      // without the sentence beside it there is no way to see that it was
+      // misread.
+      body: <p className="whitespace-pre-wrap wrap-anywhere text-sm">{h.message}</p>,
+    },
+    {
+      id: h.id,
+      role: "assistant" as const,
+      label: t("automation.assistant.name"),
+      body: (
+        <Reply
+          plain
+          run={h}
+          dismissed={dismissed.includes(h.id)}
+          stopping={stop.isPending && stop.variables === h.id}
+          starting={confirm.isPending && confirm.variables === h.id}
+          onStop={() => stop.mutate(h.id)}
+          onConfirm={() => confirm.mutate(h.id)}
+          onCancel={() => setDismissed((d) => [...d, h.id])}
+          onPick={pick}
+        />
+      ),
+      copyText: h.status === "answered" && h.note ? h.note : undefined,
+      streaming: h.status === "reading",
+    },
+  ]),
+  // `pick` only touches state setters and a ref.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [thread, dismissed, stop.isPending, stop.variables, confirm.isPending, confirm.variables, t]);
+
+  const last = thread[thread.length - 1];
+  const statusKey = assistantStatus(last, last ? dismissed.includes(last.id) : false);
+  const contentVersion = `${thread.length}:${last?.status ?? ""}:${(last?.partial_note ?? last?.partial_text ?? last?.partial ?? "").length}`;
+
+  const empty = (
+    <div className="space-y-4 py-6 sm:py-10">
+      <p className="max-w-[60ch] text-base leading-relaxed">{t("automation.assistant.intro")}</p>
+      <div className="flex flex-wrap gap-2">
+        {STARTERS.map((key) => (
+          <Button key={key} type="button" variant="outline" size="sm" onClick={() => pick(t(key))}>
+            {t(key)}
+          </Button>
+        ))}
+      </div>
+      <div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-expanded={showCapabilities}
+          onClick={() => setShowCapabilities((v) => !v)}
+          className="-ml-2"
+        >
+          <ChevronRightIcon
+            aria-hidden
+            className={showCapabilities ? "rotate-90 transition-transform" : "transition-transform"}
+          />
+          {t("automation.assistant.more")}
+        </Button>
+      </div>
+      {showCapabilities && <Capabilities onPick={pick} />}
+    </div>
+  );
+
   return (
     <PageShell
       width="wide"
       // A chat is a column that fills the window, not a document that grows
-      // one. With the page scrolling instead, every turn pushed the composer
-      // further below the fold — on a phone the thing you type into was off
-      // screen by the third question, and "scroll down to answer" is not a
-      // conversation. The window is the height; only the transcript scrolls.
-      className="flex h-[calc(100dvh_-_2.75rem_-_env(safe-area-inset-top))] min-h-0 flex-col gap-4 space-y-0"
+      // one: only the transcript scrolls, and the composer is always on
+      // screen — on a phone too.
+      className="flex h-[calc(100dvh_-_2.75rem_-_env(safe-area-inset-top))] min-h-0 flex-col gap-4 space-y-0 p-4 sm:p-6"
     >
       <PageHeader
-        icon={<WandIcon className="h-6 w-6" />}
-        title={t("automation.title")}
-        description={
-          // Two sentences are five lines at 390px, and they sit between the
-          // title and the thread. Clamped rather than dropped: an empty
-          // thread opens with the capabilities message, which says the same
-          // thing at more length and in the right place.
-          <span className="line-clamp-2 sm:line-clamp-none">
-            {t("automation.subtitle")}
-          </span>
-        }
-        actions={
-          <Button size="sm" variant="outline" onClick={startNewChat}>
-            <PlusIcon className="mr-1 h-3.5 w-3.5" />
-            {t("automation.newChat")}
-          </Button>
-        }
-      />
-
-      <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
-        {/* Under lg the list is a sheet over the thread rather than a column
-            beside it: two columns sharing 380px leave neither a sentence nor
-            a title readable, and the thread is what was asked for. */}
-        {sessionsOpen && (
-          <div
-            className="fixed inset-0 z-30 bg-black/60 lg:hidden"
-            onClick={() => setSessionsOpen(false)}
-            aria-hidden
-          />
-        )}
-
-        <div
-          className={cn(
-            "fixed inset-y-0 left-0 z-40 flex w-[min(20rem,85vw)] min-h-0 flex-col",
-            "bg-[var(--color-card)] shadow-[var(--shadow-lg)] transition-transform duration-200",
-            // `invisible`, not just off-screen: a drawer nobody can see whose
-            // buttons are still tabbable is a trap for a keyboard.
-            sessionsOpen ? "translate-x-0" : "-translate-x-full invisible",
-            // A plain grid column again as soon as there is room for both.
-            "lg:visible lg:static lg:z-auto lg:w-auto lg:translate-x-0",
-            "lg:bg-transparent lg:shadow-none lg:transition-none",
-          )}
-        >
-          <Card className="flex min-h-0 min-w-0 flex-1 flex-col rounded-none border-0 lg:rounded-xl lg:border">
-            <div className="flex shrink-0 items-start gap-2 border-b border-[var(--color-border)] p-3 lg:border-b-0 lg:pb-1">
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">{t("automation.historyTitle")}</p>
-                <p className="mt-0.5 text-2xs leading-snug text-[var(--color-muted-foreground)]">
-                  {t("automation.historyDesc")}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSessionsOpen(false)}
-                aria-label={t("automation.closeChats")}
-                className="grid size-11 shrink-0 place-items-center rounded-md text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-accent)] lg:hidden"
-              >
-                <XIcon className="h-4 w-4" />
-              </button>
-            </div>
-
-            <CardContent className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
-              {(sessions.data ?? []).length === 0 ? (
-                <p className="px-2 py-3 text-xs text-[var(--color-muted-foreground)]">
+        variant="current"
+        title={t("automation.assistant.title")}
+        description={t("automation.assistant.subtitle")}
+        secondary={[
+          <DropdownMenu key="history">
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm">
+                <HistoryIcon aria-hidden />
+                {t("automation.assistant.history")}
+                {sessionRows.length > 0 && (
+                  <span className="text-[var(--color-muted-foreground)]">{sessionRows.length}</span>
+                )}
+                <ChevronDownIcon aria-hidden />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="max-h-[min(24rem,70vh)] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto">
+              <DropdownMenuLabel>{t("automation.historyTitle")}</DropdownMenuLabel>
+              {sessionRows.length === 0 ? (
+                <p className="px-2 py-2 text-xs text-[var(--color-muted-foreground)]">
                   {t("automation.historyEmpty")}
                 </p>
               ) : (
-                <ul className="space-y-1">
+                <DropdownMenuRadioGroup value={sessionId ?? ""}>
                   {(sessions.data ?? []).map((s) => (
-                    <li key={s.session_id} className="group flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => selectSession(s.session_id)}
-                        aria-current={s.session_id === sessionId ? "true" : undefined}
-                        className={cn(
-                          "min-w-0 flex-1 rounded-lg border px-2.5 py-2 text-left transition-colors",
-                          s.session_id === sessionId
-                            ? "border-[var(--color-primary)]/40 bg-[var(--color-primary-soft)]"
-                            : "border-transparent hover:border-[var(--color-border)] hover:bg-[var(--color-muted)]/40",
-                        )}
-                      >
+                    <DropdownMenuRadioItem
+                      key={s.session_id}
+                      value={s.session_id}
+                      onSelect={() => selectSession(s.session_id)}
+                    >
+                      <span className="min-w-0">
                         {/* The first sentence asked, which is the only title a
                             session can have that nobody had to invent. */}
-                        <span className="block truncate text-dense">
+                        <span className="block truncate text-sm">
                           {s.title || t("automation.sessionUntitled")}
                         </span>
-                        <span className="mt-0.5 block truncate text-2xs text-[var(--color-muted-foreground)]">
+                        <span className="block truncate text-2xs text-[var(--color-muted-foreground)]">
                           {t("automation.sessionRuns", { count: String(s.runs) })}
-                          {" · "}
-                          {s.last_at ? new Date(s.last_at).toLocaleString() : ""}
+                          {s.last_at ? ` · ${new Date(s.last_at).toLocaleString()}` : ""}
                         </span>
-                      </button>
-                      {/* Full-size and always there on touch, where there is
-                          no hover to reveal it; a pointer gets it on hover or
-                          on focus, so the keyboard never loses it either. */}
-                      <button
-                        type="button"
-                        onClick={() => askToDelete(s.session_id)}
-                        disabled={remove.isPending && remove.variables === s.session_id}
-                        title={t("automation.deleteChat")}
-                        aria-label={t("automation.deleteChat")}
-                        className="grid size-11 shrink-0 place-items-center rounded-md text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-destructive)]/10 hover:text-[var(--color-destructive)] disabled:opacity-50 lg:size-8 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100"
-                      >
-                        {remove.isPending && remove.variables === s.session_id
-                          ? <Loader2Icon className="h-4 w-4 animate-spin" />
-                          : <Trash2Icon className="h-4 w-4" />}
-                      </button>
-                    </li>
+                      </span>
+                    </DropdownMenuRadioItem>
                   ))}
-                </ul>
+                </DropdownMenuRadioGroup>
               )}
-            </CardContent>
-          </Card>
-        </div>
+            </DropdownMenuContent>
+          </DropdownMenu>,
+        ]}
+        primary={
+          <Button size="sm" onClick={startNewChat}>
+            <PlusIcon aria-hidden />
+            {t("automation.newChat")}
+          </Button>
+        }
+        overflow={[
+          {
+            key: "delete",
+            label: t("automation.deleteChat"),
+            danger: true,
+            disabled: !current || remove.isPending,
+            onSelect: () => { if (current) void askToDelete(current.session_id); },
+          },
+        ]}
+      />
 
-        <Card className="flex min-h-0 min-w-0 flex-col">
-          {/* The strip a phone gets instead of the sidebar: one press to the
-              list, and the name of the thread you are in — which the sidebar
-              was the only thing saying. */}
-          <div className="flex shrink-0 items-center gap-2 border-b border-[var(--color-border)] px-2 py-1.5 lg:hidden">
-            <button
-              type="button"
-              aria-expanded={sessionsOpen}
-              onClick={() => setSessionsOpen(true)}
-              className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors hover:bg-[var(--color-accent)]"
-            >
-              <ClockIcon className="h-4 w-4 text-[var(--color-muted-foreground)]" />
-              {t("automation.chats")}
-              {(sessions.data ?? []).length > 0 && (
-                <Badge variant="outline" className="text-2xs">
-                  {(sessions.data ?? []).length}
-                </Badge>
-              )}
-            </button>
-            <span className="min-w-0 flex-1 truncate text-right text-xs text-[var(--color-muted-foreground)]">
-              {openTitle}
-            </span>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-background)]">
+        <ChatThread
+          messages={messages}
+          anchorId={anchorAfterAsk(asked, sessionId, thread)}
+          contentVersion={contentVersion}
+          statusText={statusKey ? t(statusKey) : ""}
+          busy={reading}
+          empty={empty}
+        >
+          <div className="mx-auto w-full max-w-[760px] px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <Composer
+              value={draft}
+              onChange={setDraft}
+              onSend={sendDraft}
+              onStop={() => { if (readingRun) stop.mutate(readingRun.id); }}
+              running={reading && !!readingRun}
+              ariaLabel={t("automation.assistant.composerLabel")}
+              placeholder={t("automation.placeholder")}
+              sendLabel={t("automation.send")}
+              disabled={!sessionId || propose.isPending}
+              textareaRef={composerRef}
+            />
           </div>
-
-          <div
-            ref={scrollRef}
-            className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3 sm:p-6"
-          >
-            {thread.length === 0 && <Capabilities onPick={setDraft} />}
-
-            {thread.map((h) => (
-              <div key={h.id} className="space-y-2">
-                {/* Verbatim. The plan is a reading of the sentence and can be
-                    wrong; without the sentence beside it there is no way to
-                    see that it was misread. */}
-                <div className="flex justify-end">
-                  <div className="max-w-[85%] whitespace-pre-wrap wrap-anywhere rounded-lg border border-[var(--color-primary)]/30 bg-[var(--color-primary)]/10 px-3 py-2 text-sm">
-                    {h.message}
-                  </div>
-                </div>
-                <Reply
-                  run={h}
-                  dismissed={dismissed.includes(h.id)}
-                  stopping={stop.isPending && stop.variables === h.id}
-                  starting={confirm.isPending && confirm.variables === h.id}
-                  onStop={() => stop.mutate(h.id)}
-                  onConfirm={() => confirm.mutate(h.id)}
-                  onCancel={() => setDismissed((d) => [...d, h.id])}
-                  onPick={setDraft}
-                />
-              </div>
-            ))}
-          </div>
-
-          {/* The bottom of the column, so it is on screen at every length of
-              thread. The safe-area padding is what keeps the send button off
-              the home indicator, where a press lands on the wrong thing. */}
-          <div className="shrink-0 border-t border-[var(--color-border)] bg-[var(--color-background)]/95 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur sm:p-3">
-            <div className="flex items-end gap-2">
-              <textarea
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  // Enter sends, except on a touch keyboard — see sendsOnEnter.
-                  if (sendsOnEnter(e)) {
-                    e.preventDefault();
-                    send();
-                  }
-                }}
-                rows={1}
-                placeholder={t("automation.placeholder")}
-                // Grows with the sentence up to four lines where the browser
-                // supports it, instead of scrolling a one-line box.
-                className="max-h-32 min-h-11 flex-1 resize-none rounded-md border border-[var(--color-input)] bg-transparent px-3 py-2.5 text-base field-sizing-content sm:min-h-9 sm:py-2 sm:text-sm"
-              />
-              <Button
-                size="sm"
-                className="h-11 px-4 sm:h-9 sm:px-3"
-                disabled={!draft.trim() || reading || propose.isPending || !sessionId}
-                onClick={send}
-                title={t("automation.send")}
-                aria-label={t("automation.send")}
-              >
-                {propose.isPending
-                  ? <Loader2Icon className="h-4 w-4 animate-spin" />
-                  : <SendIcon className="h-4 w-4" />}
-              </Button>
-            </div>
-          </div>
-        </Card>
+        </ChatThread>
       </div>
       {confirmDialog}
     </PageShell>
