@@ -39,6 +39,7 @@ import { MembersFrame } from "../workspaces/_components/members-frame";
 import { UnruledNotice, useUnruled } from "../access/_components/unruled-notice";
 import { MemberPicker } from "./_components/member-picker";
 import { NewTeamDialog } from "./_components/new-team-dialog";
+import { forgetDeletedTeam } from "./_components/teams-cache";
 
 // One list for the API and the UI: TEAM_ROLES in src/users/roles.py.
 const MEMBER_ROLE_OPTIONS = TEAM_ROLES.map((r) => ({ value: r, label: r }));
@@ -79,8 +80,8 @@ export default function TeamsPage() {
   const remove = useMutation({
     mutationFn: (id: string) => teamsApi.remove(token!, id),
     onSuccess: (_r, id) => {
-      qc.invalidateQueries({ queryKey: ["teams"] });
       if (openId === id) setOpenId(null);
+      forgetDeletedTeam(qc, id);
       toast.success(t("admin.teams.teamRemoved"));
     },
     onError: (e) => toast.error((e as Error).message),

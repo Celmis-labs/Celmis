@@ -14,6 +14,10 @@
  *
  * One rule per team and repository. A repository with no rule and no team grant
  * is seen by administrators only; the notice says how many there are.
+ *
+ * Only owners and admins of the workspace (or a global admin) make and read the
+ * rules here (`require_workspace_admin` on every write and on /unruled). Anybody
+ * else is told whom to ask, and the page asks the API nothing it would refuse.
  */
 
 import { useMemo, useState } from "react";
@@ -24,6 +28,7 @@ import { PencilIcon, PlusIcon, Trash2Icon, PlusCircleIcon } from "lucide-react";
 import { api, accessApi, teamsApi, type RepoOut } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
+import { useCanManageWorkspace } from "@/lib/use-workspace-role";
 import { LimitsPanel } from "@/components/codebase/limits-panel";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { SectionTabs } from "@/components/section-tabs";
@@ -33,9 +38,11 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { DataTable, type DataTableColumn, type RowMenuItem } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
+import { LockedState } from "@/components/ui/locked-state";
+import { Skeleton } from "@/components/ui/skeleton";
 import { StatusPill } from "@/components/ui/status";
 import {
-  EMPTY_RULE, formOf, seesStatus, sortRules, unruledRows, type CodeAccessRow, type RuleForm,
+  EMPTY_RULE, formOf, repoLabel, seesStatus, sortRules, unruledRows, type CodeAccessRow, type RuleForm,
 } from "./_components/access-model";
 import { RuleDialog } from "./_components/rule-dialog";
 import { UnruledNotice, useUnruled } from "./_components/unruled-notice";
@@ -47,6 +54,32 @@ const SEES_KEY = {
 } as const;
 
 export default function AccessPage() {
+  const t = useT();
+  const { v2 } = useUiVersion();
+  // `undefined` while the membership loads: no flash of a refusal, no request.
+  const canManage = useCanManageWorkspace();
+  if (canManage === true) return <AccessView />;
+  return (
+    <PageShell width="wide">
+      <PageHeader
+        variant="current"
+        title={t("admin.access.heading")}
+        description={t("admin.access.subtitle")}
+        tabs={!v2 ? <SectionTabs set="team" /> : undefined}
+      />
+      {canManage === undefined ? (
+        <Skeleton className="h-40 w-full" />
+      ) : (
+        <LockedState
+          title={t("admin.access.forbiddenTitle")}
+          description={t("admin.access.forbiddenDesc")}
+        />
+      )}
+    </PageShell>
+  );
+}
+
+function AccessView() {
   const t = useT();
   const token = useToken();
   const qc = useQueryClient();
@@ -100,7 +133,7 @@ export default function AccessPage() {
   const columns: DataTableColumn<CodeAccessRow>[] = [
     {
       id: "repo", header: t("admin.access.colRepo"), priority: 1, mono: true,
-      cell: (r) => (r.kind === "rule" ? r.rule.repo_slug : r.label),
+      cell: (r) => (r.kind === "rule" ? repoLabel(r.rule.repo_slug, repos.data ?? []) : r.label),
     },
     {
       id: "team", header: t("admin.access.colTeam"), priority: 2,
@@ -138,7 +171,7 @@ export default function AccessPage() {
         onSelect: async () => {
           const ok = await confirm({
             title: t("admin.access.confirmDelete"),
-            subject: `${r.rule.repo_slug} · ${r.rule.team_name ?? r.rule.team_id}`,
+            subject: `${repoLabel(r.rule.repo_slug, repos.data ?? [])} · ${r.rule.team_name ?? r.rule.team_id}`,
             confirmLabel: t("common.delete"),
             danger: true,
           });
@@ -181,7 +214,9 @@ export default function AccessPage() {
         columns={columns}
         rows={rows}
         rowId={(r) => r.id}
-        rowLabel={(r) => (r.kind === "rule" ? `${r.rule.repo_slug} · ${r.rule.team_name ?? r.rule.team_id}` : r.label)}
+        rowLabel={(r) => (r.kind === "rule"
+          ? `${repoLabel(r.rule.repo_slug, repos.data ?? [])} · ${r.rule.team_name ?? r.rule.team_id}`
+          : r.label)}
         onOpen={(r) => {
           if (r.kind === "rule") setDialogState({ form: formOf(r.rule), editing: true });
           else openNew(r.slug);

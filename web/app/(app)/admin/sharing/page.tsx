@@ -19,6 +19,8 @@
  */
 
 import { useState } from "react";
+import Link from "next/link";
+import { useSession } from "next-auth/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { PlusIcon, RotateCwIcon, Share2Icon } from "lucide-react";
 
@@ -34,7 +36,7 @@ import { SectionTabs } from "@/components/section-tabs";
 import { ShareDetailPanel, ShareStatusBadge } from "@/components/sharing/share-detail";
 import { useUiVersion } from "@/components/ui-version";
 import { Tag } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { DataTable, type DataTableColumn, type RowMenuItem } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -83,6 +85,10 @@ function SharingView() {
   const token = useToken();
   const qc = useQueryClient();
   const caps = useCapabilities();
+  // A global admin runs the installation and adds its licence keys
+  // (/admin/health), so is not told to ask an administrator.
+  const { data: session } = useSession();
+  const addsLicence = Boolean(session?.isAdmin);
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [extending, setExtending] = useState<ShareDetail | null>(null);
@@ -194,6 +200,10 @@ function SharingView() {
           variant="module"
           moduleName={t("sharing.title")}
           description={t("sharing.intro")}
+          reason={addsLicence ? t("sharing.licenceAddYourself") : undefined}
+          action={addsLicence ? (
+            <Link href="/admin/health" className={buttonVariants()}>{t("admin.health.heading")}</Link>
+          ) : undefined}
           backHref="/admin/workspaces"
           backLabel={t("admin.workspaces.pageTitle")}
         />

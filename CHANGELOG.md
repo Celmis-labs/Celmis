@@ -304,6 +304,18 @@ derives it from there.
 - **The language menu is a menu.** It was a hand-made list over a full-screen click-away layer,
   with no menu role and no Escape. It is now the same Radix menu as every other one: arrow keys,
   type-ahead, Escape, focus back on the button, the current language announced as checked.
+- **Code access tells a member or editor whom to ask.** The page was the administrator's page
+  with an empty list and a New rule button that could only fail, and it asked the server for the
+  repositories without a rule, which it refuses them. It now says that code access is for owners
+  and admins of the workspace and asks an owner or admin for the change, and it asks the server
+  nothing until it knows the role.
+- **Code access names a repository the same way in its table and in the rule dialog**, by its full
+  name (`upload/demo-shop`), not by its slug in one and its full name in the other.
+- **Deleting a team no longer asks the server for that team again.** The team leaves the list at
+  once and its own requests are dropped, so there is no 404 and no console error per deleted team.
+- **The installation administrator is told where to add the sharing licence.** In a build without
+  it, a global administrator was told to ask an administrator; Sharing now says to add a licence
+  key that grants sharing on System status, with a button that goes there.
 
 ### Removed
 

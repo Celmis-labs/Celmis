@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { AccessRule } from "@/lib/api";
 import {
-  bodyOf, canSave, EMPTY_RULE, formOf, mergeGlobs, ruleFor, seesStatus, sortRules, unruledRows,
+  bodyOf, canSave, EMPTY_RULE, formOf, mergeGlobs, repoLabel, ruleFor, seesStatus, sortRules, unruledRows,
 } from "./access-model";
 
 const rule = (over: Partial<AccessRule> = {}): AccessRule => ({
@@ -69,5 +69,16 @@ describe("seesStatus", () => {
     expect(seesStatus("code")).toBe("success");
     expect(seesStatus("metadata")).toBe("partial");
     expect(seesStatus("none")).toBe("skipped");
+  });
+});
+
+describe("repoLabel", () => {
+  const repos = [{ slug: "demo-shop", full_name: "upload/demo-shop" }, { slug: "bare", full_name: null }];
+  it("names a rule's repository the way the rule dialog lists it", () => {
+    expect(repoLabel("demo-shop", repos)).toBe("upload/demo-shop");
+  });
+  it("falls back to the slug", () => {
+    expect(repoLabel("bare", repos)).toBe("bare");
+    expect(repoLabel("gone", repos)).toBe("gone");
   });
 });

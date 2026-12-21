@@ -92,6 +92,14 @@ export function unruledRows(
   });
 }
 
+/** A rule names its repository by slug; the table says it the way the rule
+ *  dialog lists it, by its full name, and falls back to the slug. */
+export function repoLabel(
+  slug: string, repos: readonly { slug: string; full_name?: string | null }[],
+): string {
+  return repos.find((r) => r.slug === slug)?.full_name || slug;
+}
+
 /** What a team sees, as a state pill: full code is fine, structure only is a
  *  partial view, nothing is skipped. The label always says it as well. */
 export function seesStatus(v: AccessVisibility): RunStatus {
