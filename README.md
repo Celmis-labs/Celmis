@@ -8,7 +8,7 @@ Free for up to five people; [published prices](https://celmis.app/pricing/) abov
 
 [**Website**](https://celmis.app) · [Documentation](https://celmis.app/docs/) · [Pricing](https://celmis.app/pricing/) · [Quick start](#quick-start) · [What's new](#whats-new-in-v3) · [Results](#results)
 
-![licence](https://img.shields.io/badge/licence-AGPLv3-0E5537) ![release](https://img.shields.io/github/v/release/Celmis-labs/Celmis?color=3DBE83) ![MCP tools](https://img.shields.io/badge/MCP%20tools-51-C08A3E) ![languages](https://img.shields.io/badge/languages%20parsed-24-0E5537)
+![licence](https://img.shields.io/badge/licence-AGPLv3-0E5537) ![release](https://img.shields.io/github/v/release/Celmis-labs/Celmis?color=3DBE83) ![MCP tools](https://img.shields.io/badge/MCP%20tools-64-C08A3E) ![languages](https://img.shields.io/badge/languages%20parsed-24-0E5537)
 
 ![One question answered across two repositories, with citations in both](docs/images/ask-the-code-cross-repo.png)
 
@@ -878,8 +878,9 @@ The HTTP mount also writes with `review_pr` (queue a review of one PR or every o
 | `ask` · `inspect_external` · `docs` | a written answer about the code (one model call); an external library's API; the documentation and imported knowledge cards. Same scope |
 
 **The two transports are not the same set.** `analyzer mcp serve` over stdio
-serves 13 older, graph-shaped tools (`find_symbol`, `find_callers`,
-`query_graph`); the HTTP mount serves the 47 read-only ones (the two project-token tools, `search_project` and `ask_project`, among them). Neither is a subset of the
+serves 38 tools: eight older, graph-shaped lookups found only there (`find_symbol`,
+`find_callers`, `query_graph`) and thirty the HTTP mount serves too; the HTTP mount serves
+64, the 47 read-only ones included (the two project-token tools, `search_project` and `ask_project`, among them). Neither is a subset of the
 other — pick the transport for the tools you want.
 
 A step-by-step guide, with the scopes each tool needs and the failure modes,
@@ -897,7 +898,7 @@ repositories in two languages — to a client that has checked out neither. The
 boundary a diff never crosses is the one this makes ordinary.
 
 
-The table below is the stdio server's graph-shaped set (`analyzer mcp serve`, 13 tools).
+The table below is the stdio server's graph-shaped set: the eight lookups `analyzer mcp serve` has and the HTTP mount does not.
 The HTTP mount at `/mcp/` serves 64 tools in all (47 read, 17 write) over Streamable HTTP,
 authenticated like `/api/`, and a token sees only the ones its scopes allow. The graph
 lookups:
