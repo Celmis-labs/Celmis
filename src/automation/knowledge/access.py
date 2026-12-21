@@ -374,7 +374,8 @@ Set up SSO (OIDC) — done by whoever runs the server:
 Enterprise licence — [System status](/admin/health), "Edition" card (global
 admin): shows "Community" or "Enterprise", "Licensed to", "Expires",
 "Features". Paste the key into "Paste licence key" and press "Activate";
-"Remove licence" switches enterprise features off for everyone at once. The
+"Remove key" takes one key out of the set; the features only that key grants
+switch off at once for everyone. The
 operator may instead set `CELMIS_LICENSE_KEY` or `CELMIS_LICENSE_FILE` and
 restart (the environment then wins). The licence gates exactly three features:
 single sign-on, [Analytics](/analytics) and making a repository share (the claim

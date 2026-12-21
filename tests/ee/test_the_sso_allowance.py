@@ -214,7 +214,8 @@ def test_binding_is_refused_when_the_allowance_is_used_up_and_changes_nothing(
 
 def test_a_licence_that_grants_sso_without_a_limit_is_unlimited(
         users, idp, monkeypatch, tmp_path):
-    c = TestClient(_app(users, monkeypatch, tmp_path, features=("sso",)))
+    # Seats for everybody: a key minted now adds no seats without the claim.
+    c = TestClient(_app(users, monkeypatch, tmp_path, features=("sso",), seats=50))
     for n in range(9):
         assert _sign_in(c, idp, n).status_code == 200, f"person {n}"
     assert allowance.used(users) == 9
@@ -222,7 +223,8 @@ def test_a_licence_that_grants_sso_without_a_limit_is_unlimited(
 
 def test_a_licence_with_sso_seats_sets_that_limit_and_says_it_is_the_licence(
         users, idp, monkeypatch, tmp_path):
-    c = TestClient(_app(users, monkeypatch, tmp_path, features=("sso",), sso_seats=6))
+    c = TestClient(_app(users, monkeypatch, tmp_path, features=("sso",), seats=50,
+                        sso_seats=6))
     for n in range(6):
         assert _sign_in(c, idp, n).status_code == 200, f"person {n}"
     refused = _sign_in(c, idp, 6)
@@ -272,7 +274,7 @@ def test_removing_the_licence_returns_to_five_and_signs_nobody_out(
         users, idp, monkeypatch, tmp_path):
     from src.ee import reload_license, runtime
 
-    app = _app(users, monkeypatch, tmp_path, features=("sso",))
+    app = _app(users, monkeypatch, tmp_path, features=("sso",), seats=50)
     c = TestClient(app)
     for n in range(8):
         assert _sign_in(c, idp, n).status_code == 200

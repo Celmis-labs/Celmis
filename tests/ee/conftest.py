@@ -12,10 +12,19 @@ from __future__ import annotations
 
 import pytest
 
-from tests.ee.licensing import isolate_license_store
+from tests.ee.licensing import isolate_installation_db, isolate_license_store
 from tests.ee.sharing_support import gw, nw  # noqa: F401 — the sharing world, licensed or not
 
 
 @pytest.fixture(autouse=True)
 def _throwaway_license_store(monkeypatch, tmp_path_factory):
     return isolate_license_store(monkeypatch, tmp_path_factory.mktemp("license-store"))
+
+
+@pytest.fixture(autouse=True)
+def _throwaway_installation_db(monkeypatch, tmp_path_factory):
+    """The installation id and the trial ledger (src/ee/installation.py) in a
+    throwaway database, never the developer's."""
+    engine = isolate_installation_db(monkeypatch, tmp_path_factory.mktemp("installation-db"))
+    yield engine
+    engine.dispose()

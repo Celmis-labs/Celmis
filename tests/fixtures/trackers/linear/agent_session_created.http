@@ -1,0 +1,35 @@
+Content-Type: application/json; charset=utf-8
+User-Agent: Linear-Webhook
+Linear-Event: AgentSessionEvent
+Linear-Delivery: 00000000-0000-4000-8000-000000000012
+Linear-Timestamp: 1798000000000
+Linear-Signature: 22775bb9645c6a6f93d8ed74c9390621799e60165cb0508a9a3c355be480fd93
+
+{
+  "action": "created",
+  "type": "AgentSessionEvent",
+  "actor": {
+    "id": "a11ce000-0000-4000-8000-000000000002",
+    "type": "user",
+    "name": "Alice Example",
+    "email": "alice@example.com"
+  },
+  "createdAt": "2026-12-21T10:00:00.000Z",
+  "data": null,
+  "url": "https://linear.app/acme/issue/ENG-42/login-fails-on-safari",
+  "organizationId": "0a6a0000-0000-4000-8000-000000000000",
+  "webhookTimestamp": 1798000000000,
+  "webhookId": "00000000-0000-4000-8000-0000000000aa",
+  "appUserId": "b0700000-0000-4000-8000-000000000001",
+  "agentSession": {
+    "id": "5e550000-0000-4000-8000-000000000001",
+    "status": "pending",
+    "issueId": "1550e000-0000-4000-8000-000000000042",
+    "creatorId": "a11ce000-0000-4000-8000-000000000002",
+    "issue": {
+      "id": "1550e000-0000-4000-8000-000000000042",
+      "identifier": "ENG-42"
+    }
+  },
+  "promptContext": "<issue identifier=\"ENG-42\">Login fails on Safari</issue>"
+}

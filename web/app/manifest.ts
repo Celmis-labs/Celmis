@@ -20,8 +20,12 @@ export default function manifest(): MetadataRoute.Manifest {
     scope: "/",
     display: "standalone",
     orientation: "portrait",
-    background_color: "#0f1512",
-    theme_color: "#0f1512",
+    // The dark canvas (`--color-background` in `.dark`, globals.css): the
+    // splash screen and the system bar of the installed app. A manifest
+    // cannot read a CSS variable, so the hex is repeated here and
+    // tests/web/test_the_theme_keeps_its_contrast.py holds the two together.
+    background_color: "#080a09",
+    theme_color: "#080a09",
     icons: [
       { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
       { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
