@@ -232,7 +232,9 @@ function Findings() {
             <SeverityBadge severity={toSeverity(i.severity)} label={t(`issues.severity.${i.severity}`)} className="md:hidden" />
             <span className="min-w-0 truncate font-medium" title={i.title}>{i.title}</span>
             {i.duplicates_count > 0 && (
-              <Tag>{t("issues.dupBadge", { n: i.duplicates_count })}</Tag>
+              <Tag>{i.duplicates_count === 1
+                ? t("issues.dupBadgeOne")
+                : t("issues.dupBadge", { n: i.duplicates_count })}</Tag>
             )}
           </span>
         ),

@@ -2852,6 +2852,7 @@
   "issues.resolvedByPr": "Resolved automatically in PR #{pr}",
   "issues.resolvedInSha": "Resolved automatically in {sha}",
   "issues.dupBadge": "also in {n} more PRs",
+  "issues.dupBadgeOne": "also in 1 more PR",
   "issues.showRepeats": "Show repeats",
   "issues.recheck": "Recheck now",
   "issues.recheckQueued": "Rechecking {n} branches",
