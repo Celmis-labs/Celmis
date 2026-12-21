@@ -660,10 +660,22 @@ def test_the_run_button_is_only_on_a_plan_that_is_waiting():
 def test_the_plan_shows_the_repositories_before_the_press():
     """The count is not the point, the list is: "all of them" meaning forty
     instead of four is obvious in a list and invisible in a sentence. This is
-    the only screen where a misreading is visible before it costs anything."""
-    assert '{run.status === "planned" && run.steps.map((s, i) => (' in REPLY_BODY
-    assert "{s.resolved_repos.map((r) => (" in REPLY_BODY
-    assert "{s.blocked && (" in REPLY_BODY, (
+    the only screen where a misreading is visible before it costs anything.
+
+    A started run keeps the same list on screen, each step with its state, so
+    the condition names both statuses. What is pinned is that "planned" is one
+    of them, that the repositories and a step's refusal are drawn inside that
+    one list, and that the list comes before the Run button."""
+    steps_at = REPLY_BODY.index(
+        '{(run.status === "planned" || run.status === "started") '
+        "&& run.steps.map((s, i) => {")
+    run_at = REPLY_BODY.index('{run.status === "planned" && !run.blocked')
+    assert steps_at < run_at, "the steps are drawn after the Run button"
+    steps = REPLY_BODY[steps_at:run_at]
+    assert "{s.resolved_repos.map((r) => (" in steps, (
+        "the repositories are not listed inside a planned step"
+    )
+    assert "{s.blocked && (" in steps, (
         "a step's refusal is not shown next to the step"
     )
 
