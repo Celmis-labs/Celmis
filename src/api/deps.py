@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import TYPE_CHECKING
 
@@ -460,6 +461,11 @@ async def enforce_repo_permission(
     """
     if min_perm not in _PERM_RANK:
         raise ValueError(f"unknown perm {min_perm!r}")
+    # As the path-parameter dependency does: team grants are found by slug
+    # across every workspace, so on a multi-tenant install a grant says
+    # nothing about whose repository this is. A review trigger took a team
+    # grant on another tenant's repository as permission to review it.
+    await asyncio.to_thread(_require_repo_in_workspace, repo_slug, workspace_id)
     perm, any_grants = await _effective_repo_permission(
         repo_slug, user, workspace_id)
     if perm is not None and _PERM_RANK.get(perm, 0) >= _PERM_RANK[min_perm]:
