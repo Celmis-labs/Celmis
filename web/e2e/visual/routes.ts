@@ -100,6 +100,10 @@ export const ROUTES: Route[] = [
         selector: "main div.grid.grid-cols-2",
         reason: "the four totals above the log (calls, tokens in and out, errors) count the same records",
       },
+      {
+        selector: "main p.leading-relaxed",
+        reason: "the count of records and the page number above the log table, which grow with the log",
+      },
     ],
     hidden: [
       {

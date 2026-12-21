@@ -159,6 +159,7 @@ list in force is copied into `reports/summary.json`.
 | Page | Region | Why |
 |---|---|---|
 | `/admin/audit` | the four totals above it (`main div.grid.grid-cols-2`) | They count the same records. |
+| `/admin/audit` | the record count above the table (`main p.leading-relaxed`) | It counts the same records. |
 | `/settings` | the "Token expires" row | It shows when the session's API token ends, and the web server renews that token about every hour, so the date moves on its own. |
 | `/admin/logs` | the count of buffered log lines (`main div.flex.flex-wrap.items-center.justify-between > div > p`) | It grows with every line the API logs. |
 | `/admin/health` | the resource history charts (`main div.grid.gap-x-6.gap-y-2`) | The sampler adds a point every 30 seconds, so the charts and their averages change between any two visits. |
