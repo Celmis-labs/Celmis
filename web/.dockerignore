@@ -7,3 +7,7 @@ node_modules
 *.log
 .DS_Store
 README.md
+e2e
+playwright.config.ts
+test-results
+playwright-report

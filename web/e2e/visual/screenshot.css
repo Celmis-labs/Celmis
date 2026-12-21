@@ -1,0 +1,22 @@
+/* Applied only while a screenshot is taken. Nothing here changes what a page
+   looks like at rest; it removes what moves. Running animations are stopped
+   by Playwright itself (`animations: "disabled"`). */
+
+*,
+*::before,
+*::after {
+  transition: none !important;
+  caret-color: transparent !important;
+  scroll-behavior: auto !important;
+}
+
+/* Scrollbars differ between a headless and a headed browser. */
+::-webkit-scrollbar {
+  display: none !important;
+}
+
+/* A toast is on screen for a few seconds and then is not. */
+[data-sonner-toaster] {
+  display: none !important;
+}
+
