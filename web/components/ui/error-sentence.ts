@@ -162,6 +162,12 @@ export function sentenceKey(kind: ErrorKind): string {
   }
 }
 
+/** A 401 offers only "Sign in again": retrying a request with a dead session
+ *  cannot work. */
+export function showsRetryButton(kind: ErrorKind): boolean {
+  return kind !== "unauthorized";
+}
+
 /** State of the 429 auto-retry: seconds left, whether the retry has been
  *  fired for the current error, and how many automatic retries were made. */
 export interface RetryState {

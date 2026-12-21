@@ -16,6 +16,7 @@ import {
   parseRetryAfter,
   retryAfterOf,
   sentenceKey,
+  showsRetryButton,
   tickCountdown,
 } from "@/components/ui/error-sentence";
 
@@ -227,5 +228,36 @@ describe("signInHrefFor", () => {
     expect(signInHrefFor("//evil.example")).toBe("/login");
     expect(signInHrefFor("https://evil.example")).toBe("/login");
     expect(signInHrefFor("/login")).toBe("/login");
+  });
+});
+
+describe("401 shows only the sign-in action", () => {
+  it("hides Retry for unauthorized and keeps it for the rest", () => {
+    expect(showsRetryButton("unauthorized")).toBe(false);
+    for (const k of ["forbidden", "notFound", "rateLimited", "network", "server", "other"] as const) {
+      expect(showsRetryButton(k)).toBe(true);
+    }
+  });
+});
+
+describe("ApiError keeps Retry-After", () => {
+  it("is read by retryAfterOf", async () => {
+    const { ApiError } = await import("@/lib/api");
+    expect(retryAfterOf(new ApiError(429, {}, "slow down", "7"))).toBe(7);
+    const e = new ApiError(429, {}, "slow down");
+    expect(e.retryAfter).toBeUndefined();
+    expect(retryAfterOf(e)).toBeNull();
+  });
+
+  it("api() stores the header of a failed response", async () => {
+    const { api, ApiError } = await import("@/lib/api");
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("{}", { status: 429, headers: { "Retry-After": "12" } }),
+    );
+    const err = (await api("/x").catch((e) => e)) as InstanceType<typeof ApiError>;
+    spy.mockRestore();
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.retryAfter).toBe("12");
+    expect(classifyError(err).retryAfter).toBe(12);
   });
 });

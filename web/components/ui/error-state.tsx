@@ -9,6 +9,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import {
   MAX_AUTO_RETRIES,
   autoRetrySeconds,
+  showsRetryButton,
   classifyError,
   rateLimitedSentenceKey,
   retryDelay,
@@ -150,7 +151,7 @@ export function ErrorState({
             {t("ui.frame.error.signIn")}
           </Link>
         )}
-        {onRetry && (
+        {onRetry && showsRetryButton(info.kind) && (
           <Button variant="outline" loading={retrying} onClick={() => onRetry()}>
             {t("ui.frame.error.retry")}
           </Button>
