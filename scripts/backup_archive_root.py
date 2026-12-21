@@ -35,10 +35,9 @@ def archive_root(path: str) -> str:
                 raise ValueError(f"member outside the data directory: {name!r}")
             if not (member.isfile() or member.isdir()):
                 raise ValueError(f"member is not a plain file or directory: {name!r}")
-            for prefix, root in _LAYOUTS.items():
-                if parts[:len(prefix)] == prefix:
-                    break
-            else:
+            root = next((r for prefix, r in _LAYOUTS.items()
+                         if parts[:len(prefix)] == prefix), None)
+            if root is None:
                 raise ValueError(f"member outside the data directory: {name!r}")
             if target not in (None, root):
                 raise ValueError("the archive mixes two layouts")

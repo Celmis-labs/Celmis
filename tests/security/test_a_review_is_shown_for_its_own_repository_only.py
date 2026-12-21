@@ -21,8 +21,7 @@ INDEXED = ["github_bigcorp-api", "github_corp-api", "github_corp-api2", "gitlab_
 
 @pytest.fixture
 def runs(tmp_path, monkeypatch):
-    from src.mcp_server import http_app, tenancy
-    from src.mcp_server import identity
+    from src.mcp_server import http_app, identity, tenancy
     from src.mcp_server import tools as legacy
 
     db = tmp_path / "runs.db"
