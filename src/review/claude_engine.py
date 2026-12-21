@@ -330,6 +330,7 @@ async def _run(
         return ClaudeReviewResult(findings=[], summary="", error=NO_AUTH_MESSAGE)
     auth_env = auth.env
 
+    from src.agent.cli_env import contained
     from claude_agent_sdk import (
         AssistantMessage,
         ClaudeAgentOptions,
@@ -364,14 +365,16 @@ async def _run(
     with tempfile.TemporaryDirectory(prefix="claude-review-") as home:
         options = ClaudeAgentOptions(
             cwd=home,
-            env={
+            # Only these variables, not the API's environment (src/agent/cli_env.py).
+            **contained({
                 "HOME": home,
                 "CLAUDE_CONFIG_DIR": f"{home}/.claude",
                 "DISABLE_TELEMETRY": "1",
                 "DISABLE_AUTOUPDATER": "1",
                 "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
                 **auth_env,
-            },
+            }),
+            setting_sources=[],
             allowed_tools=["mcp__celmis__*", "mcp__celmis"],
             # Agent/Task default to a BACKGROUND subagent whose result arrives
             # in a later turn. This loop stops at the first ResultMessage and

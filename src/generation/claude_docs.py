@@ -171,6 +171,7 @@ class ClaudeDocsEngine:
 
     async def _run(self, task: str, system_instruction: str,
                    operation: str, repo: str | None) -> DocResult:
+        from src.agent.cli_env import contained
         from claude_agent_sdk import (
             AssistantMessage,
             ClaudeAgentOptions,
@@ -192,14 +193,16 @@ class ClaudeDocsEngine:
         with tempfile.TemporaryDirectory(prefix="claude-docs-") as home:
             options = ClaudeAgentOptions(
                 cwd=home,
-                env={
+                # Only these variables, not the API's environment (src/agent/cli_env.py).
+                **contained({
                     "HOME": home,
                     "CLAUDE_CONFIG_DIR": f"{home}/.claude",
                     "DISABLE_TELEMETRY": "1",
                     "DISABLE_AUTOUPDATER": "1",
                     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
                     **auth,
-                },
+                }),
+                setting_sources=[],
                 system_prompt=system_instruction,
                 allowed_tools=["mcp__celmis__*", "mcp__celmis"],
                 # The same denial list the review engine uses, for the same two

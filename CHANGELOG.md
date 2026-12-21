@@ -20,6 +20,38 @@ derives it from there.
 
 ## [Unreleased]
 
+### Security
+
+- **Every Claude Code CLI that Celmis starts now gets only the environment it needs.** The Agent
+  SDK starts the CLI with the API process's whole environment and lays the caller's variables over
+  it, and runs `claude -v` with no environment of its own at all. So the database URL, the
+  credential master key, the JWT secrets, the licence and any git or provider token in the API's
+  environment reached the CLI, and through it every hook and stdio MCP server it started. This
+  held for the agent sessions, the Claude review engine, the documentation engine and the
+  dependency reports. The CLI is now started through a small wrapper (`src/agent/cli_env.py`) that
+  `execve`s it with an allowlist: PATH, locale, time zone, temp dir, CA bundles, proxy settings,
+  the variables the caller set (HOME, the model credential for that run) and the ones the SDK sets
+  for itself. Everything else is absent, not empty.
+- **An agent session no longer reads the project settings of the repository it cloned.** The CLI
+  loaded the clone's `.claude/settings.json` and ran its hooks (and the stdio servers of its
+  `.mcp.json`) as commands in the API container, outside the tool guards: disallowing `Bash` and
+  the workspace path hook see tool calls, not hooks. Together with the item above, anybody able to
+  commit that file to a repository an agent session ran on, or an agent that wrote it on an earlier
+  turn, could run code next to the API with its secrets. Measured with the pinned SDK (0.2.177): a
+  project `SessionStart` hook ran and saw a planted variable; it no longer runs. Every
+  `ClaudeAgentOptions` in `src/` now passes `setting_sources=[]`, and a test reads the syntax tree
+  to keep it so; a second test starts the bundled CLI (no network) against a repository with a
+  planted hook and a planted stdio server and checks that neither runs. The repository's `CLAUDE.md`
+  is therefore not loaded for the agent either; the agent is told to read it for conventions, as
+  repository content that cannot widen what the session may do.
+- What the agent could reach through its own tools did not change: it has no `Bash`, and `Read`
+  outside the workspace (including `/proc/self/environ`) is refused by the path hook; a test now
+  says so.
+- No misuse is known. Operators: upgrade. Rotating `CREDENTIAL_MASTER_KEY`, `CELMIS_JWT_SECRET` and
+  the database password is advisable where people outside the operators can commit to a repository
+  that agent sessions ran on (see `docs/KEY_ROTATION.md`); on an installation where only the team
+  that runs it commits, the exposure was to the same people who hold those secrets.
+
 ## [3.2.9] — 2026-12-09
 
 ### Added
