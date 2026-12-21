@@ -110,6 +110,8 @@ ALLOWED_SRC: dict[str, Allowed] = {
                                            "a string, the API base URL"),
     "src.mcp_server.token_store": Allowed(
         None, "signs, stores and forgets MCP token rows and their cache; starts no program"),
+    "src.config": Allowed(frozenset({"get_settings"}),
+                          "the settings object, read for the data directory"),
     "src.access.resolver": Allowed(frozenset({"_sync_engine"}),
                                    "the SQLAlchemy engine the access reads use"),
     "src.review.webhook": Allowed(
