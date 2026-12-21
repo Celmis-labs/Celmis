@@ -311,19 +311,21 @@ function ToolRun({
       <Margin time={clock(tools[0].at)} />
       <div className="min-w-0">
         {folds && (
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             aria-expanded={open}
             aria-controls={listId}
             onClick={() => onChoose(!open)}
-            className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-dense text-[var(--color-muted-foreground)] hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] sm:min-h-9"
+            className="w-full justify-start gap-2 px-2 text-left text-dense font-normal sm:h-9"
           >
             <ChevronRightIcon aria-hidden className={cn("size-4 shrink-0 transition-transform", open && "rotate-90")} />
             <span className="min-w-0 truncate">{labels.toolRun(tools.length, toolNames(tools))}</span>
             {!open && tools.some((t) => t.failed) && (
               <StatusPill status="failed" label={labels.failed} icon className="text-dense" />
             )}
-          </button>
+          </Button>
         )}
         <ul
           id={listId}
@@ -356,12 +358,14 @@ const ToolRow = React.memo(function ToolRow({
   const panel = React.useId();
   return (
     <li>
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="sm"
         aria-expanded={open}
         aria-controls={panel}
         onClick={() => onToggle(tool.id)}
-        className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-dense hover:bg-[var(--color-accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] sm:min-h-9"
+        className="w-full justify-start gap-2 px-2 text-left text-dense font-normal text-[var(--color-foreground)] sm:h-9"
       >
         <ChevronRightIcon
           aria-hidden
@@ -372,7 +376,7 @@ const ToolRow = React.memo(function ToolRow({
           {firstLine(tool.input)}
         </span>
         {tool.failed && <StatusPill status="failed" label={labels.failed} icon className="text-dense" />}
-      </button>
+      </Button>
       <div id={panel} hidden={!open} className="space-y-3 pb-2 pl-8 pr-2 pt-1">
         <Payload title={labels.input} text={tool.input} />
         {tool.result !== undefined && <Payload title={labels.result} text={tool.result} />}

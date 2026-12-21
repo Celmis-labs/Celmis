@@ -196,6 +196,13 @@ export function StartSessionDialog({
     },
   });
 
+  // The mutation outlives the dialog body, so an error from the last try
+  // would still be there on reopening. A fresh open starts without it.
+  const resetCreate = create.reset;
+  useEffect(() => {
+    if (open) resetCreate();
+  }, [open, resetCreate]);
+
   const repoError = overLimit
     ? t("claude.tooManyRepos", { count: allSlugs.length, max: MAX_SESSION_REPOS })
     : projectEmpty || projectGone

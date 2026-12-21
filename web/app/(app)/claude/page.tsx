@@ -123,7 +123,9 @@ function Sessions() {
 
   const { values, set, clear } = useUrlFilters(FILTERS);
   const q = String(values.q);
-  const repoFilter = String(values.repo);
+  // `repo` is also the hand-off's parameter: while one is being taken out of
+  // the address it is not a filter.
+  const repoFilter = incoming ? "" : String(values.repo);
   const stateFilter = String(values.state);
   const who = String(values.who);
 

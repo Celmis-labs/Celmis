@@ -75,8 +75,14 @@ describe("endsOnQuestion", () => {
 });
 
 describe("frameTime", () => {
-  it("leaves the replay burst without a time and stamps what comes later", () => {
+  it("leaves the first frame and frames that follow closely without a time", () => {
+    expect(frameTime(undefined, 5000)).toBeUndefined();
     expect(frameTime(1000, 1200)).toBeUndefined();
+    expect(frameTime(1000, 2400)).toBeUndefined();
+  });
+  it("stamps a frame that comes after a pause, however long the replay took", () => {
     expect(frameTime(1000, 3000)).toBe(3000);
+    // A replay that has been going for a minute is still a replay.
+    expect(frameTime(60_000, 60_300)).toBeUndefined();
   });
 });

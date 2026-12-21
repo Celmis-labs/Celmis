@@ -95,9 +95,10 @@ export default function AgentSessionPage({ params }: { params: Promise<{ id: str
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const attemptRef = useRef(0);
   const lastFrameRef = useRef(0);
-  // When the current connection opened: the stored log arrives right after it
-  // in a burst, and what comes later is live (it gets a time in the activity).
-  const connectedAtRef = useRef(0);
+  // When the previous frame of this connection arrived (undefined before the
+  // first): the stored log arrives in a burst, and a frame that follows a
+  // pause is live (it gets a time in the activity).
+  const prevFrameAtRef = useRef<number | undefined>(undefined);
   // Installed by the stream effect; called after a message is sent, because a
   // paused session's stream is closed and only the person typing reopens it.
   const wakeRef = useRef<(() => void) | null>(null);
@@ -141,7 +142,7 @@ export default function AgentSessionPage({ params }: { params: Promise<{ id: str
       if (deadRef.current || doneRef.current || inFlightRef.current) return;
       inFlightRef.current = true;
       lastFrameRef.current = Date.now();
-      connectedAtRef.current = Date.now();
+      prevFrameAtRef.current = undefined;
       try {
         await sse.send({
           url: claudeApi.streamUrl(id, lastIdRef.current),
@@ -160,9 +161,11 @@ export default function AgentSessionPage({ params }: { params: Promise<{ id: str
             lastFrameRef.current = Date.now();
             setRetrying((r) => (r ? false : r));
             const data = (raw ?? {}) as Record<string, unknown>;
-            // A frame that arrives well after the connection opened is live and
-            // gets a time; the stored log replays in a burst and does not.
-            const frame = { ev, data, id: evId, at: frameTime(connectedAtRef.current, Date.now()) };
+            // A frame that arrives after a pause is live and gets a time; the
+            // stored log replays in a burst and does not.
+            const now = Date.now();
+            const frame = { ev, data, id: evId, at: frameTime(prevFrameAtRef.current, now) };
+            prevFrameAtRef.current = now;
             setFeed((f) => applyFrame(f, frame));
             if (ev === "stream_end") setReplayed(true);
             // Terminal — the session is over, so stop reconnecting.
@@ -377,7 +380,9 @@ export default function AgentSessionPage({ params }: { params: Promise<{ id: str
         ? t("claude.ended")
         : undefined;
 
-  if (session.isError) {
+  // Only when there is nothing to show: a failed background poll keeps the
+  // page and the data it already has.
+  if (session.isError && !session.data) {
     return (
       <PageShell width="wide">
         <PageHeader

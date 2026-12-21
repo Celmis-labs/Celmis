@@ -78,10 +78,15 @@ export function endsOnQuestion(feed: readonly ActivityEntry[]): boolean {
   return false;
 }
 
-/** A frame is live when it arrives well after the connection opened: the
- *  stored log is replayed in a burst right after it. */
-export const REPLAY_MS = 1000;
+/** The server sends no time with an event and no marker where the stored log
+ *  ends and the live tail begins. The stored log is replayed back to back, so
+ *  a frame is live when it comes well after the previous one on the same
+ *  connection (the agent was thinking). The first frame of a connection is
+ *  never stamped: on a slow link it can take longer than any window to
+ *  arrive, and it is the start of the replay when there is one. This does not
+ *  depend on how long the replay takes, only on the pause before a frame. */
+export const LIVE_GAP_MS = 1500;
 
-export function frameTime(connectedAt: number, now: number): number | undefined {
-  return now - connectedAt > REPLAY_MS ? now : undefined;
+export function frameTime(previousFrameAt: number | undefined, now: number): number | undefined {
+  return previousFrameAt !== undefined && now - previousFrameAt > LIVE_GAP_MS ? now : undefined;
 }

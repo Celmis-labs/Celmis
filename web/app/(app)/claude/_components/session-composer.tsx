@@ -20,6 +20,7 @@ import { SendIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { FileDrop } from "@/components/ui/file-drop";
+import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
 /** What the attach button offers: text a model can read, and 1C files. */
@@ -57,7 +58,7 @@ export function SessionComposer({
     <div className={cn("space-y-2", className)}>
       {hint && <p className="text-dense text-[var(--color-muted-foreground)]">{hint}</p>}
       <div className="rounded-xl border border-[var(--color-input)] bg-[var(--color-card)] shadow-[var(--shadow-xs)] focus-within:border-[var(--color-ring)] focus-within:ring-[3px] focus-within:ring-[var(--color-ring)]/25">
-        <textarea
+        <Textarea
           ref={area}
           value={value}
           rows={1}
@@ -70,7 +71,8 @@ export function SessionComposer({
               void onSend();
             }
           }}
-          className="block max-h-40 min-h-11 w-full resize-none bg-transparent px-3 py-3 text-base placeholder:text-[var(--color-subtle-foreground)] focus-visible:outline-none sm:min-h-10 sm:py-2.5 sm:text-sm"
+          // The frame around it carries the border and the focus ring.
+          className="block max-h-40 min-h-11 rounded-none border-0 bg-transparent px-3 py-3 shadow-none hover:border-0 focus-visible:border-0 focus-visible:ring-0 sm:min-h-10 sm:py-2.5"
         />
         <div className="flex items-center justify-between gap-2 px-2 pb-2">
           <FileDrop
