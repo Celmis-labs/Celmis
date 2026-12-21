@@ -206,7 +206,7 @@ derives it from there.
   Factory, Operations, Settings); Settings opens its own sidebar in three groups (Personal,
   Workspace, Instance) with a way back. "Back to the classic navigation" is in the same menu. The
   choice is remembered per browser in the `celmis-ui-v2` cookie. It is off by default; an operator
-  who wants it for everyone builds the web image with `NEXT_PUBLIC_CELMIS_UI_V2=1`, and a person's
+  who wants it for everyone sets `CELMIS_UI_V2=1` in `.env` and restarts web, and a person's
   own choice still wins. No address changed: every page is where it was, bookmarks and links keep
   working, and each person sees exactly the pages they saw before
   (`web/lib/navigation.test.ts` compares the two navigations for every combination of roles and

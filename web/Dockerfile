@@ -69,12 +69,6 @@ COPY . .
 # the same origin.
 ARG NEXT_PUBLIC_API_BASE=
 ENV NEXT_PUBLIC_API_BASE=$NEXT_PUBLIC_API_BASE
-# Which navigation a person sees before they have chosen one in the account
-# menu: empty (the default) is the classic sidebar, `1` is the new one, for
-# everybody on this image. Build-time, like every NEXT_PUBLIC_ variable; a
-# person's own choice (the celmis-ui-v2 cookie) wins either way.
-ARG NEXT_PUBLIC_CELMIS_UI_V2=
-ENV NEXT_PUBLIC_CELMIS_UI_V2=$NEXT_PUBLIC_CELMIS_UI_V2
 ENV NEXT_TELEMETRY_DISABLED=1
 
 RUN pnpm build

@@ -5,27 +5,34 @@
  *  the first byte and nobody watches one navigation paint and turn into the
  *  other. The choice is per browser and is made in the account menu.
  *
- *  With no cookie the build decides. `NEXT_PUBLIC_CELMIS_UI_V2` is substituted
- *  at build time like every NEXT_PUBLIC_ variable, so an operator who wants
- *  the new navigation for everyone builds the image with it set to `1`; a
- *  person's own choice still wins, in either direction.
+ *  With no cookie the operator decides. `CELMIS_UI_V2` is a plain runtime
+ *  variable, read on the server (not NEXT_PUBLIC_, which would be frozen into
+ *  the published image at build time): an operator who wants the new
+ *  navigation for everyone sets it to `1` in .env; a person's own choice
+ *  still wins, in either direction.
  *
  *  A plain module, not part of a component file: the layout is a server
  *  component and needs these as values, not client references. */
 export const UI_V2_COOKIE = "celmis-ui-v2";
 
-/** What the build was told to show to somebody who has not chosen. Off unless
- *  the variable says on. */
-export function uiV2BuildDefault(): boolean {
-  const raw = (process.env.NEXT_PUBLIC_CELMIS_UI_V2 ?? "").trim().toLowerCase();
-  return raw === "1" || raw === "true" || raw === "on";
+/** Whether a value of `CELMIS_UI_V2` turns the new navigation on. */
+export function parseUiV2Default(raw: string | undefined): boolean {
+  const v = (raw ?? "").trim().toLowerCase();
+  return v === "1" || v === "true" || v === "on";
+}
+
+/** What the operator set for somebody who has not chosen. Off unless the
+ *  variable says on. Read when the server renders, from the container's
+ *  environment: the layout reads cookies, so it is never prerendered. */
+export function uiV2OperatorDefault(): boolean {
+  return parseUiV2Default(process.env.CELMIS_UI_V2);
 }
 
 /** The saved choice wins; anything else in the cookie is no choice. */
-export function resolveUiV2(cookie: string | undefined, buildDefault: boolean): boolean {
+export function resolveUiV2(cookie: string | undefined, operatorDefault: boolean): boolean {
   if (cookie === "on") return true;
   if (cookie === "off") return false;
-  return buildDefault;
+  return operatorDefault;
 }
 
 export function writeUiV2Cookie(on: boolean): void {

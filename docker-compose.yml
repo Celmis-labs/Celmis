@@ -714,6 +714,10 @@ services:
       # Content-Security-Policy of the web app: enforce | report-only | off.
       # `report-only` or `off` reverts a production breakage without a release.
       CELMIS_CSP: "${CELMIS_CSP:-enforce}"
+      # Navigation shown to people who have not chosen one in the account
+      # menu: empty or 0 = classic sidebar, 1 = the new navigation. Read at
+      # runtime by the server, so it works on the published image.
+      CELMIS_UI_V2: "${CELMIS_UI_V2:-}"
       # Session life of the web app (hours, at most 24) and of the api token.
       CELMIS_WEB_SESSION_HOURS: "${CELMIS_WEB_SESSION_HOURS:-24}"
       CELMIS_ACCESS_TOKEN_TTL_SECONDS: "${CELMIS_ACCESS_TOKEN_TTL_SECONDS:-3600}"
