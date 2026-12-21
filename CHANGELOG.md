@@ -273,6 +273,9 @@ derives it from there.
 
 ### Fixed
 
+- **A section opens with its own tab in view.** On a phone the section tab strip is wider than the
+  screen, and a page past the first few tabs (Dependencies, for one) opened with its tab hidden off
+  to the right. The strip now scrolls itself so the current tab shows; the page does not move.
 - **The new sidebar keeps its parts inside it.** On the collapsed rail each link is the rail's width
   and its tooltip sits next to the icon, instead of an invisible link reaching over the page and a
   tooltip far to the right. The account menu is as wide as the account row and no longer sticks out
