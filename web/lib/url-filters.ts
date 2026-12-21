@@ -38,7 +38,9 @@ export function decodeFilters<S extends FilterSchema>(search: SearchInput, schem
       out[key] = all.length ? all : spec.default ? [spec.default] : [];
     } else {
       const v = params.get(key);
-      out[key] = v === null || v === "" ? (spec.default ?? "") : v;
+      // `?status=` with a non-empty default is an explicit "all": the
+      // visitor chose no narrowing, which is not the default.
+      out[key] = v === null || (v === "" && !spec.default) ? (spec.default ?? "") : v;
     }
   }
   return out as FilterValues<S>;
@@ -49,14 +51,17 @@ function isDefault(value: FilterValue | undefined, spec: FilterSpec): boolean {
     if (value.length === 0) return true;
     return value.length === 1 && value[0] === spec.default;
   }
-  return value === undefined || value === "" || value === spec.default;
+  if (value === "") return !spec.default;
+  return value === undefined || value === spec.default;
 }
 
 /**
  * The query string (no leading `?`) after applying `values` over `current`.
  *
- * - A value equal to its default, empty, or `undefined` removes the key, so
- *   the unfiltered page has a clean URL.
+ * - A value equal to its default, or `undefined`, removes the key, so the
+ *   unfiltered page has a clean URL. An empty value removes it too, except
+ *   when the spec has a non-empty default: then `key=` is written, because
+ *   "all" must stay distinguishable from the default.
  * - Keys outside the schema are kept as they are.
  * - `resetKeys` (a page number, a cursor) are dropped whenever a filter in
  *   `values` actually changed: page 4 of the old result means nothing for
@@ -81,6 +86,9 @@ export function encodeFilters<S extends FilterSchema>(
     changed = true;
     if (isDefault(next, spec)) {
       params.delete(key);
+    } else if (!spec.multi && !Array.isArray(next) && next === "") {
+      // An explicit "all" over a non-empty default: keep it in the URL.
+      params.set(key, "");
     } else if (spec.multi) {
       params.delete(key);
       for (const v of Array.isArray(next) ? next : [next as string]) params.append(key, v);
@@ -122,7 +130,10 @@ export function countActiveFilters<S extends FilterSchema>(
   let n = 0;
   for (const [key, spec] of Object.entries(schema)) {
     if (skip.includes(key)) continue;
-    if (!isDefault(values[key as keyof S], spec)) n += 1;
+    const v = values[key as keyof S];
+    // An explicit "all" narrows nothing, so it is not an active filter.
+    if (v === "" || (Array.isArray(v) && v.length === 0)) continue;
+    if (!isDefault(v, spec)) n += 1;
   }
   return n;
 }

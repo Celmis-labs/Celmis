@@ -8,6 +8,7 @@ import {
   isTypingTarget,
   nextSort,
   pickCardColumns,
+  rovingIndex,
   skeletonVisible,
   tableKeyAction,
   tableReducer,
@@ -241,5 +242,15 @@ describe("skeletonVisible", () => {
     expect(skeletonVisible(true, 1000, 1000)).toBe(true);
     expect(skeletonVisible(false, 5000, 1000)).toBe(false);
     expect(skeletonVisible(true, 0, 0)).toBe(true);
+  });
+});
+
+describe("rovingIndex", () => {
+  it("keeps exactly one row in the tab order", () => {
+    expect(rovingIndex(-1, 5)).toBe(0);
+    expect(rovingIndex(2, 5)).toBe(2);
+    // active was row 4, then a group collapsed and only 3 rows remain
+    expect(rovingIndex(4, 3)).toBe(2);
+    expect(rovingIndex(0, 0)).toBe(0);
   });
 });

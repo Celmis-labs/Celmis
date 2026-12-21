@@ -105,3 +105,36 @@ describe("countActiveFilters", () => {
     expect(countActiveFilters({ q: "x", status: "failed", sort: "findings" }, schema, ["q", "sort"])).toBe(1);
   });
 });
+
+describe("an explicit \"all\" over a non-empty default", () => {
+  const sch = { status: { default: "open" }, q: {} } as const;
+
+  it("is written as an empty key and read back as empty", () => {
+    const qs = encodeFilters("", { status: "" }, sch);
+    expect(qs).toBe("status=");
+    expect(decodeFilters(qs, sch).status).toBe("");
+  });
+
+  it("still treats an absent key as the default, and the default as no key", () => {
+    expect(decodeFilters("", sch).status).toBe("open");
+    expect(encodeFilters("status=", { status: "open" }, sch)).toBe("");
+  });
+
+  it("does not count \"all\" as an active filter", () => {
+    expect(countActiveFilters({ status: "" }, sch)).toBe(0);
+    expect(countActiveFilters({ status: "failed" }, sch)).toBe(1);
+  });
+});
+
+describe("one navigation for several filters", () => {
+  const sch = { status: {}, repo: {}, q: {} } as const;
+
+  it("a single patch clears all of them, where one patch per filter from the same query loses all but the last", () => {
+    const start = "status=failed&repo=api&open=r1";
+    // what useUrlFilters.set does per call: encode from the query it closed over
+    const lastWins = encodeFilters(start, { repo: "" }, sch);
+    expect(lastWins).toBe("status=failed&open=r1");
+    const once = encodeFilters(start, { status: undefined, repo: undefined, q: undefined }, sch);
+    expect(once).toBe("open=r1");
+  });
+});

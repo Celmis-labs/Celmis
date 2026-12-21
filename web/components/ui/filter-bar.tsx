@@ -69,6 +69,8 @@ export type FilterBarProps = {
     onChange: (value: string) => void;
     placeholder?: string;
     label?: string;
+    /** Listen for "/" on the page. Only one search field per page should. */
+    shortcut?: boolean;
   };
   filters?: FilterDef[];
   /** How many Selects sit in the bar before the rest fold. */
@@ -80,6 +82,10 @@ export type FilterBarProps = {
   layout?: "auto" | "wide" | "compact";
   /** Start with the folded filters showing. */
   defaultMoreOpen?: boolean;
+  /** Clears every filter in one step. Give it when the filters live in the
+   *  URL (`useUrlFilters().clear`): calling each `onChange("")` in turn would
+   *  issue several navigations from the same stale query. */
+  onClearAll?: () => void;
   /** Extra controls at the right end. */
   actions?: React.ReactNode;
   className?: string;
@@ -99,6 +105,7 @@ export function FilterBar({
   viewOptions,
   layout = "auto",
   defaultMoreOpen = false,
+  onClearAll,
   actions,
   className,
 }: FilterBarProps) {
@@ -167,6 +174,7 @@ export function FilterBar({
             onChange={search.onChange}
             placeholder={search.placeholder}
             label={search.label}
+            shortcut={search.shortcut}
             className={cn("min-w-0", compactOnly ? "flex-1" : "flex-1 md:w-72 md:flex-none")}
           />
         )}
@@ -241,7 +249,7 @@ export function FilterBar({
           })}
           {chips.length > 1 && (
             <li>
-              <Button variant="ghost" size="xs" onClick={() => filters.forEach((f) => f.value !== "" && f.onChange(""))}>
+              <Button variant="ghost" size="xs" onClick={() => (onClearAll ? onClearAll() : filters.forEach((f) => f.value !== "" && f.onChange("")))}>
                 {t("ui.data.filter.clearAll")}
               </Button>
             </li>

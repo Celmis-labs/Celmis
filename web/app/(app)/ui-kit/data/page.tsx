@@ -313,7 +313,7 @@ export default function UiKitDataPage() {
         <p className="text-xs text-muted-foreground">{t("uiKit.data.section.filterBarCompact")}</p>
         <div className="max-w-sm">
           <FilterBar
-            search={{ value: search, onChange: setSearch, placeholder: t("uiKit.data.searchPlaceholder"), label: t("uiKit.data.searchLabel") }}
+            search={{ value: search, onChange: setSearch, placeholder: t("uiKit.data.searchPlaceholder"), label: t("uiKit.data.searchLabel"), shortcut: false }}
             filters={filters}
             sort={sortDef}
             layout="compact"

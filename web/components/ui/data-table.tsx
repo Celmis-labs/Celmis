@@ -61,6 +61,7 @@ import {
   isTypingTarget,
   nextSort,
   pickCardColumns,
+  rovingIndex,
   skeletonVisible,
   tableKeyAction,
   tableReducer,
@@ -69,8 +70,6 @@ import {
 
 export type DataTableColumn<T> = {
   id: string;
-  /** The head cell. A plain string also names the sort button. */
-  header: React.ReactNode;
   cell: (row: T) => React.ReactNode;
   /** 1 is kept longest on a phone. Defaults to the column's position. */
   priority?: number;
@@ -87,7 +86,18 @@ export type DataTableColumn<T> = {
   link?: boolean;
   /** Leave the column out of the phone layout. */
   cards?: "hide";
-};
+} & (
+  | {
+      /** The head cell. A plain string also names the sort button. */
+      header: string;
+      label?: string;
+    }
+  | {
+      header: Exclude<React.ReactNode, string>;
+      /** The column's name for assistive technology (the sort button). */
+      label: string;
+    }
+);
 
 export type RowMenuItem = {
   id: string;
@@ -310,7 +320,9 @@ export function DataTable<T>(props: DataTableProps<T>) {
     const id = rowId(row);
     const selected = state.selected.has(id);
     const current = openId != null && openId === id;
-    const roving = state.active < 0 ? index === 0 : index === state.active;
+    // `active` may point past the rows on screen (a group collapsed): clamp
+    // so exactly one row stays in the tab order.
+    const roving = index === rovingIndex(state.active, visible.length);
     return {
       "data-row-id": id,
       "data-row-index": index,
@@ -480,7 +492,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
 
   const headCell = (c: DataTableColumn<T>) => {
     const sorted = sort?.column === c.id ? sort.direction : null;
-    const name = typeof c.header === "string" ? c.header : c.id;
+    const name = c.label ?? (typeof c.header === "string" ? c.header : c.id);
     return (
       <TH
         key={c.id}

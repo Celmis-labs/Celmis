@@ -226,3 +226,9 @@ export function groupRows<T>(rows: readonly T[], keyOf: (row: T) => string): Row
 export function skeletonVisible(loading: boolean, elapsedMs: number, delayMs: number): boolean {
   return loading && elapsedMs >= delayMs;
 }
+
+/** The row that holds the tab stop: the active one, clamped to the rows on
+ *  screen (a collapsed group can leave `active` past the end), or the first. */
+export function rovingIndex(active: number, count: number): number {
+  return Math.max(0, Math.min(active, count - 1));
+}
