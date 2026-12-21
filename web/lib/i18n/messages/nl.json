@@ -5614,7 +5614,7 @@
   "factory.new.reposLabel": "Repositories",
   "factory.new.noRepos": "Deze werkruimte heeft nog geen repositories. Voeg er eerst een toe.",
   "factory.new.reposFailed": "De repositories konden niet worden geladen.",
-  "factory.new.repoCap": "Toegestane repositories in deze proefperiode: {count}.",
+  "factory.new.repoCap": "De proefperiode telt repositories voor de hele installatie: {used} van {limit} in gebruik. Reeds getelde repositories kunnen altijd worden gekozen.",
   "factory.new.cancel": "Annuleren",
   "factory.new.submit": "Taak aanmaken",
   "factory.new.created": "Taak aangemaakt",

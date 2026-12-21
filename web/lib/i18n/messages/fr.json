@@ -5614,7 +5614,7 @@
   "factory.new.reposLabel": "Dépôts",
   "factory.new.noRepos": "Cet espace de travail n'a pas encore de dépôt. Ajoutez-en un d'abord.",
   "factory.new.reposFailed": "Impossible de charger les dépôts.",
-  "factory.new.repoCap": "Dépôts autorisés pendant cet essai : {count}.",
+  "factory.new.repoCap": "L'essai compte les dépôts pour toute l'installation : {used} sur {limit} sont utilisés. Les dépôts déjà comptés peuvent toujours être choisis.",
   "factory.new.cancel": "Annuler",
   "factory.new.submit": "Créer la tâche",
   "factory.new.created": "Tâche créée",

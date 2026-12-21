@@ -5614,7 +5614,7 @@
   "factory.new.reposLabel": "Repository",
   "factory.new.noRepos": "Questo spazio di lavoro non ha ancora repository. Aggiungine prima uno.",
   "factory.new.reposFailed": "Impossibile caricare i repository.",
-  "factory.new.repoCap": "Repository consentiti in questa prova: {count}.",
+  "factory.new.repoCap": "La prova conta i repository su tutta l'installazione: {used} su {limit} in uso. I repository già conteggiati si possono sempre scegliere.",
   "factory.new.cancel": "Annulla",
   "factory.new.submit": "Crea attività",
   "factory.new.created": "Attività creata",

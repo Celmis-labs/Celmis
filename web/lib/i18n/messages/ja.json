@@ -5614,7 +5614,7 @@
   "factory.new.reposLabel": "リポジトリ",
   "factory.new.noRepos": "このワークスペースにはまだリポジトリがありません。先に追加してください。",
   "factory.new.reposFailed": "リポジトリを読み込めませんでした。",
-  "factory.new.repoCap": "このトライアルで使えるリポジトリ数: {count}",
+  "factory.new.repoCap": "トライアルではリポジトリ数をインストール全体で数えます。{limit} 件中 {used} 件が使用中です。すでに数えられているリポジトリはいつでも選べます。",
   "factory.new.cancel": "キャンセル",
   "factory.new.submit": "タスクを作成",
   "factory.new.created": "タスクを作成しました",

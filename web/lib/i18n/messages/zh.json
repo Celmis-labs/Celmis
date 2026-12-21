@@ -5614,7 +5614,7 @@
   "factory.new.reposLabel": "仓库",
   "factory.new.noRepos": "此工作区还没有仓库。请先添加一个。",
   "factory.new.reposFailed": "无法加载仓库。",
-  "factory.new.repoCap": "此试用允许的仓库数量：{count}。",
+  "factory.new.repoCap": "试用按整个安装统计仓库：已使用 {used} / {limit}。已被统计的仓库始终可以选择。",
   "factory.new.cancel": "取消",
   "factory.new.submit": "创建任务",
   "factory.new.created": "任务已创建",

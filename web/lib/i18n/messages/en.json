@@ -5614,7 +5614,7 @@
   "factory.new.reposLabel": "Repositories",
   "factory.new.noRepos": "This workspace has no repositories yet. Add one first.",
   "factory.new.reposFailed": "Could not load the repositories.",
-  "factory.new.repoCap": "Repositories allowed on this trial: {count}.",
+  "factory.new.repoCap": "This trial counts repositories across the whole installation: {used} of {limit} are in use. Repositories already counted can always be picked.",
   "factory.new.cancel": "Cancel",
   "factory.new.submit": "Create task",
   "factory.new.created": "Task created",

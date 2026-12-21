@@ -5614,7 +5614,7 @@
   "factory.new.reposLabel": "Depozite",
   "factory.new.noRepos": "Acest spațiu de lucru nu are încă depozite. Adăugați mai întâi unul.",
   "factory.new.reposFailed": "Depozitele nu au putut fi încărcate.",
-  "factory.new.repoCap": "Depozite permise în această perioadă de probă: {count}.",
+  "factory.new.repoCap": "Perioada de probă numără depozitele pe toată instalarea: {used} din {limit} sunt folosite. Depozitele deja numărate pot fi alese oricând.",
   "factory.new.cancel": "Anulează",
   "factory.new.submit": "Creează sarcina",
   "factory.new.created": "Sarcină creată",

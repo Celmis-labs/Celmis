@@ -5614,7 +5614,7 @@
   "factory.new.reposLabel": "Repositorios",
   "factory.new.noRepos": "Este espacio de trabajo aún no tiene repositorios. Añada uno primero.",
   "factory.new.reposFailed": "No se pudieron cargar los repositorios.",
-  "factory.new.repoCap": "Repositorios permitidos en esta prueba: {count}.",
+  "factory.new.repoCap": "La prueba cuenta los repositorios en toda la instalación: {used} de {limit} en uso. Los repositorios ya contados siempre se pueden elegir.",
   "factory.new.cancel": "Cancelar",
   "factory.new.submit": "Crear tarea",
   "factory.new.created": "Tarea creada",

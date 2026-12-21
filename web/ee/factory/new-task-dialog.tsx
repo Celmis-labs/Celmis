@@ -11,9 +11,12 @@
  * again (402 `trial_limit`, 403): this only keeps the button from promising
  * what the API will refuse, and says the server's own sentence when it does.
  *
- * The repositories are the workspace's own (`GET /api/repos`); a trial that
- * allows fewer repositories than the workspace has stops the pick at that
- * number and says so, rather than letting the request fail.
+ * The repositories are the workspace's own (`GET /api/repos`). A trial's
+ * repository limit is counted across the whole installation, so the pick
+ * follows `repos_used` and `trial_repos` from the status document (see
+ * `repoPickable`): a repository the trial already counts can always be
+ * picked, a new one only while the limit has a free place. On any licence a
+ * task names at most REPOS_MAX repositories.
  */
 
 import { useState } from "react";
@@ -30,7 +33,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { DESCRIPTION_MAX, TITLE_MAX, factoryWriteApi } from "@/ee/factory/factory-api";
+import {
+  DESCRIPTION_MAX, TITLE_MAX, factoryWriteApi, repoPickable,
+} from "@/ee/factory/factory-api";
 import { api, type RepoOut } from "@/lib/api";
 import { FACTORY_STATUS_KEY, type FactoryStatusDoc } from "@/lib/factory";
 import { useT } from "@/lib/i18n";
@@ -74,7 +79,6 @@ function NewTaskForm({ status, onDone }: { status: FactoryStatusDoc; onDone: () 
     enabled: !!token,
   });
   const repoCap = typeof status.limits?.repos === "number" ? status.limits.repos : null;
-  const atCap = repoCap !== null && picked.length >= repoCap;
 
   const create = useMutation({
     mutationFn: () =>
@@ -145,7 +149,7 @@ function NewTaskForm({ status, onDone }: { status: FactoryStatusDoc; onDone: () 
                   <label className="flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-sm hover:bg-[var(--color-accent)]">
                     <Checkbox
                       checked={on}
-                      disabled={!on && atCap}
+                      disabled={!repoPickable(status, picked, r.slug)}
                       onChange={() => toggle(r.slug)}
                     />
                     <span className="truncate">{r.full_name || r.slug}</span>
@@ -157,7 +161,7 @@ function NewTaskForm({ status, onDone }: { status: FactoryStatusDoc; onDone: () 
         )}
         {repoCap !== null && (
           <p className="text-xs text-[var(--color-muted-foreground)]">
-            {t("factory.new.repoCap", { count: repoCap })}
+            {t("factory.new.repoCap", { used: status.repos_used ?? 0, limit: repoCap })}
           </p>
         )}
       </fieldset>

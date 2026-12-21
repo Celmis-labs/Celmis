@@ -5614,7 +5614,7 @@
   "factory.new.reposLabel": "Repozytoria",
   "factory.new.noRepos": "Ta przestrzeń robocza nie ma jeszcze repozytoriów. Najpierw dodaj jedno.",
   "factory.new.reposFailed": "Nie udało się wczytać repozytoriów.",
-  "factory.new.repoCap": "Repozytoria dozwolone w tej wersji próbnej: {count}.",
+  "factory.new.repoCap": "Wersja próbna liczy repozytoria w całej instalacji: użyto {used} z {limit}. Repozytoria już policzone zawsze można wybrać.",
   "factory.new.cancel": "Anuluj",
   "factory.new.submit": "Utwórz zadanie",
   "factory.new.created": "Zadanie utworzone",

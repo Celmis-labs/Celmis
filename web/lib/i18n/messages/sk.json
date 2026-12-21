@@ -5614,7 +5614,7 @@
   "factory.new.reposLabel": "Repozitáre",
   "factory.new.noRepos": "Tento pracovný priestor zatiaľ nemá žiadne repozitáre. Najprv nejaký pridajte.",
   "factory.new.reposFailed": "Repozitáre sa nepodarilo načítať.",
-  "factory.new.repoCap": "Povolené repozitáre v tejto skúšobnej verzii: {count}.",
+  "factory.new.repoCap": "Skúšobná verzia počíta repozitáre v celej inštalácii: využité {used} z {limit}. Už započítané repozitáre možno vybrať vždy.",
   "factory.new.cancel": "Zrušiť",
   "factory.new.submit": "Vytvoriť úlohu",
   "factory.new.created": "Úloha vytvorená",

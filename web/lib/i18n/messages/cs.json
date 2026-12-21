@@ -5614,7 +5614,7 @@
   "factory.new.reposLabel": "Repozitáře",
   "factory.new.noRepos": "Tento pracovní prostor zatím nemá žádné repozitáře. Nejdřív nějaký přidejte.",
   "factory.new.reposFailed": "Repozitáře se nepodařilo načíst.",
-  "factory.new.repoCap": "Povolené repozitáře v této zkušební verzi: {count}.",
+  "factory.new.repoCap": "Zkušební verze počítá repozitáře v celé instalaci: využito {used} z {limit}. Již započtené repozitáře lze vybrat vždy.",
   "factory.new.cancel": "Zrušit",
   "factory.new.submit": "Vytvořit úkol",
   "factory.new.created": "Úkol vytvořen",

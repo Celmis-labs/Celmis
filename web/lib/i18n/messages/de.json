@@ -5614,7 +5614,7 @@
   "factory.new.reposLabel": "Repositories",
   "factory.new.noRepos": "Dieser Arbeitsbereich hat noch keine Repositories. Fügen Sie zuerst eines hinzu.",
   "factory.new.reposFailed": "Die Repositories konnten nicht geladen werden.",
-  "factory.new.repoCap": "In dieser Testversion erlaubte Repositories: {count}.",
+  "factory.new.repoCap": "Die Testversion zählt Repositories für die gesamte Installation: {used} von {limit} sind belegt. Bereits gezählte Repositories können immer gewählt werden.",
   "factory.new.cancel": "Abbrechen",
   "factory.new.submit": "Aufgabe anlegen",
   "factory.new.created": "Aufgabe angelegt",

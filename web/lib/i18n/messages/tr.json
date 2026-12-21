@@ -5614,7 +5614,7 @@
   "factory.new.reposLabel": "Depolar",
   "factory.new.noRepos": "Bu çalışma alanında henüz depo yok. Önce bir tane ekleyin.",
   "factory.new.reposFailed": "Depolar yüklenemedi.",
-  "factory.new.repoCap": "Bu denemede izin verilen depo sayısı: {count}.",
+  "factory.new.repoCap": "Deneme, depoları tüm kurulum genelinde sayar: {limit} depodan {used} tanesi kullanımda. Zaten sayılmış depolar her zaman seçilebilir.",
   "factory.new.cancel": "İptal",
   "factory.new.submit": "Görev oluştur",
   "factory.new.created": "Görev oluşturuldu",

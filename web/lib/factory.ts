@@ -23,10 +23,19 @@ export type FactoryStatusDoc = {
   /** A licence in force grants "factory" (paid or trial). */
   licensed: boolean;
   trial: boolean;
+  /** End of the latest key that grants the factory; null when none is or was
+   *  in the set (a licence for SSO only included). */
   expires_at: string | null;
+  /** A key granting the factory is in the set but none is in force now. */
+  ended: boolean;
   /** null = unlimited. */
   limits: { tasks?: number | null; repos?: number | null } | null;
   tasks_used: number;
+  /** Distinct repositories the trial already counts, across the whole
+   *  installation; null when there are no limits. */
+  repos_used: number | null;
+  /** Of those, the ones in this workspace the caller may read. */
+  trial_repos: string[];
   installation_id: string | null;
   /** The caller may use the factory in this workspace. */
   has_access: boolean;
@@ -165,20 +174,19 @@ export function useFactoryStatus() {
 /**
  * What the factory pages show, from the status document alone.
  *
- *   no_licence  nothing to use yet: the page explains the factory and how to
- *               get a key
- *   no_access   licensed (or lapsed) but this person has not been given it
- *   ended       a licence existed and is no longer in force: history stays
- *               readable, nothing new starts
+ *   no_licence  no key grants the factory (and none ever did): the page
+ *               explains it and how to get a key. A licence for SSO only
+ *               lands here too: `expires_at` is null and `ended` false.
+ *   no_access   a licence exists (in force or ended) but this person has not
+ *               been given the factory in this workspace
+ *   ended       a key granting the factory is in the set and none is in
+ *               force: history stays readable, nothing new starts
  *   active      a licence in force and access
- *
- * A licence that is not in force while the server still reports its end date
- * is `ended`; no end date at all means there never was one.
  */
 export type FactoryMode = "no_licence" | "no_access" | "ended" | "active";
 
 export function factoryMode(s: FactoryStatusDoc): FactoryMode {
-  if (!s.licensed && !s.expires_at) return "no_licence";
+  if (!s.licensed && !s.ended) return "no_licence";
   if (!s.has_access) return "no_access";
   if (!s.licensed) return "ended";
   return "active";
@@ -199,23 +207,24 @@ export function canCreateTask(s: FactoryStatusDoc): boolean {
 /**
  * Where a task is, on the shared status scale, from the server's `attention`.
  *
- * The contract names `needs_you | running | waiting | done | failed`; the state
- * machine (src/factory/states.py) says `waiting_on_me | working |
- * ready_for_review | done | failed`. Both are accepted, so whichever the
- * server settles on draws the same thing. An unknown word is read as waiting
+ * The contract names `needs_you | running | waiting | done | failed`
+ * (waiting_on_me, working, ready_for_review in src/factory/states.py). The
+ * state machine's own words are accepted too and draw the same thing. An unknown word is read as waiting
  * for a person, not as done: a task must not look finished by accident.
  */
 export function attentionStatus(attention: string): RunStatus {
   switch (attention) {
+    // `waiting` is the contract's word for a task whose pull request is open
+    // (the state machine's ready_for_review): it needs a person's review, so
+    // it is drawn like the others that need one.
     case "needs_you":
     case "waiting_on_me":
     case "ready_for_review":
+    case "waiting":
       return "waiting";
     case "running":
     case "working":
       return "running";
-    case "waiting":
-      return "queued";
     case "done":
       return "success";
     case "failed":
