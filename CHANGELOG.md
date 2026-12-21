@@ -201,6 +201,22 @@ derives it from there.
   Claude Code on its own path rather than ACP, and on the server points each engine at the LiteLLM
   proxy with the run's virtual key. Its docstring lists which of those settings each vendor's
   documentation confirms and which are still to be checked on a real install.
+- **A new navigation you can switch on, and off again.** The account menu has "Try the new
+  navigation". It replaces the eleven sidebar sections with seven places (Home, Code, Ask, Review,
+  Factory, Operations, Settings); Settings opens its own sidebar in three groups (Personal,
+  Workspace, Instance) with a way back. "Back to the classic navigation" is in the same menu. The
+  choice is remembered per browser in the `celmis-ui-v2` cookie. It is off by default; an operator
+  who wants it for everyone builds the web image with `NEXT_PUBLIC_CELMIS_UI_V2=1`, and a person's
+  own choice still wins. No address changed: every page is where it was, bookmarks and links keep
+  working, and each person sees exactly the pages they saw before
+  (`web/lib/navigation.test.ts` compares the two navigations for every combination of roles and
+  switched-off features). The new navigation uses the names Review, Findings, Ask, Operations,
+  Editor access, Models and providers and Connections; the classic one keeps its labels, and so
+  do the page headings for now. The workspace switcher is at the top of the new sidebar. The row
+  under it opens the existing search page until the command palette arrives. A tab added to
+  Factory can be marked as needing the Software Factory grant (`factoryTab` in
+  `web/lib/navigation.ts`); nothing reads a grant yet, so such a tab stays hidden, and the
+  Sessions page is open to whoever could open it before.
 
 ### Fixed
 
