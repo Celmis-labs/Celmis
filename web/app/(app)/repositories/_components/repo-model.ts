@@ -76,3 +76,37 @@ export function matchesState(repo: RepoOut, busy: boolean, f: StateFilter): bool
   if (f === "failed") return v.status === "failed" || repoProblem(repo, busy) !== null;
   return v.status === "skipped";
 }
+
+/** An archive upload: it has no git host, so no webhook, no pull requests and
+ *  no branch to change. The old page keyed on the same field. */
+export function isUpload(repo: Pick<RepoOut, "provider">): boolean {
+  return repo.provider === "upload";
+}
+
+/** A date and time in the language the interface is shown in, not the
+ *  browser's: "21.12.26, 14:32" in uk, "12/21/26, 2:32 PM" in en. "—" when
+ *  there is nothing to show. */
+export function formatWhen(iso: string | null | undefined, locale: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  try {
+    return d.toLocaleString(locale, { dateStyle: "short", timeStyle: "short" });
+  } catch {
+    return d.toLocaleString();
+  }
+}
+
+export const TABS = ["overview", "branches", "pulls", "webhook", "access"] as const;
+export type Tab = (typeof TABS)[number];
+
+/** The tabs a repository has. An archive upload has no host, so no pull
+ *  requests and no webhook to offer. */
+export function tabsFor(repo: { provider: string } | undefined): readonly Tab[] {
+  return repo && isUpload(repo) ? TABS.filter((x) => x !== "pulls" && x !== "webhook") : TABS;
+}
+
+/** The tab to show for `?tab=`: the asked one when this repository has it. */
+export function tabFor(asked: string | null, repo: { provider: string } | undefined): Tab {
+  return tabsFor(repo).find((x) => x === asked) ?? "overview";
+}

@@ -7,6 +7,7 @@ import {
 
 import { useT } from "@/lib/i18n";
 import type { RepoOut } from "@/lib/api";
+import { isUpload } from "./repo-model";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
@@ -54,6 +55,8 @@ export function RepoMenu({
     </DropdownMenuItem>
   );
   const ic = "size-4 shrink-0";
+  // An archive has no host to branch, review pull requests on, or hook into.
+  const hosted = !isUpload(repo);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -79,17 +82,17 @@ export function RepoMenu({
         {item("check", <RefreshCwIcon aria-hidden className={ic} />, t("repositories.menuCheck"), {
           disabled: !indexed, hint: t("freshness.checkNowTitle"),
         })}
-        {item("branch", <GitBranchIcon aria-hidden className={ic} />, t("repositories.menuChangeBranch"), {
+        {hosted && item("branch", <GitBranchIcon aria-hidden className={ic} />, t("repositories.menuChangeBranch"), {
           hint: t("repositories.branchChangeTitle"),
         })}
-        {item("pulls", <GitPullRequestIcon aria-hidden className={ic} />, t("repositories.menuPulls"))}
+        {hosted && item("pulls", <GitPullRequestIcon aria-hidden className={ic} />, t("repositories.menuPulls"))}
         {item("access", <LockKeyholeIcon aria-hidden className={ic} />, t("repositories.menuAccess"))}
-        {item("webhook", <WebhookIcon aria-hidden className={ic} />, t("repositories.menuWebhook"))}
+        {hosted && item("webhook", <WebhookIcon aria-hidden className={ic} />, t("repositories.menuWebhook"))}
         {item("ownership", <UsersIcon aria-hidden className={ic} />, t("repositories.menuOwnership"), {
           disabled: !indexed,
           hint: indexed ? t("repositories.rebuildOwnershipTitle") : t("repositories.needsIndexFirst"),
         })}
-        {repo.provider === "upload" && isSuperadmin
+        {!hosted && isSuperadmin
           && item("versions", <UploadIcon aria-hidden className={ic} />, t("repositories.menuVersions"))}
         {canManage !== false && (
           <>

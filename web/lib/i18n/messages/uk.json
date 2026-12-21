@@ -4851,6 +4851,7 @@
   "repositories.railIndexed": "Індекс",
   "repositories.railRevision": "Ревізія",
   "repositories.railLinks": "Пов'язане",
+  "repositories.railIssues": "Проблеми",
   "repositories.openOnHost": "Відкрити на {host}",
   "repositories.sectionIndex": "Індекс",
   "repositories.sectionDocs": "Документація",

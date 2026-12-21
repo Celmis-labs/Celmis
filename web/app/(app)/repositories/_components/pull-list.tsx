@@ -15,8 +15,8 @@ import {
 } from "@/lib/api";
 import { useToken } from "@/lib/use-token";
 import { useI18n } from "@/lib/i18n";
-import { formatDateTime } from "@/lib/format";
 import { relativeTime } from "@/lib/review-stages";
+import { formatWhen } from "./repo-model";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -224,7 +224,7 @@ export function PullList({ slug, repo }: { slug: string; repo: RepoOut }) {
                         {pr.target_branch ?? "?"} ← {pr.source_branch ?? "?"}
                       </span>
                       {pr.author && <span>· {pr.author}</span>}
-                      <span title={formatDateTime(pr.updated_at)}>
+                      <span title={formatWhen(pr.updated_at, locale)}>
                         · {t("repositories.prUpdated", { time: relativeTime(pr.updated_at ?? pr.created_at, locale) })}
                       </span>
                       {!pr.targeted && (

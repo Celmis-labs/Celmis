@@ -4851,6 +4851,7 @@
   "repositories.railIndexed": "Indexed",
   "repositories.railRevision": "Revision",
   "repositories.railLinks": "Related",
+  "repositories.railIssues": "Issues",
   "repositories.openOnHost": "Open on {host}",
   "repositories.sectionIndex": "Index",
   "repositories.sectionDocs": "Documentation",

@@ -10,9 +10,9 @@ import {
   TriangleAlertIcon, UsersIcon,
 } from "lucide-react";
 
-import { accessApi, safeHttpUrl, unruledApi, type RepoOut } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
-import { useT } from "@/lib/i18n";
+import { accessApi, repoVersionsApi, safeHttpUrl, unruledApi, type RepoOut } from "@/lib/api";
+import { formatBytes } from "@/lib/codebase";
+import { useI18n, useT } from "@/lib/i18n";
 import { settingsHref } from "@/lib/review-settings-routes";
 import { useToken } from "@/lib/use-token";
 import { useCanManageWorkspace } from "@/lib/use-workspace-role";
@@ -39,12 +39,9 @@ import {
 } from "../_components/repo-actions";
 import { GenerateDocsDialog, RemoveDialog, type DocsTarget, type RemoveTarget } from "../_components/repo-dialogs";
 import { RepoMenu, type RowAction } from "../_components/repo-menu";
-import { agoLabel, checkedAt, hostLabel, indexView, repoProblem } from "../_components/repo-model";
+import { agoLabel, checkedAt, formatWhen, hostLabel, indexView, isUpload, repoProblem, tabFor, tabsFor } from "../_components/repo-model";
 import { autoReviewText } from "../_components/repo-table";
 import { useRepoList } from "../_components/use-repo-list";
-
-const TABS = ["overview", "branches", "pulls", "webhook", "access"] as const;
-type Tab = (typeof TABS)[number];
 
 export default function RepositoryPage() {
   // useSearchParams needs a Suspense boundary above it to prerender.
@@ -56,7 +53,7 @@ export default function RepositoryPage() {
 }
 
 function RepositoryInner() {
-  const t = useT();
+  const { t, locale } = useI18n();
   const token = useToken();
   const router = useRouter();
   const params = useParams<{ slug: string }>();
@@ -66,20 +63,26 @@ function RepositoryInner() {
   const slug = decodeURIComponent(params.slug);
   const { repos, indexing, refresh, startIndexing, stopIndexing } = useRepoList();
 
-  const asked = search.get("tab");
-  const tab: Tab = (TABS as readonly string[]).includes(asked ?? "") ? (asked as Tab) : "overview";
+  const repo = repos.data?.find((r) => r.slug === slug);
+  const tab = tabFor(search.get("tab"), repo);
+  const tabs = tabsFor(repo);
   const setTab = (v: string) =>
     router.replace(`/repositories/${encodeURIComponent(slug)}${v === "overview" ? "" : `?tab=${v}`}`, { scroll: false });
 
   const [docsTarget, setDocsTarget] = useState<DocsTarget | null>(null);
   const [removeTarget, setRemoveTarget] = useState<RemoveTarget | null>(null);
-  const marks = { onChange: refresh, onIndexStart: startIndexing, onIndexEnd: stopIndexing };
+  // Set by a branch change, cleared when the next index run starts: only then
+  // does the local clone still hold the old branch.
+  const [branchPending, setBranchPending] = useState(false);
+  const marks = {
+    onChange: refresh,
+    onIndexStart: (s: string) => { setBranchPending(false); startIndexing(s); },
+    onIndexEnd: stopIndexing,
+  };
   const indexNow = useIndexNow(marks);
   const autoReview = useAutoReview();
   const ownership = useRebuildOwnership();
   const freshness = useCheckFreshness();
-
-  const repo = repos.data?.find((r) => r.slug === slug);
 
   const back = (
     <Link
@@ -195,8 +198,8 @@ function RepositoryInner() {
           <TabsList>
             <TabsTrigger value="overview">{t("repositories.tabOverview")}</TabsTrigger>
             <TabsTrigger value="branches">{t("repositories.tabBranches")}</TabsTrigger>
-            <TabsTrigger value="pulls">{t("repositories.tabPulls")}</TabsTrigger>
-            <TabsTrigger value="webhook">{t("repositories.tabWebhook")}</TabsTrigger>
+            {tabs.includes("pulls") && <TabsTrigger value="pulls">{t("repositories.tabPulls")}</TabsTrigger>}
+            {tabs.includes("webhook") && <TabsTrigger value="webhook">{t("repositories.tabWebhook")}</TabsTrigger>}
             <TabsTrigger value="access">{t("repositories.tabAccess")}</TabsTrigger>
           </TabsList>
         </div>
@@ -281,17 +284,21 @@ function RepositoryInner() {
             </TabsContent>
 
             <TabsContent value="branches" className="space-y-4">
-              <Section title={t("repositories.sectionBranch")} description={t("repositories.branchAddHint")}>
-                <BranchEditor
-                  repo={repo}
-                  onChange={refresh}
-                  className="h-11 w-full max-w-xs rounded-lg border-[var(--color-input)] px-3 sm:h-9"
-                />
-                <p className="mt-2 text-xs text-[var(--color-muted-foreground)]">
-                  {t("repositories.branchReindexHint")}
-                </p>
-              </Section>
-              {repo.target_branches != null && (
+              {!isUpload(repo) && (
+                <Section title={t("repositories.sectionBranch")} description={t("repositories.branchAddHint")}>
+                  <BranchEditor
+                    repo={repo}
+                    onChange={() => { setBranchPending(true); return refresh(); }}
+                    className="h-11 w-full max-w-xs rounded-lg border-[var(--color-input)] px-3 sm:h-9"
+                  />
+                  {branchPending && (
+                    <p className="mt-2 text-xs text-[var(--color-muted-foreground)]">
+                      {t("repositories.branchReindexHint")}
+                    </p>
+                  )}
+                </Section>
+              )}
+              {!isUpload(repo) && repo.target_branches != null && (
                 <Section title={t("repositories.sectionTargets")} description={t("repositories.targetsBody")}>
                   <p className="font-mono text-xs">
                     {repo.target_branches.length === 0
@@ -306,39 +313,36 @@ function RepositoryInner() {
                   </Link>
                 </Section>
               )}
-              {repo.provider === "upload" && (
+              {isUpload(repo) && (
                 <Section title={t("repositories.sectionVersions")} description={t("repositories.versionsBody")}>
-                  {session?.isSuperadmin ? (
-                    <RepoVersionButton repo={repo} onDone={refresh} />
-                  ) : (
-                    <p className="text-sm text-[var(--color-muted-foreground)]">
-                      {repo.upload_version != null ? `v${repo.upload_version}` : "—"}
-                      {repo.uploaded_at ? ` · ${formatDateTime(repo.uploaded_at)}` : ""}
-                    </p>
-                  )}
+                  <VersionsList repo={repo} canUpload={Boolean(session?.isSuperadmin)} onDone={refresh} />
                 </Section>
               )}
             </TabsContent>
 
-            <TabsContent value="pulls">
-              <PullList slug={repo.slug} repo={repo} />
-            </TabsContent>
+            {tabs.includes("pulls") && (
+              <TabsContent value="pulls">
+                <PullList slug={repo.slug} repo={repo} />
+              </TabsContent>
+            )}
 
-            <TabsContent value="webhook" className="space-y-4">
-              <Section title={t("repositories.sectionWebhook")} description={t("repositories.webhookBody")}>
-                <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--color-muted-foreground)]">
-                  <RepoWebhookControl repo={repo} />
-                </div>
-                {repo.webhook?.last_delivery && (
-                  <p className="mt-3 text-xs text-[var(--color-muted-foreground)]">
-                    {t("repoWebhook.lastDelivery", {
-                      value: Object.values(repo.webhook.last_delivery)
-                        .filter((v) => v !== null && v !== undefined && v !== "").join(" · "),
-                    })}
-                  </p>
-                )}
-              </Section>
-            </TabsContent>
+            {tabs.includes("webhook") && (
+              <TabsContent value="webhook" className="space-y-4">
+                <Section title={t("repositories.sectionWebhook")} description={t("repositories.webhookBody")}>
+                  <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--color-muted-foreground)]">
+                    <RepoWebhookControl repo={repo} />
+                  </div>
+                  {repo.webhook?.last_delivery && (
+                    <p className="mt-3 text-xs text-[var(--color-muted-foreground)]">
+                      {t("repoWebhook.lastDelivery", {
+                        value: Object.values(repo.webhook.last_delivery)
+                          .filter((v) => v !== null && v !== undefined && v !== "").join(" · "),
+                      })}
+                    </p>
+                  )}
+                </Section>
+              </TabsContent>
+            )}
 
             <TabsContent value="access" className="space-y-4">
               <AccessTab repo={repo} canManage={canManage} />
@@ -353,7 +357,7 @@ function RepositoryInner() {
                   { key: t("repositories.colBranch"), value: repo.branch || t("repositories.branchDefault"), mono: true },
                   {
                     key: t("repositories.railIndexed"),
-                    value: <span title={repo.last_indexed_at ? formatDateTime(repo.last_indexed_at) : undefined}>
+                    value: <span title={repo.last_indexed_at ? formatWhen(repo.last_indexed_at, locale) : undefined}>
                       {agoLabel(repo.last_indexed_at, t) ?? "—"}
                     </span>,
                   },
@@ -369,18 +373,20 @@ function RepositoryInner() {
                 <ul className="space-y-1">
                   <li><Link className="underline-offset-2 hover:underline" href="/dependencies">{t("nav.dependencies")}</Link></li>
                   <li><Link className="underline-offset-2 hover:underline" href="/docs">{t("docs.title")}</Link></li>
-                  <li><Link className="underline-offset-2 hover:underline" href="/issues">{t("issues.navLabel")}</Link></li>
-                  <li>
-                    <a
-                      href={safeHttpUrl(repo.url)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 underline-offset-2 hover:underline"
-                    >
-                      {t("repositories.openOnHost", { host: hostLabel(repo.provider, t) })}
-                      <ExternalLinkIcon aria-hidden className="size-3" />
-                    </a>
-                  </li>
+                  <li><Link className="underline-offset-2 hover:underline" href="/issues">{t("repositories.railIssues")}</Link></li>
+                  {!isUpload(repo) && (
+                    <li>
+                      <a
+                        href={safeHttpUrl(repo.url)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 underline-offset-2 hover:underline"
+                      >
+                        {t("repositories.openOnHost", { host: hostLabel(repo.provider, t) })}
+                        <ExternalLinkIcon aria-hidden className="size-3" />
+                      </a>
+                    </li>
+                  )}
                 </ul>
               </div>
             </DetailRail>
@@ -409,6 +415,50 @@ function Section({
       )}
       <div className="mt-4">{children}</div>
     </section>
+  );
+}
+
+/** What an uploaded repository has had: the current version and the history,
+ *  or a line saying nothing is recorded. Superadmins get the upload button. */
+function VersionsList({
+  repo, canUpload, onDone,
+}: { repo: RepoOut; canUpload: boolean; onDone: () => void }) {
+  const { t, locale } = useI18n();
+  const token = useToken();
+  const versions = useQuery({
+    queryKey: ["repo-versions", repo.slug],
+    queryFn: () => repoVersionsApi.list(token!, repo.slug),
+    enabled: !!token,
+  });
+  const history = versions.data?.history ?? [];
+  return (
+    <div className="space-y-3">
+      {versions.isPending ? (
+        <Skeleton className="h-10 w-full" />
+      ) : versions.isError ? (
+        <p className="text-sm text-[var(--color-muted-foreground)]">{t("common.loadError")}</p>
+      ) : history.length === 0 ? (
+        <p className="text-sm text-[var(--color-muted-foreground)]">
+          {repo.upload_version != null
+            ? `v${repo.upload_version}${repo.uploaded_at ? ` · ${formatWhen(repo.uploaded_at, locale)}` : ""}`
+            : t("repoVersions.none")}
+        </p>
+      ) : (
+        <ul className="space-y-1.5" aria-label={t("repoVersions.history")}>
+          {history.map((v) => (
+            <li key={v.version} className="flex flex-wrap items-baseline gap-x-2 text-sm">
+              <span className="font-medium">v{v.version}</span>
+              <span>{formatWhen(v.uploaded_at, locale)}</span>
+              {v.uploaded_by && <span className="text-[var(--color-muted-foreground)]">{v.uploaded_by}</span>}
+              <span className="text-xs text-[var(--color-muted-foreground)]">
+                {v.filename} · {t("repoVersions.fileCount", { n: v.files })} · {formatBytes(v.size)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {canUpload && <RepoVersionButton repo={repo} onDone={onDone} />}
+    </div>
   );
 }
 

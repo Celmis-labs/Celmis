@@ -8,8 +8,7 @@ import { Fragment, useSyncExternalStore } from "react";
 import { LockKeyholeIcon, TriangleAlertIcon } from "lucide-react";
 
 import type { RepoOut } from "@/lib/api";
-import { useT } from "@/lib/i18n";
-import { formatDateTime } from "@/lib/format";
+import { useI18n, useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,7 +20,7 @@ import { BranchEditor } from "./branch-editor";
 import { ProgressLine } from "./progress-line";
 import { ProviderMark } from "./provider-mark";
 import { RepoMenu, type RowAction } from "./repo-menu";
-import { agoLabel, checkedAt, indexView, repoProblem } from "./repo-model";
+import { agoLabel, checkedAt, formatWhen, indexView, repoProblem } from "./repo-model";
 
 const DESKTOP = "(min-width: 768px)";
 
@@ -136,7 +135,7 @@ function RepoTableRow({
   repo: RepoOut; cols: number; selectable: boolean; busy: boolean; selected: boolean;
   teams: number; editingBranch: boolean; tourDocs: boolean;
 }) {
-  const t = useT();
+  const { t, locale } = useI18n();
   const router = useRouter();
   const view = indexView(repo, busy);
   const problem = repoProblem(repo, busy);
@@ -249,7 +248,7 @@ function RepoTableRow({
                 </Link>
                 {repo.provider === "upload" && repo.upload_version != null && (
                   <Badge variant="outline" className="px-1.5 py-0 font-mono"
-                    title={repo.uploaded_at ? formatDateTime(repo.uploaded_at) : undefined}>
+                    title={repo.uploaded_at ? formatWhen(repo.uploaded_at, locale) : undefined}>
                     v{repo.upload_version}
                   </Badge>
                 )}
@@ -290,7 +289,7 @@ function RepoTableRow({
         </TD>
         <TD className="hidden align-middle md:table-cell">
           <span className="font-mono text-xs text-[var(--color-muted-foreground)]"
-            title={repo.last_checked_at ? formatDateTime(repo.last_checked_at) : undefined}>
+            title={repo.last_checked_at ? formatWhen(repo.last_checked_at, locale) : undefined}>
             {checked ?? "—"}
           </span>
         </TD>
