@@ -87,6 +87,38 @@ derives it from there.
   subscription token as the way to connect, "the way Cursor does it". Celmis will stop using
   stored subscription tokens on the server; a subscription belongs in your own `claude` on your
   own computer.
+- **The interface takes the colours and typefaces of the Celmis design system, the same as the
+  site.** The action colour moves from teal to green (`#0e5537` in light, `#3dbe83` in dark), the
+  greys take a green-grey undertone, and the status colours (info, success, warning, attention,
+  danger) take the system's values (light `success` is a notch darker than the design value so
+  that it stays at 4.5:1 on a selected row). Only the values in `web/app/globals.css` changed: every
+  variable keeps its name, and the header of that file says which design token each one carries.
+  `--color-muted-foreground` and `--color-subtle-foreground` are now the same colour (the system
+  has three ranks of text, and both were its third); `--color-supporting-foreground` is new and
+  carries the middle rank for call sites that want it.
+- **`--color-muted` keeps its light value (a shade under the card) and, in dark, is a raised fill.**
+  The design token is a "sunken" ground, but every `bg-muted` in the app is a fill that has to be
+  seen on a card (a skeleton, a hover wash, an inline code chip, a progress track), and the token's
+  dark value was 1.04:1 on the card, so they vanished. In dark it is now `#1e2623`, 1.2:1 on the
+  card, with muted text still 5.3:1 on it. The skeleton is filled with `selected`, which shows on a
+  card in both themes. A recessed well in dark should use `--color-background`.
+- Buttons, inputs, selects and text areas have a 6px corner (was 8px) and cards and dialogs a
+  10px one (was 12px). This is set once, in the Tailwind radius scale (`rounded-lg` is 6px and
+  `rounded-xl` is 10px), so anything else that says `rounded-lg` is 6px too. Bare `rounded` (chips,
+  code boxes) is 4px: Tailwind 4 reads it from `--radius`, which is now 4px and no longer the card
+  radius; the tour popover and toasts read `--radius-xl`. Two bordered boxes in the review
+  settings still read `--radius` and are 4px until they say `rounded-xl`.
+- The typefaces are Archivo (text) and IBM Plex Mono (code and identifiers) in place of Geist and
+  Geist Mono. Headings use Archivo's wider cut. **Archivo has no Cyrillic, Greek or CJK glyphs**:
+  Ukrainian, Japanese, Korean and Chinese text is drawn in the system's interface font, as CJK
+  already was. IBM Plex Mono covers Latin and Cyrillic.
+- **Building the web image no longer downloads fonts from Google.** The fonts were loaded with
+  `next/font/google`, which fetches them from `fonts.googleapis.com` during `next build`, so a
+  build in a closed network had no way to get them. They are files in `web/app/fonts` now (SIL
+  Open Font License 1.1, licence texts beside them, origin in `PROVENANCE.md`) and are served
+  by the instance like any other asset.
+- The brand mark is the soft accent tile with the mono "Cl" of the design system, not a solid
+  accent square. The installed app (PWA) opens on the new dark canvas, `#080a09`.
 - **The interface takes every colour and every type size from the tokens in
   `web/app/globals.css`.** Release 3.2.10 had 199 raw Tailwind palette classes (`text-red-600`,
   `bg-amber-500/10`) and 252 arbitrary font sizes in `web/app`, `web/components` and `web/ee`;
@@ -159,6 +191,11 @@ derives it from there.
   lease is an unguessable token kept as a hash; events arrive without gaps; and an approved
   tracker comment is pinned by its content, so an edit after the approval is held back again. No
   route reads or writes any of it until the licence grants `factory`.
+- `scripts/web_contrast.py` measures the WCAG contrast of the text, control-edge and focus-ring
+  pairs of both themes from `web/app/globals.css` and fails under 4.5:1 for text and 3:1 for
+  edges and rings, or when a hex in a comment is not what its OKLCH value converts to. It runs in
+  CI through `tests/web/test_the_theme_keeps_its_contrast.py`, which also holds the fonts to
+  local files and the PWA colours to the dark canvas.
 - **An installation holds several licence keys at once.** Paid modules can be bought one by one
   and a trial can sit beside a paid licence. `PUT /api/license` now adds a key to the set (a key
   with the same id replaces itself), `DELETE /api/license/{id}` removes one, and

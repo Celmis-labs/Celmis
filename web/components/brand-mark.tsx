@@ -12,7 +12,10 @@ export function BrandMark({
   return (
     <div
       className={cn(
-        "flex items-center justify-center rounded-lg bg-[var(--color-primary)] font-bold text-[var(--color-primary-foreground)] shadow-[var(--shadow-sm)]",
+        // As the design system draws the mark: the accent's soft ground, the
+        // text colour made for that ground, the mono face. Not a solid accent
+        // tile, which is reserved for the one action of a view.
+        "flex items-center justify-center rounded-lg bg-[var(--color-primary-soft)] font-mono font-semibold text-[var(--color-primary-soft-foreground)]",
         dim,
         className,
       )}
@@ -25,11 +28,6 @@ export function BrandMark({
 
 export function BrandWord({ className }: { className?: string }) {
   return (
-    <span
-      className={cn("font-semibold tracking-tight", className)}
-      style={{ fontFeatureSettings: '"ss01"' }}
-    >
-      Celmis
-    </span>
+    <span className={cn("font-semibold tracking-tight", className)}>Celmis</span>
   );
 }
