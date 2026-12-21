@@ -11,27 +11,27 @@
  * machine wrote arrives PENDING: nothing reaches a review until somebody
  * approves it here.
  *
+ * This is the first of four routes that read as one destination, "Rules"
+ * (rules, memories, blocking checks, deprecations): same header, same kind
+ * strip, same state filter. See `_components/rules-frame.tsx`.
+ *
  * `?repo=<slug>` opens a repository's rules directly (the repo policy page
- * links here from its "Rules" tab).
+ * links here from its "Rules" tab). `?status=`, `?q=` and `?open=<id>` keep
+ * the filter, the search and the open rule in the URL.
  */
 
 import Link from "next/link";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AnimatePresence } from "motion/react";
-import * as m from "motion/react-m";
 import {
   BookOpenIcon,
   CheckIcon,
-  ChevronRightIcon,
   FileDownIcon,
   HistoryIcon,
   ListChecksIcon,
-  Loader2Icon,
+  PencilIcon,
   PlusIcon,
-  SaveIcon,
-  SearchIcon,
   SparklesIcon,
   Trash2Icon,
   XIcon,
@@ -49,33 +49,40 @@ import {
   type ReviewRuleStatus,
 } from "@/lib/api";
 import { useToken } from "@/lib/use-token";
+import { useUrlFilters } from "@/lib/use-url-filters";
 import { useT } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
-import { PageHeader, PageShell } from "@/components/page-shell";
-import { SectionTabs } from "@/components/section-tabs";
-import {
-  Card, CardContent, CardDescription, CardHeader, CardTitle,
-} from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { PageShell } from "@/components/page-shell";
+import { Tag, Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { DataTable, type DataTableColumn, type RowMenuItem } from "@/components/ui/data-table";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { ErrorState } from "@/components/ui/error-state";
+import { Field, TextareaField, TextField } from "@/components/ui/field";
+import { FormDialog } from "@/components/ui/form-dialog";
+import { KeyValueList } from "@/components/ui/key-value";
 import { OptionCard } from "@/components/ui/option-card";
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import { ProgressLine } from "@/components/ui/progress";
+import { SearchField } from "@/components/ui/search-field";
 import { Select } from "@/components/ui/select";
+import { SidePanel } from "@/components/ui/side-panel";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { OriginTag as OriginPill, SeverityBadge as SeverityPill } from "@/components/ui/status";
-import { Textarea } from "@/components/ui/textarea";
+import {
+  RulesHeader, RulesKindNav, ScopeSelect, StatePill, StateToolbar,
+} from "./_components/rules-frame";
+import {
+  matchesQuery, paginate, PROPOSAL_STATES, toProposalFilter, type StateFilter,
+} from "./_components/rules-logic";
+import { SplitButton, type SplitMenuItem } from "./_components/split-button";
+import { useSearchSync } from "./_components/use-search-sync";
+import { useCanEditPrompts } from "@/lib/use-analytics-access";
 
-type Filter = "all" | ReviewRuleStatus;
-const FILTERS: Filter[] = ["all", "active", "pending", "rejected"];
 const SEVERITIES: ReviewRuleSeverity[] = ["info", "warning", "error", "critical"];
 /** Server limits (src/review/rules_store.py), repeated so a value is refused
  *  at the keyboard rather than by a 422. */
@@ -83,11 +90,13 @@ const MAX_TITLE = 200;
 const MAX_INSTRUCTIONS = 2000;
 const MAX_EXAMPLE = 2000;
 
-/** `?repo=` — the repository whose rules to open, or null. */
-function repoFromUrl(): string | null {
-  return new URLSearchParams(window.location.search).get("repo") || null;
-}
-const noSubscribe = () => () => {};
+/** The filters live in the URL; `open` is the rule whose panel is open. */
+const SCHEMA = {
+  repo: {},
+  status: { default: "active" },
+  q: {},
+  open: {},
+} as const;
 
 /** Critical, error, warning and info are four different badges now: the
  *  first two used to share one red. */
@@ -96,40 +105,49 @@ function SeverityBadge({ severity }: { severity: ReviewRuleSeverity }) {
   return <SeverityPill severity={severity} label={t(`admin.reviewRules.severity.${severity}`)} />;
 }
 
-/** Where a rule came from. A hand-written rule needs no tag. */
+/** Where a rule came from. A hand-written rule is a plain tag. */
 function OriginTag({ origin }: { origin: ReviewRule["origin"] }) {
   const t = useT();
-  if (origin === "manual") return null;
+  if (origin === "manual") return <Tag>{t("admin.reviewRules.origin.manual")}</Tag>;
   return <OriginPill origin={origin} label={t(`admin.reviewRules.origin.${origin}`)} />;
 }
 
 export default function ReviewRulesPage() {
+  // useUrlFilters reads the query string: Next wants a Suspense boundary.
+  return (
+    <Suspense fallback={<PageShell width="wide"><SkeletonRows rows={4} /></PageShell>}>
+      <ReviewRulesView />
+    </Suspense>
+  );
+}
+
+function ReviewRulesView() {
   const t = useT();
   const token = useToken();
   const qc = useQueryClient();
   const { confirm, dialog } = useConfirm();
+  const canSeeMemories = useCanEditPrompts();
 
-  const urlRepo = useSyncExternalStore(noSubscribe, repoFromUrl, () => null);
-  // undefined = follow the URL; null = the workspace scope; a slug = that repo.
-  const [chosenRepo, setChosenRepo] = useState<string | null | undefined>(undefined);
-  const repo = chosenRepo === undefined ? urlRepo : chosenRepo;
-  const [repoQuery, setRepoQuery] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
-  const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [expanded, setExpanded] = useState<number | null>(null);
+  const { values, set } = useUrlFilters(SCHEMA);
+  const repo = (values.repo as string) || null;
+  const filter = toProposalFilter(values.status as string);
+  const urlQuery = values.q as string;
+  const openId = (values.open as string) || null;
+  const [search, setSearch] = useSearchSync(urlQuery, (q) => set({ q: q || undefined }));
+
+  const [page, setPage] = useState(0);
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<ReviewRule | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [job, setJob] = useState<ReviewRuleJob | null>(null);
 
   const chooseRepo = (slug: string | null) => {
-    setChosenRepo(slug);
-    setSelected(new Set());
-    setExpanded(null);
-    const url = new URL(window.location.href);
-    if (slug) url.searchParams.set("repo", slug);
-    else url.searchParams.delete("repo");
-    window.history.replaceState(window.history.state, "", url.toString());
+    setPage(0);
+    set({ repo: slug ?? undefined, open: undefined });
+  };
+  const chooseFilter = (f: StateFilter) => {
+    setPage(0);
+    set({ status: f });
   };
 
   const repos = useQuery({
@@ -154,12 +172,10 @@ export default function ReviewRulesPage() {
   const canEdit = !!list.data?.can_edit;
 
   const visible = useMemo(() => {
-    const needle = search.trim().toLowerCase();
     const rows = list.data?.rules ?? [];
-    if (!needle) return rows;
-    return rows.filter((r) =>
-      `${r.title} ${r.instructions} ${r.path_glob}`.toLowerCase().includes(needle));
-  }, [list.data, search]);
+    return rows.filter((r) => matchesQuery(`${r.title} ${r.instructions} ${r.path_glob}`, urlQuery));
+  }, [list.data, urlQuery]);
+  const shown = paginate(visible, page);
 
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["review-rules"] });
@@ -182,8 +198,7 @@ export default function ReviewRulesPage() {
       setJob(current);
     }
     if (current.status === "completed") {
-      setFilter("pending");
-      setSelected(new Set());
+      chooseFilter("pending");
       refresh();
     }
   };
@@ -199,96 +214,178 @@ export default function ReviewRulesPage() {
   });
 
   const bulk = useMutation({
-    mutationFn: async (action: "active" | "rejected" | "delete") => {
-      const ids = Array.from(selected);
-      if (action === "delete") return reviewRulesApi.bulkDelete(token!, ids);
-      return reviewRulesApi.bulkStatus(token!, ids, action);
+    mutationFn: async (v: { action: "active" | "rejected" | "delete"; ids: number[] }) => {
+      if (v.action === "delete") return reviewRulesApi.bulkDelete(token!, v.ids);
+      return reviewRulesApi.bulkStatus(token!, v.ids, v.action);
     },
-    onSuccess: (_r, action) => {
-      setSelected(new Set());
+    onSuccess: (_r, v) => {
       refresh();
-      toast.success(t(`admin.reviewRules.bulkDone.${action}`));
+      toast.success(t(`admin.reviewRules.bulkDone.${v.action}`));
     },
     onError: (e) => toast.error(t("admin.reviewRules.saveFailed", { message: (e as Error).message })),
   });
 
-  const removeSelected = async () => {
+  const setStatus = useMutation({
+    mutationFn: (v: { id: number; status: ReviewRuleStatus }) =>
+      reviewRulesApi.update(token!, v.id, { status: v.status }),
+    onSuccess: (_r, v) => {
+      refresh();
+      if (v.status === "active" || v.status === "rejected") {
+        toast.success(t(`admin.reviewRules.bulkDone.${v.status}`));
+      }
+    },
+    onError: (e) => toast.error(t("admin.reviewRules.saveFailed", { message: (e as Error).message })),
+  });
+
+  const removeMany = async (ids: number[], onDone?: () => void) => {
     const ok = await confirm({
-      title: t("admin.reviewRules.confirmDelete", { count: selected.size }),
+      title: t("admin.reviewRules.confirmDelete", { count: ids.length }),
       confirmLabel: t("common.delete"),
       danger: true,
     });
-    if (ok) bulk.mutate("delete");
+    if (ok) bulk.mutate({ action: "delete", ids }, { onSuccess: onDone });
   };
-
-  const toggle = (id: number) => setSelected((prev) => {
-    const next = new Set(prev);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    return next;
-  });
-  const allSelected = visible.length > 0 && visible.every((r) => selected.has(r.id));
-  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(visible.map((r) => r.id)));
+  const removeOne = async (rule: ReviewRule) => {
+    const ok = await confirm({
+      title: t("admin.reviewRules.confirmDeleteOne", { title: rule.title }),
+      confirmLabel: t("common.delete"),
+      danger: true,
+    });
+    if (!ok) return;
+    bulk.mutate({ action: "delete", ids: [rule.id] }, {
+      onSuccess: () => { if (openId === String(rule.id)) set({ open: undefined }); },
+    });
+  };
 
   const counts = list.data?.counts;
   const running = job?.status === "queued" || job?.status === "running";
+  const firstUse = !!list.data && counts?.all === 0;
+  const stateLabel = (s: StateFilter) => t(`admin.reviewRules.filter.${s}`);
+
+  // ── the ways to add a rule: one by hand, four others in the menu.
+  const needsRepo = t("admin.reviewRules.needsRepoShort");
+  const busy = running || startJob.isPending;
+  const addItems: SplitMenuItem[] = [
+    {
+      key: "library", label: t("admin.reviewRules.addFromLibrary"), icon: <BookOpenIcon />,
+      onSelect: () => setLibraryOpen(true),
+    },
+    {
+      key: "generate", label: t("admin.reviewRules.generate"), icon: <SparklesIcon />,
+      onSelect: () => startJob.mutate("generate"),
+      disabled: !repo || busy, note: repo ? undefined : needsRepo, separatorBefore: true,
+    },
+    {
+      key: "import", label: t("admin.reviewRules.import"), icon: <FileDownIcon />,
+      onSelect: () => startJob.mutate("import"),
+      disabled: !repo || busy, note: repo ? undefined : needsRepo,
+    },
+    {
+      key: "history", label: t("admin.reviewRules.generateFromHistory"), icon: <HistoryIcon />,
+      onSelect: () => startJob.mutate("history"),
+      disabled: !repo || busy, note: repo ? t("admin.reviewRules.historyNote") : needsRepo,
+    },
+  ];
+  const addButton = (
+    <SplitButton
+      label={t("admin.reviewRules.addRule")}
+      icon={<PlusIcon />}
+      onClick={() => setCreating(true)}
+      menuLabel={t("admin.reviewRules.addMenu")}
+      items={addItems}
+    />
+  );
+
+  const columns: DataTableColumn<ReviewRule>[] = [
+    {
+      id: "title", header: t("admin.reviewRules.colTitle"), priority: 1, className: "min-w-[16rem]",
+      cell: (r) => (
+        <span className="block max-w-[34rem] truncate font-medium" title={r.title}>{r.title}</span>
+      ),
+    },
+    {
+      id: "applies", header: t("admin.reviewRules.colApplies"), priority: 4, mono: true,
+      cell: (r) => (
+        <span className="flex flex-wrap items-center gap-1.5">
+          <span className="font-sans text-[var(--color-muted-foreground)]">
+            {r.repo_slug ?? t("admin.reviewRules.scopeWorkspaceShort")}
+          </span>
+          {r.path_glob && <Tag className="font-mono">{r.path_glob}</Tag>}
+        </span>
+      ),
+    },
+    {
+      id: "severity", header: t("admin.reviewRules.labelSeverity"), priority: 5, cards: "hide",
+      cell: (r) => <SeverityBadge severity={r.severity} />,
+    },
+    {
+      id: "source", header: t("admin.reviewRules.colSource"), priority: 6, cards: "hide",
+      cell: (r) => <OriginTag origin={r.origin} />,
+    },
+    {
+      id: "state", header: t("admin.reviewRules.colState"), priority: 2,
+      cell: (r) => <StatePill state={r.status} label={t(`admin.reviewRules.status.${r.status}`)} />,
+    },
+  ];
+
+  const rowMenu = (r: ReviewRule): RowMenuItem[] => {
+    if (!canEdit) return [];
+    const items: RowMenuItem[] = [];
+    if (r.status !== "active") {
+      items.push({
+        id: "approve", label: t("admin.reviewRules.approve"), icon: <CheckIcon />,
+        onSelect: () => setStatus.mutate({ id: r.id, status: "active" }),
+      });
+    }
+    if (r.status === "pending") {
+      items.push({
+        id: "reject", label: t("admin.reviewRules.reject"), icon: <XIcon />,
+        onSelect: () => setStatus.mutate({ id: r.id, status: "rejected" }),
+      });
+    }
+    items.push({ id: "edit", label: t("common.edit"), icon: <PencilIcon />, onSelect: () => setEditing(r) });
+    items.push({
+      id: "delete", label: t("common.delete"), icon: <Trash2Icon />, destructive: true, separatorBefore: true,
+      onSelect: () => { void removeOne(r); },
+    });
+    return items;
+  };
+
+  const openRow = openId ? visible.find((r) => String(r.id) === openId) : undefined;
+  const openIndex = openRow ? visible.indexOf(openRow) : -1;
+  const goTo = (i: number) => {
+    const r = visible[i];
+    if (r) set({ open: String(r.id) });
+  };
+
+  const emptyFirstUse = (
+    <EmptyState
+      variant="first-use"
+      icon={ListChecksIcon}
+      title={t("admin.reviewRules.emptyTitle")}
+      description={t("admin.reviewRules.emptyDesc")}
+      action={canEdit ? addButton : undefined}
+    />
+  );
 
   return (
     <PageShell width="wide">
-      <PageHeader
+      <RulesHeader
         tour="page-review-rules"
-        icon={<ListChecksIcon className="h-6 w-6" />}
-        title={t("admin.reviewRules.title")}
-        description={t("admin.reviewRules.description")}
-        tabs={<SectionTabs set="review" />}
+        scope={<ScopeSelect repo={repo} repoSlugs={repoSlugs} onChange={chooseRepo} />}
+        primary={canEdit && !firstUse ? addButton : undefined}
       />
 
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">{t("admin.reviewRules.scopeTitle")}</CardTitle>
-          <CardDescription>{t("admin.reviewRules.scopeDesc")}</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="sm:w-56">
-            <Label htmlFor="rr-scope">{t("admin.reviewRules.scopeLabel")}</Label>
-            <Select
-              id="rr-scope"
-              className="w-full"
-              value={repo ? "repo" : "workspace"}
-              onChange={(v) => {
-                if (v === "workspace") chooseRepo(null);
-                else if (repoSlugs.length) chooseRepo(repo ?? repoSlugs[0]);
-              }}
-              options={[
-                { value: "workspace", label: t("admin.reviewRules.scopeWorkspace") },
-                { value: "repo", label: t("admin.reviewRules.scopeRepo"),
-                  disabled: repoSlugs.length === 0 },
-              ]}
-            />
-          </div>
-          {repo && (
-            <div className="flex-1">
-              <Label htmlFor="rr-repo">{t("admin.reviewRules.repoLabel")}</Label>
-              <Input
-                id="rr-repo"
-                list="rr-repos"
-                value={repoQuery || repo}
-                placeholder={t("admin.reviewRules.repoSearch")}
-                onChange={(e) => {
-                  setRepoQuery(e.target.value);
-                  if (repoSlugs.includes(e.target.value)) {
-                    chooseRepo(e.target.value);
-                    setRepoQuery("");
-                  }
-                }}
-              />
-              <datalist id="rr-repos">
-                {repoSlugs.map((s) => <option key={s} value={s} />)}
-              </datalist>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <RulesKindNav
+        current="rules"
+        repo={repo}
+        showMemories={canSeeMemories !== false}
+        pending={{ count: counts?.pending ?? 0, onShow: filter === "pending" ? undefined : () => chooseFilter("pending") }}
+      />
+
+      {list.data && !canEdit && (
+        <Callout tone="info">{t("admin.reviewRules.readOnly")}</Callout>
+      )}
 
       {repo && list.data && list.data.workspace_active_count > 0 && (
         <Callout tone="info">
@@ -298,197 +395,143 @@ export default function ReviewRulesPage() {
         </Callout>
       )}
 
-      {canEdit && (
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={() => { setCreating(true); setExpanded(null); }} disabled={creating}>
-            <PlusIcon /> {t("admin.reviewRules.addRule")}
-          </Button>
-          <Button variant="outline" onClick={() => setLibraryOpen(true)}>
-            <BookOpenIcon /> {t("admin.reviewRules.addFromLibrary")}
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => startJob.mutate("generate")}
-            disabled={!repo || running || startJob.isPending}
-            loading={startJob.isPending && startJob.variables === "generate"}
-            title={repo ? undefined : t("admin.reviewRules.needsRepo")}
-          >
-            <SparklesIcon /> {t("admin.reviewRules.generate")}
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => startJob.mutate("import")}
-            disabled={!repo || running || startJob.isPending}
-            loading={startJob.isPending && startJob.variables === "import"}
-            title={repo ? undefined : t("admin.reviewRules.needsRepo")}
-          >
-            <FileDownIcon /> {t("admin.reviewRules.import")}
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => startJob.mutate("history")}
-            disabled={!repo || running || startJob.isPending}
-            loading={startJob.isPending && startJob.variables === "history"}
-            title={repo ? t("admin.reviewRules.historyNote") : t("admin.reviewRules.needsRepo")}
-          >
-            <HistoryIcon /> {t("admin.reviewRules.generateFromHistory")}
-          </Button>
-          {!repo && (
-            <p className="w-full text-xs text-[var(--color-muted-foreground)]">
-              {t("admin.reviewRules.needsRepo")}
-            </p>
-          )}
-        </div>
-      )}
-
       {job && <JobBanner job={job} onClose={() => setJob(null)} />}
 
-      {creating && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">{t("admin.reviewRules.newRule")}</CardTitle>
-            <CardDescription>
-              {repo
-                ? t("admin.reviewRules.newRuleRepo", { repo })
-                : t("admin.reviewRules.newRuleWorkspace")}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <RuleEditor
-              agents={list.data?.target_agents ?? []}
-              onCancel={() => setCreating(false)}
-              onSave={async (payload) => {
-                await reviewRulesApi.create(token!, { ...payload, repo_slug: repo, status: "active" });
-                setCreating(false);
-                refresh();
-                toast.success(t("admin.reviewRules.created"));
-              }}
-            />
-          </CardContent>
-        </Card>
-      )}
-
-      <Card>
-        <CardHeader className="pb-3">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <SegmentedControl
-              semantics="tabs"
-              size="sm"
-              label={t("admin.reviewRules.title")}
-              value={filter}
-              onValueChange={(f) => { setFilter(f); setSelected(new Set()); }}
-              segments={FILTERS.map((f) => ({
-                value: f,
-                label: t(`admin.reviewRules.filter.${f}`),
-                count: counts && (f === "pending" || f === "all") ? counts[f] : undefined,
-              }))}
-            />
-            <div className="relative sm:w-64">
-              <SearchIcon aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-subtle-foreground)]" />
-              <Input
-                className="pl-9"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={t("admin.reviewRules.searchPlaceholder")}
-                aria-label={t("admin.reviewRules.searchPlaceholder")}
-              />
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-2">
-          {/* The bulk bar floats at the bottom of the viewport while the
-              list scrolls under it, so the selection and what to do with it
-              stay in view. It slides in when the first rule is ticked. */}
-          <AnimatePresence>
-            {canEdit && selected.size > 0 && (
-              <m.div
-                key="bulk"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 8, transition: { duration: 0.14 } }}
-                transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
-                className="sticky bottom-4 z-20 order-last"
-              >
-                <div className="clear-agent-launcher flex flex-wrap items-center gap-2 rounded-xl border border-[var(--color-border-strong)] bg-[var(--color-popover)] p-2 pl-3 text-sm shadow-[var(--shadow-lg)] sm:pr-2">
-                  <span className="mr-auto font-medium tabular-nums">
-                    {t("admin.reviewRules.selected", { count: selected.size })}
-                  </span>
-                  <Button size="sm" variant="secondary" onClick={() => bulk.mutate("active")}
-                          disabled={bulk.isPending} loading={bulk.isPending && bulk.variables === "active"}>
-                    <CheckIcon /> {t("admin.reviewRules.approve")}
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => bulk.mutate("rejected")}
-                          disabled={bulk.isPending} loading={bulk.isPending && bulk.variables === "rejected"}>
-                    <XIcon /> {t("admin.reviewRules.reject")}
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={removeSelected} disabled={bulk.isPending}
-                          className="text-[var(--color-destructive)] hover:bg-[var(--color-destructive-soft)] hover:text-[var(--color-destructive)]">
-                    <Trash2Icon /> {t("common.delete")}
-                  </Button>
-                </div>
-              </m.div>
-            )}
-          </AnimatePresence>
-
-          {list.isLoading && <SkeletonRows rows={4} />}
-          {list.error && (
-            <Callout tone="danger">{(list.error as Error).message}</Callout>
-          )}
-          {!list.isLoading && visible.length === 0 && (
-            <EmptyState
-              icon={ListChecksIcon}
-              title={t("admin.reviewRules.emptyTitle")}
-              description={t("admin.reviewRules.emptyDesc")}
-            />
-          )}
-
-          {visible.length > 0 && canEdit && (
-            <label className="flex w-fit cursor-pointer items-center gap-2.5 px-3 py-1 text-xs text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]">
-              <Checkbox checked={allSelected} onChange={toggleAll}
-                        aria-label={t("admin.reviewRules.selectAll")} />
-              {t("admin.reviewRules.selectAll")}
-            </label>
-          )}
-
-          {visible.map((rule) => (
-            <RuleRow
-              key={rule.id}
-              rule={rule}
-              canEdit={canEdit}
-              agents={list.data?.target_agents ?? []}
-              checked={selected.has(rule.id)}
-              onCheck={() => toggle(rule.id)}
-              open={expanded === rule.id}
-              onToggle={() => setExpanded(expanded === rule.id ? null : rule.id)}
-              onChanged={refresh}
-            />
-          ))}
-        </CardContent>
-      </Card>
+      <DataTable
+        label={t("admin.reviewRules.pageTitle")}
+        columns={columns}
+        rows={shown.rows}
+        rowId={(r) => String(r.id)}
+        rowLabel={(r) => r.title}
+        onOpen={(r) => set({ open: String(r.id) })}
+        openId={openRow ? String(openRow.id) : null}
+        rowMenu={canEdit ? rowMenu : undefined}
+        selectable={canEdit}
+        bulkActions={({ ids, clear }) => {
+          const numbers = ids.map(Number);
+          return (
+            <>
+              <Button size="sm" variant="secondary" disabled={bulk.isPending}
+                      onClick={() => bulk.mutate({ action: "active", ids: numbers }, { onSuccess: clear })}>
+                <CheckIcon /> {t("admin.reviewRules.approve")}
+              </Button>
+              <Button size="sm" variant="outline" disabled={bulk.isPending}
+                      onClick={() => bulk.mutate({ action: "rejected", ids: numbers }, { onSuccess: clear })}>
+                <XIcon /> {t("admin.reviewRules.reject")}
+              </Button>
+              <Button size="sm" variant="ghost" disabled={bulk.isPending}
+                      onClick={() => { void removeMany(numbers, clear); }}
+                      className="text-[var(--color-destructive)] hover:bg-[var(--color-destructive-soft)] hover:text-[var(--color-destructive)]">
+                <Trash2Icon /> {t("common.delete")}
+              </Button>
+            </>
+          );
+        }}
+        toolbar={
+          <StateToolbar
+            states={PROPOSAL_STATES}
+            value={filter}
+            onValueChange={chooseFilter}
+            counts={counts ? {
+              pending: counts.pending > 0 ? counts.pending : undefined,
+              all: counts.all,
+            } : undefined}
+            label={t("admin.reviewRules.stateLabel")}
+            stateLabel={stateLabel}
+            search={search}
+            onSearch={(v) => { setPage(0); setSearch(v); }}
+            searchLabel={t("admin.reviewRules.searchPlaceholder")}
+          />
+        }
+        pagination={shown.pages > 1 ? {
+          from: shown.from, to: shown.to, total: shown.total,
+          hasPrevious: shown.page > 0, hasNext: shown.page < shown.pages - 1,
+          onPrevious: () => setPage(shown.page - 1), onNext: () => setPage(shown.page + 1),
+        } : undefined}
+        loading={list.isLoading}
+        error={list.error ? (
+          <ErrorState error={list.error} onRetry={() => list.refetch()} retrying={list.isFetching} />
+        ) : undefined}
+        filtered={!firstUse}
+        empty={emptyFirstUse}
+        filteredEmpty={
+          <EmptyState
+            variant="compact"
+            title={t("admin.reviewRules.noMatch")}
+            onClearFilters={() => { setPage(0); set({ status: "all", q: undefined }); }}
+          />
+        }
+        cardMeta={(r) => [
+          <SeverityBadge key="s" severity={r.severity} />,
+          <span key="a" className="font-sans">{r.repo_slug ?? t("admin.reviewRules.scopeWorkspaceShort")}</span>,
+          r.path_glob ? <span key="g">{r.path_glob}</span> : null,
+        ]}
+      />
 
       {repo && (list.data?.legacy_folder_rules.length ?? 0) > 0 && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">{t("admin.reviewRules.legacyTitle")}</CardTitle>
-            <CardDescription>
+        <section className="space-y-2 rounded-xl border border-[var(--color-border)] p-4">
+          <div>
+            <h2 className="text-sm font-semibold">{t("admin.reviewRules.legacyTitle")}</h2>
+            <p className="text-sm text-[var(--color-muted-foreground)]">
               {t("admin.reviewRules.legacyDesc")}{" "}
-              <Link className="underline" href={`/admin/review-policies/${encodeURIComponent(repo)}?tab=rules`}>
+              <Link className="underline underline-offset-4" href={`/admin/review-policies/${encodeURIComponent(repo)}?tab=rules`}>
                 {t("admin.reviewRules.legacyLink")}
               </Link>
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2">
+            </p>
+          </div>
+          <ul className="m-0 list-none space-y-2 p-0">
             {list.data!.legacy_folder_rules.map((fr, i) => (
-              <div key={i} className="rounded-md border border-[var(--color-border)] p-2 text-sm">
+              <li key={i} className="rounded-md border border-[var(--color-border)] p-2 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{fr.title || fr.pattern}</span>
-                  <Badge variant="outline" className="font-mono">{fr.pattern}</Badge>
+                  <Tag className="font-mono">{fr.pattern}</Tag>
                 </div>
                 <p className="mt-1 whitespace-pre-wrap text-[var(--color-muted-foreground)]">{fr.prompt}</p>
-              </div>
+              </li>
             ))}
-          </CardContent>
-        </Card>
+          </ul>
+        </section>
+      )}
+
+      {openId && (
+        <RulePanel
+          rule={openRow}
+          loading={list.isLoading}
+          canEdit={canEdit}
+          onClose={() => set({ open: undefined })}
+          onPrevious={openIndex > 0 ? () => goTo(openIndex - 1) : undefined}
+          onNext={openIndex >= 0 && openIndex < visible.length - 1 ? () => goTo(openIndex + 1) : undefined}
+          onStatus={(status) => openRow && setStatus.mutate({ id: openRow.id, status })}
+          onEdit={() => openRow && setEditing(openRow)}
+          busy={setStatus.isPending}
+        />
+      )}
+
+      {creating && (
+        <RuleFormDialog
+          repo={repo}
+          agents={list.data?.target_agents ?? []}
+          onClose={() => setCreating(false)}
+          onSave={async (payload) => {
+            await reviewRulesApi.create(token!, { ...payload, repo_slug: repo, status: "active" });
+            refresh();
+            toast.success(t("admin.reviewRules.created"));
+          }}
+        />
+      )}
+      {editing && (
+        <RuleFormDialog
+          key={editing.id}
+          rule={editing}
+          repo={editing.repo_slug}
+          agents={list.data?.target_agents ?? []}
+          onClose={() => setEditing(null)}
+          onSave={async (payload) => {
+            await reviewRulesApi.update(token!, editing.id, payload);
+            refresh();
+            toast.success(t("admin.reviewRules.saved"));
+          }}
+        />
       )}
 
       <LibraryDialog
@@ -503,186 +546,155 @@ export default function ReviewRulesPage() {
 }
 
 
+/** A running job is a progress line (it can take minutes); a finished one is
+ *  a sentence that can be dismissed. */
 function JobBanner({ job, onClose }: { job: ReviewRuleJob; onClose: () => void }) {
   const t = useT();
   const kind = t(`admin.reviewRules.jobKind.${job.kind}`);
-  if (job.status === "failed") {
+  if (job.status === "queued" || job.status === "running") {
     return (
-      <Callout tone="danger">
-        <div className="flex items-start justify-between gap-2">
-          <span>{t("admin.reviewRules.jobFailed", { message: job.error || kind })}</span>
-          <Button size="sm" variant="ghost" onClick={onClose} aria-label={t("common.cancel")}>
-            <XIcon className="h-4 w-4" />
-          </Button>
-        </div>
-      </Callout>
+      <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] p-4">
+        <ProgressLine sentence={t("admin.reviewRules.jobRunning", { kind, progress: job.progress || "…" })} />
+      </div>
     );
   }
-  if (job.status === "completed") {
-    return (
-      <Callout tone="success">
-        <div className="flex items-start justify-between gap-2">
-          <span>
-            {t("admin.reviewRules.jobDone", {
+  const failed = job.status === "failed";
+  return (
+    <Callout tone={failed ? "danger" : "success"}>
+      <div className="flex items-start justify-between gap-2">
+        <span>
+          {failed
+            ? t("admin.reviewRules.jobFailed", { message: job.error || kind })
+            : t("admin.reviewRules.jobDone", {
               kind, count: job.result.created?.length ?? 0, skipped: job.result.skipped ?? 0,
             })}
-          </span>
-          <Button size="sm" variant="ghost" onClick={onClose} aria-label={t("common.cancel")}>
-            <XIcon className="h-4 w-4" />
-          </Button>
-        </div>
-      </Callout>
-    );
-  }
-  return (
-    <Callout tone="info">
-      <span className="inline-flex items-center gap-2">
-        <Loader2Icon className="h-4 w-4 animate-spin" />
-        {t("admin.reviewRules.jobRunning", { kind, progress: job.progress || "…" })}
-      </span>
+        </span>
+        <Button size="xs" variant="ghost" onClick={onClose} aria-label={t("ui.forms.dialog.close")}>
+          <XIcon aria-hidden />
+        </Button>
+      </div>
     </Callout>
   );
 }
 
 
-function RuleRow({
-  rule, canEdit, agents, checked, onCheck, open, onToggle, onChanged,
+/** One rule, read: its facts and its text, with the decisions a lead takes on
+ *  it (approve, reject, edit) in the footer. */
+function RulePanel({
+  rule, loading, canEdit, onClose, onPrevious, onNext, onStatus, onEdit, busy,
 }: {
-  rule: ReviewRule;
+  rule: ReviewRule | undefined;
+  loading: boolean;
   canEdit: boolean;
-  agents: string[];
-  checked: boolean;
-  onCheck: () => void;
-  open: boolean;
-  onToggle: () => void;
-  onChanged: () => void;
+  onClose: () => void;
+  onPrevious?: () => void;
+  onNext?: () => void;
+  onStatus: (s: ReviewRuleStatus) => void;
+  onEdit: () => void;
+  busy: boolean;
 }) {
   const t = useT();
-  const token = useToken();
-  const setStatus = useMutation({
-    mutationFn: (status: ReviewRuleStatus) => reviewRulesApi.update(token!, rule.id, { status }),
-    onSuccess: () => onChanged(),
-    onError: (e) => toast.error(t("admin.reviewRules.saveFailed", { message: (e as Error).message })),
-  });
-
+  if (!rule) {
+    return (
+      <SidePanel
+        open
+        onClose={onClose}
+        title={t("admin.reviewRules.pageTitle")}
+        state={loading ? "loading" : "notFound"}
+      />
+    );
+  }
   return (
-    <div className={cn(
-      "rounded-lg border bg-[var(--color-card)] transition-[border-color,background-color,box-shadow] duration-150",
-      checked
-        ? "border-[var(--color-primary)]/60 bg-[var(--color-primary-soft)]/30"
-        : open
-          ? "border-[var(--color-border-strong)] shadow-[var(--shadow-sm)]"
-          : "border-[var(--color-border)] hover:border-[var(--color-border-strong)]",
-    )}>
-      <div className="flex items-start gap-3 p-3">
-        {canEdit && (
-          <Checkbox className="mt-0.5" checked={checked} onChange={onCheck}
-                    aria-label={t("admin.reviewRules.selectRule", { title: rule.title })} />
+    <SidePanel
+      open
+      onClose={onClose}
+      title={rule.title}
+      status={<StatePill state={rule.status} label={t(`admin.reviewRules.status.${rule.status}`)} />}
+      onPrevious={onPrevious}
+      onNext={onNext}
+      footer={canEdit ? (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {rule.status === "pending" && (
+            <Button variant="outline" disabled={busy} onClick={() => onStatus("rejected")}>
+              <XIcon /> {t("admin.reviewRules.reject")}
+            </Button>
+          )}
+          {rule.status !== "active" && (
+            <Button disabled={busy} onClick={() => onStatus("active")}>
+              <CheckIcon /> {t("admin.reviewRules.approve")}
+            </Button>
+          )}
+          <Button variant="outline" onClick={onEdit}>
+            <PencilIcon /> {t("common.edit")}
+          </Button>
+        </div>
+      ) : undefined}
+    >
+      <div className="space-y-5">
+        <KeyValueList
+          items={[
+            { key: t("admin.reviewRules.labelSeverity"), value: <SeverityBadge severity={rule.severity} /> },
+            {
+              key: t("admin.reviewRules.colApplies"),
+              value: rule.repo_slug ?? t("admin.reviewRules.scopeWorkspaceShort"),
+            },
+            ...(rule.path_glob ? [{ key: t("admin.reviewRules.labelGlob"), value: rule.path_glob, mono: true }] : []),
+            {
+              key: t("admin.reviewRules.labelAgents"),
+              value: rule.agents.length > 0 ? rule.agents.join(", ") : t("admin.reviewRules.allAgents"),
+            },
+            { key: t("admin.reviewRules.colSource"), value: <OriginTag origin={rule.origin} /> },
+            ...(rule.source_ref ? [{ key: t("admin.reviewRules.sourceRef"), value: rule.source_ref, mono: true }] : []),
+            ...(rule.created_by ? [{ key: t("admin.reviewRules.addedBy"), value: rule.created_by }] : []),
+          ]}
+        />
+        {rule.rationale && (
+          <section className="space-y-1">
+            <h3 className="text-xs font-medium text-[var(--color-muted-foreground)]">{t("admin.reviewRules.why")}</h3>
+            <p className="whitespace-pre-wrap text-sm">{rule.rationale}</p>
+          </section>
         )}
-        <button type="button" onClick={onToggle} aria-expanded={open}
-                className="flex min-w-0 flex-1 items-start gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]">
-          <ChevronRightIcon aria-hidden className={cn(
-            "mt-0.5 h-4 w-4 shrink-0 text-[var(--color-muted-foreground)] transition-transform duration-200 ease-out-quint",
-            open && "rotate-90",
-          )} />
-          <span className="min-w-0 flex-1">
-            <span className="flex flex-wrap items-center gap-2">
-              <SeverityBadge severity={rule.severity} />
-              <span className="font-medium">{rule.title}</span>
-              <OriginTag origin={rule.origin} />
-              {rule.status !== "active" && (
-                <Badge variant={rule.status === "pending" ? "warning" : "default"}>
-                  {t(`admin.reviewRules.status.${rule.status}`)}
-                </Badge>
-              )}
-              {rule.path_glob && (
-                <Badge variant="outline" className="font-mono">{rule.path_glob}</Badge>
-              )}
-              {rule.agents.length > 0 && (
-                <span className="text-xs text-[var(--color-muted-foreground)]">
-                  {t("admin.reviewRules.onlyFor", { agents: rule.agents.join(", ") })}
-                </span>
-              )}
-            </span>
-            {!open && (
-              <span className="mt-1 line-clamp-1 block text-xs text-[var(--color-muted-foreground)]">
-                {rule.instructions}
-              </span>
-            )}
-          </span>
-        </button>
-        {canEdit && rule.status === "pending" && (
-          <div className="flex shrink-0 gap-1">
-            <Button size="xs" variant="outline" onClick={() => setStatus.mutate("active")}
-                    disabled={setStatus.isPending}
-                    loading={setStatus.isPending && setStatus.variables === "active"}>
-              <CheckIcon className="size-3.5" /> {t("admin.reviewRules.approve")}
-            </Button>
-            <Button size="xs" variant="ghost" onClick={() => setStatus.mutate("rejected")}
-                    disabled={setStatus.isPending}
-                    loading={setStatus.isPending && setStatus.variables === "rejected"}>
-              <XIcon className="size-3.5" /> {t("admin.reviewRules.reject")}
-            </Button>
-          </div>
+        <section className="space-y-1">
+          <h3 className="text-xs font-medium text-[var(--color-muted-foreground)]">{t("admin.reviewRules.labelInstructions")}</h3>
+          <p className="whitespace-pre-wrap text-sm">{rule.instructions}</p>
+        </section>
+        {rule.examples_good && (
+          <section className="space-y-1">
+            <h3 className="text-xs font-medium text-[var(--color-muted-foreground)]">{t("admin.reviewRules.labelGood")}</h3>
+            <pre className="overflow-x-auto whitespace-pre-wrap rounded-md bg-[var(--color-muted)] p-2 font-mono text-xs">{rule.examples_good}</pre>
+          </section>
+        )}
+        {rule.examples_bad && (
+          <section className="space-y-1">
+            <h3 className="text-xs font-medium text-[var(--color-muted-foreground)]">{t("admin.reviewRules.labelBad")}</h3>
+            <pre className="overflow-x-auto whitespace-pre-wrap rounded-md bg-[var(--color-muted)] p-2 font-mono text-xs">{rule.examples_bad}</pre>
+          </section>
         )}
       </div>
-      <AnimatePresence initial={false}>
-      {open && (
-        <m.div
-          key="editor"
-          initial={{ height: 0, opacity: 0 }}
-          animate={{ height: "auto", opacity: 1 }}
-          exit={{ height: 0, opacity: 0 }}
-          transition={{ duration: 0.26, ease: [0.23, 1, 0.32, 1] }}
-          className="overflow-hidden"
-        >
-        <div className="space-y-3 border-t border-[var(--color-border)] p-3 sm:pl-10">
-          {(rule.rationale || rule.source_ref) && (
-            <div className="space-y-1 text-xs text-[var(--color-muted-foreground)]">
-              {rule.rationale && <p>{t("admin.reviewRules.rationale", { text: rule.rationale })}</p>}
-              {rule.source_ref && (
-                <p>{t("admin.reviewRules.source")} <code>{rule.source_ref}</code></p>
-              )}
-            </div>
-          )}
-          {canEdit ? (
-            <RuleEditor
-              initial={rule}
-              agents={agents}
-              onSave={async (payload) => {
-                await reviewRulesApi.update(token!, rule.id, payload);
-                onChanged();
-                toast.success(t("admin.reviewRules.saved"));
-              }}
-            />
-          ) : (
-            <p className="whitespace-pre-wrap text-sm">{rule.instructions}</p>
-          )}
-        </div>
-        </m.div>
-      )}
-      </AnimatePresence>
-    </div>
+    </SidePanel>
   );
 }
 
 
-function RuleEditor({
-  initial, agents, onSave, onCancel,
+/** Adding or editing one rule, in a dialog. Mounted only while open, so the
+ *  fields start from the rule every time. */
+function RuleFormDialog({
+  rule, repo, agents, onSave, onClose,
 }: {
-  initial?: ReviewRule;
+  rule?: ReviewRule;
+  repo: string | null;
   agents: string[];
   onSave: (p: ReviewRuleIn) => Promise<void>;
-  onCancel?: () => void;
+  onClose: () => void;
 }) {
   const t = useT();
-  const [title, setTitle] = useState(initial?.title ?? "");
-  const [instructions, setInstructions] = useState(initial?.instructions ?? "");
-  const [glob, setGlob] = useState(initial?.path_glob ?? "");
-  const [severity, setSeverity] = useState<ReviewRuleSeverity>(initial?.severity ?? "warning");
-  const [targets, setTargets] = useState<string[]>(initial?.agents ?? []);
-  const [good, setGood] = useState(initial?.examples_good ?? "");
-  const [bad, setBad] = useState(initial?.examples_bad ?? "");
+  const [title, setTitle] = useState(rule?.title ?? "");
+  const [instructions, setInstructions] = useState(rule?.instructions ?? "");
+  const [glob, setGlob] = useState(rule?.path_glob ?? "");
+  const [severity, setSeverity] = useState<ReviewRuleSeverity>(rule?.severity ?? "warning");
+  const [targets, setTargets] = useState<string[]>(rule?.agents ?? []);
+  const [good, setGood] = useState(rule?.examples_good ?? "");
+  const [bad, setBad] = useState(rule?.examples_bad ?? "");
 
   const save = useMutation({
     mutationFn: () => onSave({
@@ -690,43 +702,65 @@ function RuleEditor({
       path_glob: glob.trim() || null, severity, agents: targets,
       examples_good: good.trim() || null, examples_bad: bad.trim() || null,
     }),
-    onError: (e) => toast.error(t("admin.reviewRules.saveFailed", { message: (e as Error).message })),
+    onSuccess: onClose,
   });
 
   return (
-    <div className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-[1fr_12rem]">
-        <div>
-          <Label htmlFor={`rr-title-${initial?.id ?? "new"}`}>{t("admin.reviewRules.labelTitle")}</Label>
-          <Input id={`rr-title-${initial?.id ?? "new"}`} value={title} maxLength={MAX_TITLE}
-                 onChange={(e) => setTitle(e.target.value)}
-                 placeholder={t("admin.reviewRules.placeholderTitle")} />
-        </div>
-        <div>
-          <Label>{t("admin.reviewRules.labelSeverity")}</Label>
-          <Select className="w-full" value={severity}
-                  onChange={(v) => setSeverity(v as ReviewRuleSeverity)}
-                  options={SEVERITIES.map((s) => ({ value: s, label: t(`admin.reviewRules.severity.${s}`) }))} />
-        </div>
+    <FormDialog
+      open
+      onOpenChange={(o) => { if (!o) onClose(); }}
+      size="md"
+      title={rule ? t("admin.reviewRules.editRule") : t("admin.reviewRules.newRule")}
+      description={repo
+        ? t("admin.reviewRules.newRuleRepo", { repo })
+        : t("admin.reviewRules.newRuleWorkspace")}
+      submitLabel={rule ? t("common.save") : t("admin.reviewRules.addRule")}
+      submitting={save.isPending}
+      submitDisabled={!title.trim() || !instructions.trim()}
+      onSubmit={() => save.mutate()}
+      error={save.error ? t("admin.reviewRules.saveFailed", { message: (save.error as Error).message }) : undefined}
+    >
+      <div className="grid gap-4 sm:grid-cols-[1fr_11rem]">
+        <TextField
+          label={t("admin.reviewRules.labelTitle")}
+          value={title}
+          maxLength={MAX_TITLE}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder={t("admin.reviewRules.placeholderTitle")}
+        />
+        <Field label={t("admin.reviewRules.labelSeverity")}>
+          {(p) => (
+            <Select
+              id={p.id}
+              className="w-full"
+              value={severity}
+              onChange={(v) => setSeverity(v as ReviewRuleSeverity)}
+              options={SEVERITIES.map((s) => ({ value: s, label: t(`admin.reviewRules.severity.${s}`) }))}
+            />
+          )}
+        </Field>
       </div>
-      <div>
-        <Label>{t("admin.reviewRules.labelInstructions")}</Label>
-        <Textarea rows={4} value={instructions} maxLength={MAX_INSTRUCTIONS}
-                  onChange={(e) => setInstructions(e.target.value)}
-                  placeholder={t("admin.reviewRules.placeholderInstructions")} />
-        <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">
-          {t("admin.reviewRules.counter", { count: instructions.length, max: MAX_INSTRUCTIONS })}
-        </p>
-      </div>
-      <div>
-        <Label>{t("admin.reviewRules.labelGlob")}</Label>
-        <Input value={glob} onChange={(e) => setGlob(e.target.value)} placeholder="src/**/*.{ts,tsx}" />
-        <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">{t("admin.reviewRules.globHint")}</p>
-      </div>
+      <TextareaField
+        label={t("admin.reviewRules.labelInstructions")}
+        rows={4}
+        value={instructions}
+        maxLength={MAX_INSTRUCTIONS}
+        onChange={(e) => setInstructions(e.target.value)}
+        placeholder={t("admin.reviewRules.placeholderInstructions")}
+        hint={t("admin.reviewRules.counter", { count: instructions.length, max: MAX_INSTRUCTIONS })}
+      />
+      <TextField
+        label={t("admin.reviewRules.labelGlob")}
+        value={glob}
+        onChange={(e) => setGlob(e.target.value)}
+        placeholder="src/**/*.{ts,tsx}"
+        hint={t("admin.reviewRules.globHint")}
+        optional
+      />
       {agents.length > 0 && (
-        <div>
-          <Label>{t("admin.reviewRules.labelAgents")}</Label>
-          <div className="mt-1 flex flex-wrap gap-3 text-sm">
+        <fieldset className="m-0 min-w-0 space-y-1.5 border-0 p-0">
+          <legend className="text-sm font-medium">{t("admin.reviewRules.labelAgents")}</legend>
+          <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
             {agents.map((a) => (
               <label key={a} className="flex cursor-pointer items-center gap-2">
                 <Checkbox
@@ -738,31 +772,30 @@ function RuleEditor({
               </label>
             ))}
           </div>
-          <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">{t("admin.reviewRules.agentsHint")}</p>
-        </div>
+          <p className="text-xs text-[var(--color-muted-foreground)]">{t("admin.reviewRules.agentsHint")}</p>
+        </fieldset>
       )}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <Label>{t("admin.reviewRules.labelGood")}</Label>
-          <Textarea rows={3} className="font-mono text-xs" value={good} maxLength={MAX_EXAMPLE}
-                    onChange={(e) => setGood(e.target.value)} />
-        </div>
-        <div>
-          <Label>{t("admin.reviewRules.labelBad")}</Label>
-          <Textarea rows={3} className="font-mono text-xs" value={bad} maxLength={MAX_EXAMPLE}
-                    onChange={(e) => setBad(e.target.value)} />
-        </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TextareaField
+          label={t("admin.reviewRules.labelGood")}
+          rows={3}
+          className="font-mono"
+          value={good}
+          maxLength={MAX_EXAMPLE}
+          onChange={(e) => setGood(e.target.value)}
+          optional
+        />
+        <TextareaField
+          label={t("admin.reviewRules.labelBad")}
+          rows={3}
+          className="font-mono"
+          value={bad}
+          maxLength={MAX_EXAMPLE}
+          onChange={(e) => setBad(e.target.value)}
+          optional
+        />
       </div>
-      <div className="flex justify-end gap-2">
-        {onCancel && <Button variant="ghost" onClick={onCancel}>{t("common.cancel")}</Button>}
-        <Button onClick={() => save.mutate()}
-                disabled={!title.trim() || !instructions.trim()}
-                loading={save.isPending}>
-          <SaveIcon />
-          {save.isPending ? t("common.saving") : t("common.save")}
-        </Button>
-      </div>
-    </div>
+    </FormDialog>
   );
 }
 
@@ -808,7 +841,7 @@ function LibraryDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
+      <DialogContent size="md" className="max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("admin.reviewRules.libraryTitle")}</DialogTitle>
           <DialogDescription>
@@ -818,8 +851,15 @@ function LibraryDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-2 sm:flex-row">
-          <Input className="flex-1" value={q} onChange={(e) => setQ(e.target.value)}
-                 placeholder={t("admin.reviewRules.librarySearch")} />
+          <div className="flex-1">
+            <SearchField
+              value={q}
+              onChange={setQ}
+              placeholder={t("admin.reviewRules.librarySearch")}
+              label={t("admin.reviewRules.librarySearch")}
+              shortcut={false}
+            />
+          </div>
           <Select
             className="sm:w-44"
             value={language}
@@ -832,6 +872,9 @@ function LibraryDialog({
         </div>
         <div className="space-y-2">
           {library.isLoading && <SkeletonRows rows={4} />}
+          {library.error && (
+            <ErrorState error={library.error} onRetry={() => library.refetch()} retrying={library.isFetching} />
+          )}
           {/* Selectable cards: the whole card is the checkbox, and a picked
               rule shows it three ways — border, tint and the corner check. */}
           {(library.data?.rules ?? []).map((entry) => (
@@ -853,7 +896,7 @@ function LibraryDialog({
               {entry.languages.length > 0 && (
                 <span className="mt-2 flex flex-wrap gap-1">
                   {entry.languages.map((l) => (
-                    <Badge key={l} variant="outline" className="font-mono">{l}</Badge>
+                    <Tag key={l} className="font-mono">{l}</Tag>
                   ))}
                 </span>
               )}
@@ -882,3 +925,4 @@ function LibraryDialog({
     </Dialog>
   );
 }
+
