@@ -13,12 +13,14 @@
  * The form that creates a task is enterprise (web/ee/factory).
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { FactoryIcon, PlusIcon } from "lucide-react";
 
-import { FactoryGate, LicenceBanner, Shell } from "@/app/(app)/factory/_components/states";
+import {
+  FactoryGate, LicenceBanner, Shell, TrialStrip,
+} from "@/app/(app)/factory/_components/states";
 import { TaskStatusPill } from "@/app/(app)/factory/_components/parts";
 import { NewTaskDialog } from "@/ee/factory/new-task-dialog";
 import { Button } from "@/components/ui/button";
@@ -48,6 +50,12 @@ function TaskList({ status }: { status: FactoryStatusDoc }) {
   const [taskStatus, setTaskStatus] = useState(ANY);
   const [repo, setRepo] = useState(ANY);
   const [creating, setCreating] = useState(false);
+  // The button that opened the dialog gets focus back when it closes.
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const openNew = (e: React.MouseEvent<HTMLButtonElement>) => {
+    opener.current = e.currentTarget;
+    setCreating(true);
+  };
 
   const repos = useQuery({
     queryKey: ["repos"],
@@ -71,7 +79,7 @@ function TaskList({ status }: { status: FactoryStatusDoc }) {
     <Shell
       actions={
         canCreate ? (
-          <Button onClick={() => setCreating(true)}>
+          <Button onClick={openNew}>
             <PlusIcon aria-hidden className="size-4" />
             {t("factory.new.button")}
           </Button>
@@ -79,6 +87,7 @@ function TaskList({ status }: { status: FactoryStatusDoc }) {
       }
     >
       <LicenceBanner status={status} />
+      <TrialStrip status={status} />
 
       <div className="flex flex-wrap items-center gap-2">
         <Select
@@ -135,7 +144,7 @@ function TaskList({ status }: { status: FactoryStatusDoc }) {
                 description={t(canCreate ? "factory.empty.body" : "factory.empty.bodyReadOnly")}
                 action={
                   canCreate ? (
-                    <Button onClick={() => setCreating(true)}>
+                    <Button onClick={openNew}>
                       <PlusIcon aria-hidden className="size-4" />
                       {t("factory.new.button")}
                     </Button>
@@ -150,9 +159,9 @@ function TaskList({ status }: { status: FactoryStatusDoc }) {
                   <TR>
                     <TH>{t("factory.col.task")}</TH>
                     <TH>{t("factory.col.status")}</TH>
-                    <TH>{t("factory.col.repos")}</TH>
-                    <TH>{t("factory.col.accountable")}</TH>
-                    <TH>{t("factory.col.updated")}</TH>
+                    <TH className="hidden md:table-cell">{t("factory.col.repos")}</TH>
+                    <TH className="hidden md:table-cell">{t("factory.col.accountable")}</TH>
+                    <TH className="hidden md:table-cell">{t("factory.col.updated")}</TH>
                   </TR>
                 </THead>
                 <TBody>
@@ -170,15 +179,31 @@ function TaskList({ status }: { status: FactoryStatusDoc }) {
                           )}
                           {task.title}
                         </Link>
+                        {/* Below md the secondary columns are stacked here
+                            instead of hiding behind a sideways scroll. */}
+                        <dl className="mt-1 space-y-0.5 text-xs text-[var(--color-muted-foreground)] md:hidden">
+                          <div className="flex gap-1">
+                            <dt className="shrink-0">{t("factory.col.repos")}:</dt>
+                            <dd className="min-w-0 break-words">{task.repo_slugs.join(", ") || "—"}</dd>
+                          </div>
+                          <div className="flex gap-1">
+                            <dt className="shrink-0">{t("factory.col.accountable")}:</dt>
+                            <dd className="min-w-0 break-words">{task.accountable_user?.name ?? "—"}</dd>
+                          </div>
+                          <div className="flex gap-1">
+                            <dt className="shrink-0">{t("factory.col.updated")}:</dt>
+                            <dd>{formatDateTime(task.updated_at)}</dd>
+                          </div>
+                        </dl>
                       </TD>
                       <TD>
                         <TaskStatusPill task={task} />
                       </TD>
-                      <TD className="text-[var(--color-muted-foreground)]">
+                      <TD className="hidden text-[var(--color-muted-foreground)] md:table-cell">
                         {task.repo_slugs.join(", ") || "—"}
                       </TD>
-                      <TD>{task.accountable_user?.name ?? "—"}</TD>
-                      <TD className="whitespace-nowrap text-[var(--color-muted-foreground)]">
+                      <TD className="hidden md:table-cell">{task.accountable_user?.name ?? "—"}</TD>
+                      <TD className="hidden whitespace-nowrap text-[var(--color-muted-foreground)] md:table-cell">
                         {formatDateTime(task.updated_at)}
                       </TD>
                     </TR>
@@ -201,7 +226,12 @@ function TaskList({ status }: { status: FactoryStatusDoc }) {
         </CardContent>
       </Card>
 
-      {canCreate && <NewTaskDialog open={creating} onOpenChange={setCreating} status={status} />}
+      {canCreate && <NewTaskDialog
+        open={creating}
+        onOpenChange={setCreating}
+        status={status}
+        returnFocusTo={opener}
+      />}
     </Shell>
   );
 }

@@ -15,7 +15,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeftIcon, ExternalLinkIcon, FileDiffIcon, ScrollTextIcon } from "lucide-react";
 
-import { FactoryGate, LicenceBanner } from "@/app/(app)/factory/_components/states";
+import { FactoryGate, LicenceBanner, NotFound } from "@/app/(app)/factory/_components/states";
 import {
   EvidenceList, Row, RunPill, TaskStatusPill, stageLabelKey,
 } from "@/app/(app)/factory/_components/parts";
@@ -86,13 +86,15 @@ function TaskView({ id, status }: { id: string; status: FactoryStatusDoc }) {
     );
   }
   if (task.isError) {
-    // A task of another workspace is a 404, never a 403: the same sentence.
+    // A task of another workspace is a 404, never a 403: the same sentence,
+    // and the same page as a run that is not there.
     const missing = task.error instanceof ApiError && task.error.status === 404;
+    if (missing) {
+      return <NotFound title={t("factory.task.missingTitle")} body={t("factory.task.missingBody")} />;
+    }
     return (
-      <Frame title={t(missing ? "factory.task.missingTitle" : "factory.loadFailed")}>
-        <Callout tone={missing ? "info" : "danger"}>
-          {missing ? t("factory.task.missingBody") : task.error.message}
-        </Callout>
+      <Frame title={t("factory.loadFailed")}>
+        <Callout tone="danger">{task.error.message || t("factory.loadFailed")}</Callout>
         <Button variant="outline" size="sm" onClick={() => task.refetch()}>
           {t("factory.retry")}
         </Button>

@@ -14,12 +14,19 @@
  * The repositories are the workspace's own (`GET /api/repos`). A trial's
  * repository limit is counted across the whole installation, so the pick
  * follows `repos_used` and `trial_repos` from the status document (see
- * `repoPickable`): a repository the trial already counts can always be
- * picked, a new one only while the limit has a free place. On any licence a
- * task names at most REPOS_MAX repositories.
+ * `repoPickable`), exactly as the server counts them: every repository the
+ * installation's tasks name, plus this task's new ones, at most
+ * `limits.repos`. A repository the trial already counts adds nothing, a new
+ * one needs a free place, and while the installation is already over the
+ * limit nothing can be picked at all. On any licence a task names at most
+ * REPOS_MAX repositories.
+ *
+ * The dialog is opened by a plain button, not a Radix trigger, so Radix has
+ * nothing to give focus back to: `returnFocusTo` is the button that opened
+ * it, and focus goes back there when it closes.
  */
 
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -34,7 +41,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  DESCRIPTION_MAX, TITLE_MAX, factoryWriteApi, repoPickable,
+  DESCRIPTION_MAX, TITLE_MAX, factoryWriteApi, repoPickable, trialReposOver, withinTrialRepos,
 } from "@/ee/factory/factory-api";
 import { api, type RepoOut } from "@/lib/api";
 import { FACTORY_STATUS_KEY, type FactoryStatusDoc } from "@/lib/factory";
@@ -45,15 +52,26 @@ export function NewTaskDialog({
   open,
   onOpenChange,
   status,
+  returnFocusTo,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   status: FactoryStatusDoc;
+  returnFocusTo?: RefObject<HTMLElement | null>;
 }) {
   const t = useT();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl">
+      <DialogContent
+        className="max-w-xl"
+        onCloseAutoFocus={(e) => {
+          const opener = returnFocusTo?.current;
+          if (opener?.isConnected) {
+            e.preventDefault();
+            opener.focus();
+          }
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{t("factory.new.title")}</DialogTitle>
           <DialogDescription>{t("factory.new.intro")}</DialogDescription>
@@ -79,6 +97,8 @@ function NewTaskForm({ status, onDone }: { status: FactoryStatusDoc; onDone: () 
     enabled: !!token,
   });
   const repoCap = typeof status.limits?.repos === "number" ? status.limits.repos : null;
+  const taskCap = typeof status.limits?.tasks === "number" ? status.limits.tasks : null;
+  const reposOver = trialReposOver(status);
 
   const create = useMutation({
     mutationFn: () =>
@@ -100,7 +120,8 @@ function NewTaskForm({ status, onDone }: { status: FactoryStatusDoc; onDone: () 
 
   const toggle = (slug: string) =>
     setPicked((p) => (p.includes(slug) ? p.filter((s) => s !== slug) : [...p, slug]));
-  const ready = title.trim().length > 0 && picked.length > 0 && !create.isPending;
+  const ready = title.trim().length > 0 && picked.length > 0
+    && withinTrialRepos(status, picked) && !create.isPending;
 
   return (
     <form
@@ -144,12 +165,19 @@ function NewTaskForm({ status, onDone }: { status: FactoryStatusDoc; onDone: () 
           <ul className="max-h-48 space-y-0.5 overflow-y-auto rounded-lg border border-[var(--color-border)] p-1">
             {(repos.data ?? []).map((r) => {
               const on = picked.includes(r.slug);
+              const pickable = repoPickable(status, picked, r.slug);
               return (
                 <li key={r.slug}>
-                  <label className="flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-sm hover:bg-[var(--color-accent)]">
+                  <label
+                    className={
+                      pickable
+                        ? "flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-sm hover:bg-[var(--color-accent)]"
+                        : "flex min-h-9 cursor-not-allowed items-center gap-2 rounded-md px-2 text-sm text-[var(--color-muted-foreground)]"
+                    }
+                  >
                     <Checkbox
                       checked={on}
-                      disabled={!repoPickable(status, picked, r.slug)}
+                      disabled={!pickable}
                       onChange={() => toggle(r.slug)}
                     />
                     <span className="truncate">{r.full_name || r.slug}</span>
@@ -159,12 +187,21 @@ function NewTaskForm({ status, onDone }: { status: FactoryStatusDoc; onDone: () 
             })}
           </ul>
         )}
-        {repoCap !== null && (
+        {repoCap !== null && (reposOver ? (
+          <Callout tone="warning">
+            {t("factory.new.repoOver", { used: status.repos_used ?? 0, limit: repoCap })}
+          </Callout>
+        ) : (
           <p className="text-xs text-[var(--color-muted-foreground)]">
             {t("factory.new.repoCap", { used: status.repos_used ?? 0, limit: repoCap })}
           </p>
-        )}
+        ))}
       </fieldset>
+      {taskCap !== null && (
+        <p className="text-xs text-[var(--color-muted-foreground)]">
+          {t("factory.new.taskCap", { used: status.tasks_used, limit: taskCap })}
+        </p>
+      )}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onDone}>
           {t("factory.new.cancel")}

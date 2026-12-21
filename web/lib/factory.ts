@@ -207,10 +207,12 @@ export function canCreateTask(s: FactoryStatusDoc): boolean {
 /**
  * Where a task is, on the shared status scale, from the server's `attention`.
  *
- * The contract names `needs_you | running | waiting | done | failed`
- * (waiting_on_me, working, ready_for_review in src/factory/states.py). The
- * state machine's own words are accepted too and draw the same thing. An unknown word is read as waiting
- * for a person, not as done: a task must not look finished by accident.
+ * The contract names `needs_you | queued | running | waiting | done | failed`
+ * (waiting_on_me, working, ready_for_review in src/factory/states.py; the API
+ * splits working into `queued`, nothing holds its run yet, and `running`, a
+ * runner does). The state machine's own words are accepted too and draw the
+ * same thing. An unknown word is read as waiting for a person, not as done: a
+ * task must not look finished by accident.
  */
 export function attentionStatus(attention: string): RunStatus {
   switch (attention) {
@@ -222,6 +224,8 @@ export function attentionStatus(attention: string): RunStatus {
     case "ready_for_review":
     case "waiting":
       return "waiting";
+    case "queued":
+      return "queued";
     case "running":
     case "working":
       return "running";

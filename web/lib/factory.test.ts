@@ -44,6 +44,10 @@ describe("attentionStatus", () => {
     expect(attentionStatus("waiting")).toBe(attentionStatus("ready_for_review"));
     expect(attentionStatus("needs_you")).toBe("waiting");
   });
+  it("draws queued (no runner holds the run yet) as queued, apart from running", () => {
+    expect(attentionStatus("queued")).toBe("queued");
+    expect(attentionStatus("queued")).not.toBe(attentionStatus("running"));
+  });
   it("maps the rest and never reads an unknown word as done", () => {
     expect(attentionStatus("running")).toBe("running");
     expect(attentionStatus("done")).toBe("success");

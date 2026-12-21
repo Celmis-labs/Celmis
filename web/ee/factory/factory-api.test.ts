@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { FactoryStatusDoc } from "@/lib/factory";
 
-import { repoPickable } from "./factory-api";
+import { repoPickable, trialReposOver, withinTrialRepos } from "./factory-api";
 
 const base: FactoryStatusDoc = {
   licensed: true, trial: false, expires_at: null, ended: false, limits: null,
@@ -32,5 +32,28 @@ describe("repoPickable", () => {
     expect(repoPickable(paid, picked.slice(0, 19), "o/x")).toBe(true);
     expect(repoPickable(paid, picked, "o/x")).toBe(false);
     expect(repoPickable(paid, picked, "o/r3")).toBe(true);
+  });
+  it("refuses everything, a counted repository included, while the installation is over the limit", () => {
+    // The server: |repositories of every task ∪ this task's| > limits.repos → 402.
+    const over = doc({
+      licensed: true, trial: true, limits: { repos: 1 }, repos_used: 2, trial_repos: ["org/a", "org/b"],
+    });
+    expect(trialReposOver(over)).toBe(true);
+    expect(repoPickable(over, [], "org/a")).toBe(false);
+    expect(repoPickable(over, [], "org/c")).toBe(false);
+    expect(withinTrialRepos(over, ["org/a"])).toBe(false);
+  });
+  it("counts a counted repository this caller cannot see as new, as the server would", () => {
+    // repos_used 1 is a repository outside trial_repos: a pick adds a second one.
+    const hidden = doc({ licensed: true, trial: true, limits: { repos: 1 }, repos_used: 1, trial_repos: [] });
+    expect(trialReposOver(hidden)).toBe(false);
+    expect(repoPickable(hidden, [], "org/a")).toBe(false);
+  });
+  it("fits exactly at the limit, and any pick without a limit", () => {
+    const full = doc({ licensed: true, trial: true, limits: { repos: 2 }, repos_used: 1, trial_repos: ["org/a"] });
+    expect(withinTrialRepos(full, ["org/a", "org/b"])).toBe(true);
+    expect(withinTrialRepos(full, ["org/a", "org/b", "org/c"])).toBe(false);
+    expect(withinTrialRepos(doc({ licensed: true }), ["x", "y", "z"])).toBe(true);
+    expect(trialReposOver(doc({ licensed: true }))).toBe(false);
   });
 });

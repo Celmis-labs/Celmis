@@ -10,11 +10,13 @@
  *   NoLicence     what the factory does, the stages, what a trial covers, and
  *                 the installation id a trial key is issued for
  *   NoAccess      who can give access
+ *   TrialStrip    a trial in force: tasks and repositories used, and its end
+ *   NotFound      a task or a run that is not there (or not in this workspace)
  */
 
 import Link from "next/link";
 import {
-  ArrowRightIcon, FactoryIcon, KeyRoundIcon, LockKeyholeIcon,
+  ArrowLeftIcon, ArrowRightIcon, FactoryIcon, KeyRoundIcon, LockKeyholeIcon, SearchXIcon,
 } from "lucide-react";
 import { useSession } from "next-auth/react";
 
@@ -117,13 +119,68 @@ export function LicenceBanner({ status }: { status: FactoryStatusDoc }) {
   return null;
 }
 
+/** A trial in force, before it is used up: what is used of it and when it
+ *  ends, in one line above the list. Once used up or ended, LicenceBanner
+ *  says so instead. */
+export function TrialStrip({ status }: { status: FactoryStatusDoc }) {
+  const t = useT();
+  if (!status.licensed || !status.trial || trialExhausted(status)) return null;
+  const tasks = status.limits?.tasks;
+  const repos = status.limits?.repos;
+  const parts: string[] = [];
+  if (typeof tasks === "number") {
+    parts.push(t("factory.trial.tasks", { used: status.tasks_used, limit: tasks }));
+  }
+  if (typeof repos === "number") {
+    parts.push(t("factory.trial.repos", { used: status.repos_used ?? 0, limit: repos }));
+  }
+  if (status.expires_at) parts.push(t("factory.trial.ends", { date: formatDate(status.expires_at) }));
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)] px-3 py-2 text-xs text-[var(--color-muted-foreground)]">
+      <span className="font-medium text-[var(--color-foreground)]">{t("factory.trial.label")}</span>
+      {parts.map((part, i) => (
+        <span key={i} className="whitespace-nowrap">
+          {i > 0 && <span aria-hidden className="mr-2">·</span>}
+          {part}
+        </span>
+      ))}
+    </p>
+  );
+}
+
+/** A task or a run that does not exist in the active workspace: the same page
+ *  for both. Retrying cannot help a 404, so the way out is the list. */
+export function NotFound({ title, body }: { title: string; body: string }) {
+  const t = useT();
+  return (
+    <PageShell width="wide">
+      <PageHeader title={title} tabs={<SectionTabs set="factory" />} />
+      <Card>
+        <CardContent>
+          <EmptyState
+            icon={SearchXIcon}
+            title={title}
+            description={body}
+            action={
+              <Link href="/factory" className={buttonVariants({ variant: "outline" })}>
+                <ArrowLeftIcon aria-hidden className="size-4" />
+                {t("factory.backToList")}
+              </Link>
+            }
+          />
+        </CardContent>
+      </Card>
+    </PageShell>
+  );
+}
+
 /** "Paste a key": the licence card is a global-admin page, so everyone else
  *  is told whom to ask instead of being sent to a page that refuses them. */
 export function PasteKeyLink({ asButton = false }: { asButton?: boolean }) {
   const t = useT();
   const { data: session } = useSession();
   if (!session?.isAdmin) {
-    return asButton ? null : <span>{t("factory.askAdmin")}</span>;
+    return asButton ? null : <span>{t("factory.askAdmin", { path: licencePath(t) })}</span>;
   }
   return asButton ? (
     <Link href="/admin/health" className={buttonVariants()}>
@@ -137,12 +194,20 @@ export function PasteKeyLink({ asButton = false }: { asButton?: boolean }) {
   );
 }
 
+/** Where the key goes, in the words of the navigation: Administration ›
+ *  System status › Edition. */
+function licencePath(t: ReturnType<typeof useT>): string {
+  return [t("nav.adminSection"), t("nav.health"), t("edition.title")].join(" › ");
+}
+
 function NoLicence({ status }: { status: FactoryStatusDoc }) {
   const t = useT();
   return (
     <Shell>
       <Card>
-        <CardContent className="space-y-8 py-8">
+        {/* sm:py-8 as well: CardContent's own sm:pt-0 would otherwise win
+            from 640px up and put the icon tile on the card's top edge. */}
+        <CardContent className="space-y-8 py-8 sm:py-8">
           <div className="mx-auto max-w-2xl space-y-3 text-center">
             <span className="mx-auto grid size-12 place-items-center rounded-xl border border-[var(--color-border)] bg-[var(--color-muted)] text-[var(--color-muted-foreground)]">
               <FactoryIcon aria-hidden className="size-6" />
@@ -209,7 +274,7 @@ function NoLicence({ status }: { status: FactoryStatusDoc }) {
               <PasteKeyLink asButton />
             </div>
             <p className="text-xs text-[var(--color-muted-foreground)]">
-              <NoKeyHint />
+              <NoKeyHint status={status} />
             </p>
           </div>
         </CardContent>
@@ -218,11 +283,26 @@ function NoLicence({ status }: { status: FactoryStatusDoc }) {
   );
 }
 
-/** Under the box: an admin pastes the key; anyone else asks one. */
-function NoKeyHint() {
+/** Under the box: an admin is told where the key goes; anyone else whom to
+ *  ask and where that person pastes it. The status document names the
+ *  workspace's owners for a member without access (`grantors`); it names no
+ *  installation administrators, so none are listed. */
+function NoKeyHint({ status }: { status: FactoryStatusDoc }) {
   const t = useT();
   const { data: session } = useSession();
-  return <>{session?.isAdmin ? t("factory.none.hintAdmin") : t("factory.askAdmin")}</>;
+  if (session?.isAdmin) return <>{t("factory.none.hintAdmin", { path: licencePath(t) })}</>;
+  return (
+    <>
+      {t("factory.askAdmin", { path: licencePath(t) })}
+      {status.installation_id && <> {t("factory.none.sendId")}</>}
+      {status.grantors.length > 0 && (
+        <>
+          {" "}
+          {t("factory.none.owners", { names: status.grantors.map((g) => g.name).join(", ") })}
+        </>
+      )}
+    </>
+  );
 }
 
 function NoAccess({ status }: { status: FactoryStatusDoc }) {

@@ -11,7 +11,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeftIcon, ExternalLinkIcon } from "lucide-react";
 
-import { FactoryGate, LicenceBanner } from "@/app/(app)/factory/_components/states";
+import { FactoryGate, LicenceBanner, NotFound } from "@/app/(app)/factory/_components/states";
 import { EvidenceList, Row, RunPill, stageLabelKey } from "@/app/(app)/factory/_components/parts";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { SectionTabs } from "@/components/section-tabs";
@@ -47,9 +47,13 @@ function RunView({ runId, status }: { runId: string; status: FactoryStatusDoc })
 
   const missing = run.isError && run.error instanceof ApiError && run.error.status === 404;
   const r = run.data;
+  if (missing) {
+    // The same page as a task that is not there.
+    return <NotFound title={t("factory.run.missingTitle")} body={t("factory.run.missingBody")} />;
+  }
   const title = r
     ? t("factory.run.title", { stage: t(stageLabelKey(r.stage)), attempt: r.attempt })
-    : t(missing ? "factory.run.missingTitle" : "factory.loading");
+    : t(run.isError ? "factory.loadFailed" : "factory.loading");
   const pr = safeHref(r?.pr_url);
 
   return (
@@ -72,14 +76,10 @@ function RunView({ runId, status }: { runId: string; status: FactoryStatusDoc })
         <SkeletonRows rows={4} />
       ) : run.isError ? (
         <div className="space-y-3">
-          <Callout tone={missing ? "info" : "danger"}>
-            {missing ? t("factory.run.missingBody") : run.error.message || t("factory.loadFailed")}
-          </Callout>
-          {!missing && (
-            <Button variant="outline" size="sm" onClick={() => run.refetch()}>
-              {t("factory.retry")}
-            </Button>
-          )}
+          <Callout tone="danger">{run.error.message || t("factory.loadFailed")}</Callout>
+          <Button variant="outline" size="sm" onClick={() => run.refetch()}>
+            {t("factory.retry")}
+          </Button>
         </div>
       ) : (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
