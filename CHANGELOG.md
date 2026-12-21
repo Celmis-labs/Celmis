@@ -22,6 +22,11 @@ derives it from there.
 
 ### Added
 
+- **The data-display building blocks for the page redesign now exist, but no page uses them yet.**
+  DataTable (sorting, selection with a bulk bar, row menus, groups, pagination, loading/empty/error
+  states, keyboard control and a two-line phone layout), FilterBar with SearchField and URL-kept
+  filters, SidePanel, StatTile, KeyValueList, DetailRail, Tag and counts on SegmentedControl can be
+  seen in both themes on the hidden /ui-kit/data page. Existing pages look and behave as before.
 - **Browser screenshot tests for the web app (`web/e2e/`), as a tool to run locally.** Playwright
   opens every authenticated page of the route map and the two public ones against a running
   instance, in dark and light at 1440x900 and ten pages also at 390x844, and compares a full-page
