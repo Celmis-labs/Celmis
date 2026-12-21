@@ -16,31 +16,37 @@
  * decides what to draw.
  *
  * Charts are plain SVG/CSS — one series each, so no legend: the card title
- * names it. Every bar carries a <title> for hover, and each chart has a table
- * view underneath for anyone who cannot or would rather not read a chart.
+ * names it. Every bar carries a <title> for hover, each chart sits in a
+ * ChartCard that says it in words for assistive technology, and the daily
+ * charts have a table view underneath for anyone who would rather not read a
+ * chart. With no data the page keeps its shape: the tiles read "—" and every
+ * chart keeps its frame with a sentence in it.
+ *
+ * This is the Reviews view of Insights; Delivery is /productivity.
  */
 
-import { useState } from "react";
+import { Suspense } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3Icon, ShieldOffIcon } from "lucide-react";
 
 import { analyticsApi, type AnalyticsSummary } from "@/lib/api";
 import { useToken } from "@/lib/use-token";
 import { useT } from "@/lib/i18n";
 import { formatDate } from "@/lib/format";
+import { useUrlFilters } from "@/lib/use-url-filters";
 import { useCanViewAnalytics } from "@/lib/use-analytics-access";
-import { PageHeader, PageShell } from "@/components/page-shell";
-import { SectionTabs } from "@/components/section-tabs";
-import { WorkspaceBadge } from "@/components/workspace-badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/empty-state";
-import { QueryState } from "@/components/ui/query-state";
-import { SegmentedControl } from "@/components/ui/segmented-control";
-import { Skeleton } from "@/components/ui/skeleton";
+import { PageShell } from "@/components/page-shell";
+import { ChartCard } from "@/components/chart-card";
+import { ErrorState } from "@/components/ui/error-state";
+import { LockedState } from "@/components/ui/locked-state";
+import { StatTile, StatTileGrid } from "@/components/ui/stat-tile";
 import { SEVERITY_COLOR, SeverityIcon } from "@/components/ui/status";
+import { InsightsHeader, InsightsToolbar } from "@/ee/analytics/insights-frame";
+import { hasAny, peakIndex, peakOf, resolvePeriod, totalOf } from "@/ee/analytics/insights-logic";
 
-const WINDOWS = [7, 30, 90] as const;
-type Window = (typeof WINDOWS)[number];
+type Window = 7 | 30 | 90;
+
+/** The period lives in the URL (`?days=`), shared with the Delivery view. */
+const PERIOD = { days: {} } as const;
 
 function money(v: number | null | undefined): string {
   if (v === null || v === undefined) return "—";
@@ -54,10 +60,20 @@ function seconds(v: number | null | undefined): string {
 }
 
 export function AnalyticsView() {
+  // useSearchParams (inside useUrlFilters) needs a Suspense boundary.
+  return (
+    <Suspense fallback={null}>
+      <ReviewsInsights />
+    </Suspense>
+  );
+}
+
+function ReviewsInsights() {
   const t = useT();
   const token = useToken();
   const allowed = useCanViewAnalytics();
-  const [days, setDays] = useState<Window>(30);
+  const url = useUrlFilters(PERIOD);
+  const days = resolvePeriod(url.values.days as string, "reviews") as Window;
 
   const summary = useQuery({
     queryKey: ["analytics", days],
@@ -67,61 +83,59 @@ export function AnalyticsView() {
 
   return (
     <PageShell width="wide">
-      <PageHeader
-        icon={<BarChart3Icon className="h-6 w-6" />}
-        title={t("analytics.title")}
-        badge={<WorkspaceBadge />}
-        description={t("analytics.subtitle")}
-        tabs={<SectionTabs set="review" />}
-        actions={allowed ? (
-          <SegmentedControl
-            label={t("analytics.window")}
-            size="sm"
-            value={String(days)}
-            onValueChange={(v) => setDays(Number(v) as Window)}
-            segments={WINDOWS.map((d) => ({ value: String(d), label: t("analytics.days", { n: d }) }))}
-          />
-        ) : undefined}
-      />
+      <InsightsHeader view="reviews" />
 
-      {allowed === undefined && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-28 rounded-xl" />)}
-        </div>
-      )}
+      {allowed === undefined && <Tiles loading />}
 
       {allowed === false && (
-        <Card>
-          <CardContent>
-            <EmptyState
-              icon={ShieldOffIcon}
-              title={t("analytics.forbiddenTitle")}
-              description={t("analytics.forbiddenDesc")}
-            />
-          </CardContent>
-        </Card>
+        <LockedState
+          title={t("analytics.forbiddenTitle")}
+          description={t("analytics.insights.measures")}
+          role={t("analytics.insights.roleReviews")}
+        />
       )}
 
       {allowed === true && (
-        <QueryState query={summary} skeleton={4}>
-          {(s) => <Dashboard s={s} />}
-        </QueryState>
+        <>
+          <InsightsToolbar view="reviews" days={days} onDays={(n) => url.set({ days: String(n) })} />
+          {summary.isError ? (
+            <ErrorState error={summary.error} onRetry={() => summary.refetch()} retrying={summary.isFetching} />
+          ) : summary.data ? (
+            <Dashboard s={summary.data} />
+          ) : (
+            <Loading />
+          )}
+        </>
       )}
     </PageShell>
   );
 }
 
-function Kpi({ label, value, hint }: { label: string; value: string; hint?: string }) {
+function Tiles({ loading }: { loading: boolean }) {
+  const t = useT();
   return (
-    <Card className="flex flex-col">
-      <CardContent className="flex flex-1 flex-col pt-5 sm:pt-5">
-        <div className="text-sm font-medium text-[var(--color-muted-foreground)]">{label}</div>
-        <div className="mt-2 text-3xl font-semibold tracking-tight tabular-nums">{value}</div>
-        {hint && (
-          <div className="mt-auto pt-2 text-xs leading-relaxed text-[var(--color-muted-foreground)]">{hint}</div>
-        )}
-      </CardContent>
-    </Card>
+    <StatTileGrid>
+      <StatTile label={t("analytics.kpi.reviews")} value="—" loading={loading} />
+      <StatTile label={t("analytics.kpi.time")} value="—" loading={loading} />
+      <StatTile label={t("analytics.kpi.cost")} value="—" loading={loading} />
+      <StatTile label={t("analytics.kpi.fixRate")} value="—" loading={loading} />
+    </StatTileGrid>
+  );
+}
+
+function Loading() {
+  const t = useT();
+  return (
+    <div className="space-y-6">
+      <Tiles loading />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <ChartCard className="lg:col-span-2" title={t("analytics.outcomesTitle")} description={t("analytics.outcomesDesc")} loading />
+        <ChartCard title={t("analytics.reviewsPerDay")} loading />
+        <ChartCard title={t("analytics.findingsPerDay")} loading />
+        <ChartCard title={t("analytics.bySeverity")} loading />
+        <ChartCard title={t("analytics.byCategory")} description={t("analytics.byCategoryDesc")} loading />
+      </div>
+    </div>
   );
 }
 
@@ -130,36 +144,46 @@ function Dashboard({ s }: { s: AnalyticsSummary }) {
   const oc = s.outcomes;
   const sev = s.findings_by_severity;
   const totalFindings = sev.critical + sev.error + sev.warning + sev.info;
+  // Nothing in the period: the tiles read "—" and every chart keeps its frame.
+  const nothing = s.reviews.total === 0 && oc.found === 0;
+  const dash = (v: string) => (nothing ? "—" : v);
 
-  if (s.reviews.total === 0 && oc.found === 0) {
-    return (
-      <Card>
-        <CardContent>
-          <EmptyState
-            icon={BarChart3Icon}
-            title={t("analytics.emptyTitle")}
-            description={t("analytics.emptyDesc", { n: s.days })}
-          />
-        </CardContent>
-      </Card>
-    );
-  }
+  const reviewsDaily = s.daily.map((d) => d.reviews);
+  const findingsDaily = s.daily.map((d) => d.findings);
+  const categories = Object.entries(s.issues_by_category)
+    .map(([k, v]) => ({ label: t(`issues.category.${k}`), value: v }))
+    .sort((a, b) => b.value - a.value);
+  const severities = (["critical", "error", "warning", "info"] as const).map((k) => ({
+    label: t(`issues.severity.${k}`), value: sev[k],
+    color: SEVERITY_COLOR[k],
+    icon: <SeverityIcon severity={k} className="size-3.5" />,
+  }));
+  const outcome = outcomeSegments(s);
+  const outcomeTotal = totalOf(outcome.map((g) => g.value));
+  const listed = (rows: Array<{ label: string; value: number }>) => rows.map((r) => `${r.label}: ${r.value}`).join(", ");
+  const perDay = (values: number[]) => {
+    const at = peakIndex(values);
+    return t("analytics.insights.summaryPerDay", {
+      total: totalOf(values), days: s.days,
+      date: at >= 0 ? formatDate(s.daily[at]?.date) : "—", peak: peakOf(values),
+    });
+  };
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Kpi
+      <StatTileGrid>
+        <StatTile
           label={t("analytics.kpi.reviews")}
-          value={String(s.reviews.total)}
-          hint={t("analytics.kpi.reviewsHint", {
+          value={dash(String(s.reviews.total))}
+          note={nothing ? undefined : t("analytics.kpi.reviewsHint", {
             failed: s.reviews.by_status.failed ?? 0,
             skipped: s.reviews.by_status.skipped ?? 0,
           })}
         />
-        <Kpi
+        <StatTile
           label={t("analytics.kpi.time")}
-          value={seconds(s.review_time_seconds.avg)}
-          hint={t("analytics.kpi.timeHint", {
+          value={dash(seconds(s.review_time_seconds.avg))}
+          note={nothing ? undefined : t("analytics.kpi.timeHint", {
             p50: seconds(s.review_time_seconds.p50),
             p90: seconds(s.review_time_seconds.p90),
           })}
@@ -168,82 +192,72 @@ function Dashboard({ s }: { s: AnalyticsSummary }) {
             anyone below owner/admin, and an absent figure is hidden, never
             drawn as $0. */}
         {s.cost_usd && (
-          <Kpi
+          <StatTile
             label={t("analytics.kpi.cost")}
             // No run with a known price: "$0.00" would read as free.
             value={s.cost_usd.runs_with_cost ? money(s.cost_usd.total) : "—"}
-            hint={t("analytics.kpi.costHint", {
+            note={nothing ? undefined : t("analytics.kpi.costHint", {
               avg: money(s.cost_usd.avg_per_review),
               unknown: s.cost_usd.runs_with_unknown_cost,
             })}
           />
         )}
-        <Kpi
+        <StatTile
           label={t("analytics.kpi.fixRate")}
           value={oc.fix_rate_pct === null ? "—" : `${oc.fix_rate_pct}%`}
-          hint={t("analytics.kpi.fixRateHint", {
+          note={nothing ? undefined : t("analytics.kpi.fixRateHint", {
             fixed: oc.fixed_any, found: oc.found - oc.dismissed,
           })}
         />
-      </div>
+      </StatTileGrid>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("analytics.outcomesTitle")}</CardTitle>
-          <CardDescription>{t("analytics.outcomesDesc")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <OutcomeBar s={s} />
-        </CardContent>
-      </Card>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("analytics.reviewsPerDay")}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <DailyBars s={s} field="reviews" />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("analytics.findingsPerDay")}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <DailyBars s={s} field="findings" />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("analytics.bySeverity")}</CardTitle>
-            <CardDescription>{t("analytics.bySeverityDesc", { n: totalFindings })}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {/* Each severity in its own colour, with its icon by the label:
-                the one chart here where hue carries meaning. */}
-            <HBars
-              rows={(["critical", "error", "warning", "info"] as const).map((k) => ({
-                label: t(`issues.severity.${k}`), value: sev[k],
-                color: SEVERITY_COLOR[k],
-                icon: <SeverityIcon severity={k} className="size-3.5" />,
-              }))}
-            />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("analytics.byCategory")}</CardTitle>
-            <CardDescription>{t("analytics.byCategoryDesc")}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <HBars
-              rows={Object.entries(s.issues_by_category)
-                .map(([k, v]) => ({ label: t(`issues.category.${k}`), value: v }))
-                .sort((a, b) => b.value - a.value)}
-            />
-          </CardContent>
-        </Card>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <ChartCard
+          className="lg:col-span-2"
+          title={t("analytics.outcomesTitle")}
+          description={t("analytics.outcomesDesc")}
+          empty={outcomeTotal === 0}
+          emptyMessage={t("analytics.noIssues")}
+          summary={listed(outcome.map((g) => ({ label: t(`analytics.outcome.${g.key}`), value: g.value })))}
+        >
+          <OutcomeBar segments={outcome} total={outcomeTotal} />
+        </ChartCard>
+        <ChartCard
+          title={t("analytics.reviewsPerDay")}
+          empty={!hasAny(reviewsDaily)}
+          emptyMessage={t("analytics.insights.noRuns")}
+          summary={`${t("analytics.reviewsPerDay")}. ${perDay(reviewsDaily)}`}
+        >
+          <DailyBars s={s} field="reviews" />
+        </ChartCard>
+        <ChartCard
+          title={t("analytics.findingsPerDay")}
+          empty={!hasAny(findingsDaily)}
+          emptyMessage={t("analytics.insights.noFindings")}
+          summary={`${t("analytics.findingsPerDay")}. ${perDay(findingsDaily)}`}
+        >
+          <DailyBars s={s} field="findings" />
+        </ChartCard>
+        <ChartCard
+          title={t("analytics.bySeverity")}
+          description={t("analytics.bySeverityDesc", { n: totalFindings })}
+          empty={totalFindings === 0}
+          emptyMessage={t("analytics.insights.noFindings")}
+          summary={listed(severities)}
+        >
+          {/* Each severity in its own colour, with its icon by the label:
+              the one chart here where hue carries meaning. */}
+          <HBars rows={severities} />
+        </ChartCard>
+        <ChartCard
+          title={t("analytics.byCategory")}
+          description={t("analytics.byCategoryDesc")}
+          empty={categories.length === 0}
+          emptyMessage={t("analytics.insights.noFindings")}
+          summary={listed(categories)}
+        >
+          <HBars rows={categories} />
+        </ChartCard>
       </div>
 
       {s.cost_usd && (
@@ -255,27 +269,29 @@ function Dashboard({ s }: { s: AnalyticsSummary }) {
   );
 }
 
-/** Found → fixed in a later commit / open on merged PRs / still open /
- *  dismissed, as one stacked bar with a 2px surface gap between segments.
- *  Every segment is also a labelled row beneath, so nothing is color-alone. */
-function OutcomeBar({ s }: { s: AnalyticsSummary }) {
-  const t = useT();
+type Segment = { key: string; value: number; color: string };
+
+/** Found → fixed in a later commit / marked fixed by hand / open on merged
+ *  PRs / still open / dismissed. */
+function outcomeSegments(s: AnalyticsSummary): Segment[] {
   const oc = s.outcomes;
   const openElsewhere = Math.max(0, oc.still_open - oc.open_on_merged_prs);
   const fixedOther = Math.max(0, oc.fixed_any - oc.fixed_in_next_commits);
-  const segments = [
+  return [
     { key: "fixedNext", value: oc.fixed_in_next_commits, color: "var(--color-success)" },
     { key: "fixedOther", value: fixedOther, color: "color-mix(in oklab, var(--color-success) 50%, var(--color-card))" },
     { key: "openMerged", value: oc.open_on_merged_prs, color: "var(--color-destructive)" },
     { key: "openOther", value: openElsewhere, color: "var(--color-warning)" },
     { key: "dismissed", value: oc.dismissed, color: "var(--color-input)" },
   ];
-  const total = segments.reduce((a, b) => a + b.value, 0);
-  if (total === 0) {
-    return <p className="text-sm text-[var(--color-muted-foreground)]">{t("analytics.noIssues")}</p>;
-  }
+}
+
+/** The segments as one stacked bar with a 2px surface gap between them.
+ *  Every segment is also a labelled row beneath, so nothing is color-alone. */
+function OutcomeBar({ segments, total }: { segments: Segment[]; total: number }) {
+  const t = useT();
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 pt-2">
       <div
         className="flex h-3 w-full gap-[2px] overflow-hidden rounded-full"
         role="img"
