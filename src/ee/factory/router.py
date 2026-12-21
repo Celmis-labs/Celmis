@@ -18,6 +18,7 @@ neither. Each success is audited.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import logging
 import uuid
@@ -31,8 +32,11 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from src.api.deps import client_ip, get_users
 from src.api.routers.factory import (
     Caller,
+    Visible,
     _People,
     _session,
+    _task_or_404,
+    installation_repos,
     iso,
     require_factory_access,
     task_out,
@@ -84,30 +88,12 @@ def _runtime_license(request: Request):
     return runtime(request.app).license
 
 
-def _installation_repos(session) -> set[str]:
-    from src.db.models import FactoryTask
-
-    used: set[str] = set()
-    for slugs in session.scalars(sa.select(FactoryTask.repo_slugs)):
-        used.update(slugs or [])
-    return used
-
-
 def _readable_repos(session, caller: Caller, slugs: list[str]) -> None:
     """Every slug is a repository of this workspace that the caller may read in
     full; otherwise 422 naming it (the same answer for "not there" and "not yours")."""
-    from src.access.effective import Principal, effective_access_sync
-    from src.api.auto_review import get_auto_review_store
-
-    store = get_auto_review_store()
-    decisions = effective_access_sync(
-        session, Principal(user_id=str(caller.user.id),
-                           is_admin=bool(getattr(caller.user, "is_admin", False))),
-        caller.workspace_id, slugs)
+    visible = Visible(session, caller).of(slugs)
     for slug in slugs:
-        decision = decisions.get(slug)
-        if (store.get_in_workspace(caller.workspace_id, slug) is None
-                or decision is None or not decision.code_visible):
+        if slug not in visible:
             raise HTTPException(status_code=422, detail=f"No such repository: {slug}")
 
 
@@ -125,51 +111,57 @@ def create_task(
     limits = entitlement.limits_of(lic)
     with _session() as s:
         _readable_repos(s, caller, payload.repo_slugs)
-        if limits is not None:
-            try:
-                installation.observe_clock()
-            except LicenseError as exc:
-                raise HTTPException(status_code=403, detail=str(exc)) from None
-            repos_limit = limits.get("repos")
-            if repos_limit is not None and len(
-                    _installation_repos(s) | set(payload.repo_slugs)) > repos_limit:
-                return _trial_limit(
-                    f"The trial covers {repos_limit} repositor{'y' if repos_limit == 1 else 'ies'}.")
-    took = False
-    if limits is not None and limits.get("tasks") is not None:
+    if limits is not None:
         try:
-            took = installation.take_task_slot(limits["tasks"])
+            installation.observe_clock()
         except LicenseError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from None
-        if not took:
-            return _trial_limit(f"The trial covers {limits['tasks']} tasks, and they are used.")
+    # On a trial the limits, the task and the count are one step under the
+    # ledger's lock; two requests cannot both pass a limit one of them uses up.
     try:
-        with _session() as s:
-            task = FactoryTask(
-                id=str(uuid.uuid4()), workspace_id=caller.workspace_id, source="manual", site="",
-                external_id=str(uuid.uuid4()), title=payload.title, status="new",
-                accountable_user_id=caller.user.id, repo_slugs=list(payload.repo_slugs))
-            s.add(task)
-            s.flush()
-            if payload.description.strip():
-                s.add(FactoryArtifact(
-                    id=str(uuid.uuid4()), workspace_id=caller.workspace_id, task_id=task.id,
-                    kind="brief", version=1, content=payload.description,
-                    sha256=hashlib.sha256(payload.description.encode()).hexdigest(),
-                    author=f"user:{caller.user.id}"))
-            s.commit()
-            s.refresh(task)
-            body = task_out(task, None, _People(users))
-    except Exception:
-        if took:
-            installation.give_back_task_slot()
-        raise
-    record_action(
-        action="factory.task_created", actor=caller.user.email, actor_id=caller.user.id,
-        workspace_id=caller.workspace_id, target=f"task:{body['id']}", ip=client_ip(request),
-        detail={"source": "manual", "repo_slugs": list(payload.repo_slugs),
-                "trial": limits is not None})
-    return body
+        gate = installation.locked_trial() if limits is not None else contextlib.nullcontext(None)
+        with gate as ledger:
+            if limits is not None:
+                if ledger is None:
+                    return _trial_limit("This trial is not recorded on this installation.")
+                tasks_limit, repos_limit = limits.get("tasks"), limits.get("repos")
+                if tasks_limit is not None and ledger.used >= tasks_limit:
+                    return _trial_limit(f"The trial covers {tasks_limit} tasks, and they are used.")
+                if repos_limit is not None:
+                    with _session() as s:
+                        used_repos = installation_repos(s)
+                    if len(used_repos | set(payload.repo_slugs)) > repos_limit:
+                        return _trial_limit(f"The trial covers {repos_limit} "
+                                            f"repositor{'y' if repos_limit == 1 else 'ies'}.")
+            with _session() as s:
+                task = FactoryTask(
+                    id=str(uuid.uuid4()), workspace_id=caller.workspace_id, source="manual",
+                    site="", external_id=str(uuid.uuid4()), title=payload.title, status="new",
+                    accountable_user_id=caller.user.id, repo_slugs=list(payload.repo_slugs))
+                s.add(task)
+                s.flush()
+                if payload.description.strip():
+                    s.add(FactoryArtifact(
+                        id=str(uuid.uuid4()), workspace_id=caller.workspace_id, task_id=task.id,
+                        kind="brief", version=1, content=payload.description,
+                        sha256=hashlib.sha256(payload.description.encode()).hexdigest(),
+                        author=f"user:{caller.user.id}"))
+                task_id = task.id
+                # Counted before the commit: if either fails, neither stands.
+                if ledger is not None:
+                    ledger.count_one()
+                s.commit()
+            # The task exists from here on, so it is audited whatever follows.
+            record_action(
+                action="factory.task_created", actor=caller.user.email, actor_id=caller.user.id,
+                workspace_id=caller.workspace_id, target=f"task:{task_id}",
+                ip=client_ip(request),
+                detail={"source": "manual", "repo_slugs": list(payload.repo_slugs),
+                        "trial": limits is not None})
+    except LicenseError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from None
+    with _session() as s:
+        return task_out(_task_or_404(s, caller.workspace_id, task_id), None, _People(users))
 
 
 # ─── who may use the factory ─────────────────────────────────────────

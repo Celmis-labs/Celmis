@@ -29,6 +29,10 @@ T0 = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 A_TASK_OLD, A_TASK_NEW = "task-a-old", "task-a-new"
 B_TASK, B_RUN = "task-b", "run-b"
 A_RUN_1, A_RUN_2 = "run-a-1", "run-a-2"
+A_RUN_OLD = "run-a-old"
+#: A's second repository: registered, and granted to no team, so only the owner,
+#: the workspace's admins and the superadmin read it.
+A_REPO2 = "github_aco-second"
 
 
 def seed(w) -> None:
@@ -58,12 +62,17 @@ def seed(w) -> None:
         base.update(over)
         return FactoryRun(**base)
 
+    from src.api.auto_review import RepoConfig, get_auto_review_store
+
+    get_auto_review_store().upsert(RepoConfig(
+        user_id=w.uid("admin_a"), repo_slug=A_REPO2, provider="github", full_name="aco/second",
+        url="https://github.com/aco/second", workspace_id=WS_A))
     with Session(w.engine) as s:
         s.add(FactoryRunner(id="runner-a", workspace_id=WS_A, owner_user_id=w.uid("editor_a"),
                             placement="local", token_hash=HIDDEN[1]))
         s.add_all([
             task(A_TASK_OLD, WS_A, "Old one", "merged", T0 + timedelta(hours=1),
-                 ["aco/other"], w.uid("owner_a")),
+                 [A_REPO2], w.uid("owner_a")),
             task(A_TASK_NEW, WS_A, "New one", "planning", T0 + timedelta(hours=5),
                  ["github_aco-app"], w.uid("editor_a")),
             task(B_TASK, WS_B, f"{B_SECRET} task", "new", T0 + timedelta(hours=9),
@@ -74,6 +83,7 @@ def seed(w) -> None:
             run(A_RUN_1, WS_A, A_TASK_NEW, 1, "error", T0 + timedelta(hours=2)),
             run(A_RUN_2, WS_A, A_TASK_NEW, 2, "awaiting_input", T0 + timedelta(hours=3),
                 started_at=T0 + timedelta(hours=3), heartbeat_at=T0 + timedelta(hours=4)),
+            run(A_RUN_OLD, WS_A, A_TASK_OLD, 1, "complete", T0 + timedelta(hours=1)),
             FactoryRun(id=B_RUN, workspace_id=WS_B, task_id=B_TASK, stage="plan", attempt=1,
                        placement="local", engine="claude_code", model_source="api_key",
                        lease_hash=HIDDEN[0], status="pending", status_reason=B_SECRET,

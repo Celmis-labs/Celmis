@@ -11,8 +11,10 @@ from __future__ import annotations
 import pytest
 
 from tests.factory.factory_world import (
+    A_REPO2,
     A_RUN_1,
     A_RUN_2,
+    A_RUN_OLD,
     A_TASK_NEW,
     A_TASK_OLD,
     API,
@@ -87,7 +89,7 @@ async def test_the_list_is_newest_change_first_with_the_latest_run(fw):
     assert new["latest_run"]["id"] == A_RUN_2 and new["latest_run"]["attempt"] == 2
     # A run waiting for an answer raises the task to "needs you".
     assert new["attention"] == "needs_you"
-    assert old["latest_run"] is None and old["attention"] == "done"
+    assert old["latest_run"]["id"] == A_RUN_OLD and old["attention"] == "done"
     assert new["created_at"].endswith("Z") and new["updated_at"].endswith("Z")
     assert set(new["latest_run"]) == {
         "id", "task_id", "stage", "attempt", "status", "status_reason", "placement", "engine",
@@ -101,6 +103,8 @@ async def test_the_list_filters_by_status_and_repository_and_pages(fw):
     assert [t["id"] for t in only] == [A_TASK_OLD]
     by_repo = (await get(fw, f"{API}/tasks?repo=github_aco-app")).json()["tasks"]
     assert [t["id"] for t in by_repo] == [A_TASK_NEW]
+    by_second = (await get(fw, f"{API}/tasks?repo={A_REPO2}")).json()["tasks"]
+    assert [t["id"] for t in by_second] == [A_TASK_OLD]
 
     first = (await get(fw, f"{API}/tasks?limit=1")).json()
     assert [t["id"] for t in first["tasks"]] == [A_TASK_NEW] and first["next_cursor"]
@@ -217,3 +221,43 @@ async def test_a_grant_in_one_workspace_is_not_access_in_another(fw):
         s.commit()
     assert (await get(fw, f"{API}/tasks", "both", "ws-a")).status_code == 200
     assert (await get(fw, f"{API}/tasks", "both", "ws-b")).status_code == 403
+
+
+# ─── repositories the caller may not read ────────────────────────────
+
+
+async def test_a_grant_does_not_show_tasks_on_a_repository_the_person_cannot_read(fw):
+    # editor_a has factory access and a team grant on A's app, none on the second repo.
+    seen = (await get(fw, f"{API}/tasks", "editor_a")).json()["tasks"]
+    assert [t["id"] for t in seen] == [A_TASK_NEW]
+    owner = (await get(fw, f"{API}/tasks", "owner_a")).json()["tasks"]
+    assert [t["id"] for t in owner] == [A_TASK_NEW, A_TASK_OLD]
+    su = (await get(fw, f"{API}/tasks", "su", "ws-a")).json()["tasks"]
+    assert [t["id"] for t in su] == [A_TASK_NEW, A_TASK_OLD]
+
+
+async def test_filtering_by_a_hidden_repository_answers_as_for_an_unknown_one(fw):
+    hidden = await get(fw, f"{API}/tasks?repo={A_REPO2}", "editor_a")
+    unknown = await get(fw, f"{API}/tasks?repo=no-such-repo", "editor_a")
+    assert hidden.status_code == unknown.status_code == 200
+    assert hidden.json() == unknown.json() == {"tasks": [], "next_cursor": None}
+
+
+async def test_a_task_or_run_on_a_hidden_repository_is_not_found(fw):
+    assert (await get(fw, f"{API}/tasks/{A_TASK_OLD}", "editor_a")).status_code == 404
+    assert (await get(fw, f"{API}/runs/{A_RUN_OLD}", "editor_a")).status_code == 404
+    assert (await get(fw, f"{API}/tasks/{A_TASK_OLD}", "owner_a")).status_code == 200
+    assert (await get(fw, f"{API}/runs/{A_RUN_OLD}", "owner_a")).status_code == 200
+
+
+async def test_a_task_is_shown_only_when_every_one_of_its_repositories_is_readable(fw):
+    from sqlalchemy.orm import Session
+
+    from src.db.models import FactoryTask
+
+    with Session(fw.engine) as s:
+        s.get(FactoryTask, A_TASK_NEW).repo_slugs = ["github_aco-app", A_REPO2]
+        s.commit()
+    assert (await get(fw, f"{API}/tasks/{A_TASK_NEW}", "editor_a")).status_code == 404
+    assert (await get(fw, f"{API}/tasks", "editor_a")).json()["tasks"] == []
+    assert (await get(fw, f"{API}/tasks/{A_TASK_NEW}", "owner_a")).status_code == 200

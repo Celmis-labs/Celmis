@@ -108,8 +108,51 @@ def entitlement(request: Request) -> dict[str, Any]:
             return dict(provider())
         except Exception:  # noqa: BLE001 - a status page must not 500 on a licence problem
             pass
-    return {"licensed": False, "trial": False, "expires_at": None, "limits": None,
-            "tasks_used": 0, "installation_id": None}
+    return {"licensed": False, "trial": False, "expires_at": None, "ended": False,
+            "limits": None, "tasks_used": 0, "installation_id": None}
+
+
+class Visible:
+    """Which repositories the caller may read in full, asked once per slug.
+
+    The same rule as everywhere else (``effective_access_sync``): the workspace's
+    owners and admins and the superadmin read what they read elsewhere, everybody
+    else what a team or the provider grants. A slug that is not registered in the
+    workspace is not visible to anybody. One instance per request."""
+
+    def __init__(self, session: Session, caller: Caller) -> None:
+        self._session, self._caller, self._known = session, caller, {}
+
+    def of(self, slugs: Any) -> set[str]:
+        from src.access.effective import Principal, effective_access_sync
+
+        wanted = {s for s in slugs if s not in self._known}
+        if wanted:
+            decisions = effective_access_sync(
+                self._session,
+                Principal(user_id=str(self._caller.user.id),
+                          is_admin=bool(getattr(self._caller.user, "is_admin", False))),
+                self._caller.workspace_id, sorted(wanted))
+            for slug in wanted:
+                d = decisions.get(slug)
+                self._known[slug] = bool(d is not None and d.code_visible)
+        return {s for s in slugs if self._known[s]}
+
+    def all_of(self, slugs: Any) -> bool:
+        """Every repository of a task is visible (a task with none, trivially)."""
+        slugs = set(slugs or [])
+        return self.of(slugs) == slugs
+
+
+def installation_repos(session: Session) -> set[str]:
+    """The distinct repositories every task of the installation names: what a
+    trial's repository limit counts."""
+    from src.db.models import FactoryTask
+
+    used: set[str] = set()
+    for slugs in session.scalars(sa.select(FactoryTask.repo_slugs)):
+        used.update(slugs or [])
+    return used
 
 
 # ─── shapes ──────────────────────────────────────────────────────────
@@ -204,9 +247,21 @@ def factory_status(
                 u = users.get_by_id(uid)
                 if u is not None and u.is_active:
                     grantors.append({"id": u.id, "name": u.name or u.email, "email": u.email})
+    limits = ent.get("limits")
+    repos_used: int | None = None
+    trial_repos: list[str] = []
+    if limits is not None:
+        # The trial's repository cap is installation-wide: say how much of it is used,
+        # and name only the counted repositories this caller can see here.
+        with _session() as s:
+            counted = installation_repos(s)
+            repos_used = len(counted)
+            if has:
+                trial_repos = sorted(Visible(s, Caller(user, workspace_id, actor)).of(counted))
     return {
         "licensed": bool(ent.get("licensed")), "trial": bool(ent.get("trial")),
-        "expires_at": ent.get("expires_at"), "limits": ent.get("limits"),
+        "expires_at": ent.get("expires_at"), "ended": bool(ent.get("ended")),
+        "limits": limits, "repos_used": repos_used, "trial_repos": trial_repos,
         "tasks_used": int(ent.get("tasks_used") or 0),
         "installation_id": ent.get("installation_id"),
         "has_access": has, "can_grant": access.can_grant(actor, workspace_id),
@@ -253,12 +308,17 @@ def list_tasks(
                 sa.and_(FactoryTask.updated_at == when, FactoryTask.id < task_id)))
         picked: list[Any] = []
         offset = 0
+        # A task is listed only when EVERY repository it names is readable by the
+        # caller; ?repo=<hidden> is therefore an empty list, like an unknown slug.
+        seen = Visible(s, caller)
         # The repository filter is applied here, not in SQL: a JSON array
         # contains-test is not the same on every database this runs on.
         while len(picked) <= limit:
             chunk = s.scalars(query.limit(MAX_LIMIT).offset(offset)).all()
             offset += len(chunk)
-            picked += [t for t in chunk if repo is None or repo in (t.repo_slugs or [])]
+            picked += [t for t in chunk
+                       if (repo is None or repo in (t.repo_slugs or []))
+                       and seen.all_of(t.repo_slugs)]
             if len(chunk) < MAX_LIMIT:
                 break
         more = len(picked) > limit
@@ -290,6 +350,8 @@ def get_task(
     ws = caller.workspace_id
     with _session() as s:
         task = _task_or_404(s, ws, task_id)
+        if not Visible(s, caller).all_of(task.repo_slugs):
+            raise HTTPException(status_code=404, detail="No such task")
         runs = list(s.scalars(sa.select(FactoryRun).where(
             FactoryRun.workspace_id == ws, FactoryRun.task_id == task.id)))
         runs.sort(key=lambda r: (_utc(r.created_at), r.attempt))
@@ -319,13 +381,15 @@ def get_run(
     run_id: str,
     caller: Caller = Depends(require_factory_access),
 ) -> dict[str, Any]:
-    from src.db.models import FactoryEvidence, FactoryRun
+    from src.db.models import FactoryEvidence, FactoryRun, FactoryTask
 
     ws = caller.workspace_id
     with _session() as s:
         run = s.scalar(sa.select(FactoryRun).where(
             FactoryRun.id == run_id, FactoryRun.workspace_id == ws))
-        if run is None:
+        task = s.scalar(sa.select(FactoryTask).where(
+            FactoryTask.id == run.task_id, FactoryTask.workspace_id == ws)) if run else None
+        if run is None or task is None or not Visible(s, caller).all_of(task.repo_slugs):
             raise HTTPException(status_code=404, detail="No such run")
         evidence = list(s.scalars(sa.select(FactoryEvidence).where(
             FactoryEvidence.workspace_id == ws, FactoryEvidence.run_id == run.id)))
@@ -338,5 +402,5 @@ def get_run(
         return body
 
 
-__all__ = ["Caller", "ENTITLEMENT_ATTR", "caller_of", "iso", "latest_runs", "router",
+__all__ = ["Caller", "ENTITLEMENT_ATTR", "Visible", "installation_repos", "caller_of", "iso", "latest_runs", "router",
            "require_factory_access", "task_out"]

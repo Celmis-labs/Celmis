@@ -273,7 +273,7 @@ def apply_license(app: Any, loaded: Loaded) -> Runtime:
         # What the AGPL factory status says about the licence; computed per call.
         from src.ee.factory import entitlement
 
-        entitlement.publish(app, lambda: rt.license)
+        entitlement.publish(app, rt)
     return rt
 
 

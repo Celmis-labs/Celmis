@@ -23,33 +23,48 @@ STATE_ATTR = "celmis_factory_entitlement"
 
 
 def in_force(lic: License | None, now: datetime | None = None) -> bool:
-    """The licence grants ``factory`` and the last key that grants it has not lapsed."""
-    now = now or datetime.now(UTC)
-    return (lic is not None and lic.grants(FEATURE) and not lic.expired(now)
-            and now < lic.expires_for(FEATURE))
+    """A key that grants ``factory`` has not lapsed."""
+    return lic is not None and lic.factory_terms(now)[0]
 
 
 def limits_of(lic: License | None) -> dict[str, int] | None:
-    """A trial's limits; None for a paid licence and for no licence (nothing is limited)."""
-    if lic is None or not lic.trial or not lic.limits:
-        return None
-    return dict(lic.limits)
+    """The trial limits in force now: None for no licence, a paid factory key (it
+    lifts them), and a licence without factory (nothing to limit)."""
+    return None if lic is None else lic.factory_terms()[2]
 
 
-def describe(lic: License | None) -> dict[str, Any]:
-    licensed = in_force(lic)
-    limits = limits_of(lic) if licensed else None
+def _iso(value: datetime) -> str:
+    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+def describe(rt: Any) -> dict[str, Any]:
+    """The status of the licence in force in ``rt`` (the runtime), read per call.
+
+    ``expires_at`` is the end of the latest key that grants ``factory`` and is
+    None when no such key is, or was, in the set. ``ended`` says a key granting it
+    is in the set but none is in force now (it lapsed, or the trial ran out by
+    date); a key that was removed leaves no trace and is not "ended"."""
+    lic = rt.license
+    licensed, trial, limits = lic.factory_terms() if lic is not None else (False, False, None)
+    ends: list[datetime] = []
+    if lic is not None:
+        ends += [k.expires_at for k in (lic.all_keys or (lic,)) if k.grants(FEATURE)]
+    # A key that was expired when it was read does not verify, so it is not in
+    # the licence; its (signature-checked) expiry is all that is known of it.
+    ends += [st.expires_at for st in rt.keys
+             if st.license is None and st.problem == "expired" and FEATURE in st.features
+             and st.expires_at is not None]
     return {
         "licensed": licensed,
-        "trial": bool(licensed and lic is not None and lic.trial),
-        "expires_at": (lic.expires_for(FEATURE) if lic.grants(FEATURE) else lic.expires_at)
-        .isoformat().replace("+00:00", "Z") if lic is not None else None,
+        "trial": trial,
+        "expires_at": _iso(max(ends)) if ends else None,
+        "ended": bool(ends) and not licensed,
         "limits": limits,
         "tasks_used": installation.tasks_used() if limits is not None else 0,
         "installation_id": installation.try_installation_id(),
     }
 
 
-def publish(app: Any, current: Any) -> None:
-    """Leave the status provider on the app. ``current`` returns the licence in force."""
-    setattr(app.state, STATE_ATTR, lambda: describe(current()))
+def publish(app: Any, runtime: Any) -> None:
+    """Leave the status provider on the app; it reads ``runtime`` on each call."""
+    setattr(app.state, STATE_ATTR, lambda: describe(runtime))

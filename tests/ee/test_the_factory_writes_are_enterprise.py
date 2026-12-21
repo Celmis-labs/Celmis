@@ -38,6 +38,20 @@ def tasks_in_db(w, workspace="wsid-a"):
                                                         FactoryTask.source == "manual")))
 
 
+def lapse(w, *, paid: bool = True, trial: bool = True) -> None:
+    """Let keys run out while the process runs: the licence in force is the one
+    applied at start-up, and each key's own expiry is asked on every request."""
+    rt = runtime(w.app)
+    past = datetime.now(UTC) - timedelta(days=1)
+    keys = tuple(dataclasses.replace(k, expires_at=past) if (trial if k.trial else paid) else k
+                 for k in rt.license.all_keys)
+    changes: dict = {"all_keys": keys}
+    if all(k.expires_at == past for k in keys):
+        changes.update(expires_at=past,
+                       feature_expiry=tuple((f, past) for f in rt.license.features))
+    rt.license = dataclasses.replace(rt.license, **changes)
+
+
 @pytest.fixture
 async def paid(tmp_path, monkeypatch):
     async with licensed_factory(tmp_path, monkeypatch) as w:
@@ -103,15 +117,11 @@ async def test_status_of_a_trial_shows_its_limits_and_what_is_used(trial):
 async def test_a_licence_for_something_else_is_not_a_factory_licence(tmp_path, monkeypatch):
     async with licensed_factory(tmp_path, monkeypatch, ("sharing",)) as w:
         body = (await w.client.get(f"{API}/status", headers=w.h("owner_a", "ws-a"))).json()
-        assert body["licensed"] is False and body["expires_at"] is not None
+        assert body["licensed"] is False and body["expires_at"] is None
 
 
 async def test_status_of_a_licence_that_lapsed_while_running(paid):
-    rt = runtime(paid.app)
-    past = datetime.now(UTC) - timedelta(days=1)
-    rt.license = dataclasses.replace(
-        rt.license, expires_at=past,
-        feature_expiry=tuple((f, past) for f in rt.license.features))
+    lapse(paid)
     body = (await paid.client.get(f"{API}/status", headers=paid.h("owner_a", "ws-a"))).json()
     assert body["licensed"] is False
 
@@ -144,11 +154,7 @@ async def test_removing_the_licence_unmounts_the_writes_and_keeps_the_reads(paid
 
 
 async def test_a_licence_that_lapses_while_the_process_runs_refuses_the_writes(paid):
-    rt = runtime(paid.app)
-    past = datetime.now(UTC) - timedelta(days=1)
-    rt.license = dataclasses.replace(
-        rt.license, expires_at=past,
-        feature_expiry=tuple((f, past) for f in rt.license.features))
+    lapse(paid)
     r = await post(paid)
     assert r.status_code == 403 and "expired" in r.json()["detail"]
     uid = paid.uid("member_a")
@@ -377,6 +383,194 @@ def test_the_summary_carries_the_trial_flag_the_limits_and_each_features_end(mon
     assert set(only_trial["feature_expires"]) == {"factory"}
 
     both = lic.combine([trial_key, paid_key]).summary()
-    assert both["trial"] is False and both["limits"] is None
+    # A paid key for another module lifts nothing from the factory trial.
+    assert both["trial"] is True and both["limits"] == {"tasks": 2, "repos": 1}
     assert both["feature_expires"]["factory"] < both["feature_expires"]["sharing"]
     assert lic.combine([paid_key]).summary()["limits"] is None
+    paid_factory = lic.verify(mint_test_license(["factory"], days=90, jti="paid-f"))
+    lifted = lic.combine([trial_key, paid_factory]).summary()
+    assert lifted["trial"] is False and lifted["limits"] is None
+
+
+# ─── which keys lift the trial's limits ──────────────────────────────
+
+
+@pytest.mark.parametrize("module", ["sharing", "sso", "analytics"])
+async def test_a_paid_key_for_another_module_leaves_the_factory_trial_limited(
+        tmp_path, monkeypatch, module):
+    async with licensed_factory(tmp_path, monkeypatch, (module,), trial=True) as w:
+        no_tasks(w)
+        status = (await w.client.get(f"{API}/status", headers=w.h("owner_a", "ws-a"))).json()
+        assert status["trial"] is True and status["limits"] == {"tasks": 2, "repos": 1}
+        assert (await post(w)).status_code == 201
+        assert (await post(w)).status_code == 201
+        r = await post(w)
+        assert r.status_code == 402 and r.json()["code"] == "trial_limit"
+
+
+async def test_a_paid_factory_key_that_lapses_brings_the_trial_limits_back(tmp_path, monkeypatch):
+    async with licensed_factory(tmp_path, monkeypatch, ("factory",), trial=True) as w:
+        no_tasks(w)
+        for _ in range(3):
+            assert (await post(w)).status_code == 201
+        h = w.h("owner_a", "ws-a")
+        assert (await w.client.get(f"{API}/status", headers=h)).json()["limits"] is None
+
+        lapse(w, trial=False)          # the paid key ends; the trial is still running
+        status = (await w.client.get(f"{API}/status", headers=h)).json()
+        assert status["licensed"] is True and status["trial"] is True
+        assert status["limits"] == {"tasks": 2, "repos": 1}
+        # Tasks made while the paid key ran were not trial tasks and are not counted:
+        # the trial's two are still there, and then the limit holds again.
+        assert (await post(w)).status_code == 201
+        assert (await post(w)).status_code == 201
+        r = await post(w)
+        assert r.status_code == 402 and r.json()["code"] == "trial_limit"
+
+
+# ─── what status says about a licence that ended ─────────────────────
+
+
+async def test_a_licence_for_another_module_is_not_a_factory_licence_that_ended(
+        tmp_path, monkeypatch):
+    async with licensed_factory(tmp_path, monkeypatch, ("sso",)) as w:
+        body = (await w.client.get(f"{API}/status", headers=w.h("owner_a", "ws-a"))).json()
+        assert body["licensed"] is False and body["expires_at"] is None
+        assert body["ended"] is False
+
+
+async def test_a_factory_key_that_ran_out_is_ended_with_its_date(paid):
+    h = paid.h("owner_a", "ws-a")
+    live = (await paid.client.get(f"{API}/status", headers=h)).json()
+    assert live["ended"] is False and live["expires_at"]
+    lapse(paid)
+    body = (await paid.client.get(f"{API}/status", headers=h)).json()
+    assert body["licensed"] is False and body["ended"] is True
+    assert body["expires_at"] < datetime.now(UTC).isoformat()
+
+
+async def test_a_factory_key_that_was_already_expired_at_start_is_ended_too(
+        tmp_path, monkeypatch):
+    from tests.ee.licensing import mint_test_license, trust_test_key
+
+    trust_test_key(monkeypatch)
+    old = mint_test_license(["factory"], days=1, now=datetime.now(UTC) - timedelta(days=3))
+    async with licensed_factory(tmp_path, monkeypatch, ()) as w:
+        from src.ee import license as lic
+        from src.ee import mount_enterprise
+
+        mount_enterprise(w.app, env={lic.ENV_KEY: old})
+        body = (await w.client.get(f"{API}/status", headers=w.h("owner_a", "ws-a"))).json()
+        assert body["licensed"] is False and body["ended"] is True and body["expires_at"]
+
+
+async def test_removing_the_factory_key_is_not_an_ended_licence(paid):
+    relicense(paid, ())
+    body = (await paid.client.get(f"{API}/status", headers=paid.h("owner_a", "ws-a"))).json()
+    assert (body["licensed"], body["ended"], body["expires_at"]) == (False, False, None)
+
+
+# ─── the trial's repository cap, as the form needs it ────────────────
+
+
+def _task_on(w, ws: str, repos: list[str], id_: str) -> None:
+    with Session(w.engine) as s:
+        s.add(FactoryTask(id=id_, workspace_id=ws, source="manual", site="", external_id=id_,
+                          title="t", status="new", repo_slugs=repos))
+        s.commit()
+
+
+async def test_status_names_the_counted_repositories_the_caller_may_see(trial):
+    from tests.factory.factory_world import A_REPO2
+
+    h = trial.h("owner_a", "ws-a")
+    start = (await trial.client.get(f"{API}/status", headers=h)).json()
+    assert start["repos_used"] == 0 and start["trial_repos"] == []
+    _task_on(trial, "wsid-a", [A_REPO], "t-a")
+    _task_on(trial, "wsid-a", [A_REPO2], "t-a2")
+    _task_on(trial, "wsid-b", [B_REPO], "t-b")
+
+    owner = (await trial.client.get(f"{API}/status", headers=h)).json()
+    assert owner["repos_used"] == 3
+    # Another workspace's repository counts, and is never named.
+    assert owner["trial_repos"] == sorted([A_REPO, A_REPO2])
+    assert B_REPO not in str(owner)
+    # A person who cannot read the second repository is not told of it.
+    editor = (await trial.client.get(f"{API}/status", headers=trial.h("editor_a", "ws-a"))).json()
+    assert editor["repos_used"] == 3 and editor["trial_repos"] == [A_REPO]
+    # Nobody without access learns slugs.
+    plain = (await trial.client.get(f"{API}/status", headers=trial.h("member_a", "ws-a"))).json()
+    assert plain["repos_used"] == 3 and plain["trial_repos"] == []
+
+
+async def test_status_has_no_repository_count_without_trial_limits(paid):
+    body = (await paid.client.get(f"{API}/status", headers=paid.h("owner_a", "ws-a"))).json()
+    assert body["repos_used"] is None and body["trial_repos"] == []
+
+
+# ─── two requests at the trial's limits ──────────────────────────────
+
+
+async def test_two_parallel_requests_on_different_repositories_cannot_both_pass_a_one_repo_trial(
+        trial, monkeypatch):
+    import asyncio
+    import time
+
+    from src.ee.factory import router as factory_router
+
+    second = add_repo(trial)
+    real = factory_router.installation_repos
+
+    def slow(session):
+        found = real(session)
+        time.sleep(0.4)        # the window in which the other request would also look
+        return found
+
+    monkeypatch.setattr(factory_router, "installation_repos", slow)
+    first, other = await asyncio.gather(
+        post(trial, {"title": "one", "repo_slugs": [A_REPO]}),
+        post(trial, {"title": "two", "repo_slugs": [second]}))
+    assert sorted([first.status_code, other.status_code]) == [201, 402]
+    assert len(tasks_in_db(trial)) == 1 and installation.tasks_used() == 1
+
+
+async def test_two_parallel_requests_at_the_last_task_slot_create_one_task(trial, monkeypatch):
+    import asyncio
+    import time
+
+    from src.ee.factory import router as factory_router
+
+    assert (await post(trial)).status_code == 201
+    real = factory_router.installation_repos
+    monkeypatch.setattr(factory_router, "installation_repos",
+                        lambda s: (time.sleep(0.4), real(s))[1])
+    a, b = await asyncio.gather(post(trial), post(trial))
+    assert sorted([a.status_code, b.status_code]) == [201, 402]
+    assert installation.tasks_used() == 2 and len(tasks_in_db(trial)) == 2
+
+
+# ─── a failure after the task was made ───────────────────────────────
+
+
+async def test_a_failure_before_the_commit_leaves_no_task_and_no_count(trial, monkeypatch):
+    def boom(self):
+        raise RuntimeError("ledger broke")
+
+    monkeypatch.setattr(installation.TrialLedger, "count_one", boom)
+    assert (await post(trial)).status_code == 500
+    assert tasks_in_db(trial) == [] and installation.tasks_used() == 0
+    assert not [a for a in trial.audit if a["action"] == "factory.task_created"]
+
+
+async def test_a_failure_after_the_commit_keeps_the_count_and_audits(trial, monkeypatch):
+    from src.ee.factory import router as factory_router
+
+    def boom(*a, **kw):
+        raise RuntimeError("serialisation broke")
+
+    monkeypatch.setattr(factory_router, "task_out", boom)
+    assert (await post(trial)).status_code == 500
+    [row] = tasks_in_db(trial)
+    assert installation.tasks_used() == 1
+    [audit] = [a for a in trial.audit if a["action"] == "factory.task_created"]
+    assert audit["target"] == f"task:{row.id}"
