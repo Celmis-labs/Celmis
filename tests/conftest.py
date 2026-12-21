@@ -224,3 +224,24 @@ def _review_model_preflight_off(monkeypatch):
     model_preflight.reset_cache()
     yield
     model_preflight.reset_cache()
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config, items):
+    """CI shards: with CELMIS_TEST_SHARD=i/n keep only shard i's test files.
+
+    See tests/_shard.py. Without the variable nothing changes.
+    """
+    from tests._shard import assign, parse
+
+    shard = parse(os.environ.get("CELMIS_TEST_SHARD"))
+    if shard is None:
+        return
+    index, total = shard
+    file_of = [item.nodeid.split("::", 1)[0] for item in items]
+    plan = assign(file_of, total)
+    kept = [item for item, f in zip(items, file_of, strict=True) if plan[f] == index]
+    dropped = [item for item, f in zip(items, file_of, strict=True) if plan[f] != index]
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+    items[:] = kept

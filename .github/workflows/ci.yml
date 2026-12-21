@@ -24,8 +24,17 @@ concurrency:
 
 jobs:
   python:
-    name: tests + lint
+    # Four shards in parallel instead of one job. The single job took 45-55
+    # minutes on busy runners and hit its 60-minute guard on healthy runs, so
+    # every merge that made the next pull request re-run cost an hour. Each
+    # shard collects the whole suite and keeps its own files (tests/_shard.py);
+    # tests/ci/test_the_ci_shards_cover_the_suite_once.py guards the packing.
+    name: tests + lint (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     # A hang guard, not a budget. One Install step took 11 min against PyPI
     # where it usually takes one, and 25 cut a healthy run off in the middle
     # of the tests. By 3.1 the whole job took 33-39 min here (18 min locally),
@@ -64,6 +73,8 @@ jobs:
       # take newer releases) and commit the result. The version is the one the
       # Dockerfile installs.
       - name: Lock file matches pyproject
+        # Once, not in every shard.
+        if: matrix.shard == 1
         run: |
           python -m pip install "uv==0.13.7"
           uv lock --check
@@ -78,6 +89,8 @@ jobs:
       # `Depends(...)`, which is FastAPI's required idiom. The linter had
       # never been told what framework it was reading.
       - name: Ruff (must not get worse)
+        # Once, not in every shard.
+        if: matrix.shard == 1
         run: python scripts/lint_ratchet.py
 
       # GEMINI_API_KEY is read at import time by settings; the value is never
@@ -91,6 +104,7 @@ jobs:
           # (src/api/jwt_auth.py). This value is 15, so every test that
           # builds an app failed at import — CI has been red on that alone.
           CELMIS_JWT_SECRET: dummy-for-tests-not-a-real-secret
+          CELMIS_TEST_SHARD: ${{ matrix.shard }}/4
         run: |
           set -o pipefail
           pytest -q -p no:warnings --durations=10 -rfE 2>&1 | tee test-report.txt
