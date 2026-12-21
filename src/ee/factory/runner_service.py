@@ -450,9 +450,22 @@ def untakeable(people: People, run, task) -> str | None:
         return NO_READ
     try:
         build_claim(run, task, "x" * 32)
-    except (ValidationError, ValueError, TypeError):
-        return INVALID_SPEC_REASON
+    except (ValidationError, ValueError, TypeError) as exc:
+        return f"{INVALID_SPEC_REASON}: {_what_is_wrong(exc)}"[:MAX_SHORT]
     return None
+
+
+def _what_is_wrong(exc: Exception) -> str:
+    """Which part of the claim breaks the contract, in words a person can act
+    on: the field and the rule, never the value (pydantic's ``input`` is left
+    out)."""
+    if isinstance(exc, ValidationError):
+        parts = []
+        for err in exc.errors(include_input=False, include_url=False, include_context=False)[:3]:
+            where = ".".join(str(p) for p in err.get("loc", ())) or "claim"
+            parts.append(f"{where}: {err.get('msg', '')}")
+        return "; ".join(parts)
+    return str(exc) or type(exc).__name__
 
 
 def audit_cancelled(workspace_id: str, run_ids, reason: str, by: str) -> None:  # noqa: ANN001

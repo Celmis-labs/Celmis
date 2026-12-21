@@ -61,7 +61,10 @@ MAX_NONCE = 128
 #: The runner protocol this instance speaks. Every request a runner makes
 #: names its version in PROTOCOL_HEADER; one outside PROTOCOL_SUPPORTED is
 #: answered 426 with the range, so a companion or a desktop app that ships it
-#: knows to update before it acts (design §18.3 a).
+#: knows to update before it acts (design §18.3 a). The version is checked
+#: before the token, so a request without a valid token still learns the
+#: supported range: it is not a secret, and an old client is told to update
+#: rather than that its token is wrong.
 PROTOCOL_VERSION = 1
 PROTOCOL_SUPPORTED = (1, 1)
 PROTOCOL_HEADER = "Celmis-Runner-Protocol"

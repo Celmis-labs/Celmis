@@ -34,6 +34,7 @@ from tests.ee.factory_runner_support import (
     run_row,
     runner_world,
     server_runner,
+    spec,
 )
 
 
@@ -324,6 +325,21 @@ async def test_a_run_whose_work_breaks_the_contract_is_cancelled_not_handed_out(
     assert (await claim(fw, token)).status_code == 204
     row = run_row(fw, bad)
     assert (row.status, row.runner_id) == ("cancelled", None)
+    assert row.status_reason.startswith("the run's work does not satisfy the runner contract: ")
+    assert "run_id" in row.status_reason
+
+
+async def test_the_reason_names_the_rule_a_local_claim_breaks_not_its_value(fw) -> None:
+    """A local run whose spec asks for project settings is cancelled, and the
+    reason says it was the settings sources and why; the value is not echoed."""
+    _rid, token = await _local(fw)
+    bad = add_run(fw, claim_spec={**spec("local", (A_REPO,)),
+                                  "setting_sources": ["user", "project"]})
+    assert (await claim(fw, token)).status_code == 204
+    row = run_row(fw, bad)
+    assert row.status == "cancelled"
+    assert "developer's choice" in row.status_reason, row.status_reason
+    assert "['user', 'project']" not in row.status_reason
 
 
 async def test_a_runner_holds_one_run_at_a_time(fw) -> None:
