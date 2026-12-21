@@ -1,0 +1,31 @@
+{
+ "usd": 5.8807,
+ "tokens_in": 1938504,
+ "tokens_out": 1220200,
+ "by_agent": [
+  {
+   "agent": "defect",
+   "model": "gemini/gemini-3.6-flash",
+   "calls": 95,
+   "in": 955689,
+   "out": 902731,
+   "usd": 3.9531
+  },
+  {
+   "agent": "security",
+   "model": "gemini/gemini-3.6-flash",
+   "calls": 50,
+   "in": 493342,
+   "out": 187997,
+   "usd": 1.075
+  },
+  {
+   "agent": "contract",
+   "model": "gemini/gemini-3.6-flash",
+   "calls": 50,
+   "in": 489473,
+   "out": 129472,
+   "usd": 0.8526
+  }
+ ]
+}
