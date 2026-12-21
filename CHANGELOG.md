@@ -148,6 +148,10 @@ derives it from there.
   through the panel's own controls instead of reaching footer links and the agent button that
   cannot be seen. Toasts stay readable and dismissable. From 768px the panel is non-modal as
   before, and the list beside it keeps working.
+- **Toasts no longer cover a side panel's header.** They open at the bottom-left, 5rem up, on every
+  screen width. At the top-right a "Rule saved" sat on the panel's title, previous / next and
+  Close buttons until it timed out; the lift keeps a toast above the panel's footer buttons and the
+  agent button on a phone.
 
 ### Removed
 
