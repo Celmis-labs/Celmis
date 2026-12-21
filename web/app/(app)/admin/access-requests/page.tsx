@@ -209,7 +209,7 @@ function AdminAccessRequestsInner() {
           rowLabel={(r) => r.name || r.email}
           onOpen={(r) => setReviewing(r.id)}
           cardMeta={(r) => formatWhen(r.created_at, locale)}
-          loading={list.isLoading}
+          loading={list.isLoading || !session}
           empty={
             filter === "pending" ? (
               <EmptyState

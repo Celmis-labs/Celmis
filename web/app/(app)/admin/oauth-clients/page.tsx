@@ -191,7 +191,7 @@ export default function OAuthClientsPage() {
             },
           },
         ]}
-        loading={list.isLoading}
+        loading={list.isLoading || !session}
         empty={
           <EmptyState
             variant="first-use"

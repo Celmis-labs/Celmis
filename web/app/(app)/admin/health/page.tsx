@@ -75,6 +75,8 @@ export default function HealthPage() {
 
   const cards: IntegrationCard[] = q.data?.cards ?? [];
   const sum = summarize(cards);
+  // Two cards can share kind and name: the position keeps their ids apart.
+  const cardIndex = new Map(cards.map((c, i) => [c, i] as const));
   const updated = q.dataUpdatedAt ? formatClock(new Date(q.dataUpdatedAt).toISOString(), locale) : "";
 
   const columns: DataTableColumn<IntegrationCard>[] = [
@@ -141,7 +143,7 @@ export default function HealthPage() {
             label={t("admin.health.heading")}
             columns={columns}
             rows={cards}
-            rowId={(c) => `${c.kind}:${c.name}`}
+            rowId={(c) => `${c.kind}:${c.name}:${cardIndex.get(c) ?? 0}`}
             rowLabel={(c) => c.name}
             cardMeta={(c) => c.detail}
             groupBy={(c) => c.kind}

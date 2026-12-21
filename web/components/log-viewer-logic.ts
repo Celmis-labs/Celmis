@@ -11,6 +11,8 @@ export type LogLine = {
   level: string;
   /** The logger or module that wrote the line. */
   source: string;
+  /** The module, when the server says which; copied with the line. */
+  module?: string;
   message: string;
   /** A traceback or other lines that belong under the message. */
   detail?: string;
@@ -67,7 +69,7 @@ export function formatClock(iso: string | null | undefined, locale: string): str
  *  traceback after its record. */
 export function linesToText(lines: readonly LogLine[]): string {
   return lines
-    .map((l) => `${l.ts} ${l.level} ${l.source} ${l.message}` + (l.detail ? `\n${l.detail}` : ""))
+    .map((l) => `${l.ts} ${l.level} ${l.source}${l.module ? ` (${l.module})` : ""} ${l.message}` + (l.detail ? `\n${l.detail}` : ""))
     .join("\n");
 }
 
@@ -86,4 +88,22 @@ export function isPauseKey(e: {
   if (e.key !== " " || e.defaultPrevented || e.repeat) return false;
   if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
   return !e.targetUsesSpace;
+}
+
+function hashText(text: string): string {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+
+/** Gives each record an id that stays the same when the buffer rolls: time,
+ *  logger and a hash of the message, plus a count for identical records. */
+export function withStableIds(records: readonly Omit<LogLine, "id">[]): LogLine[] {
+  const seen = new Map<string, number>();
+  return records.map((r) => {
+    const base = `${r.ts}|${r.source}|${hashText(r.message)}`;
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    return { ...r, id: n ? `${base}#${n}` : base };
+  });
 }

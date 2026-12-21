@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { AT_END_SLACK_PX, followAfterScroll, formatClock, isAtEnd, isPauseKey, levelTone, linesToText } from "./log-viewer-logic";
+import { AT_END_SLACK_PX, followAfterScroll, formatClock, isAtEnd, isPauseKey, levelTone, linesToText, withStableIds } from "./log-viewer-logic";
 
 const press = (over: Partial<Parameters<typeof isPauseKey>[0]> = {}) =>
   isPauseKey({
@@ -66,5 +66,25 @@ describe("clock", () => {
     expect(formatClock("nope", "en")).toBe("nope");
     expect(formatClock("2026-11-03T14:32:05Z", "en")).toMatch(/\d/);
     expect(formatClock("2026-11-03T14:32:05Z", "xx-invalid-locale-tag-zzzzzzzzzz")).toMatch(/\d/);
+  });
+});
+
+describe("log line ids and copy", () => {
+  const rec = (ts: string, message: string) => ({ ts, level: "INFO", source: "app", message });
+
+  it("keeps an id when the buffer rolls and the record moves up", () => {
+    const a = withStableIds([rec("t1", "one"), rec("t2", "two")]);
+    const b = withStableIds([rec("t2", "two"), rec("t3", "three")]);
+    expect(b[0].id).toBe(a[1].id);
+  });
+
+  it("tells identical records apart", () => {
+    const [x, y] = withStableIds([rec("t1", "same"), rec("t1", "same")]);
+    expect(x.id).not.toBe(y.id);
+  });
+
+  it("copies the module with the line", () => {
+    expect(linesToText([{ id: "1", ts: "t", level: "INFO", source: "app", module: "jobs", message: "m" }]))
+      .toBe("t INFO app (jobs) m");
   });
 });

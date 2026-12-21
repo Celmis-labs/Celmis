@@ -59,4 +59,15 @@ describe("SearchBoxSync", () => {
     expect(s.fromUrl("")).toBeNull();
     expect(s.take()).toBe("ab");
   });
+
+  it("ignores a late echo of a value that was deleted again", () => {
+    const s = new SearchBoxSync("");
+    s.type("a");
+    expect(s.take()).toBe("a");
+    s.type(""); // deleted before the URL says "a"
+    expect(s.take()).toBe(""); // the URL must still be told
+    expect(s.fromUrl("a")).toBeNull(); // the late echo does not bring the letter back
+    expect(s.fromUrl("")).toBeNull();
+    expect(s.fromUrl("zzz")).toBe("zzz"); // an outside change still gets through
+  });
 });

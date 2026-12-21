@@ -46,3 +46,18 @@ export function filterTokens<T extends { user_email: string; user_id: string; wo
 export function previewList<T>(items: readonly T[], max: number): { shown: T[]; more: number } {
   return { shown: items.slice(0, max), more: Math.max(0, items.length - max) };
 }
+
+/** The words for a call's outcome, in the interface language. An outcome the
+ *  server adds later is shown as it came. */
+export function callStatusLabel(t: (key: string) => string, status: string): string {
+  switch (status) {
+    case "ok":
+      return t("mcpTokens.callStatus.ok");
+    case "denied":
+      return t("mcpTokens.callStatus.denied");
+    case "error":
+      return t("mcpTokens.callStatus.error");
+    default:
+      return status;
+  }
+}

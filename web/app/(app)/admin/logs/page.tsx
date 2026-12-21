@@ -23,7 +23,7 @@ import { useT } from "@/lib/i18n";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { SectionTabs } from "@/components/section-tabs";
 import { LogViewer, type LogLine } from "@/components/log-viewer";
-import { isPauseKey, linesToText } from "@/components/log-viewer-logic";
+import { isPauseKey, linesToText, withStableIds } from "@/components/log-viewer-logic";
 import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/ui/code-block";
 import { ErrorState } from "@/components/ui/error-state";
@@ -86,14 +86,14 @@ export default function LogsPage() {
   }, [locked]);
 
   const lines = useMemo<LogLine[]>(
-    () => (logs.data?.records ?? []).map((r, i) => ({
-      id: `${i}-${r.ts}`,
+    () => withStableIds((logs.data?.records ?? []).map((r) => ({
       ts: r.ts,
       level: r.level,
       source: r.logger,
+      module: r.module,
       message: r.message,
       detail: r.exc,
-    })),
+    }))),
     [logs.data],
   );
 

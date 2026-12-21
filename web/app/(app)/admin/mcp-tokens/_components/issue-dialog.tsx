@@ -9,7 +9,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { adminUsersApi, mcpTokensApi, type McpTokenIssued, type McpTokenRow } from "@/lib/api";
-import { canTick, hasPlace, heldBy } from "@/lib/sharing";
+import { MAX_SHARES_PER_TOKEN, canTick, hasPlace, heldBy } from "@/lib/sharing";
 import { useToken } from "@/lib/use-token";
 import { useI18n } from "@/lib/i18n";
 import { type PickerOption } from "@/lib/pickers";
@@ -268,6 +268,11 @@ export function IssueDialog({
               );
             }}
           />
+          {sharePicked.length >= MAX_SHARES_PER_TOKEN && (
+            <p className="text-xs text-[var(--color-muted-foreground)]">
+              {t("mcpTokens.shared.tooMany", { max: MAX_SHARES_PER_TOKEN })}
+            </p>
+          )}
           <Callout variant="soft" tone="info">{t("mcpTokens.shared.untrusted")}</Callout>
           <p className="text-xs text-[var(--color-muted-foreground)]">{t("mcpTokens.shared.audit")}</p>
           {patterns.includes("*") && <Callout variant="soft" tone="warning">{t("mcpTokens.shared.warnStar")}</Callout>}

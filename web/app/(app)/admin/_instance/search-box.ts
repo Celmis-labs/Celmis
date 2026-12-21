@@ -16,6 +16,8 @@ export class SearchBoxSync {
   private text: string;
   private pending = false;
   private lastUrl: string;
+  /** Values written to the URL whose echo has not come back yet, oldest first. */
+  private inflight: string[] = [];
 
   constructor(initial = "") {
     this.text = initial;
@@ -33,7 +35,9 @@ export class SearchBoxSync {
   take(): string | null {
     if (!this.pending) return null;
     this.pending = false;
-    if (this.text === this.lastUrl) return null;
+    const latest = this.inflight.length ? this.inflight[this.inflight.length - 1] : this.lastUrl;
+    if (this.text === latest) return null;
+    this.inflight.push(this.text);
     return this.text;
   }
 
@@ -45,8 +49,19 @@ export class SearchBoxSync {
   /** The URL's value changed (or was read for the first time). Returns the
    *  text the box must now show, or null to leave the box alone. */
   fromUrl(url: string): string | null {
-    if (url === this.lastUrl) return null;
-    this.lastUrl = url;
+    if (url === this.lastUrl && this.inflight.length === 0) return null;
+    const echo = this.inflight.indexOf(url);
+    if (echo >= 0) {
+      // Our own write coming back, maybe late: drop it and the older ones.
+      this.inflight.splice(0, echo + 1);
+      this.lastUrl = url;
+      // A newer write is still on its way, and the box is already ahead.
+      if (this.inflight.length > 0) return null;
+    } else {
+      // Someone else changed the URL (Clear all, Back).
+      this.inflight = [];
+      this.lastUrl = url;
+    }
     if (this.pending) return null;
     if (url === this.text) return null;
     this.text = url;

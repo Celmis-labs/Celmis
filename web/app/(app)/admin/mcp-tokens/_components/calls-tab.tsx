@@ -14,9 +14,9 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { FilterBar, type FilterDef } from "@/components/ui/filter-bar";
 import { StatusPill } from "@/components/ui/status";
-import { formatBytes, formatWhen, sentenceCase } from "../../_instance/format";
+import { formatBytes, formatWhen } from "../../_instance/format";
 import { useDebounced } from "../../_instance/use-debounced";
-import { callPill } from "./token-logic";
+import { callPill, callStatusLabel } from "./token-logic";
 
 export function CallsTab() {
   const { t, locale } = useI18n();
@@ -31,13 +31,16 @@ export function CallsTab() {
     placeholderData: (prev) => prev,
   });
 
+  // Two identical calls in one second must not share a row id.
+  const callIndex = useMemo(() => new Map((calls.data ?? []).map((c, i) => [c, i] as const)), [calls.data]);
+
   const filters: FilterDef[] = [
     {
       id: "status",
       label: t("mcpTokens.colStatus"),
       allLabel: t("mcpTokens.anyStatus"),
       value: status,
-      options: ["ok", "denied", "error"].map((s) => ({ value: s, label: sentenceCase(s, locale) })),
+      options: ["ok", "denied", "error"].map((s) => ({ value: s, label: callStatusLabel(t, s) })),
       onChange: setStatus,
     },
   ];
@@ -72,7 +75,7 @@ export function CallsTab() {
       header: t("mcpTokens.colStatus"),
       priority: 3,
       className: "w-32",
-      cell: (c) => <StatusPill status={callPill(c.status)} icon label={sentenceCase(c.status, locale)} />,
+      cell: (c) => <StatusPill status={callPill(c.status)} icon label={callStatusLabel(t, c.status)} />,
     },
     {
       id: "size",
@@ -104,7 +107,7 @@ export function CallsTab() {
         label={t("mcpTokens.callsTitle")}
         columns={columns}
         rows={calls.data ?? []}
-        rowId={(c) => `${c.ts}-${c.token_id ?? ""}-${c.user_id}-${c.tool}-${c.result_bytes}-${c.duration_ms}`}
+        rowId={(c) => `${c.ts}-${c.token_id ?? ""}-${c.user_id}-${c.tool}-${c.result_bytes}-${c.duration_ms}-${callIndex.get(c) ?? 0}`}
         rowLabel={(c) => c.tool}
         cardMeta={(c) => `${formatWhen(c.ts, locale)} · ${c.user_id}`}
         loading={calls.isLoading}

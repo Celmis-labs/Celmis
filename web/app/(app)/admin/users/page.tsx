@@ -264,7 +264,7 @@ function AdminUsersInner() {
           openId={openId}
           rowMenu={rowMenu}
           cardMeta={(u) => u.email}
-          loading={users.isLoading}
+          loading={users.isLoading || !session}
           filtered={filtered}
           empty={<EmptyState title={t("admin.users.noResults")} />}
           filteredEmpty={<EmptyState variant="compact" title={t("admin.users.noResults")} onClearFilters={clear} />}
@@ -285,7 +285,7 @@ function AdminUsersInner() {
             label={current.is_active ? t("admin.users.stateActive") : t("admin.users.stateInactive")}
           />
         )}
-        state={current ? "ready" : users.isLoading ? "loading" : "notFound"}
+        state={current ? "ready" : users.isLoading || !session ? "loading" : "notFound"}
         onPrevious={at > 0 ? () => open(rows[at - 1]) : undefined}
         onNext={at >= 0 && at < rows.length - 1 ? () => open(rows[at + 1]) : undefined}
       >

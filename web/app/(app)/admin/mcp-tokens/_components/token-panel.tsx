@@ -20,7 +20,7 @@ import { SidePanel } from "@/components/ui/side-panel";
 import { StatusPill } from "@/components/ui/status";
 import { TagInput } from "@/components/ui/tag-input";
 import { formatWhen, sentenceCase } from "../../_instance/format";
-import { tokenPill } from "./token-logic";
+import { callStatusLabel, tokenPill } from "./token-logic";
 
 /** Can this token carry shared repositories at all? Only a read-only developer
  *  token (`kind=pat`, `profile=dev`); the server ignores the list on any other. */
@@ -243,7 +243,7 @@ function TokenPanelBody({
                 <li key={`${c.ts}-${i}`} className="flex items-baseline justify-between gap-3 text-sm">
                   <span className="min-w-0 truncate font-mono text-xs">{c.tool}</span>
                   <span className="shrink-0 text-xs text-[var(--color-muted-foreground)]">
-                    {sentenceCase(c.status, locale)} · {formatWhen(c.ts, locale)}
+                    {callStatusLabel(t, c.status)} · {formatWhen(c.ts, locale)}
                   </span>
                 </li>
               ))}
