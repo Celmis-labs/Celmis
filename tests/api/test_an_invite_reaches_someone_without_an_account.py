@@ -481,7 +481,9 @@ async def test_a_password_account_linked_to_google_is_not_auto_redeemed(tmp_path
         g = await w.client.post("/api/auth/google", json={"id_token": "x"})
         assert g.status_code == 200, g.text
         _adopt(w, "newbie", NEWBIE)
-        assert w.users["newbie"].has_password and w.users["newbie"].has_google
+        # The link ends the squatter's password; the invite still waits for
+        # the link that went to the real mailbox.
+        assert not w.users["newbie"].has_password and w.users["newbie"].has_google
         assert await w.role("newbie", "ws-a") is None
         assert (await _invite_row(w, token)).used_count == 0
         assert not [a for a in w.audit if a["action"] == "workspace.member_role_changed"

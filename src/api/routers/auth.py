@@ -429,6 +429,53 @@ def _password_sign_in(req: LoginRequest, request: Request,
     return session_response(user, token, exp)
 
 
+def end_unproven_sign_ins(users: UserStore, user: User, *, via: str,
+                          request: Request | None) -> User:
+    """An EXISTING account has just been linked to an external identity (Google,
+    single sign-on) because that identity's provider verified the address.
+
+    Nothing before this point proved the mailbox: password signup never checks
+    the address, so whoever made the account may be somebody else, who signed up
+    with a victim's email ahead of them. What they set up must not survive the
+    link: the password goes (the owner sets a new one through the reset email,
+    which does prove the mailbox), and so does every refresh credential and MCP
+    token issued before it. Access tokens already out end with their own short
+    life (``web_session.access_ttl_seconds``).
+    """
+    from sqlalchemy import update as _update
+    from sqlalchemy.orm import Session
+
+    from src.api.memberships import record_token_revocations
+    from src.db.models import OAuthRefreshToken
+    from src.llm.budget import _engine
+    from src.mcp_server import token_store
+
+    had_password = user.has_password
+    if had_password:
+        user.password_hash = None
+        user.auth_method = (UserAuthMethod.GOOGLE_OAUTH if user.has_google
+                            else UserAuthMethod.OIDC)
+        users.update(user)
+    with Session(_engine()) as s:
+        s.execute(
+            _update(OAuthRefreshToken)
+            .where(OAuthRefreshToken.user_id == user.id, OAuthRefreshToken.revoked.is_(False))
+            .values(revoked=True)
+        )
+        revoked_tokens = token_store.revoke_held(
+            s, by=f"identity_linked:{user.id}", user_id=user.id)
+        s.commit()
+    record_token_revocations(
+        revoked_tokens, actor=user.email, actor_id=user.id, user_id=user.id,
+        via="identity_linked", ip=client_ip(request) if request is not None else None)
+    record_action(
+        action="auth.identity_linked", actor=user.email, actor_id=user.id,
+        target=via, ip=client_ip(request) if request is not None else None,
+        detail={"password_removed": had_password},
+    )
+    return user
+
+
 @router.post("/google", response_model=TokenResponse)
 def google_callback(
     req: GoogleCallbackRequest, request: Request,
@@ -516,6 +563,7 @@ def google_callback(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="Account is disabled",
         )
+    linked_over_password = False
     if user is None:
         user = User(
             id=str(uuid.uuid4()),
@@ -531,11 +579,15 @@ def google_callback(
         except seats.SeatLimitReached as exc:
             raise seat_limit_refusal(exc, request, flow="google") from exc
     elif not user.has_google:
+        # Linked by the verified address: the password and the sessions made
+        # before it proved nothing about the mailbox (end_unproven_sign_ins).
         user.google_sub = sub
         user.auth_method = (
             UserAuthMethod.BOTH if user.has_password else UserAuthMethod.GOOGLE_OAUTH
         )
         users.update(user)
+        linked_over_password = user.has_password
+        user = end_unproven_sign_ins(users, user, via="google", request=request)
 
     users.update_last_login(user.id)
     token, exp = issue_token(user_id=user.id, email=user.email, scopes=held_scopes(user))
@@ -552,11 +604,15 @@ def google_callback(
     # Google vouched for this address, so the invites addressed to it are this
     # person's: redeem them now (src/api/routers/invites.py). Only on Google's
     # own `email_verified`, and only for the account's own address — the
-    # password routes above never do this.
+    # password routes above never do this. Not on the sign-in that took the
+    # account over from a password either: an access token the password
+    # holder already has stays good for its short life, and must not see
+    # workspaces this sign-in would add.
     from src.api.routers.invites import redeem_after_verified_sign_in
     redeem_after_verified_sign_in(
         user, users, email=str(email),
-        email_verified=str(claims.get("email_verified", "")).lower() == "true",
+        email_verified=(str(claims.get("email_verified", "")).lower() == "true"
+                        and not linked_over_password),
         ip=client_ip(request),
     )
     return session_response(user, token, exp)
