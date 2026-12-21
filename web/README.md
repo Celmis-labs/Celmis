@@ -18,7 +18,7 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The typefaces are Archivo and IBM Plex Mono, loaded with [`next/font/local`](https://nextjs.org/docs/app/api-reference/components/font#local-fonts) from the files in `app/fonts`, so neither the build nor the browser fetches a font from another host.
 
 ## Learn More
 

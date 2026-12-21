@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import { cookies, headers } from "next/headers";
 import "./globals.css";
 import { Providers } from "@/components/providers";
@@ -8,14 +8,44 @@ import { detectLocale } from "@/lib/i18n/locales";
 import { serverDictionary } from "@/lib/i18n/server-dict";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
+// Both families are files in ./fonts (SIL Open Font License 1.1, the licence
+// texts are next to them; PROVENANCE.md says where each file came from).
+// `next/font/local`, not `next/font/google`: the Google loader downloads the
+// files from fonts.googleapis.com while the image is BUILT, so an instance
+// built behind a closed network either failed or shipped without its
+// typefaces. With local files neither the build nor the browser asks anybody
+// outside the instance for anything.
+//
+// No `adjustFontFallback`: it puts a size-adjusted Arial first in the stack,
+// and Archivo has no Cyrillic, Greek or CJK. Ukrainian, Japanese, Korean and
+// Chinese text would then be drawn in that Arial instead of the system's
+// interface font, which is the next name in `fallback`.
+const archivo = localFont({
+  src: "./fonts/Archivo-Variable.woff2",
+  variable: "--font-archivo",
+  weight: "400 700",
+  style: "normal",
+  display: "swap",
+  // The width axis (75 to 125) is in the file; this tells the browser so, and
+  // globals.css asks for the wider cut on headings.
+  declarations: [{ prop: "font-stretch", value: "75% 125%" }],
+  fallback: ["system-ui", "-apple-system", "Segoe UI", "sans-serif"],
+  adjustFontFallback: false,
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
+// Three static weights. Not preloaded: a page that shows no code or
+// identifier should not pay for 150 KB of them before its first paint.
+const plexMono = localFont({
+  src: [
+    { path: "./fonts/IBMPlexMono-Regular.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/IBMPlexMono-Medium.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/IBMPlexMono-SemiBold.woff2", weight: "600", style: "normal" },
+  ],
+  variable: "--font-plex-mono",
+  display: "swap",
+  preload: false,
+  fallback: ["ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
+  adjustFontFallback: false,
 });
 
 export const metadata: Metadata = {
@@ -58,7 +88,7 @@ export default async function RootLayout({
   return (
     <html
       lang={locale}
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${archivo.variable} ${plexMono.variable} h-full antialiased`}
       suppressHydrationWarning
     >
       <head>
