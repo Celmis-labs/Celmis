@@ -131,6 +131,12 @@ export interface PageHeaderProps {
   overflow?: PageHeaderMenuItem[];
   /** `current`: show a title skeleton (object pages, while the object loads). */
   loading?: boolean;
+  /**
+   * `current`: from which width the actions sit beside the title rather than
+   * under it. `md` by default; `lg` for a page whose action is a wide control
+   * (a picker), so the one-line description is not cut short at 768-1023px.
+   */
+  actionsBeside?: "md" | "lg";
 }
 
 function LegacyPageHeader({
@@ -211,6 +217,7 @@ function CurrentPageHeader({
   primary,
   overflow,
   loading = false,
+  actionsBeside = "md",
 }: PageHeaderProps) {
   const t = useT();
   const shownSecondary = (secondary ?? []).slice(0, MAX_SECONDARY_ACTIONS);
@@ -219,7 +226,12 @@ function CurrentPageHeader({
 
   return (
     <div data-tour={tour} data-header="current">
-      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between md:gap-4">
+      <div className={cn(
+        "flex flex-col gap-3",
+        actionsBeside === "lg"
+          ? "lg:flex-row lg:items-start lg:justify-between lg:gap-4"
+          : "md:flex-row md:items-start md:justify-between md:gap-4",
+      )}>
         <div className="min-w-0 max-w-full">
           {hasTopLine && (
             <div className="flex min-w-0 items-center gap-2 text-xs leading-5 text-[var(--color-muted-foreground)]">
@@ -259,7 +271,10 @@ function CurrentPageHeader({
           )}
         </div>
         {hasActions && (
-          <div className="flex shrink-0 flex-wrap items-center gap-2 md:justify-end">
+          <div className={cn(
+            "flex shrink-0 flex-wrap items-center gap-2",
+            actionsBeside === "lg" ? "lg:justify-end" : "md:justify-end",
+          )}>
             {shownSecondary.map((node, i) => (
               <span key={i} className="inline-flex">{node}</span>
             ))}

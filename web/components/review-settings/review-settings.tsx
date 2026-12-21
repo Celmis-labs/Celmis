@@ -3,27 +3,24 @@
 /**
  * Code review settings — every review setting, both layers, one page.
  *
- * Left: Global (the workspace defaults) and every repository, each with the
- * number of settings it overrides. Right: the open section of the open scope.
- * At Global a value is the workspace default; at a repository each field says
- * whether it is inherited (and from where, and what) or overridden, with a
- * reset beside every override. One Save for the whole scope, sticky, and
- * counting what it is about to change.
+ * The header holds a scope picker (the workspace defaults, then every
+ * repository as owner/name). Beside the form, the sections of that scope;
+ * the form is the open section. At the workspace a value is the default; at a
+ * repository a value that differs from what it inherits says so under its
+ * control, with a way back. One SaveBar for the whole scope, there only
+ * while something changed, counting what it is about to save.
  *
  * It replaces three pages that each held a third of this — /admin/
  * review-defaults, /admin/review-policies (+ per repo) and /admin/agents
  * (+ per agent) — which are now redirects (lib/review-settings-routes.ts).
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
-import {
-  LockIcon, RotateCcwIcon, SaveIcon, SlidersHorizontalIcon, UndoIcon,
-} from "lucide-react";
+import { LockIcon, RotateCcwIcon } from "lucide-react";
 
 import {
   REVIEW_AGENTS,
@@ -37,7 +34,7 @@ import {
 } from "@/lib/api";
 import { globError, globLines } from "@/lib/ignore-globs";
 import {
-  sectionFromParam, settingsHref, type SectionId,
+  sectionFromParam, sectionsFor, settingsHref, type SectionId,
 } from "@/lib/review-settings-routes";
 import { useT } from "@/lib/i18n";
 import { useCanEditPrompts } from "@/lib/use-analytics-access";
@@ -50,6 +47,8 @@ import { SectionTabs } from "@/components/section-tabs";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { ErrorState } from "@/components/ui/error-state";
+import { SaveBar } from "@/components/ui/save-bar";
 import { Skeleton, SkeletonRows } from "@/components/ui/skeleton";
 import {
   SettingsContext, type AgentLLMState, type SettingsContextValue,
@@ -60,7 +59,9 @@ import {
   overriddenBySection, policyPayload, sameValue,
   type Draft, type InheritableKey, type Scope,
 } from "@/components/review-settings/model";
-import { ScopeNav, SECTION_ICON } from "@/components/review-settings/scope-nav";
+import { ScopePicker } from "@/components/review-settings/scope-picker";
+import { SectionNav } from "@/components/review-settings/section-nav";
+import { DeliverySection } from "@/components/review-settings/section-delivery";
 import { GeneralSection } from "@/components/review-settings/section-general";
 import { CategoriesSection } from "@/components/review-settings/section-categories";
 import { FiltersSection } from "@/components/review-settings/section-filters";
@@ -83,6 +84,7 @@ const SECTION_VIEW: Record<SectionId, () => React.ReactNode> = {
   commands: CommandsSection,
   learning: LearningSection,
   advanced: AdvancedSection,
+  delivery: DeliverySection,
 };
 
 type Loaded = { key: string; original: Draft; draft: Draft };
@@ -285,39 +287,25 @@ export function ReviewSettings() {
   const canSave = dirty && blockers.length === 0 && !save.isPending
     && (scope.kind === "repo" ? canEdit : canEditDefaults || canEditPrompts);
 
-  // Ctrl/Cmd+S saves; leaving with unsaved changes asks first.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        if (canSave) save.mutate();
-      }
+  // Cmd/Ctrl+S, and asking before the page is left with unsaved changes, are
+  // the SaveBar's. Changing scope inside the page is not a link, so it asks here.
+  const onScope = (next: string | null) => {
+    if (next === repo) return;
+    const go = () => {
+      setLoaded(null);
+      router.push(settingsHref({ repo: next, section: sectionFromParam(section, !!next) }), { scroll: false });
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [canSave, save]);
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
-
-  const onNavigate = (e: React.MouseEvent, href: string, sameScope: boolean) => {
-    if (sameScope || !dirty || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-    e.preventDefault();
+    if (!dirty) {
+      go();
+      return;
+    }
     void confirm({
       title: t("reviewSettings.save.leaveTitle"),
       description: t("reviewSettings.save.leaveBody", { count: changeCount }),
       confirmLabel: t("reviewSettings.save.discard"),
       danger: true,
     }).then((ok) => {
-      if (!ok) return;
-      setLoaded(null);
-      router.push(href);
+      if (ok) go();
     });
   };
 
@@ -348,7 +336,10 @@ export function ReviewSettings() {
   const unknownRepo = !!repo && !!overview.data && !repoSummary;
   const loadError = (scope.kind === "repo" ? policy.error : defaults.error) as Error | null;
   const View = SECTION_VIEW[section];
-  const SectionIcon = SECTION_ICON[section];
+  // Delivery holds no review setting: it reads its own data, so it does not
+  // wait for (or fail with) the review defaults.
+  const standalone = section === "delivery";
+  const sections = sectionsFor(!!repo);
   const activeCounts = ready ? overriddenBySection(draft, scope.kind) : new Map<SectionId, number>();
   const overriddenTotal = [...activeCounts.values()].reduce((a, b) => a + b, 0);
 
@@ -365,122 +356,73 @@ export function ReviewSettings() {
   return (
     <PageShell width="wide">
       <PageHeader
-        icon={<SlidersHorizontalIcon className="h-6 w-6" aria-hidden />}
-        title={t("reviewSettings.title")}
+        variant="current"
+        title={t("reviewSettings.pageTitle")}
         description={t("reviewSettings.description")}
+        actions={<ScopePicker overview={overview.data} scope={scope} onChange={onScope} />}
+        // The picker is wide: below lg it goes under the title, so the
+        // description beside it is not cut short.
+        actionsBeside="lg"
         tabs={<SectionTabs set="review" />}
       />
 
-      <div className="grid gap-6 lg:grid-cols-[15.5rem_minmax(0,1fr)] xl:grid-cols-[17rem_minmax(0,1fr)]">
-        <aside className="lg:sticky lg:top-[calc(3.75rem+env(safe-area-inset-top))] lg:max-h-[calc(100dvh-5rem)] lg:self-start lg:overflow-y-auto lg:overscroll-contain lg:pr-1">
-          <ScopeNav
-            overview={overview.data}
-            loading={overview.isLoading}
-            scope={scope}
+      <div className="grid gap-6 xl:grid-cols-[13rem_minmax(0,1fr)]">
+        <aside className="xl:sticky xl:top-[calc(3.75rem+env(safe-area-inset-top))] xl:self-start">
+          <SectionNav
+            sections={sections}
             section={section}
-            activeCounts={activeCounts}
+            counts={activeCounts}
             changed={changed}
-            onNavigate={onNavigate}
+            onSelect={goTo}
+            repo={!!repo}
           />
         </aside>
 
-        <div className="@container min-w-0 space-y-5">
-          {/* The scope bar: where you are, what this scope overrides, and the
-              one Save. Sticky under the app's top bar, so the button is in
-              reach from the bottom of a long section. */}
-          <div className="sticky top-[calc(2.75rem+env(safe-area-inset-top))] z-[5] -mx-1 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border)] bg-[var(--color-background)]/95 px-1 py-3 backdrop-blur supports-[backdrop-filter]:bg-[var(--color-background)]/85">
-            <div className="min-w-0">
-              <p className="flex items-center gap-1.5 text-xs text-[var(--color-muted-foreground)]">
-                {scope.kind === "repo" ? (
-                  <span className="truncate font-mono">{scope.slug}</span>
-                ) : (
-                  <span>{t("reviewSettings.scope.global")}</span>
-                )}
-                <span aria-hidden>/</span>
-                <span className="inline-flex items-center gap-1">
-                  <SectionIcon className="h-3 w-3" aria-hidden />
-                  {t(`reviewSettings.section.${section}`)}
-                </span>
-              </p>
-              <p className="mt-0.5 text-sm">
-                {!ready ? (
-                  <Skeleton className="inline-block h-4 w-56 align-middle" />
-                ) : scope.kind === "repo" ? (
-                  overriddenTotal > 0
+        <div className="@container min-w-0 max-w-[62rem] space-y-6">
+          {!standalone && (
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <div className="min-w-0 text-sm text-[var(--color-muted-foreground)]">
+              {!ready ? (
+                <Skeleton className="h-4 w-56" />
+              ) : scope.kind === "repo" ? (
+                <p>
+                  {overriddenTotal > 0
                     ? t("reviewSettings.scope.repoOverrides", { count: overriddenTotal })
-                    : t("reviewSettings.scope.repoInheritsAll")
-                ) : (
-                  t("reviewSettings.scope.globalSummary", {
+                    : t("reviewSettings.layout.inheritsAll")}
+                </p>
+              ) : (
+                <p>
+                  {t("reviewSettings.scope.globalSummary", {
                     count: overriddenTotal,
                     repos: overview.data?.repositories.length ?? 0,
-                  })
-                )}
-              </p>
+                  })}
+                </p>
+              )}
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <AnimatePresence initial={false}>
-                {dirty && (
-                  <m.span
-                    key="dirty"
-                    initial={{ opacity: 0, x: 6 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
-                    className="text-xs text-[var(--color-muted-foreground)]"
-                    role="status"
-                  >
-                    {blockers[0]
-                      ? <span className="text-[var(--color-destructive)]">{blockers[0]}</span>
-                      : t("reviewSettings.save.unsaved", { count: changeCount })}
-                  </m.span>
-                )}
-              </AnimatePresence>
-              {dirty && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setLoaded((prev) => (prev ? { ...prev, draft: prev.original } : prev))}
-                >
-                  <UndoIcon className="h-3.5 w-3.5" aria-hidden />
-                  {t("reviewSettings.save.discard")}
-                </Button>
-              )}
-              {scope.kind === "repo" && repoSummary?.has_policy && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={!canEdit || resetAll.isPending}
-                  onClick={async () => {
-                    const ok = await confirm({
-                      title: t("reviewSettings.save.resetAllTitle", { repo: scope.slug }),
-                      description: t("reviewSettings.save.resetAllBody"),
-                      confirmLabel: t("reviewSettings.save.resetAll"),
-                      danger: true,
-                    });
-                    if (ok) resetAll.mutate();
-                  }}
-                >
-                  <RotateCcwIcon className="h-3.5 w-3.5" aria-hidden />
-                  {t("reviewSettings.save.resetAll")}
-                </Button>
-              )}
+            {scope.kind === "repo" && repoSummary?.has_policy && (
               <Button
                 type="button"
+                variant="outline"
                 size="sm"
-                disabled={!canSave && !save.isPending}
-                loading={save.isPending}
-                aria-keyshortcuts="Control+S Meta+S"
-                onClick={() => save.mutate()}
+                disabled={!canEdit || resetAll.isPending}
+                onClick={async () => {
+                  const ok = await confirm({
+                    title: t("reviewSettings.save.resetAllTitle", { repo: scope.slug }),
+                    description: t("reviewSettings.save.resetAllBody"),
+                    confirmLabel: t("reviewSettings.save.resetAll"),
+                    danger: true,
+                  });
+                  if (ok) resetAll.mutate();
+                }}
               >
-                <SaveIcon className="h-3.5 w-3.5" aria-hidden />
-                {save.isPending ? t("reviewSettings.save.saving") : t("reviewSettings.save.save")}
+                <RotateCcwIcon className="h-3.5 w-3.5" aria-hidden />
+                {t("reviewSettings.save.resetAll")}
               </Button>
-            </div>
+            )}
           </div>
+          )}
 
-          {readOnlyReason && (
+          {!standalone && readOnlyReason && (
             <Callout tone="info" className="flex items-start gap-2">
               <LockIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
               <span>{readOnlyReason}</span>
@@ -489,13 +431,18 @@ export function ReviewSettings() {
           {unknownRepo && (
             <Callout tone="warning">{t("reviewSettings.scope.unknownRepo", { repo: repo ?? "" })}</Callout>
           )}
-          {loadError && !source && (
-            <Callout tone="danger">{t("common.loadError")}: {loadError.message}</Callout>
-          )}
 
-          {!ready && !loadError ? (
+          {standalone ? (
+            <View />
+          ) : loadError && !source ? (
+            <ErrorState
+              error={loadError}
+              onRetry={() => void (scope.kind === "repo" ? policy : defaults).refetch()}
+              retrying={(scope.kind === "repo" ? policy : defaults).isFetching}
+            />
+          ) : !ready ? (
             <SectionSkeleton />
-          ) : ready ? (
+          ) : (
             <SettingsContext.Provider value={ctx}>
               <m.div
                 key={`${scope.kind}:${repo ?? ""}:${section}`}
@@ -506,7 +453,20 @@ export function ReviewSettings() {
                 <View />
               </m.div>
             </SettingsContext.Provider>
-          ) : null}
+          )}
+
+          <SaveBar
+            dirty={changeCount}
+            saving={save.isPending}
+            error={dirty && blockers[0] ? blockers[0] : undefined}
+            onSave={() => {
+              if (canSave) save.mutate();
+              // Save and Cmd/Ctrl+S are live while something is changed; say why a
+              // blocked one did nothing instead of ignoring it.
+              else if (dirty && blockers[0] && !save.isPending) toast.error(blockers[0]);
+            }}
+            onDiscard={() => setLoaded((prev) => (prev ? { ...prev, draft: prev.original } : prev))}
+          />
         </div>
       </div>
       {dialog}
