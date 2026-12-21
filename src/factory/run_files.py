@@ -97,3 +97,11 @@ def remove(run_id: str) -> None:
         else:
             item.unlink()
     target.rmdir()
+
+
+def bundle_route(run_id: str, slug: str) -> str:
+    """The path of the runner API route that serves ``bundle/<slug>`` of
+    ``run_id`` to the runner holding the run's lease: what the pipeline puts
+    in a claim's ``bundle_url``, and what the runner API answers."""
+    path(run_id, f"bundle/{slug}")  # the same checks as the file itself
+    return f"/api/factory/runner/runs/{run_id}/bundles/{slug}"
