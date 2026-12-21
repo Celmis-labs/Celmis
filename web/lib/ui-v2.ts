@@ -7,22 +7,23 @@
  *
  *  With no cookie the operator decides. `CELMIS_UI_V2` is a plain runtime
  *  variable, read on the server (not NEXT_PUBLIC_, which would be frozen into
- *  the published image at build time): an operator who wants the new
- *  navigation for everyone sets it to `1` in .env; a person's own choice
- *  still wins, in either direction.
+ *  the published image at build time). The new navigation is the default; an
+ *  operator who wants the classic one for everyone sets it to `0` in .env; a
+ *  person's own choice still wins, in either direction.
  *
  *  A plain module, not part of a component file: the layout is a server
  *  component and needs these as values, not client references. */
 export const UI_V2_COOKIE = "celmis-ui-v2";
 
-/** Whether a value of `CELMIS_UI_V2` turns the new navigation on. */
+/** Whether a value of `CELMIS_UI_V2` leaves the new navigation on. Only an
+ *  explicit 0, false or off turns it off; unset or empty is the default, on. */
 export function parseUiV2Default(raw: string | undefined): boolean {
   const v = (raw ?? "").trim().toLowerCase();
-  return v === "1" || v === "true" || v === "on";
+  return !(v === "0" || v === "false" || v === "off");
 }
 
-/** What the operator set for somebody who has not chosen. Off unless the
- *  variable says on. Read when the server renders, from the container's
+/** What the operator set for somebody who has not chosen. On unless the
+ *  variable says off. Read when the server renders, from the container's
  *  environment: the layout reads cookies, so it is never prerendered. */
 export function uiV2OperatorDefault(): boolean {
   return parseUiV2Default(process.env.CELMIS_UI_V2);

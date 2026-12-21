@@ -33,6 +33,7 @@ import {
   type ShellChrome,
 } from "@/components/app-shell";
 import { BrandMark } from "@/components/brand-mark";
+import { openCommandPalette } from "@/components/command-palette";
 import { FloatingTooltip } from "@/components/ui/tooltip";
 import { useT } from "@/lib/i18n";
 import {
@@ -226,15 +227,16 @@ export function SidebarV2({
         </div>
       </div>
 
-      {/* COMMAND PALETTE SLOT. The trigger of the command palette (⌘K) goes
-          here, in place of this link; the palette is a separate change and
-          nothing of it is implemented in this file. Until it lands the row
-          opens the search page that already exists, so it is not a control
-          that does nothing. */}
+      {/* The trigger of the command palette (⌘K / Ctrl+K), which is mounted
+          once in the authenticated layout. Every page the person may open,
+          the search page among them, is reached from it. */}
       <div data-slot="command-palette-trigger" className="shrink-0 px-1.5 pt-2">
         <FloatingTooltip label={t("nav.search")} disabled={expanded}>
-          <Link
-            href="/search"
+          <button
+            type="button"
+            onClick={openCommandPalette}
+            aria-keyshortcuts="Meta+K Control+K"
+            aria-haspopup="dialog"
             className={cn(
               "flex min-h-11 w-full items-center gap-2.5 overflow-hidden rounded-md px-2.5 text-dense text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)] sm:h-8 sm:min-h-0",
               expanded && "border border-[var(--color-border)]",
@@ -242,7 +244,7 @@ export function SidebarV2({
           >
             <SearchIcon className="h-4 w-4 shrink-0" strokeWidth={1.5} />
             <span className={cn("truncate whitespace-nowrap", !expanded && "sr-only")}>{t("nav.search")}</span>
-          </Link>
+          </button>
         </FloatingTooltip>
       </div>
 

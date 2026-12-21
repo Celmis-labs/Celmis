@@ -11,26 +11,26 @@ describe("the operator's default for the new navigation", () => {
 
   it("is read from the runtime variable when asked, not frozen at import", () => {
     delete process.env.CELMIS_UI_V2;
-    expect(uiV2OperatorDefault()).toBe(false);
-    process.env.CELMIS_UI_V2 = "1";
     expect(uiV2OperatorDefault()).toBe(true);
     process.env.CELMIS_UI_V2 = "0";
     expect(uiV2OperatorDefault()).toBe(false);
+    process.env.CELMIS_UI_V2 = "1";
+    expect(uiV2OperatorDefault()).toBe(true);
   });
 
   it("does not look at a build-time NEXT_PUBLIC_ variable", () => {
-    delete process.env.CELMIS_UI_V2;
-    process.env.NEXT_PUBLIC_CELMIS_UI_V2 = "1";
+    process.env.CELMIS_UI_V2 = "1";
+    process.env.NEXT_PUBLIC_CELMIS_UI_V2 = "0";
     try {
-      expect(uiV2OperatorDefault()).toBe(false);
+      expect(uiV2OperatorDefault()).toBe(true);
     } finally {
       delete process.env.NEXT_PUBLIC_CELMIS_UI_V2;
     }
   });
 
-  it("reads 1, true and on, any case, and nothing else", () => {
-    for (const on of ["1", "true", "TRUE", " on "]) expect(parseUiV2Default(on)).toBe(true);
-    for (const off of [undefined, "", "0", "false", "off", "yes"]) expect(parseUiV2Default(off)).toBe(false);
+  it("is on unless it reads 0, false or off, any case", () => {
+    for (const on of [undefined, "", "1", "true", "TRUE", " on ", "yes"]) expect(parseUiV2Default(on)).toBe(true);
+    for (const off of ["0", "false", "FALSE", " off "]) expect(parseUiV2Default(off)).toBe(false);
   });
 
   it("loses to the person's own cookie, both ways", () => {

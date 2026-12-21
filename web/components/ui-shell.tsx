@@ -19,7 +19,7 @@ import { writeUiV2Cookie } from "@/lib/ui-v2";
 
 export function UiShell({
   children,
-  initialV2 = false,
+  initialV2 = true,
   initialSidebarOpen = true,
   sidebarRemembered = true,
 }: {

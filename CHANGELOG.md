@@ -209,14 +209,22 @@ derives it from there.
   who wants it for everyone sets `CELMIS_UI_V2=1` in `.env` and restarts web, and a person's
   own choice still wins. No address changed: every page is where it was, bookmarks and links keep
   working, and each person sees exactly the pages they saw before
+- **A new navigation, on by default, and the classic one a click away.** It replaces the eleven
+  sidebar sections with seven places (Home, Code, Ask, Review, Factory, Operations, Settings);
+  Settings opens its own sidebar in three groups (Personal, Workspace, Instance) with a way back.
+  "Back to the classic navigation" is in the account menu, and "Try the new navigation" in the
+  classic one's. The choice is remembered per browser in the `celmis-ui-v2` cookie. An operator who
+  wants the classic navigation for everyone sets `CELMIS_UI_V2=0` in `.env` and restarts web, and a
+  person's own choice still wins. No address changed: every page is where it was, bookmarks and
+  links keep working, and each person sees exactly the pages they saw before
   (`web/lib/navigation.test.ts` compares the two navigations for every combination of roles and
   switched-off features). The new navigation uses the names Review, Findings, Ask, Operations,
-  Editor access, Models and providers and Connections; the classic one keeps its labels, and so
-  do the page headings for now. The workspace switcher is at the top of the new sidebar. The row
-  under it opens the existing search page until the command palette arrives. A tab added to
+  Editor access, Models and providers and Connections; the classic one keeps its labels, and so do
+  the page headings for now. The workspace switcher is at the top of the new sidebar. The row under
+  it opens the command palette (⌘K / Ctrl+K), which finds every page you can open. A tab added to
   Factory can be marked as needing the Software Factory grant (`factoryTab` in
-  `web/lib/navigation.ts`); nothing reads a grant yet, so such a tab stays hidden, and the
-  Sessions page is open to whoever could open it before.
+  `web/lib/navigation.ts`); nothing reads a grant yet, so such a tab stays hidden, and the Sessions
+  page is open to whoever could open it before.
 
 ### Fixed
 

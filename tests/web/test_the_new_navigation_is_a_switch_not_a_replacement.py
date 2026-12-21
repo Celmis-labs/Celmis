@@ -2,8 +2,8 @@
 
 Seven destinations and one settings context replace eleven flat sections, and
 a change of that size is not made under people's hands: the classic shell
-stays whole, the new one is off until somebody asks for it, and the way back
-is in the same menu as the way in.
+stays whole, the new one is the default but anybody can go back to the
+classic one, and the way back is in the same menu as the way in.
 
 What is pinned here is the switch and the separation. What the new model
 holds, and that nobody sees more or fewer pages through it, is checked where
@@ -55,7 +55,7 @@ def test_the_server_picks_the_shell_from_the_cookie_and_the_operator_default() -
     assert "initialV2={v2}" in LAYOUT
 
 
-def test_the_new_navigation_is_off_until_somebody_turns_it_on() -> None:
+def test_the_new_navigation_is_on_until_somebody_turns_it_off() -> None:
     resolve = FLAG[FLAG.index("export function resolveUiV2"):]
     resolve = resolve[:resolve.index("\n}")]
     assert 'if (cookie === "on") return true;' in resolve
@@ -65,8 +65,13 @@ def test_the_new_navigation_is_off_until_somebody_turns_it_on() -> None:
     default = default[:default.index("\n}")]
     assert "process.env.CELMIS_UI_V2" in default
     assert "NEXT_PUBLIC" not in default
-    assert '?? ""' in FLAG[FLAG.index("export function parseUiV2Default"):], "an unset variable is no longer read as off"
-    assert "initialV2 = false" in PICKER
+    parse = FLAG[FLAG.index("export function parseUiV2Default"):]
+    parse = parse[:parse.index("\n}")]
+    assert '?? ""' in parse, "an unset variable is no longer read as the default"
+    assert 'return !(v === "0" || v === "false" || v === "off");' in parse, (
+        "only an explicit 0, false or off turns the new navigation off"
+    )
+    assert "initialV2 = true" in PICKER
 
 
 def test_the_choice_is_a_cookie_like_the_sidebars() -> None:
@@ -144,10 +149,10 @@ def test_the_new_shell_draws_the_model_and_no_list_of_its_own() -> None:
     for name in ("visibleDestinations", "visibleSettingsGroups", "breadcrumbFor", "locate"):
         assert name in names.group(1), f"the new shell does not use {name}"
     # A route literal in the shell is a link the model does not know about.
-    # Three are allowed: the brand mark and the fallback of "Back" go to the
-    # dashboard, and the search slot opens the search page.
+    # One is allowed: the brand mark and the fallback of "Back" go to the
+    # dashboard. The search row opens the command palette, not a page.
     hrefs = set(re.findall(r'href="(/[^"]*)"', V2))
-    assert hrefs == {"/dashboard", "/search"}, hrefs
+    assert hrefs == {"/dashboard"}, hrefs
 
 
 def test_the_new_shell_reuses_the_switcher_the_account_menu_and_the_sign_out() -> None:
@@ -187,10 +192,17 @@ def test_the_counter_is_drawn_only_when_there_is_something_to_count() -> None:
     )
 
 
-def test_the_command_palette_is_not_half_built_here() -> None:
-    """Another change adds it. This shell only keeps its place."""
+def test_the_search_row_opens_the_command_palette_and_does_not_rebuild_it() -> None:
+    """The palette is one component, mounted once in the layout, with its own
+    ⌘K binding. The new shell's search row only opens it."""
+    assert 'import { openCommandPalette } from "@/components/command-palette";' in V2
+    slot = V2[V2.index('data-slot="command-palette-trigger"'):]
+    slot = slot[:slot.index("</FloatingTooltip>")]
+    assert "onClick={openCommandPalette}" in slot
+    assert 'aria-keyshortcuts="Meta+K Control+K"' in slot
+    assert 'href="/search"' not in slot
     for source in (V2, PICKER, VERSION):
-        assert "metaKey" not in source and "ctrlKey" not in source
+        assert "metaKey" not in source and "ctrlKey" not in source, "a second ⌘K binding"
         assert "cmdk" not in source.lower()
 
 
