@@ -32,6 +32,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -199,10 +200,83 @@ class CmdResult:
     reason_code: str = ""      # the same, machine-readable
 
 
+#: What an auditor inherits from the API's environment, and nothing else. An
+#: auditor runs in a customer's repository, and its config files can expand
+#: variables into URLs (`.npmrc`: `registry=https://x/${CELMIS_JWT_SECRET}`):
+#: whatever the child can read, the repository can send anywhere.
+_INHERITED = ("PATH", "LANG", "LC_ALL", "TZ",
+              "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+              "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "NODE_EXTRA_CA_CERTS")
+
+#: The throwaway HOME an auditor gets: made by `tempfile.mkdtemp` with this
+#: prefix, directly in the system temp folder, and recorded in `_AUDIT_HOMES`.
+#: Only a folder that passes all three is ever removed (`_remove_tool_home`).
+#: Without that check a HOME that came from anywhere else (the API's own, as
+#: the environment used to be copied whole) would be deleted with everything
+#: in it.
+_AUDIT_HOME_PREFIX = "celmis-audit-home-"
+_AUDIT_HOMES: set[str] = set()
+_AUDIT_HOMES_LOCK = threading.Lock()
+
+
+class UnsafeHomeRemoval(RuntimeError):
+    """Asked to remove a HOME this module did not create. Nothing is deleted."""
+
+
+def _new_tool_home() -> str:
+    home = tempfile.mkdtemp(prefix=_AUDIT_HOME_PREFIX)
+    with _AUDIT_HOMES_LOCK:
+        _AUDIT_HOMES.add(home)
+    return home
+
+
+def _is_own_tool_home(path: str) -> bool:
+    """Is ``path`` a throwaway HOME this process made with `_new_tool_home`?"""
+    if not path or not os.path.isabs(path):
+        return False
+    with _AUDIT_HOMES_LOCK:
+        if path not in _AUDIT_HOMES:
+            return False
+    p = Path(path)
+    if not p.name.startswith(_AUDIT_HOME_PREFIX) or p.is_symlink() or not p.is_dir():
+        return False
+    return os.path.realpath(p.parent) == os.path.realpath(tempfile.gettempdir())
+
+
+def _remove_tool_home(path: str) -> None:
+    """Delete a throwaway HOME made by `_tool_env`, and nothing else: any other
+    path (a real home, a folder from the environment, one this process did
+    not create) raises `UnsafeHomeRemoval` and is left exactly as it was."""
+    with _AUDIT_HOMES_LOCK:
+        if path in _AUDIT_HOMES and not os.path.lexists(path):
+            _AUDIT_HOMES.discard(path)      # already gone: nothing to remove
+            return
+    if not _is_own_tool_home(path):
+        raise UnsafeHomeRemoval(
+            f"refusing to remove {path!r}: not a throwaway HOME made by the dependency auditor")
+    shutil.rmtree(path, ignore_errors=True)
+    with _AUDIT_HOMES_LOCK:
+        _AUDIT_HOMES.discard(path)
+
+
 def _tool_env() -> dict[str, str]:
-    """Keep the auditors quiet, offline-ish and non-interactive."""
-    env = dict(os.environ)
+    """Keep the auditors quiet, offline-ish and non-interactive, with none of
+    the API's secrets: an allowlist, a throwaway HOME, no user or global
+    config for npm, and the public registry whatever the project says.
+
+    The HOME is new on every call; whoever calls this removes it with
+    `_remove_tool_home(env["HOME"])` and never with a plain rmtree."""
+    home = _new_tool_home()
+    env = {k: os.environ[k] for k in _INHERITED if k in os.environ}
     env.update({
+        "HOME": home,
+        "XDG_CONFIG_HOME": home,
+        "XDG_CACHE_HOME": home,
+        "npm_config_userconfig": os.devnull,
+        "npm_config_globalconfig": os.devnull,
+        "npm_config_registry": "https://registry.npmjs.org/",
+        "npm_config_ignore_scripts": "true",
+        "GOTOOLCHAIN": "local",
         "CI": "1",
         "NO_COLOR": "1",
         "npm_config_fund": "false",
@@ -216,6 +290,22 @@ def _tool_env() -> dict[str, str]:
     return env
 
 
+#: The files a JavaScript audit reads. npm, pnpm and yarn run on a copy of these
+#: alone, in an empty folder: the repository's `.npmrc` (a registry URL that
+#: expands variables), `.yarnrc.yml` (whose `yarnPath` names a script yarn
+#: runs) and `.pnpmfile.cjs` never apply.
+_JS_TOOLS = frozenset({"npm", "pnpm", "yarn"})
+_JS_AUDIT_FILES = ("package.json", "package-lock.json", "npm-shrinkwrap.json",
+                   "pnpm-lock.yaml", "pnpm-workspace.yaml", "yarn.lock")
+
+
+def _js_copy(directory: Path, into: Path) -> None:
+    for name in _JS_AUDIT_FILES:
+        src = directory / name
+        if src.is_file() and not src.is_symlink():
+            shutil.copyfile(src, into / name, follow_symlinks=False)
+
+
 def run_tool(cmd: list[str], cwd: Path, timeout: int = DEFAULT_TIMEOUT) -> CmdResult:
     """Run an auditor. A non-zero exit is a *result*, not an error — only a
     missing binary, a timeout or an OS-level failure count as "didn't run"."""
@@ -223,10 +313,16 @@ def run_tool(cmd: list[str], cwd: Path, timeout: int = DEFAULT_TIMEOUT) -> CmdRe
     if binary is None:
         return CmdResult(False, -1, "", "",
                          f"{cmd[0]} is not installed in this image", TOOL_MISSING)
+    env = _tool_env()
     try:
+        if cmd[0] in _JS_TOOLS:
+            isolated = Path(env["HOME"]) / "project"
+            isolated.mkdir()
+            _js_copy(Path(cwd), isolated)
+            cwd = isolated
         proc = subprocess.run(  # noqa: S603 — fixed argv, no shell
             [binary, *cmd[1:]], cwd=str(cwd), capture_output=True, text=True,
-            timeout=timeout, env=_tool_env(), check=False,
+            timeout=timeout, env=env, check=False,
         )
     except subprocess.TimeoutExpired:
         return CmdResult(False, -1, "", "",
@@ -234,6 +330,10 @@ def run_tool(cmd: list[str], cwd: Path, timeout: int = DEFAULT_TIMEOUT) -> CmdRe
     except OSError as exc:
         return CmdResult(False, -1, "", "",
                          f"{cmd[0]} could not run: {exc}", TOOL_OS_ERROR)
+    finally:
+        # Guarded: removes only the folder _tool_env just made, and raises
+        # (deleting nothing) for any other path.
+        _remove_tool_home(env["HOME"])
     return CmdResult(True, proc.returncode, proc.stdout or "", proc.stderr or "")
 
 
