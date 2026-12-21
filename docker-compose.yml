@@ -399,6 +399,9 @@ services:
       # single_tenant, so passing it through changes no existing installation
       # until an operator writes a value.
       CELMIS_DEPLOYMENT_MODE: "${CELMIS_DEPLOYMENT_MODE:-}"
+      # Under multi_tenant a workspace without its own provider key does not
+      # fall back to the env keys unless this is true (src/llm/keys.py).
+      LLM_HOUSE_ACCOUNT_FOR_EVERY_WORKSPACE: "${LLM_HOUSE_ACCOUNT_FOR_EVERY_WORKSPACE:-}"
       # Скільки клієнт чекає ПОНАД власний бюджет команди: черга sandbox-а,
       # завантаження tar і відповідь. Надсилається на дріт, щоб sandbox
       # обмежив своє очікування слота нашим терпінням, а не лише власною
