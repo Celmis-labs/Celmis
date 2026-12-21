@@ -161,7 +161,6 @@ list in force is copied into `reports/summary.json`.
 | `/admin/audit` | the four totals above it (`main div.grid.grid-cols-2`) | They count the same records. |
 | `/admin/audit` | the record count above the table (`main p.leading-relaxed`) | It counts the same records. |
 | `/settings` | the "Token expires" row | It shows when the session's API token ends, and the web server renews that token about every hour, so the date moves on its own. |
-| `/admin/logs` | the count of buffered log lines (`main div.flex.flex-wrap.items-center.justify-between > div > p`) | It grows with every line the API logs. |
 | `/admin/health` | the resource history charts (`main div.grid.gap-x-6.gap-y-2`) | The sampler adds a point every 30 seconds, so the charts and their averages change between any two visits. |
 
 One region is **hidden** (`display: none`) and not masked, because a mask
@@ -171,6 +170,7 @@ cannot cover a list whose length changes: everything below it would move.
 |---|---|---|
 | `/settings/mcp` | the list of connected apps (`[data-testid="connected-apps"]`) | It gets one more row with every sign-in on the instance, this harness's own included. |
 | `/admin/audit` | the rows of the log (`main table tbody`) | A live log, newest first: every sign-in and every model call on the instance adds a row, and the page grows with the rows, so a mask over them moved everything below it. |
+| `/admin/logs` | the count of buffered log lines (`main div.flex.flex-wrap.items-center.justify-between > div > p`) and the job counts by status (`main div.space-y-2 > div.flex.flex-wrap`) | The count grows with the log and its text changes width, which a mask would follow; the job counts follow the jobs the instance runs. |
 | `/admin/logs` | the log tail (`main div.font-mono.overflow-auto`) and the state snapshot (`main pre`) | A live tail refreshed every 5 seconds, and a snapshot with free disk space and job counts: scroll boxes whose content changes cannot be masked. |
 
 Nothing else is masked. In particular the relative timestamps ("checked 36

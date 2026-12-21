@@ -119,13 +119,17 @@ export const ROUTES: Route[] = [
     slug: "admin-logs",
     path: "/admin/logs",
     auth: "session",
-    masks: [
+    hidden: [
       {
         selector: "main div.flex.flex-wrap.items-center.justify-between > div > p",
-        reason: "the count of buffered log lines, which grows with the log",
+        reason:
+          "the count of buffered log lines, which grows with the log; hidden and not masked because " +
+          "a mask is as wide as the text, and the text changes width",
       },
-    ],
-    hidden: [
+      {
+        selector: "main div.space-y-2 > div.flex.flex-wrap",
+        reason: "the job counts by status: the set of statuses and every number in it follow the jobs the instance runs",
+      },
       {
         selector: "main div.font-mono.overflow-auto",
         reason:
