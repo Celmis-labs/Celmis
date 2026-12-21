@@ -8,7 +8,6 @@ import { AnimatePresence, useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
 import { ActivityIcon, BotIcon, BookMarkedIcon, BuildingIcon, GaugeIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, FolderGit2Icon, GitPullRequestIcon, LayoutDashboardIcon, LogOutIcon, MessagesSquareIcon, PanelLeftIcon, PlusIcon, SettingsIcon, ShieldIcon, UsersIcon } from "lucide-react";
 import { toast } from "sonner";
-import { AgentWidget } from "@/components/agent-widget";
 import { BrandMark, BrandWord } from "@/components/brand-mark";
 import { matchesTab, SECTION_TABS, type TabDef } from "@/components/section-tabs";
 import { Button } from "@/components/ui/button";
@@ -29,8 +28,6 @@ import { featureOff, useCapabilities } from "@/lib/use-capabilities";
 import { useCanManageWorkspace } from "@/lib/use-workspace-role";
 import { startMainTour, TOUR_DONE_KEY } from "@/lib/tour";
 import { cn } from "@/lib/utils";
-import { LicenseFooter } from "@/components/license-footer";
-import { AccessDecisionNotifier } from "@/components/access-request";
 
 // Flat top-level navigation — one row per section, no collapsible groups.
 // Every sub-route of a section lives in `pages` (shared with the SectionTabs
@@ -532,6 +529,7 @@ export function RailAccount({ expanded = false }: {
         <button
           ref={boxRef}
           type="button"
+          data-account-trigger
           onClick={toggle}
           aria-haspopup="menu"
           aria-expanded={open}
@@ -578,7 +576,7 @@ export function RailAccount({ expanded = false }: {
             <LanguageSwitcher />
             <ThemeToggle />
           </div>
-          <UiVersionToggle className="mt-1" />
+          <UiVersionToggle menuItem className="mt-1" />
           <button
             type="button"
             role="menuitem"
@@ -771,24 +769,19 @@ export function useShellChrome({
   return { sidebarOpen, mobileOpen, setMobileOpen, expanded, toggleSidebar };
 }
 
-export function AppShell({
-  children,
-  initialSidebarOpen = true,
-  sidebarRemembered = true,
-}: {
-  children: React.ReactNode;
-  /** From the sidebar cookie, read by the server — see SIDEBAR_COOKIE. */
-  initialSidebarOpen?: boolean;
-  /** Whether that cookie exists at all. When it does not, the pre-cookie
-   *  localStorage value is migrated once — see LEGACY_SIDEBAR_KEY. */
-  sidebarRemembered?: boolean;
-}) {
+/** The part of the classic frame that carries the page's chrome — the same
+ *  `ShellChrome` the new navigation reads, owned once by the frame. */
+export type ShellChrome = ReturnType<typeof useShellChrome>;
+
+/** The classic sidebar and the drawer's backdrop. The frame (ui-shell.tsx)
+ *  owns the page, the agent widget and the chrome state, so switching to the
+ *  new navigation swaps only this and the top bar. */
+export function ClassicSidebar({ chrome }: { chrome: ShellChrome }) {
   const pathname = usePathname();
   const { data } = useSession();
   const t = useT();
-  const crumb = breadcrumbFor(pathname);
-  const shortcut = useShortcutLabel();
   const reduceMotion = useReducedMotion();
+  const { mobileOpen, setMobileOpen, expanded } = chrome;
 
   // Global-admin-only sections stay out of sight for regular members.
   const isAdmin = Boolean(data?.isAdmin);
@@ -803,233 +796,228 @@ export function AppShell({
     [isAdmin, canManageWorkspace, capabilities],
   );
 
-  const { sidebarOpen, mobileOpen, setMobileOpen, expanded, toggleSidebar } = useShellChrome({
-    pathname, initialSidebarOpen, sidebarRemembered,
-  });
+  return (
+    <>
+    <AnimatePresence>
+      {mobileOpen && (
+        <m.div
+          key="backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          className="fixed inset-0 z-30 bg-black/60 backdrop-blur-[2px] md:hidden"
+          onClick={() => setMobileOpen(false)}
+          aria-hidden
+        />
+      )}
+    </AnimatePresence>
+    {/* Sign out sat at the bottom of a column that was as tall as the PAGE,
+        because `md:static` let the aside stretch to the flex row's height.
+        On a long page — the repository list, a review diff — the account
+        block and Sign out were a full page-scroll below the fold, and
+        scrolling back up to the nav was the price of leaving the app. The
+        reported version of this: "sign out знаходяться внизу sidebar та до
+        них треба листати багато якщо сторінка довга".
 
+        A fixed 100dvh box, sticky at the top of the flex row, is the fix:
+        the column is exactly one viewport tall no matter how long the page
+        is, so `flex-1` on the nav finally means something and the footer
+        below it is pinned. Sticky rather than fixed keeps the aside a flex
+        item, so it still reserves its own 240px/48px of width and `main`
+        needs no compensating margin — and the page keeps scrolling on the
+        document, which every page below still assumes.
+
+        Below md nothing about the drawer's geometry changes: it was already
+        fixed and viewport-tall, which is why the footer was reachable there
+        all along.
+
+        The desktop width is a CSS variable that Motion animates, not an
+        inline `width`: the same element is a 240px drawer on a phone, and an
+        inline width would override that class at every size. `initial` is
+        off, so the server-rendered width is the one that paints first. */}
+    <m.aside
+      id="app-sidebar"
+      aria-label={t("shell.navigation")}
+      initial={false}
+      animate={{ "--sb-w": `${expanded ? SIDEBAR_WIDTH : RAIL_WIDTH}px` } as never}
+      style={{ "--sb-w": `${expanded ? SIDEBAR_WIDTH : RAIL_WIDTH}px` } as React.CSSProperties}
+      transition={{ duration: reduceMotion ? 0 : 0.26, ease: SIDEBAR_EASE }}
+      className={cn(
+        "fixed inset-y-0 left-0 z-40 w-60 shrink-0 overflow-hidden border-r border-[var(--color-border)] bg-[var(--color-card)] flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
+        // Above md it is a plain in-flow column again, still one viewport
+        // tall, whose width follows --sb-w. `bottom-auto` retires the
+        // drawer's `inset-y-0` bottom edge: top + bottom + an explicit
+        // height is three constraints for two, and which one a sticky box
+        // drops is not worth finding out per browser.
+        "md:sticky md:top-0 md:bottom-auto md:h-[100dvh] md:w-[var(--sb-w)] md:z-auto md:visible md:translate-x-0 md:pt-0 md:pb-0",
+        // `invisible` as well as the transform: an off-screen drawer that is
+        // still focusable means the first Tab on every page lands in a menu
+        // nobody can see.
+        mobileOpen ? "translate-x-0 shadow-[var(--shadow-lg)]" : "-translate-x-full invisible",
+      )}
+    >
+      <Link
+        href="/dashboard"
+        aria-label="Celmis"
+        className="flex h-14 shrink-0 items-center gap-2 overflow-hidden px-2.5"
+      >
+        {/* Same 28px mark at the same x in both widths: px-2.5 centres it
+            on the rail, and the word fades in beside it. */}
+        <BrandMark size="sm" className="shrink-0" />
+        <m.span
+          initial={false}
+          animate={{ opacity: expanded ? 1 : 0 }}
+          transition={{ duration: 0.16, delay: expanded ? 0.06 : 0 }}
+        >
+          <BrandWord className="text-base" />
+        </m.span>
+      </Link>
+
+      {/* The only part that scrolls. `min-h-0` because a flex item's
+          automatic minimum size is its content, which would push the
+          footer off the bottom instead of scrolling; `overscroll-contain`
+          so reaching the end of the nav does not start scrolling the
+          page behind it. The rail hides the scrollbar: a 10px bar in a
+          48px column leaves the icons off-centre. */}
+      <nav
+        className={cn(
+          "min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 py-2",
+          !expanded && "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+        )}
+      >
+        <ul className="flex flex-col gap-0.5" data-tour="nav">
+          {navSections.map((section) => (
+            <li key={section.href}>
+              <NavLink section={section} pathname={pathname} expanded={expanded} />
+            </li>
+          ))}
+        </ul>
+      </nav>
+
+      {/* Pinned footer. `shrink-0` on the whole block, not on its two
+          halves: flex items shrink before a sibling scrolls, so on a
+          short viewport the language row and the account block would be
+          squeezed instead of the nav being scrolled. The top border is
+          new too — with the nav scrolling underneath it, the boundary
+          has to be drawn or a half-clipped nav row reads as part of the
+          footer. */}
+      <div className="shrink-0 border-t border-[var(--color-border)]">
+        {expanded ? (
+          <m.div
+            key="full"
+            initial={reduceMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.18, delay: 0.08 }}
+            className="w-60"
+          >
+            <div className="flex items-center justify-between gap-1 px-2 py-2">
+              <LanguageSwitcher />
+              <ThemeToggle />
+            </div>
+            <div className="border-t border-[var(--color-border)] p-3">
+              <div className="px-2 pb-2 text-xs text-[var(--color-muted-foreground)]">
+                <div className="truncate font-medium text-[var(--color-foreground)]">
+                  {data?.user?.name || t("shell.signedIn")}
+                </div>
+                <div className="truncate">{data?.user?.email}</div>
+              </div>
+              <UiVersionToggle />
+              <Button
+                variant="ghost"
+                size="sm"
+                className="min-h-11 w-full justify-start sm:min-h-0"
+                onClick={() => { forgetAgentSession(); void endSession(); }}
+              >
+                <LogOutIcon className="h-4 w-4" />
+                {t("shell.signOut")}
+              </Button>
+            </div>
+          </m.div>
+        ) : (
+          /* The rail's footer — theme and the account menu, icon-only. */
+          <m.div
+            key="rail"
+            initial={reduceMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.14 }}
+            className="flex flex-col items-center gap-1.5 py-2"
+          >
+            <FloatingTooltip label={t("shell.theme")}>
+              <ThemeToggle compact />
+            </FloatingTooltip>
+            <RailAccount />
+          </m.div>
+        )}
+      </div>
+    </m.aside>
+    </>
+  );
+}
+
+/** The classic top bar: drawer button, collapse button, breadcrumb, workspace. */
+export function ClassicTopBar({ chrome }: { chrome: ShellChrome }) {
+  const pathname = usePathname();
+  const t = useT();
+  const crumb = breadcrumbFor(pathname);
+  const shortcut = useShortcutLabel();
+  const { sidebarOpen, mobileOpen, setMobileOpen, toggleSidebar } = chrome;
   const toggleLabel = sidebarOpen ? t("shell.collapseSidebar") : t("shell.expandSidebar");
 
   return (
-    <div className="min-h-screen flex">
-      <AnimatePresence>
-        {mobileOpen && (
-          <m.div
-            key="backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="fixed inset-0 z-30 bg-black/60 backdrop-blur-[2px] md:hidden"
-            onClick={() => setMobileOpen(false)}
-            aria-hidden
-          />
-        )}
-      </AnimatePresence>
-      {/* Sign out sat at the bottom of a column that was as tall as the PAGE,
-          because `md:static` let the aside stretch to the flex row's height.
-          On a long page — the repository list, a review diff — the account
-          block and Sign out were a full page-scroll below the fold, and
-          scrolling back up to the nav was the price of leaving the app. The
-          reported version of this: "sign out знаходяться внизу sidebar та до
-          них треба листати багато якщо сторінка довга".
-
-          A fixed 100dvh box, sticky at the top of the flex row, is the fix:
-          the column is exactly one viewport tall no matter how long the page
-          is, so `flex-1` on the nav finally means something and the footer
-          below it is pinned. Sticky rather than fixed keeps the aside a flex
-          item, so it still reserves its own 240px/48px of width and `main`
-          needs no compensating margin — and the page keeps scrolling on the
-          document, which every page below still assumes.
-
-          Below md nothing about the drawer's geometry changes: it was already
-          fixed and viewport-tall, which is why the footer was reachable there
-          all along.
-
-          The desktop width is a CSS variable that Motion animates, not an
-          inline `width`: the same element is a 240px drawer on a phone, and an
-          inline width would override that class at every size. `initial` is
-          off, so the server-rendered width is the one that paints first. */}
-      <m.aside
-        id="app-sidebar"
-        aria-label={t("shell.navigation")}
-        initial={false}
-        animate={{ "--sb-w": `${expanded ? SIDEBAR_WIDTH : RAIL_WIDTH}px` } as never}
-        style={{ "--sb-w": `${expanded ? SIDEBAR_WIDTH : RAIL_WIDTH}px` } as React.CSSProperties}
-        transition={{ duration: reduceMotion ? 0 : 0.26, ease: SIDEBAR_EASE }}
-        className={cn(
-          "fixed inset-y-0 left-0 z-40 w-60 shrink-0 overflow-hidden border-r border-[var(--color-border)] bg-[var(--color-card)] flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
-          // Above md it is a plain in-flow column again, still one viewport
-          // tall, whose width follows --sb-w. `bottom-auto` retires the
-          // drawer's `inset-y-0` bottom edge: top + bottom + an explicit
-          // height is three constraints for two, and which one a sticky box
-          // drops is not worth finding out per browser.
-          "md:sticky md:top-0 md:bottom-auto md:h-[100dvh] md:w-[var(--sb-w)] md:z-auto md:visible md:translate-x-0 md:pt-0 md:pb-0",
-          // `invisible` as well as the transform: an off-screen drawer that is
-          // still focusable means the first Tab on every page lands in a menu
-          // nobody can see.
-          mobileOpen ? "translate-x-0 shadow-[var(--shadow-lg)]" : "-translate-x-full invisible",
-        )}
+    <>
+    {/* The inset has to be part of the bar's HEIGHT, not just its padding:
+        a flat h-11 leaves 44px minus the inset for the row itself, i.e.
+        nothing at all on a notched iPhone, so the breadcrumb and the
+        switcher were squeezed into a zero-height box, half of them behind
+        the status bar and the other half cut off by the clip below. The
+        44px row is unchanged and env() is 0 everywhere else, so this is
+        still exactly h-11 on desktop.
+        Clipping only the x axis: `overflow-hidden` also cuts off anything
+        hanging *below* the bar, which is where the workspace menu opens. */}
+    <div className="sticky top-0 z-10 flex h-[calc(2.75rem_+_env(safe-area-inset-top))] shrink-0 items-center gap-2 overflow-x-clip border-b border-[var(--color-border)] bg-[var(--color-background)]/85 px-4 pt-[env(safe-area-inset-top)] backdrop-blur sm:gap-3">
+      {/* Two buttons rather than one with a matchMedia branch: class-gated
+          visibility stays correct through SSR and hydration. */}
+      <button
+        type="button"
+        onClick={() => setMobileOpen(true)}
+        aria-label={t("shell.expandSidebar")}
+        aria-controls="app-sidebar"
+        aria-expanded={mobileOpen}
+        className="-ml-1.5 grid size-11 shrink-0 place-items-center rounded-md text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)] md:hidden"
       >
-        <Link
-          href="/dashboard"
-          aria-label="Celmis"
-          className="flex h-14 shrink-0 items-center gap-2 overflow-hidden px-2.5"
-        >
-          {/* Same 28px mark at the same x in both widths: px-2.5 centres it
-              on the rail, and the word fades in beside it. */}
-          <BrandMark size="sm" className="shrink-0" />
-          <m.span
-            initial={false}
-            animate={{ opacity: expanded ? 1 : 0 }}
-            transition={{ duration: 0.16, delay: expanded ? 0.06 : 0 }}
-          >
-            <BrandWord className="text-base" />
-          </m.span>
-        </Link>
-
-        {/* The only part that scrolls. `min-h-0` because a flex item's
-            automatic minimum size is its content, which would push the
-            footer off the bottom instead of scrolling; `overscroll-contain`
-            so reaching the end of the nav does not start scrolling the
-            page behind it. The rail hides the scrollbar: a 10px bar in a
-            48px column leaves the icons off-centre. */}
-        <nav
-          className={cn(
-            "min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 py-2",
-            !expanded && "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-          )}
-        >
-          <ul className="flex flex-col gap-0.5" data-tour="nav">
-            {navSections.map((section) => (
-              <li key={section.href}>
-                <NavLink section={section} pathname={pathname} expanded={expanded} />
-              </li>
-            ))}
-          </ul>
-        </nav>
-
-        {/* Pinned footer. `shrink-0` on the whole block, not on its two
-            halves: flex items shrink before a sibling scrolls, so on a
-            short viewport the language row and the account block would be
-            squeezed instead of the nav being scrolled. The top border is
-            new too — with the nav scrolling underneath it, the boundary
-            has to be drawn or a half-clipped nav row reads as part of the
-            footer. */}
-        <div className="shrink-0 border-t border-[var(--color-border)]">
-          {expanded ? (
-            <m.div
-              key="full"
-              initial={reduceMotion ? false : { opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.18, delay: 0.08 }}
-              className="w-60"
-            >
-              <div className="flex items-center justify-between gap-1 px-2 py-2">
-                <LanguageSwitcher />
-                <ThemeToggle />
-              </div>
-              <div className="border-t border-[var(--color-border)] p-3">
-                <div className="px-2 pb-2 text-xs text-[var(--color-muted-foreground)]">
-                  <div className="truncate font-medium text-[var(--color-foreground)]">
-                    {data?.user?.name || t("shell.signedIn")}
-                  </div>
-                  <div className="truncate">{data?.user?.email}</div>
-                </div>
-                <UiVersionToggle />
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="min-h-11 w-full justify-start sm:min-h-0"
-                  onClick={() => { forgetAgentSession(); void endSession(); }}
-                >
-                  <LogOutIcon className="h-4 w-4" />
-                  {t("shell.signOut")}
-                </Button>
-              </div>
-            </m.div>
-          ) : (
-            /* The rail's footer — theme and the account menu, icon-only. */
-            <m.div
-              key="rail"
-              initial={reduceMotion ? false : { opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.14 }}
-              className="flex flex-col items-center gap-1.5 py-2"
-            >
-              <FloatingTooltip label={t("shell.theme")}>
-                <ThemeToggle compact />
-              </FloatingTooltip>
-              <RailAccount />
-            </m.div>
-          )}
-        </div>
-      </m.aside>
-
-      <main className="flex-1 flex flex-col min-w-0">
-        {/* The inset has to be part of the bar's HEIGHT, not just its padding:
-            a flat h-11 leaves 44px minus the inset for the row itself, i.e.
-            nothing at all on a notched iPhone, so the breadcrumb and the
-            switcher were squeezed into a zero-height box, half of them behind
-            the status bar and the other half cut off by the clip below. The
-            44px row is unchanged and env() is 0 everywhere else, so this is
-            still exactly h-11 on desktop.
-            Clipping only the x axis: `overflow-hidden` also cuts off anything
-            hanging *below* the bar, which is where the workspace menu opens. */}
-        <div className="sticky top-0 z-10 flex h-[calc(2.75rem_+_env(safe-area-inset-top))] shrink-0 items-center gap-2 overflow-x-clip border-b border-[var(--color-border)] bg-[var(--color-background)]/85 px-4 pt-[env(safe-area-inset-top)] backdrop-blur sm:gap-3">
-          {/* Two buttons rather than one with a matchMedia branch: class-gated
-              visibility stays correct through SSR and hydration. */}
+        <PanelLeftIcon className="h-5 w-5" />
+      </button>
+      <span className="hidden md:inline-flex">
+        <FloatingTooltip label={toggleLabel} shortcut={shortcut} side="bottom">
           <button
             type="button"
-            onClick={() => setMobileOpen(true)}
-            aria-label={t("shell.expandSidebar")}
+            onClick={toggleSidebar}
+            aria-label={toggleLabel}
             aria-controls="app-sidebar"
-            aria-expanded={mobileOpen}
-            className="-ml-1.5 grid size-11 shrink-0 place-items-center rounded-md text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)] md:hidden"
+            aria-expanded={sidebarOpen}
+            aria-keyshortcuts="Meta+B Control+B"
+            className="shrink-0 rounded-md p-1.5 text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)]"
           >
-            <PanelLeftIcon className="h-5 w-5" />
+            <PanelLeftIcon className="h-4 w-4" />
           </button>
-          <span className="hidden md:inline-flex">
-            <FloatingTooltip label={toggleLabel} shortcut={shortcut} side="bottom">
-              <button
-                type="button"
-                onClick={toggleSidebar}
-                aria-label={toggleLabel}
-                aria-controls="app-sidebar"
-                aria-expanded={sidebarOpen}
-                aria-keyshortcuts="Meta+B Control+B"
-                className="shrink-0 rounded-md p-1.5 text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)]"
-              >
-                <PanelLeftIcon className="h-4 w-4" />
-              </button>
-            </FloatingTooltip>
-          </span>
-          {crumb && (
-            <nav className="flex min-w-0 items-center gap-1.5 text-xs" aria-label="Breadcrumb">
-              {crumb.groupKey && (
-                // The section name is the least useful half of the crumb on a
-                // narrow bar — drop it before anything else is squeezed.
-                <span className="hidden items-center gap-1.5 sm:flex">
-                  <span className="text-[var(--color-muted-foreground)]">{t(crumb.groupKey)}</span>
-                  <ChevronRightIcon className="h-3 w-3 text-[var(--color-muted-foreground)]" />
-                </span>
-              )}
-              <span className="truncate font-medium text-[var(--color-foreground)]">{t(crumb.itemKey)}</span>
-            </nav>
+        </FloatingTooltip>
+      </span>
+      {crumb && (
+        <nav className="flex min-w-0 items-center gap-1.5 text-xs" aria-label="Breadcrumb">
+          {crumb.groupKey && (
+            // The section name is the least useful half of the crumb on a
+            // narrow bar — drop it before anything else is squeezed.
+            <span className="hidden items-center gap-1.5 sm:flex">
+              <span className="text-[var(--color-muted-foreground)]">{t(crumb.groupKey)}</span>
+              <ChevronRightIcon className="h-3 w-3 text-[var(--color-muted-foreground)]" />
+            </span>
           )}
-          <WorkspaceSwitcher />
-        </div>
-        {children}
-        <LicenseFooter />
-      </main>
-
-      {/* Outside <main> on purpose: the top bar's backdrop-filter makes it the
-          containing block for fixed descendants, and a floating button inside
-          it would be positioned against a 44px strip. A sibling of <main> is
-          positioned against the viewport. */}
-      <AgentWidget />
-      {/* Renders nothing: a toast when an access request was decided since
-          the last visit, and a nudge for the workspace switcher. */}
-      <AccessDecisionNotifier />
+          <span className="truncate font-medium text-[var(--color-foreground)]">{t(crumb.itemKey)}</span>
+        </nav>
+      )}
+      <WorkspaceSwitcher />
     </div>
+    </>
   );
 }

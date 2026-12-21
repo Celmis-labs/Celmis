@@ -39,6 +39,7 @@ LAYOUT = _code("app", "(app)", "layout.tsx")
 CLASSIC = _code("components", "app-shell.tsx")
 V2 = _code("components", "app-shell-v2.tsx")
 PICKER = _code("components", "ui-shell.tsx")
+FRAME = _code("components", "shell-frame.tsx")
 VERSION = _code("components", "ui-version.tsx")
 FLAG = _code("lib", "ui-v2.ts")
 MODEL = _code("lib", "navigation.ts")
@@ -47,10 +48,10 @@ MODEL = _code("lib", "navigation.ts")
 # ─── the switch ──────────────────────────────────────────────────────
 
 
-def test_the_server_picks_the_shell_from_the_cookie_and_the_build_default() -> None:
+def test_the_server_picks_the_shell_from_the_cookie_and_the_operator_default() -> None:
     """Before the first byte, like the sidebar's width: nobody watches one
     navigation paint and turn into the other."""
-    assert "resolveUiV2(jar.get(UI_V2_COOKIE)?.value, uiV2BuildDefault())" in LAYOUT
+    assert "resolveUiV2(jar.get(UI_V2_COOKIE)?.value, uiV2OperatorDefault())" in LAYOUT
     assert "initialV2={v2}" in LAYOUT
 
 
@@ -59,11 +60,12 @@ def test_the_new_navigation_is_off_until_somebody_turns_it_on() -> None:
     resolve = resolve[:resolve.index("\n}")]
     assert 'if (cookie === "on") return true;' in resolve
     assert 'if (cookie === "off") return false;' in resolve
-    assert "return buildDefault;" in resolve
-    default = FLAG[FLAG.index("export function uiV2BuildDefault"):]
+    assert "return operatorDefault;" in resolve
+    default = FLAG[FLAG.index("export function uiV2OperatorDefault"):]
     default = default[:default.index("\n}")]
-    assert "process.env.NEXT_PUBLIC_CELMIS_UI_V2" in default
-    assert '?? ""' in default, "an unset variable is no longer read as off"
+    assert "process.env.CELMIS_UI_V2" in default
+    assert "NEXT_PUBLIC" not in default
+    assert '?? ""' in FLAG[FLAG.index("export function parseUiV2Default"):], "an unset variable is no longer read as off"
     assert "initialV2 = false" in PICKER
 
 
@@ -74,11 +76,19 @@ def test_the_choice_is_a_cookie_like_the_sidebars() -> None:
     assert "writeUiV2Cookie(on);" in PICKER
 
 
-def test_an_operator_can_build_the_image_with_it_on() -> None:
+def test_an_operator_can_turn_it_on_for_a_published_image() -> None:
+    """The image is built once, by us, without the variable. A build argument
+    could not be set by anybody who only runs it, so the default is read when
+    the server renders, from the container's environment."""
     dockerfile = (WEB / "Dockerfile").read_text(encoding="utf-8")
-    lines = [line for line in dockerfile.splitlines() if not line.lstrip().startswith("#")]
-    assert "ARG NEXT_PUBLIC_CELMIS_UI_V2=" in lines, "the build default is not empty (off)"
-    assert "ENV NEXT_PUBLIC_CELMIS_UI_V2=$NEXT_PUBLIC_CELMIS_UI_V2" in lines
+    assert "CELMIS_UI_V2" not in dockerfile, "frozen at build time again"
+    assert "NEXT_PUBLIC_CELMIS_UI_V2" not in FLAG
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    web = compose[compose.index("\n  web:\n"):]
+    web = web[:web.index("\n  sandbox:")]
+    assert 'CELMIS_UI_V2: "${CELMIS_UI_V2:-}"' in web
+    env = (ROOT / ".env.example").read_text(encoding="utf-8")
+    assert re.search(r"^# ?CELMIS_UI_V2=", env, flags=re.M) or re.search(r"^CELMIS_UI_V2=", env, flags=re.M)
 
 
 def test_the_toggle_is_in_the_account_menu_of_both_shells() -> None:
@@ -142,21 +152,22 @@ def test_the_new_shell_draws_the_model_and_no_list_of_its_own() -> None:
 
 def test_the_new_shell_reuses_the_switcher_the_account_menu_and_the_sign_out() -> None:
     names = re.search(r'import \{([^}]*)\} from "@/components/app-shell";', V2, flags=re.S).group(1)
-    for name in ("WorkspaceSwitcher", "RailAccount", "useShellChrome", "useShortcutLabel"):
+    for name in ("WorkspaceSwitcher", "RailAccount", "useShortcutLabel"):
         assert name in names, f"the new shell rewrote {name}"
     assert "signOut(" not in V2, "a second sign-out that the agent-session guard does not read"
-    assert "<AgentWidget />" in V2 and "<AccessDecisionNotifier />" in V2
+    assert "<AgentWidget />" not in V2 and "<AccessDecisionNotifier />" not in V2, "drawn twice"
 
 
 def test_the_sidebar_state_and_the_shortcut_are_one_implementation() -> None:
     """Both shells collapse to the same cookie on the same key. Two copies
     would drift, and the one that drifted would be the one nobody has on."""
     hook = CLASSIC[CLASSIC.index("export function useShellChrome("):]
-    hook = hook[:hook.index("\nexport function AppShell(")]
+    hook = hook[:hook.index("\nexport type ShellChrome")]
     assert "writeSidebarCookie(value);" in hook
     assert 'e.key.toLowerCase() !== "b"' in hook
     assert "localStorage.getItem(LEGACY_SIDEBAR_KEY)" in hook
-    assert CLASSIC.count("= useShellChrome({") == 1 and V2.count("= useShellChrome({") == 1
+    assert PICKER.count("= useShellChrome({") == 1
+    assert "useShellChrome(" not in V2 and CLASSIC.count("useShellChrome(") == 1  # its definition
     assert "writeSidebarCookie" not in V2 and "addEventListener" not in V2
 
 
@@ -272,3 +283,33 @@ def test_the_new_names_are_translated(locale: str) -> None:
     for key in ("nav2.findings", "nav2.editorAccess", "nav2.models", "nav2.connections",
                 "nav2.reviewSettings", "nav2.backToProduct", "nav2.settingsNavigation"):
         assert data[key] != en[key], f"{locale}.json :: {key} was left in English"
+
+
+# ─── switching keeps the page ────────────────────────────────────────
+
+
+def test_the_page_and_its_companions_are_drawn_once_by_the_frame() -> None:
+    """Two component types in one position remount everything under them: a
+    chat draft, a streaming answer. So the page, the agent widget and the
+    notifier live in one frame, and only the sidebar and the top bar differ."""
+    assert FRAME.count("{children}") == 1
+    assert FRAME.count("<AgentWidget />") == 1 and FRAME.count("<AccessDecisionNotifier />") == 1
+    assert "{children}" not in V2 and "{children}" not in CLASSIC.replace("children: React", "")
+    assert "<main" not in V2 and "<main" not in CLASSIC
+    assert "v2 ? AppShellV2 : AppShell" not in PICKER
+    assert "<ShellFrame v2={v2} chrome={chrome}>{children}</ShellFrame>" in PICKER
+
+
+def test_focus_goes_to_the_new_sidebar_after_a_switch() -> None:
+    assert "data-account-trigger" in CLASSIC
+    assert "[data-account-trigger]" in PICKER and ".focus()" in PICKER
+
+
+def test_only_a_menu_item_says_it_is_one() -> None:
+    assert 'role={menuItem ? "menuitem" : undefined}' in VERSION
+    assert 'role="menuitem"' not in VERSION
+    menu = CLASSIC[CLASSIC.index("export function RailAccount("):]
+    menu = menu[:menu.index("\nexport async function endSession")]
+    assert "<UiVersionToggle menuItem" in menu
+    outside = CLASSIC.replace(menu, "")
+    assert "menuItem" not in outside.replace("<UiVersionToggle />", "")

@@ -27,13 +27,17 @@ export function useUiVersion(): UiVersion {
 
 /** "Try the new navigation" in the classic shell, "Back to the classic
  *  navigation" in the new one. Takes effect at once and is remembered. */
-export function UiVersionToggle({ className }: { className?: string }) {
+export function UiVersionToggle({ className, menuItem = false }: {
+  className?: string;
+  /** Only inside a `role="menu"`: a menuitem outside one is an orphan role. */
+  menuItem?: boolean;
+}) {
   const { v2, setV2 } = useUiVersion();
   const t = useT();
   return (
     <button
       type="button"
-      role="menuitem"
+      role={menuItem ? "menuitem" : undefined}
       data-ui-version-toggle
       onClick={() => setV2(!v2)}
       className={cn(
