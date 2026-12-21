@@ -500,14 +500,15 @@ _TRAILER_LINE = re.compile(r"^.*\b(?:signed-off-by|co-authored-by|agent-run)\b.*
 #: The keywords match in any case and take an optional ``:``; a reference is
 #: ``#N``, ``group/project#N``, ``!N``, ``GH-N``, a tracker key or a URL. A
 #: tracker key is matched case-sensitively, as GitLab's Jira pattern
-#: ``[A-Z][A-Z0-9_]+-[0-9]+`` is, so "fix utf-8" is prose. A key that names
+#: ``[A-Z][A-Z0-9_]+-[0-9]+`` is, so "fix utf-8" is prose; ``GH-N`` matches
+#: in any case, as GitHub links it. A key that names
 #: a standard (``UTF-8``, ``SHA-256``, ``ISO-8601``, :data:`_STANDARDS`) is
 #: kept when it is all a keyword names: "Fix UTF-8 decoding" says what was
 #: done. A list that names any other key goes whole.
 _KEYWORD = (r"(?:clos(?:e|es|ed|ing)|fix(?:es|ed|ing)?|resolv(?:e|es|ed|ing)"
             r"|implement(?:s|ed|ing)?|complet(?:e|es|ed|ing)|linear\s+issue"
             r"|refs?|references|part\s+of|contributes\s+to|towards?)")
-_REFERENCE = r"(?:(?:[\w.-]+/)*[\w.-]*[#!]\d+|(?-i:[A-Z][A-Z0-9_]+-\d+)|https?://\S+)"
+_REFERENCE = r"(?:(?:[\w.-]+/)*[\w.-]*[#!]\d+|GH-\d+|(?-i:[A-Z][A-Z0-9_]+-\d+)|https?://\S+)"
 _CLOSING = re.compile(
     rf"\b{_KEYWORD}\b(?P<refs>\s*:?\s*(?:issues?\s+)?{_REFERENCE}"
     rf"(?:\s*,?\s*(?:and\s+)?{_REFERENCE})*)",

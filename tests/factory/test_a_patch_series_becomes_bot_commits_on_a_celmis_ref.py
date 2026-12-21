@@ -791,7 +791,7 @@ def test_a_report_git_does_not_print_refuses_the_series():
     "implementing ENG-15", "Linear issue ENG-16", "Ref ENG-17", "refs ENG-18",
     "References ENG-19", "Part of ENG-20", "contributes to ENG-21", "Toward ENG-22",
     "towards ENG-23", "Closes issue #24", "Fixes issues #25, #26 and #27",
-    "Fixes ENG-28, ENG-29 and ENG-30", "resolving MY_PROJ-31",
+    "Fixes ENG-28, ENG-29 and ENG-30", "resolving MY_PROJ-31", "fixes gh-29", "Closes Gh-30",
 ])
 def test_a_keyword_that_moves_a_tracker_issue_goes_with_the_issue_it_names(text):
     cleaned = clean_agent_text(f"Did the work. {text}. Thanks")
