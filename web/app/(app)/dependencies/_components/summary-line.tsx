@@ -18,6 +18,7 @@ import { useId, useState } from "react";
 import { ChevronDownIcon, ChevronRightIcon, TriangleAlertIcon } from "lucide-react";
 
 import { Tag } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { KeyValueList } from "@/components/ui/key-value";
 import { RUN_STATUS_LABEL_KEY, StatusPill } from "@/components/ui/status";
@@ -116,16 +117,17 @@ export function SummaryLine({
             {t("deps.skippedTitle", { n: String(skipped.length) })}
           </span>
         )}
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="sm"
           aria-expanded={open}
           aria-controls={detailsId}
           onClick={() => setOpen((v) => !v)}
-          className="-my-1.5 inline-flex min-h-9 items-center gap-0.5 rounded-md px-1.5 text-sm font-medium text-[var(--color-primary)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] sm:ml-auto"
+          className="-my-1.5 gap-0.5 text-[var(--color-primary)] sm:ml-auto"
         >
           {t("deps.summary.details")}
-          {open ? <ChevronDownIcon aria-hidden className="size-4" /> : <ChevronRightIcon aria-hidden className="size-4" />}
-        </button>
+          {open ? <ChevronDownIcon aria-hidden /> : <ChevronRightIcon aria-hidden />}
+        </Button>
       </div>
 
       {open && (

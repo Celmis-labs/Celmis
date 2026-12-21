@@ -36,6 +36,7 @@ import { SidePanel } from "@/components/ui/side-panel";
 import { StatTile, StatTileGrid } from "@/components/ui/stat-tile";
 import { useI18n } from "@/lib/i18n";
 import { useIsDesktop } from "@/lib/use-media-query";
+import { useCanManageWorkspace } from "@/lib/use-workspace-role";
 import { useToken } from "@/lib/use-token";
 import { useUrlFilters, useUrlParam } from "@/lib/use-url-filters";
 import type { FilterSchema } from "@/lib/url-filters";
@@ -96,6 +97,9 @@ function DependenciesView() {
   const qc = useQueryClient();
   const router = useRouter();
   const desktop = useIsDesktop();
+  // A viewer reads the audit but does not start, restart or cancel one.
+  // `undefined` (still loading) keeps the buttons so they do not flash away.
+  const canRun = useCanManageWorkspace() !== false;
 
   const [runOpen, setRunOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -416,7 +420,7 @@ function DependenciesView() {
     { key: "help", label: t("deps.helpTitle"), onSelect: () => setHelpOpen(true) },
   ];
 
-  const runButton = (
+  const runButton = !canRun ? undefined : (
     <Button
       onClick={() => (stuck ? start.mutate({ force: true }) : setRunOpen(true))}
       disabled={start.isPending || (running && !stuck)}
@@ -452,7 +456,9 @@ function DependenciesView() {
           icon={PackageSearchIcon}
           title={t("deps.emptyTitle")}
           description={t("deps.empty")}
-          action={<Button onClick={() => setRunOpen(true)}><PlayIcon aria-hidden />{t("deps.runAudit")}</Button>}
+          action={canRun
+            ? <Button onClick={() => setRunOpen(true)}><PlayIcon aria-hidden />{t("deps.runAudit")}</Button>
+            : undefined}
         >
           <p className="text-xs text-[var(--color-muted-foreground)]">{t("deps.exportNeedRun")}</p>
         </EmptyState>
@@ -476,7 +482,7 @@ function DependenciesView() {
                   <p className="mt-0.5 opacity-90">{t("deps.stuckBody")}</p>
                   <p className="mt-0.5 opacity-80">{timing}</p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+                {canRun && <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
                   <Button size="sm" className="h-11 sm:h-8" disabled={start.isPending}
                     onClick={() => start.mutate({ force: true })}>
                     <RefreshCwIcon aria-hidden className={`mr-1 h-3.5 w-3.5 ${start.isPending ? "animate-spin" : ""}`} />
@@ -487,7 +493,7 @@ function DependenciesView() {
                     <CircleSlashIcon aria-hidden className="mr-1 h-3.5 w-3.5" />
                     {t("deps.cancelAudit")}
                   </Button>
-                </div>
+                </div>}
               </div>
             </Callout>
           )}
@@ -508,11 +514,11 @@ function DependenciesView() {
                     {t("deps.lastProgress", { time: formatDateTime(live.updated_at) })}
                   </p>
                 </div>
-                <Button size="sm" variant="outline" className="h-11 sm:h-8" disabled={start.isPending}
+                {canRun && <Button size="sm" variant="outline" className="h-11 sm:h-8" disabled={start.isPending}
                   onClick={() => start.mutate({ force: true })}>
                   <RefreshCwIcon aria-hidden className={`mr-1 h-3.5 w-3.5 ${start.isPending ? "animate-spin" : ""}`} />
                   {t("deps.restartAudit")}
-                </Button>
+                </Button>}
               </div>
             </Callout>
           )}

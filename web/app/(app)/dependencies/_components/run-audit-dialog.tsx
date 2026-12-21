@@ -16,6 +16,7 @@ import { BranchCombobox } from "@/components/branch-combobox";
 import { RepoBranchTable } from "@/components/repo-branch-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Callout } from "@/components/ui/callout";
 import { FormDialog } from "@/components/ui/form-dialog";
 import { InlineHelp } from "@/components/ui/inline-help";
@@ -199,7 +200,7 @@ export function RunAuditDialog({
             <div className="mt-1 grid gap-1 sm:grid-cols-2">
               {allRepos.map((r) => (
                 <label key={r.slug} className="flex min-h-11 min-w-0 items-center gap-2 text-sm sm:min-h-0">
-                  <input type="checkbox" className="shrink-0" checked={repoScope.has(r.slug)}
+                  <Checkbox checked={repoScope.has(r.slug)}
                     onChange={(e) => {
                       const next = new Set(repoScope);
                       if (e.target.checked) next.add(r.slug); else next.delete(r.slug);

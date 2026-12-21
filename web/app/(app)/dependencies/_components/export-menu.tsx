@@ -35,8 +35,11 @@ import { useToken } from "@/lib/use-token";
 type Format = "md" | "docx" | "pdf";
 
 export function useAuditExports(runId: string | undefined) {
+  const t = useT();
   const token = useToken();
   const [exporting, setExporting] = useState<Format | null>(null);
+  // The SBOM and the evidence pack: true while one of them is being fetched.
+  const [fetchingFile, setFetchingFile] = useState(false);
 
   // The audit as a file someone can send on.
   const exportRun = async (format: Format) => {
@@ -67,10 +70,16 @@ export function useAuditExports(runId: string | undefined) {
 
   // The SBOM and the evidence pack.
   const downloadExport = async (url: string, name: string) => {
+    if (fetchingFile) return;
+    setFetchingFile(true);
+    const id = toast.loading(t("deps.artifactsPreparing"));
     try {
       await downloadWithAuth(url, name, token);
     } catch (e) {
       toast.error((e as Error).message);
+    } finally {
+      toast.dismiss(id);
+      setFetchingFile(false);
     }
   };
 
@@ -81,7 +90,7 @@ export function useAuditExports(runId: string | undefined) {
     if (runId) void downloadExport(depsApi.evidenceUrl(runId), `celmis-evidence-${runId}.zip`);
   };
 
-  return { exporting, exportRun, downloadSbom, downloadEvidence };
+  return { exporting, fetchingFile, exportRun, downloadSbom, downloadEvidence };
 }
 
 export type AuditExports = ReturnType<typeof useAuditExports>;
@@ -97,9 +106,10 @@ export function exportItems(
   onWhy: () => void,
 ): Item[] {
   const busy = ex.exporting !== null;
+  const fileBusy = ex.fetchingFile;
   return [
-    { group: "files", key: "sbom", label: t("deps.downloadSbom"), disabled: !hasRun, onSelect: ex.downloadSbom },
-    { group: "files", key: "evidence", label: t("deps.downloadEvidence"), disabled: !hasRun, onSelect: ex.downloadEvidence },
+    { group: "files", key: "sbom", label: t("deps.downloadSbom"), disabled: !hasRun || fileBusy, onSelect: ex.downloadSbom },
+    { group: "files", key: "evidence", label: t("deps.downloadEvidence"), disabled: !hasRun || fileBusy, onSelect: ex.downloadEvidence },
     { group: "files", key: "docs", label: t("deps.artifactsOpenVault"), href: "/docs" },
     { group: "documents", key: "docx", label: t("deps.exportDocx"), disabled: !hasRun || busy, onSelect: () => void ex.exportRun("docx") },
     { group: "documents", key: "md", label: t("deps.exportMd"), disabled: !hasRun || busy, onSelect: () => void ex.exportRun("md") },
