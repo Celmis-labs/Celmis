@@ -14,14 +14,14 @@
  */
 
 import Link from "next/link";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { toast } from "sonner";
 import {
   BrainIcon, DatabaseIcon, GitPullRequestIcon, LockIcon, MessagesSquareIcon, RefreshCwIcon,
-  SaveIcon, WandIcon, ZapIcon,
+  WandIcon, ZapIcon,
 } from "lucide-react";
 
 import {
@@ -52,6 +52,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import { CatalogueTab } from "./_components/catalogue-tab";
+import {
+  changedRows, profileDiff, profileProblem, vectorStoreChanges,
+  type ProfileFields, type ProfileScope,
+} from "./_components/choices-draft";
+import {
+  ChoicesFormProvider, useChoicesCard, useChoicesForm, useGoProviders, useSyncedState,
+} from "./_components/choices-form";
+import { SaveBar } from "./_components/save-bar";
 import { PricesTab } from "./_components/prices-tab";
 import { LITELLM, PROVIDERS } from "./_components/providers";
 import { ProvidersTab } from "./_components/providers-tab";
@@ -120,6 +128,20 @@ type TabId = "providers" | "choices" | "prices" | "catalogue";
 const TAB_IDS: TabId[] = ["providers", "choices", "prices", "catalogue"];
 /** Anchors other pages link to (review runs, the tour): they live in Model choices. */
 const CHOICES_ANCHORS = ["review-fallback", "review-agents"];
+/** The cards of Model choices, top to bottom: the order they are saved in. */
+const CHOICES_CARDS = ["chat", "agent", "review", "agents", "onec_check", "embeddings", "vector"];
+
+/** A dot and a screen-reader word on a tab that holds unsaved changes. */
+function UnsavedDot({ count }: { count: number }) {
+  const t = useT();
+  if (count <= 0) return null;
+  return (
+    <>
+      <span aria-hidden className="ml-1.5 inline-block size-1.5 rounded-full bg-[var(--color-primary)]" />
+      <span className="sr-only">{t("settings.llm.hub.tab.unsaved", { count })}</span>
+    </>
+  );
+}
 
 /** Follows ?tab= when the address changes without a reload (the guided tour and
  *  in-app links push a new URL while this page stays mounted). */
@@ -200,6 +222,31 @@ export default function LLMConfigPage() {
     return () => window.removeEventListener("hashchange", onHash);
   }, [tab]);
 
+  // Model choices is one form: every card reports its changes here, and the
+  // tab stays mounted while another tab is open so a switch loses nothing.
+  const [pricesCount, setPricesCount] = useState(0);
+  const goProviders = useCallback(() => setTab("providers"), []);
+  const form = useChoicesForm(CHOICES_CARDS, goProviders);
+  const choicesCount = form.count;
+  useEffect(() => {
+    if (choicesCount === 0) return;
+    const onLeave = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
+  }, [choicesCount]);
+  // ⌘S / Ctrl+S saves Model choices while it is the open tab.
+  const formSave = form.save;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (tab === "choices" && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && choicesCount > 0) {
+        e.preventDefault();
+        void formSave();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [tab, choicesCount, formSave]);
+
   const onKeysSaved = () => {
     void qc.invalidateQueries({ queryKey: ["llm-config"] });
     void qc.invalidateQueries({ queryKey: ["provider-models"] });
@@ -247,8 +294,12 @@ export default function LLMConfigPage() {
           <div className="max-w-full overflow-x-auto">
             <TabsList className="min-w-max">
               <TabsTrigger value="providers">{t("settings.llm.hub.tab.providers")}</TabsTrigger>
-              <TabsTrigger value="choices">{t("settings.llm.hub.tab.choices")}</TabsTrigger>
-              <TabsTrigger value="prices">{t("settings.llm.hub.tab.prices")}</TabsTrigger>
+              <TabsTrigger value="choices">
+                {t("settings.llm.hub.tab.choices")}<UnsavedDot count={choicesCount} />
+              </TabsTrigger>
+              <TabsTrigger value="prices">
+                {t("settings.llm.hub.tab.prices")}<UnsavedDot count={pricesCount} />
+              </TabsTrigger>
               <TabsTrigger value="catalogue">{t("settings.llm.hub.tab.catalogue")}</TabsTrigger>
             </TabsList>
           </div>
@@ -257,7 +308,10 @@ export default function LLMConfigPage() {
             <ProvidersTab config={config.data} isAdmin={isAdmin} onSaved={onKeysSaved} />
           </TabsContent>
 
-          <TabsContent value="choices" className="mt-0 space-y-4">
+          {/* Not a TabsContent either: the drafts of every card live in this panel,
+              so it stays mounted (hidden) while Providers or Prices is open. */}
+          <div role="tabpanel" hidden={tab !== "choices"} className="space-y-4">
+          <ChoicesFormProvider value={form.ctx}>
             <p className="max-w-2xl text-sm text-[var(--color-muted-foreground)]">
               {t("settings.llm.hub.choices.intro")}
             </p>
@@ -287,13 +341,23 @@ export default function LLMConfigPage() {
               description={t("settings.llm.embeddingsDescription")}
               config={config.data} embeddings />
             <VectorStoreCard globalAdmin={Boolean(session?.isAdmin)} />
-          </TabsContent>
+          </ChoicesFormProvider>
+            <SaveBar
+              dirty={form.count > 0}
+              saving={form.saving}
+              canSave={form.canSave}
+              count={form.count}
+              note={form.note ?? undefined}
+              onSave={() => void form.save()}
+              onDiscard={form.discard}
+            />
+          </div>
 
           {/* Not a TabsContent: it stays mounted while another tab is open, so
               price edits that are not saved yet survive a tab switch. */}
           <div role="tabpanel" hidden={tab !== "prices"}>
             <PricesTab config={config.data} isAdmin={isAdmin} active={tab === "prices"}
-              onGoProviders={() => setTab("providers")} />
+              onGoProviders={() => setTab("providers")} onDirtyChange={setPricesCount} />
           </div>
 
           <TabsContent value="catalogue" className="mt-0">
@@ -320,15 +384,25 @@ function VectorStoreCard({ globalAdmin }: { globalAdmin: boolean }) {
   const [url, setUrl] = useState("");
   const [key, setKey] = useState("");
   const effType = type || cfg.data?.type || "local";
+  // The address as of the last save in this visit: the field is not prefilled
+  // from the server, so "changed" means changed against what was last sent.
+  const [savedUrl, setSavedUrl] = useState("");
 
   const save = useMutation({
     mutationFn: () => vectorStoreApi.save(token!, { type: effType, url, api_key: key }),
     onSuccess: () => {
-      toast.success(t("settings.vs.saved"));
       setKey("");
-      void qc.invalidateQueries({ queryKey: ["vector-store"] });
+      setSavedUrl(url);
     },
-    onError: (e) => toast.error((e as Error).message),
+    onSettled: () => { void qc.invalidateQueries({ queryKey: ["vector-store"] }); },
+  });
+  useChoicesCard("vector", {
+    title: t("settings.vs.title"),
+    count: globalAdmin ? vectorStoreChanges(cfg.data?.type, savedUrl, { type, url, key }) : 0,
+    valid: true,
+  }, {
+    save: async () => { await save.mutateAsync(); },
+    discard: () => { setType(""); setUrl(savedUrl); setKey(""); },
   });
   const test = useMutation({
     mutationFn: () => vectorStoreApi.test(token!, { type: effType, url, api_key: key }),
@@ -380,8 +454,6 @@ function VectorStoreCard({ globalAdmin }: { globalAdmin: boolean }) {
             <div className="flex gap-2">
               <Button size="sm" variant="outline" disabled={test.isPending}
                 onClick={() => test.mutate()}>{t("settings.llm.testButton")}</Button>
-              <Button size="sm" disabled={save.isPending}
-                onClick={() => save.mutate()}>{t("settings.llm.saveButton")}</Button>
             </div>
             <p className="text-xs text-[var(--color-muted-foreground)]">{t("settings.vs.note")}</p>
           </>
@@ -422,24 +494,30 @@ function ProfileCard({
   // nothing reads; now they get it read-only, with the reason.
   const isAdmin = embeddings ? Boolean(config.embeddings_editable) : workspaceAdmin;
   const prof: LLMProfile = config.profiles[surface];
-  const [provider, setProvider] = useState(prof.provider);
-  const [model, setModel] = useState(prof.model);
-  const [dims, setDims] = useState(String(prof.dimensions ?? 3072));
-  const [baseUrl, setBaseUrl] = useState(prof.base_url ?? "");
+  // Every field is a draft that follows ITS saved value, so a partial save
+  // (the profile went through, the language did not) keeps what is unsaved.
+  const [provider, setProvider] = useSyncedState(prof.provider);
+  const [model, setModel] = useSyncedState(prof.model);
+  const [dims, setDims] = useSyncedState(String(prof.dimensions ?? 3072));
+  const [baseUrl, setBaseUrl] = useSyncedState(prof.base_url ?? "");
   const [localKey, setLocalKey] = useState("");
   // Review card only: the model a failing agent retries on once the primary
   // is exhausted. "" = no fallback, which is also the backend's default.
-  const [fallbackModel, setFallbackModel] = useState(config.review_fallback_model ?? "");
+  const [fallbackModel, setFallbackModel] = useSyncedState(config.review_fallback_model ?? "");
   // Review card only: the base reasoning level agents on "inherit" run with.
   const savedReasoning = config.review_reasoning != null ? String(config.review_reasoning) : "";
-  const [baseReasoning, setBaseReasoning] = useState(savedReasoning);
-
-  useEffect(() => {
-    setProvider(prof.provider); setModel(prof.model);
-    setDims(String(prof.dimensions ?? 3072)); setBaseUrl(prof.base_url ?? "");
-    setFallbackModel(config.review_fallback_model ?? "");
-    setBaseReasoning(savedReasoning);
-  }, [prof.provider, prof.model, prof.dimensions, prof.base_url, config.review_fallback_model, savedReasoning]);
+  const [baseReasoning, setBaseReasoning] = useSyncedState(savedReasoning);
+  // The four settings that used to save the moment they changed. They are
+  // part of the tab's form now, like everything else on the card.
+  const savedEngine = config.review_engine ?? "api";
+  const savedLanguage = config.review_language ?? "en";
+  const savedDocsLanguage = config.docs_language ?? "uk";
+  const savedDocsEngine = config.docs_engine ?? "api";
+  const [engine, setEngine] = useSyncedState<string>(savedEngine);
+  const [language, setLanguage] = useSyncedState(savedLanguage);
+  const [docsLanguage, setDocsLanguage] = useSyncedState(savedDocsLanguage);
+  const [docsEngine, setDocsEngine] = useSyncedState(savedDocsEngine);
+  const goProviders = useGoProviders();
 
   // Chat, review and the agent planner share one LiteLLM path
   // (build_llm_client → resolve_profile → api_base), so all three may point
@@ -505,32 +583,44 @@ function ProfileCard({
   const options = embeddings ? (models.data?.embedding ?? []) : (models.data?.generation ?? []);
 
   const save = useMutation({
-    // Embeddings go to their own endpoint: it writes the default workspace's
-    // blob (the one that is read) from any workspace.
-    mutationFn: () => embeddings
-      ? llmApi.saveEmbeddings(token!, {
-          provider, model, ...(Number(dims) > 0 ? { dimensions: Number(dims) } : {}),
-        })
-      : llmApi.saveConfig(token!, {
-      profiles: { [surface]: {
-        provider, model,
-        ...(embeddings ? { dimensions: Number(dims) } : {}),
-        ...(isLocal ? { base_url: baseUrl.trim() } : {}),
-      } },
-      // The fallback rides the same save as the review model so the backend
-      // can judge the pair together — "" clears it (empty = no fallback).
-      ...(surface === "review" ? { review_fallback_model: fallbackModel.trim() } : {}),
-      // Only when changed: the server judges it against the model this save
-      // ends up with, and an untouched value must not turn a model change
-      // into a refusal about a level nobody edited.
-      ...(surface === "review" && baseReasoning.trim() !== savedReasoning
-        ? { review_reasoning: baseReasoning.trim() } : {}),
-      // An optional key typed on this card rides along in the same save.
-      // Local servers rarely need one, so it has no row in the keys card.
-      ...(isLocal && localKey.trim() ? { provider_keys: { [SELF_HOSTED]: localKey.trim() } } : {}),
-    }),
-    onSuccess: () => { toast.success(t("settings.llm.profileSaved", { title })); setLocalKey(""); qc.invalidateQueries({ queryKey: ["llm-config"] }); },
-    onError: (e) => toast.error(t("settings.llm.error", { message: (e as Error).message })),
+    // One call per thing that changed, the same calls the per-card Save and the
+    // instant selects made before.
+    mutationFn: async () => {
+      if (diff.needsProfileCall) {
+        // Embeddings go to their own endpoint: it writes the default
+        // workspace's blob (the one that is read) from any workspace.
+        if (embeddings) {
+          await llmApi.saveEmbeddings(token!, {
+            provider, model, ...(Number(dims) > 0 ? { dimensions: Number(dims) } : {}),
+          });
+        } else {
+          await llmApi.saveConfig(token!, {
+            profiles: { [surface]: {
+              provider, model,
+              ...(embeddings ? { dimensions: Number(dims) } : {}),
+              ...(isLocal ? { base_url: baseUrl.trim() } : {}),
+            } },
+            // The fallback rides the same save as the review model so the backend
+            // can judge the pair together — "" clears it (empty = no fallback).
+            ...(surface === "review" ? { review_fallback_model: fallbackModel.trim() } : {}),
+            // Only when changed: the server judges it against the model this save
+            // ends up with, and an untouched value must not turn a model change
+            // into a refusal about a level nobody edited.
+            ...(surface === "review" && baseReasoning.trim() !== savedReasoning
+              ? { review_reasoning: baseReasoning.trim() } : {}),
+            // An optional key typed on this card rides along in the same save.
+            // Local servers rarely need one, so it has no row in the keys card.
+            ...(isLocal && localKey.trim() ? { provider_keys: { [SELF_HOSTED]: localKey.trim() } } : {}),
+          });
+        }
+        setLocalKey("");
+      }
+      if (diff.engine) await llmApi.saveConfig(token!, { review_engine: engine } as Record<string, unknown>);
+      if (diff.language) await llmApi.saveConfig(token!, { review_language: language } as Record<string, unknown>);
+      if (diff.docsLanguage) await llmApi.saveConfig(token!, { docs_language: docsLanguage } as Record<string, unknown>);
+      if (diff.docsEngine) await llmApi.saveConfig(token!, { docs_engine: docsEngine } as Record<string, unknown>);
+    },
+    onSettled: () => { void qc.invalidateQueries({ queryKey: ["llm-config"] }); },
   });
   // "Apply to all agents": the base level becomes the one every agent runs
   // with. Agents holding their own value would still beat it, so those are
@@ -636,13 +726,6 @@ function ProfileCard({
     onSuccess: (r) => setEffTest({ result: r }),
     onError: (e) => setEffTest({ error: (e as Error).message }),
   });
-  const engine = config.review_engine ?? "api";
-  const saveEngine = useMutation({
-    mutationFn: (next: "api" | "claude_code") =>
-      llmApi.saveConfig(token!, { review_engine: next } as Record<string, unknown>),
-    onSuccess: () => { toast.success(t("settings.llm.engineSaved")); qc.invalidateQueries({ queryKey: ["llm-config"] }); },
-    onError: (e) => toast.error(t("settings.llm.error", { message: (e as Error).message })),
-  });
   const isReview = surface === "review";
   const claudeEngine = isReview && engine === "claude_code";
   // Reviews never run on a subscription token (src/review/claude_engine.py
@@ -658,31 +741,41 @@ function ProfileCard({
   // review — which is a different audience anyway: PR comments are read by
   // outside contributors on GitHub, documentation by the team.
   const isChat = surface === "chat";
-  const docsLanguage = config.docs_language ?? "uk";
-  const docsEngine = config.docs_engine ?? "api";
-  const saveDocsEngine = useMutation({
-    mutationFn: (next: string) =>
-      llmApi.saveConfig(token!, { docs_engine: next } as Record<string, unknown>),
-    onSuccess: () => { toast.success(t("settings.llm.docsEngineSaved")); qc.invalidateQueries({ queryKey: ["llm-config"] }); },
-    onError: (e) => toast.error(t("settings.llm.error", { message: (e as Error).message })),
-  });
-  const saveDocsLanguage = useMutation({
-    mutationFn: (next: string) =>
-      llmApi.saveConfig(token!, { docs_language: next } as Record<string, unknown>),
-    onSuccess: () => { toast.success(t("settings.llm.docsLanguageSaved")); qc.invalidateQueries({ queryKey: ["llm-config"] }); },
-    onError: (e) => toast.error(t("settings.llm.error", { message: (e as Error).message })),
-  });
-  const language = config.review_language ?? "en";
-  const saveLanguage = useMutation({
-    mutationFn: (next: string) =>
-      llmApi.saveConfig(token!, { review_language: next } as Record<string, unknown>),
-    onSuccess: () => { toast.success(t("settings.llm.languageSaved")); qc.invalidateQueries({ queryKey: ["llm-config"] }); },
-    onError: (e) => toast.error(t("settings.llm.error", { message: (e as Error).message })),
-  });
   const reindex = useMutation({
     mutationFn: () => llmApi.reindexEmbeddings(token!),
     onSuccess: (r) => { toast.success(r.detail); qc.invalidateQueries({ queryKey: ["llm-config"] }); },
     onError: (e) => toast.error(t("settings.llm.error", { message: (e as Error).message })),
+  });
+
+  const saved: ProfileFields = {
+    provider: prof.provider, model: prof.model, dims: String(prof.dimensions ?? 3072),
+    baseUrl: prof.base_url ?? "", localKey: "", fallbackModel: config.review_fallback_model ?? "",
+    baseReasoning: savedReasoning, engine: savedEngine, language: savedLanguage,
+    docsLanguage: savedDocsLanguage, docsEngine: savedDocsEngine,
+  };
+  const draft: ProfileFields = {
+    provider, model, dims, baseUrl, localKey, fallbackModel, baseReasoning,
+    engine, language, docsLanguage, docsEngine,
+  };
+  const scope: ProfileScope = {
+    surface, embeddings: Boolean(embeddings), isLocal,
+    profileVisible: !claudeEngine && !envManaged && !isEmbeddingsInfo,
+    editable: isAdmin,
+  };
+  const diff = profileDiff(saved, draft, scope);
+  const problem = profileProblem(draft, scope, diff);
+  useChoicesCard(surface, {
+    title, count: diff.count, valid: problem === null,
+    note: problem ? t("settings.llm.hub.saveBar.incomplete", { title }) : undefined,
+  }, {
+    save: async () => { await save.mutateAsync(); },
+    discard: () => {
+      setProvider(saved.provider); setModel(saved.model); setDims(saved.dims);
+      setBaseUrl(saved.baseUrl); setLocalKey(""); setFallbackModel(saved.fallbackModel);
+      setBaseReasoning(saved.baseReasoning); setEngine(saved.engine);
+      setLanguage(saved.language); setDocsLanguage(saved.docsLanguage);
+      setDocsEngine(saved.docsEngine);
+    },
   });
 
   return (
@@ -697,7 +790,7 @@ function ProfileCard({
             <div>
               <Label>{t("settings.llm.engineLabel")}</Label>
               <Select className="w-full" value={engine} disabled={!isAdmin}
-                onChange={(v) => saveEngine.mutate(v as "api" | "claude_code")}
+                onChange={(v) => setEngine(v)}
                 options={[
                   { value: "api", label: t("settings.llm.engineApi") },
                   { value: "claude_code", label: t("settings.llm.engineClaude") },
@@ -718,7 +811,7 @@ function ProfileCard({
             <div>
               <Label>{t("settings.llm.languageLabel")}</Label>
               <Select className="w-full" value={language} disabled={!isAdmin}
-                onChange={(v) => saveLanguage.mutate(v)}
+                onChange={(v) => setLanguage(v)}
                 options={REVIEW_LANGS} />
             </div>
             <div className="flex items-end pb-1 text-xs text-[var(--color-muted-foreground)]">
@@ -731,7 +824,7 @@ function ProfileCard({
             <div>
               <Label>{t("settings.llm.docsLanguageLabel")}</Label>
               <Select className="w-full" value={docsLanguage} disabled={!isAdmin}
-                onChange={(v) => saveDocsLanguage.mutate(v)}
+                onChange={(v) => setDocsLanguage(v)}
                 options={REVIEW_LANGS} />
             </div>
             <div className="flex items-end pb-1 text-xs text-[var(--color-muted-foreground)]">
@@ -744,7 +837,7 @@ function ProfileCard({
             <div>
               <Label>{t("settings.llm.docsEngineLabel")}</Label>
               <Select className="w-full" value={docsEngine} disabled={!isAdmin}
-                onChange={(v) => saveDocsEngine.mutate(v)}
+                onChange={(v) => setDocsEngine(v)}
                 options={[
                   { value: "api", label: t("settings.llm.docsEngineApi") },
                   { value: "claude_code", label: t("settings.llm.docsEngineAgent") },
@@ -806,7 +899,12 @@ function ProfileCard({
           </div>
           {isEmbeddingsInfo ? <div /> : (
           <div>
-            <Label>{t("settings.llm.modelLabel")} {!isLocal && !keyConnected && <span className="text-[var(--color-warning)]">{sharedLitellm ? t("llm.litellm.embeddingsNotConnected") : isLitellm ? t("llm.litellm.notConfigured") : t("settings.llm.addKeyHint")}</span>}</Label>
+            <Label>{t("settings.llm.modelLabel")} {!isLocal && !keyConnected && <span className="text-[var(--color-warning)]">{sharedLitellm ? t("llm.litellm.embeddingsNotConnected") : isLitellm ? t("llm.litellm.notConfigured") : (
+              <Button type="button" variant="link" size="xs" className="text-[var(--color-warning)]"
+                onClick={goProviders}>
+                {t("settings.llm.hub.addKeyOnProviders")}
+              </Button>
+            )}</span>}</Label>
             {isLocal ? (
               // Free text, not the catalog dropdown: the names a local server
               // serves exist nowhere but on that server, and an empty vendor
@@ -993,19 +1091,6 @@ function ProfileCard({
             <RefreshCwIcon className="h-3.5 w-3.5" /> {t("settings.llm.reindexNeeded")}
           </div>
         )}
-        {/* The info entry is deliberately not saveable — there is nothing to
-            save; the configuration happens in the server environment. */}
-        {!claudeEngine && !envManaged && !isEmbeddingsInfo && (
-          <div className="flex justify-end">
-            <Button size="sm" onClick={() => save.mutate()}
-              disabled={!isAdmin || save.isPending || !model || (isLocal && !baseUrl.trim())
-                // A fallback equal to the primary retries the model that just
-                // failed — the backend 422s it; dead button + red hint here.
-                || (isReview && !!fallbackModel.trim() && fallbackModel.trim() === model.trim())}>
-              <SaveIcon className="h-4 w-4 mr-1" /> {save.isPending ? "…" : t("settings.llm.saveButton")}
-            </Button>
-          </div>
-        )}
       </CardContent>
     </Card>
   );
@@ -1114,11 +1199,7 @@ function ReviewAgentsCard({ config, isAdmin }: { config: LLMConfig; isAdmin: boo
       });
       return llmApi.saveConfig(token!, { agents });
     },
-    onSuccess: () => {
-      toast.success(t("settings.llm.agents.saved"));
-      void qc.invalidateQueries({ queryKey: ["llm-config"] });
-    },
-    onError: (e) => toast.error(t("settings.llm.error", { message: (e as Error).message })),
+    onSettled: () => { void qc.invalidateQueries({ queryKey: ["llm-config"] }); },
   });
 
   // Reviews on the Claude Code engine are one subscription pass, not the
@@ -1128,6 +1209,15 @@ function ReviewAgentsCard({ config, isAdmin }: { config: LLMConfig; isAdmin: boo
   // operator wonder where the settings went.
   const claudeEngine = (config.review_engine ?? "api") === "claude_code";
   const editable = isAdmin && !claudeEngine;
+  const storedDraft = buildDraft(config.agents);
+  const changed = editable ? changedRows(REVIEW_AGENTS, storedDraft, draft) : [];
+  useChoicesCard("agents", {
+    title: t("settings.llm.agents.title"), count: changed.length, valid: !blocked,
+    note: blocked ? t("settings.llm.agents.saveBlocked") : undefined,
+  }, {
+    save: async () => { await save.mutateAsync(); },
+    discard: () => setDraft(buildDraft(config.agents)),
+  });
 
   return (
     <Card id="review-agents" data-tour="llm-review-agents">
@@ -1181,17 +1271,11 @@ function ReviewAgentsCard({ config, isAdmin }: { config: LLMConfig; isAdmin: boo
             })}
           </Callout>
         )}
-        <div className="flex items-center justify-end gap-3">
-          {blocked && (
-            <span className="text-xs text-[var(--color-destructive)]">
-              {t("settings.llm.agents.saveBlocked")}
-            </span>
-          )}
-          <Button size="sm" onClick={() => save.mutate()}
-            disabled={!editable || save.isPending || blocked}>
-            <SaveIcon className="h-4 w-4 mr-1" /> {save.isPending ? "…" : t("settings.llm.saveButton")}
-          </Button>
-        </div>
+        {blocked && (
+          <p className="text-right text-xs text-[var(--color-destructive)]">
+            {t("settings.llm.agents.saveBlocked")}
+          </p>
+        )}
       </CardContent>
     </Card>
   );

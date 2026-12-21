@@ -51,8 +51,12 @@ const isChange = (d: Draft) =>
 const isValid = (d: Draft) => d.remove || (parsePrice(d.input) !== null && parsePrice(d.output) !== null);
 
 export function PricesTab({
-  config, isAdmin, onGoProviders, active = true,
-}: { config: LLMConfig; isAdmin: boolean; onGoProviders: () => void; active?: boolean }) {
+  config, isAdmin, onGoProviders, onDirtyChange, active = true,
+}: {
+  config: LLMConfig; isAdmin: boolean; onGoProviders: () => void; active?: boolean;
+  /** Tells the page how many prices are edited and unsaved (the tab shows a dot). */
+  onDirtyChange?: (count: number) => void;
+}) {
   const token = useToken();
   const t = useT();
   const qc = useQueryClient();
@@ -113,6 +117,12 @@ export function PricesTab({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  const changedCount = changed.length;
+  useEffect(() => {
+    onDirtyChange?.(changedCount);
+    return () => onDirtyChange?.(0);
+  }, [changedCount, onDirtyChange]);
 
   // Leaving the page with unsaved prices asks first.
   const dirty = changed.length > 0;
