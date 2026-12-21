@@ -28,13 +28,19 @@ field has a ceiling, every number fits its column, no NaN or infinity),
 because a runner is a client the API does not control: a local runner is code
 on somebody's laptop.
 
-Routes, for orientation (implemented with the server runner):
+Routes (src/ee/factory/runner_api.py). The runner's own token is a bearer
+header on every one; a per-run call is believed only with the run's lease too:
 
-    POST /api/factory/runners/register      RegisterIn      → RegisterOut
-    POST /api/factory/runners/{id}/claim    ClaimIn         → Claim | 204
-    POST /api/factory/runs/{id}/events      EventBatch      → EventAck
-    POST /api/factory/runs/{id}/heartbeat   Heartbeat       → Control
-    POST /api/factory/runs/{id}/result      ServerResult | LocalResult
+    POST /api/factory/runner/register              RegisterIn  → RegisterOut (a person)
+    POST /api/factory/runner/claim                 ClaimIn     → Claim | 204
+    POST /api/factory/runner/heartbeat                         → 204 (the runner itself)
+    POST /api/factory/runner/runs/{id}/heartbeat   Heartbeat   → Control
+    POST /api/factory/runner/runs/{id}/events      EventBatch  → EventAck
+    POST /api/factory/runner/runs/{id}/result      ServerResult | LocalResult
+
+Every secret in these shapes (the runner token, the lease, the run's MCP
+token) is left out of ``repr``, so a model that reaches a log line or a
+traceback does not carry it there.
 """
 
 from __future__ import annotations
@@ -148,7 +154,7 @@ class RegisterIn(_Strict):
 class RegisterOut(_Strict):
     runner_id: Short
     #: Shown once. The API keeps only its hash.
-    token: Short
+    token: Short = Field(repr=False)
 
 
 # ─── claim ───────────────────────────────────────────────────────────
@@ -195,9 +201,13 @@ class TaskFragment(_Strict):
     trusted: bool
 
 
+#: A signed MCP bearer token is a JWT of a few hundred characters.
+MAX_TOKEN = 4096
+
+
 class Claim(_Strict):
     run_id: Short
-    lease: Lease
+    lease: Lease = Field(repr=False)
     task_id: Short
     placement: Placement
     stage: Stage
@@ -226,6 +236,10 @@ class Claim(_Strict):
     #: Local: `user` by default, never the cloned branch's project settings
     #: unless the workspace policy allows it (design §16.2).
     setting_sources: list[Literal["user", "project", "local"]] | None = None
+    #: The run's own MCP token (``src.factory.run_token.mint_run_token``):
+    #: ``read:code`` and ``read:graph`` on this run's repositories only, for
+    #: as long as the run lives. Never the developer's personal token.
+    mcp_token: str | None = Field(default=None, max_length=MAX_TOKEN, repr=False)
 
     @property
     def read_only(self) -> bool:
@@ -304,7 +318,7 @@ class Event(_Strict):
 
 
 class EventBatch(_Strict):
-    lease: Lease
+    lease: Lease = Field(repr=False)
     events: list[Event] = Field(min_length=1, max_length=MAX_EVENTS_PER_BATCH)
 
     @model_validator(mode="after")
@@ -324,7 +338,7 @@ class EventAck(_Strict):
 
 
 class Heartbeat(_Strict):
-    lease: Lease
+    lease: Lease = Field(repr=False)
 
 
 class Control(_Strict):
@@ -343,7 +357,7 @@ class Usage(_Strict):
 
 
 class _Result(_Strict):
-    lease: Lease
+    lease: Lease = Field(repr=False)
     outcome: Literal["complete", "error", "cancelled"]
     summary: Text = ""
     usage: Usage = Field(default_factory=Usage)
@@ -414,6 +428,7 @@ __all__ = [
     "MAX_EVENTS_PER_BATCH",
     "MAX_REPOS",
     "MAX_TEXT",
+    "MAX_TOKEN",
     "PLANNED_STAGES",
     "READ_ONLY_STAGES",
     "Claim",

@@ -1,0 +1,255 @@
+# Celmis Enterprise Edition. Licensed under LICENSE_EE, not the AGPL —
+# see LICENSING.md and ee/README.md in the repository root.
+"""The runner protocol over HTTP (design §5.1, §17.4): what a runner calls.
+
+    POST /api/factory/runner/register                   a person registers a LOCAL runner
+    POST /api/factory/runner/runners/{runner_id}/revoke its owner, or a grantor, revokes one
+    POST /api/factory/runner/claim                      runner token → a Claim, or 204
+    POST /api/factory/runner/heartbeat                  runner token → 204 (the runner itself)
+    POST /api/factory/runner/runs/{run_id}/heartbeat    runner token + lease → Control
+    POST /api/factory/runner/runs/{run_id}/events       runner token + lease → EventAck
+    POST /api/factory/runner/runs/{run_id}/result       runner token + lease → the final status
+
+The runner's token travels as ``Authorization: Bearer cfr_…``; the lease
+inside the body, as the contract has it (src/factory/protocol.py). What each
+credential opens, and why a per-run refusal is a 404, is in
+src/ee/factory/runner_service.py.
+
+Registration is for a signed-in person WITH factory access in the active
+workspace (src/factory/access.py), and makes a LOCAL runner on the
+repositories of that workspace the person may read: the body cannot ask for
+a server runner (the contract allows only ``local``). Server runners come
+from the command line (``analyzer factory add-server-runner``).
+
+A claim waits up to ``wait`` seconds (at most CLAIM_WAIT_SECONDS) for a run
+to take, then answers 204.
+
+Secrets: the runner token appears in exactly one response, the registration's;
+the lease and the run's MCP token in exactly one, the claim's. Both answers
+say ``Cache-Control: no-store``. Nothing here logs a token or a lease: the log
+lines carry run and runner ids. A 422 does not echo a lease either (the
+validation handler of src/api/main.py redacts the field).
+
+An enterprise feature: mounted by ``src.ee.mount_enterprise`` when the licence
+grants ``factory``, and asked about the licence again on every request.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
+
+from src.api.deps import client_ip, code_readable_repo_slugs, current_workspace_id, get_current_user
+from src.ee.factory import runner_service as svc
+from src.factory import run_token
+from src.factory.protocol import (
+    CLAIM_WAIT_SECONDS,
+    ClaimIn,
+    Control,
+    EventAck,
+    EventBatch,
+    Heartbeat,
+    RegisterIn,
+    Result,
+)
+from src.users import User
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/factory/runner", tags=["factory"])
+
+#: How often a waiting claim looks for work again.
+POLL_SECONDS = 2.0
+_NO_STORE = {"Cache-Control": "no-store"}
+
+
+def _session():  # noqa: ANN202
+    from sqlalchemy.orm import Session
+
+    from src.access.resolver import _sync_engine
+
+    return Session(_sync_engine())
+
+
+def _http(exc: svc.Refused) -> HTTPException:
+    detail: object = exc.detail
+    if exc.extra:
+        detail = {"message": exc.detail, **exc.extra}
+    return HTTPException(status_code=exc.status_code, detail=detail)
+
+
+def _audit(**kw) -> None:
+    from src.security import audit
+
+    audit.record_action(**kw)
+
+
+def current_runner(authorization: str | None = Header(default=None)) -> svc.RunnerRef:
+    """The live runner behind the bearer token; 401 for anything else, a
+    person's sign-in token included."""
+    token = ""
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization.split(" ", 1)[1].strip()
+    with _session() as s:
+        runner = svc.authenticate(s, token)
+    if runner is None:
+        raise HTTPException(status_code=401, detail="not a runner token, or the runner was revoked",
+                            headers={"WWW-Authenticate": "Bearer"})
+    return runner
+
+
+# ─── a person: register, revoke ──────────────────────────────────────
+
+
+async def _repos_the_person_may_read(user: User, workspace_id: str, asked: list[str]) -> list[str]:
+    """``asked`` (slugs or full names) among this workspace's own repositories
+    the person may read the code of, as slugs, in the order asked."""
+    from src.api.auto_review import get_auto_review_store
+
+    configs = await asyncio.to_thread(get_auto_review_store().list_for_workspace, workspace_id)
+    canonical: dict[str, str] = {}
+    for c in configs:
+        canonical[c.repo_slug] = c.repo_slug
+        if c.full_name:
+            canonical.setdefault(c.full_name, c.repo_slug)
+    wanted = list(dict.fromkeys(canonical[a] for a in asked if a in canonical))
+    readable = await code_readable_repo_slugs(user, workspace_id, wanted)
+    return [s for s in wanted if s in readable]
+
+
+@router.post("/register", status_code=201)
+async def register_runner(
+    payload: RegisterIn,
+    request: Request,
+    workspace_id: str = Depends(current_workspace_id),
+    user: User = Depends(get_current_user),
+) -> JSONResponse:
+    """Register a LOCAL runner of the signed-in person in the active
+    workspace. The token is in this answer and nowhere else, ever."""
+    from src.factory.access import user_has_access
+
+    def allowed() -> bool:
+        with _session() as s:
+            return user_has_access(s, user, workspace_id)
+
+    if not await asyncio.to_thread(allowed):
+        raise HTTPException(status_code=403, detail="you have no Software Factory access here")
+    repos = await _repos_the_person_may_read(user, workspace_id, list(payload.repo_slugs))
+
+    def register():  # noqa: ANN202
+        with _session() as s:
+            out = svc.register_local_runner(s, user=user, workspace_id=workspace_id,
+                                            payload=payload, repo_slugs=repos)
+            s.commit()
+            return out
+
+    try:
+        out = await asyncio.to_thread(register)
+    except svc.Refused as exc:
+        raise _http(exc) from None
+    _audit(action="factory.runner_registered", actor=user.email, actor_id=user.id,
+           workspace_id=workspace_id, target=f"runner:{out.runner_id}", ip=client_ip(request),
+           detail={"placement": "local", "name": payload.name, "repos": repos})
+    return JSONResponse(status_code=201, content=out.model_dump(mode="json"), headers=_NO_STORE)
+
+
+@router.post("/runners/{runner_id}/revoke", status_code=204)
+def revoke_runner(runner_id: str, request: Request,
+                  user: User = Depends(get_current_user)) -> Response:
+    """Revoke a runner: it can claim nothing more, and the runs it holds are
+    cancelled. Its owner, the workspace's owner and the superadmin may; for
+    anybody else, as for a runner that does not exist, 404."""
+    with _session() as s:
+        done = svc.revoke_runner(s, user=user, runner_id=runner_id)
+        if done is None:
+            s.rollback()
+            raise HTTPException(status_code=404, detail="no such runner")
+        s.commit()
+    run_token.forget(done.token_ids)
+    if not done.already or done.run_ids:
+        _audit(action="factory.runner_revoked", actor=user.email, actor_id=user.id,
+               workspace_id=done.workspace_id, target=f"runner:{done.runner_id}",
+               ip=client_ip(request), detail={"run_ids": list(done.run_ids)})
+    return Response(status_code=204)
+
+
+# ─── a runner: claim, its own heartbeat ──────────────────────────────
+
+
+@router.post("/claim", response_model=None)
+async def claim_run(
+    payload: ClaimIn,
+    wait: int = Query(CLAIM_WAIT_SECONDS, ge=0, le=CLAIM_WAIT_SECONDS),
+    runner: svc.RunnerRef = Depends(current_runner),
+) -> Response:
+    """At most one run for this runner, with its lease and MCP token; 204
+    when there was none to take within ``wait`` seconds."""
+
+    def attempt():  # noqa: ANN202
+        with _session() as s:
+            return svc.try_claim(s, runner, list(payload.engines))
+
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            claim = await asyncio.to_thread(attempt)
+        except svc.Refused as exc:
+            raise _http(exc) from None
+        if claim is not None:
+            return JSONResponse(content=claim.model_dump(mode="json"), headers=_NO_STORE)
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return Response(status_code=204)
+        await asyncio.sleep(min(POLL_SECONDS, left))
+
+
+@router.post("/heartbeat", status_code=204)
+def runner_heartbeat(runner: svc.RunnerRef = Depends(current_runner)) -> Response:
+    with _session() as s:
+        svc.runner_seen(s, runner)
+        s.commit()
+    return Response(status_code=204)
+
+
+# ─── a runner, on one run ────────────────────────────────────────────
+
+
+@router.post("/runs/{run_id}/heartbeat", response_model=Control)
+def run_heartbeat(run_id: str, payload: Heartbeat,
+                  runner: svc.RunnerRef = Depends(current_runner)) -> Control:
+    with _session() as s:
+        try:
+            return svc.heartbeat(s, runner, run_id, payload.lease)
+        except svc.Refused as exc:
+            s.rollback()
+            raise _http(exc) from None
+
+
+@router.post("/runs/{run_id}/events", response_model=EventAck)
+def run_events(run_id: str, payload: EventBatch,
+               runner: svc.RunnerRef = Depends(current_runner)) -> EventAck:
+    with _session() as s:
+        try:
+            return svc.store_events(s, runner, run_id, payload)
+        except svc.Refused as exc:
+            s.rollback()
+            raise _http(exc) from None
+
+
+@router.post("/runs/{run_id}/result")
+def run_result(run_id: str, payload: Result,
+               runner: svc.RunnerRef = Depends(current_runner)) -> dict:
+    with _session() as s:
+        try:
+            status = svc.store_result(s, runner, run_id, payload)
+        except svc.Refused as exc:
+            s.rollback()
+            raise _http(exc) from None
+    return {"run_id": run_id, "status": status.value}
+
+
+__all__ = ["POLL_SECONDS", "current_runner", "router"]

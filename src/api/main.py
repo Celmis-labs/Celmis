@@ -207,9 +207,14 @@ _SECRET_FIELD_MARKERS = (
 )
 
 
+#: Field names matched whole (a substring would also hide `release`): the
+#: lease a Software Factory runner reports with (src/factory/protocol.py).
+_SECRET_FIELD_NAMES = frozenset({"lease"})
+
+
 def _looks_secret(name: object) -> bool:
     n = str(name).lower()
-    return any(marker in n for marker in _SECRET_FIELD_MARKERS)
+    return n in _SECRET_FIELD_NAMES or any(marker in n for marker in _SECRET_FIELD_MARKERS)
 
 
 def _redact(value: object, *, key: object = None) -> object:
@@ -918,6 +923,16 @@ def build_app() -> FastAPI:
                 start_sampler()
             except Exception as exc:  # noqa: BLE001
                 logger.warning("resource_sampler_start_failed err=%s", exc)
+
+        # Software Factory lease sweeper: every 30 s, a run whose runner stopped
+        # sending heartbeats is marked stale and its MCP token revoked
+        # (src/factory/sweeper.py). A no-op on an installation with no runs.
+        if os.environ.get("CELMIS_DISABLE_FACTORY_SWEEPER", "").strip() != "1":
+            try:
+                from src.factory.sweeper import start_lease_sweeper
+                start_lease_sweeper()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("factory_lease_sweeper_start_failed err=%s", exc)
 
         # Embedded Claude Code agent: mark stale-heartbeat sessions as orphaned
         # (deploy-safe — live sessions on another instance keep heartbeating)
