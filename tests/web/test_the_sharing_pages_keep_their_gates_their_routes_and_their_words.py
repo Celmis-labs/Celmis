@@ -86,13 +86,13 @@ def test_the_capability_keys_the_web_reads_are_the_ones_the_server_publishes() -
 
 def test_the_sharing_page_asks_nothing_until_it_knows_the_role() -> None:
     page = _code(PAGE)
-    assert "useCanManageWorkspace()" in page
+    assert "useWorkspaceManageState()" in page
     # The hooks that fetch live in the inner view, which is not rendered for a
     # refused role or while the membership loads.
     gate, inner = page[page.index("export default function SharingPage") :].split(
         "function SharingView()"
     )
-    assert "canManage === undefined || canManage === false" in gate
+    assert "role.canManage !== true" in gate
     assert "return <SharingView />" in gate
     assert "useQuery" not in gate
     assert "sharingApi.list" in inner

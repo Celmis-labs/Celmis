@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   EMPTY_NARROW, MAX_SHARES_PER_TOKEN, blockConfirmKey, canTick, createBody, createProblem,
-  daysLeft, emptyCreate, extendBody, extendFormOf, extendProblem, hasPlace, heldBy, narrowBody,
+  daysLeft, emptyCreate, extendBody, extendFormOf, extendProblem, hasPlace, heldBy, licenceHintKey, narrowBody,
   narrowIntroKey, narrowProblem, refusalKey, revokeReasonKey, sharesToSave, splitGlobs,
   wasShortened, wholeNumber, workspaceOptions,
 } from "./sharing";
@@ -290,5 +290,24 @@ describe("the words that depend on the licence", () => {
   it("say what giving more would need where the licensed routes are absent", () => {
     expect(narrowIntroKey(false)).toBe("sharing.narrowDialog.intro");
     expect(blockConfirmKey(false)).toBe("sharing.blockConfirm");
+  });
+});
+
+describe("licenceHintKey", () => {
+  it("sends a global admin to System status only where it takes a key", () => {
+    expect(licenceHintKey(true, true, false)).toBe("sharing.licenceAddYourself");
+  });
+
+  it("names the environment when the licence is set there", () => {
+    expect(licenceHintKey(true, true, true)).toBe("sharing.licenceInEnv");
+  });
+
+  it("promises nothing in a build without the licence routes, or before the licence is read", () => {
+    expect(licenceHintKey(true, false, false)).toBeNull();
+    expect(licenceHintKey(true, true, undefined)).toBeNull();
+  });
+
+  it("keeps the generic line for anybody but a global admin", () => {
+    expect(licenceHintKey(false, true, false)).toBeNull();
   });
 });

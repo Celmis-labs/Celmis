@@ -4559,6 +4559,7 @@
   "sharing.unblockedDone": "The person can read the share again.",
   "sharing.licenceNeeded": "Creating or extending a share needs a Celmis Enterprise licence that grants sharing. You can still narrow and revoke existing shares.",
   "sharing.licenceAddYourself": "You run this installation: add a licence key that grants sharing on System status.",
+  "sharing.licenceInEnv": "You run this installation: the licence is set by {variable} on the API. Put a key that grants sharing there and restart the API.",
   "sharing.forbiddenTitle": "Sharing is for workspace owners and admins",
   "sharing.forbiddenDesc": "Ask an owner or admin of this workspace to share a repository or to change a share.",
   "sharing.details": "Details",

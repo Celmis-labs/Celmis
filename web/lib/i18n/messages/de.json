@@ -4558,6 +4558,7 @@
   "sharing.unblockedDone": "Die Person kann die Freigabe wieder lesen.",
   "sharing.licenceNeeded": "Zum Erstellen oder Verlängern einer Freigabe ist eine Celmis-Enterprise-Lizenz mit Freigabe-Recht nötig. Bestehende Freigaben können Sie weiterhin einschränken und widerrufen.",
   "sharing.licenceAddYourself": "Sie betreiben diese Installation: Fügen Sie unter Systemstatus einen Lizenzschlüssel mit Freigabe-Recht hinzu.",
+  "sharing.licenceInEnv": "Sie betreiben diese Installation: Die Lizenz wird über {variable} an der API gesetzt. Hinterlegen Sie dort einen Schlüssel mit Freigabe-Recht und starten Sie die API neu.",
   "sharing.forbiddenTitle": "Freigaben sind für Eigentümer und Admins des Workspaces",
   "sharing.forbiddenDesc": "Bitten Sie einen Eigentümer oder Admin dieses Workspaces, ein Repository freizugeben oder eine Freigabe zu ändern.",
   "sharing.details": "Details",

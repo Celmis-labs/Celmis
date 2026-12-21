@@ -4558,6 +4558,7 @@
   "sharing.unblockedDone": "Osoba môže toto zdieľanie opäť čítať.",
   "sharing.licenceNeeded": "Vytvorenie alebo predĺženie zdieľania vyžaduje licenciu Celmis Enterprise s funkciou zdieľania. Existujúce zdieľania môžete naďalej zužovať a odvolávať.",
   "sharing.licenceAddYourself": "Túto inštaláciu spravujete vy: pridajte licenčný kľúč s funkciou zdieľania na stránke Stav systému.",
+  "sharing.licenceInEnv": "Túto inštaláciu spravujete vy: licenciu nastavuje {variable} na API. Zadajte tam kľúč s funkciou zdieľania a reštartujte API.",
   "sharing.forbiddenTitle": "Zdieľanie je pre vlastníkov a administrátorov workspace",
   "sharing.forbiddenDesc": "Požiadajte vlastníka alebo administrátora tohto workspace, aby zdieľal repozitár alebo zmenil zdieľanie.",
   "sharing.details": "Podrobnosti",

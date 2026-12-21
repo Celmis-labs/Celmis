@@ -330,6 +330,16 @@ derives it from there.
 - **"Joined … as …" is shown after accepting an invitation.** The toast fired just before the full
   page load that opens the dashboard and was thrown away with it. It is now kept for the tab and
   shown once by the dashboard, with the workspace's name rather than its slug.
+- **Code access and Sharing say so when your role cannot be read.** If the request for your
+  workspace membership failed, an owner or admin who is not a global administrator saw a loading
+  block that never ended. The pages now show the error with a Retry button.
+- **A member or editor is told whom to ask once.** Under "Ask an owner or admin of this workspace"
+  Code access and Sharing also printed "Ask a workspace administrator for access."; the second
+  line is gone.
+- **Sharing sends the installation administrator to System status only where a key can be added
+  there.** In a build without the licence module the generic line stays, and when the licence is
+  set by `CELMIS_LICENSE_KEY` or `CELMIS_LICENSE_FILE` the page says to put the key there and
+  restart the API, with no button to a page that has no form.
 
 ### Removed
 

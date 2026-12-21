@@ -4558,6 +4558,7 @@
   "sharing.unblockedDone": "Kişi bu paylaşımı yeniden okuyabilir.",
   "sharing.licenceNeeded": "Paylaşım oluşturmak veya uzatmak, paylaşım özelliğini içeren bir Celmis Enterprise lisansı gerektirir. Mevcut paylaşımları yine de daraltabilir ve iptal edebilirsiniz.",
   "sharing.licenceAddYourself": "Bu kurulumu siz yönetiyorsunuz: Sistem durumu sayfasında paylaşım özelliğini içeren bir lisans anahtarı ekleyin.",
+  "sharing.licenceInEnv": "Bu kurulumu siz yönetiyorsunuz: lisans API'de {variable} ile ayarlanıyor. Oraya paylaşım özelliğini içeren bir anahtar girin ve API'yi yeniden başlatın.",
   "sharing.forbiddenTitle": "Paylaşım, çalışma alanı sahipleri ve yöneticileri içindir",
   "sharing.forbiddenDesc": "Bir depoyu paylaşması veya bir paylaşımı değiştirmesi için bu çalışma alanının bir sahibinden ya da yöneticisinden isteyin.",
   "sharing.details": "Ayrıntılar",

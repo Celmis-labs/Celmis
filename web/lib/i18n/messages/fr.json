@@ -4558,6 +4558,7 @@
   "sharing.unblockedDone": "La personne peut de nouveau lire le partage.",
   "sharing.licenceNeeded": "Créer ou prolonger un partage nécessite une licence Celmis Enterprise incluant le partage. Vous pouvez toujours restreindre et révoquer les partages existants.",
   "sharing.licenceAddYourself": "Vous administrez cette installation : ajoutez une clé de licence incluant le partage dans État du système.",
+  "sharing.licenceInEnv": "Vous administrez cette installation : la licence est définie par {variable} sur l'API. Indiquez-y une clé incluant le partage et redémarrez l'API.",
   "sharing.forbiddenTitle": "Le partage est réservé aux propriétaires et administrateurs de l'espace de travail",
   "sharing.forbiddenDesc": "Demandez à un propriétaire ou à un administrateur de cet espace de travail de partager un dépôt ou de modifier un partage.",
   "sharing.details": "Détails",

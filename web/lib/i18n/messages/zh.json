@@ -4558,6 +4558,7 @@
   "sharing.unblockedDone": "该用户可以再次读取此共享。",
   "sharing.licenceNeeded": "创建或延长共享需要包含共享功能的 Celmis Enterprise 许可证。您仍可以收窄和撤销现有共享。",
   "sharing.licenceAddYourself": "您负责管理此安装：请在“系统状态”中添加包含共享功能的许可证密钥。",
+  "sharing.licenceInEnv": "您负责管理此安装：许可证由 API 上的 {variable} 设置。在那里填入包含共享功能的密钥，然后重启 API。",
   "sharing.forbiddenTitle": "共享仅限工作区所有者和管理员",
   "sharing.forbiddenDesc": "请让本工作区的所有者或管理员来共享仓库或更改共享。",
   "sharing.details": "详情",

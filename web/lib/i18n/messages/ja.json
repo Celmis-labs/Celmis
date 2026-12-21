@@ -4558,6 +4558,7 @@
   "sharing.unblockedDone": "このユーザーは再びこの共有を読めます。",
   "sharing.licenceNeeded": "共有の作成や延長には、共有機能を含む Celmis Enterprise ライセンスが必要です。既存の共有の絞り込みと失効は引き続き行えます。",
   "sharing.licenceAddYourself": "このインストールの管理者はあなたです。システム状態で、共有機能を含むライセンスキーを追加してください。",
+  "sharing.licenceInEnv": "このインストールの管理者はあなたです。ライセンスは API の {variable} で設定されています。そこに共有機能を含むキーを設定し、API を再起動してください。",
   "sharing.forbiddenTitle": "共有はワークスペースのオーナーと管理者向けです",
   "sharing.forbiddenDesc": "リポジトリの共有や共有の変更は、このワークスペースのオーナーまたは管理者に依頼してください。",
   "sharing.details": "詳細",

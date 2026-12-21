@@ -51,8 +51,9 @@ export function LockedState({
   /** Something to do about it instead of, or beside, the way back
    *  (e.g. a link to the licence page). */
   action?: React.ReactNode;
-  /** Replaces the line that says whom to ask, for the person who is the one
-   *  to ask (the installation's administrator, told where to add a licence). */
+  /** Replaces the generic line that says whom to ask: a page's own words for
+   *  it, or what to do for the person who is the one to ask (the
+   *  installation's administrator, told where to add a licence). */
   reason?: React.ReactNode;
   className?: string;
 }) {

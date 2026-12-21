@@ -4558,6 +4558,7 @@
   "sharing.unblockedDone": "Persoana poate citi din nou această partajare.",
   "sharing.licenceNeeded": "Crearea sau prelungirea unei partajări necesită o licență Celmis Enterprise cu funcția de partajare. Le poți restrânge și revoca în continuare pe cele existente.",
   "sharing.licenceAddYourself": "Tu administrezi această instalare: adaugă o cheie de licență cu funcția de partajare în Stare sistem.",
+  "sharing.licenceInEnv": "Tu administrezi această instalare: licența este setată prin {variable} pe API. Pune acolo o cheie cu funcția de partajare și repornește API-ul.",
   "sharing.forbiddenTitle": "Partajarea este pentru proprietarii și administratorii workspace-ului",
   "sharing.forbiddenDesc": "Cere unui proprietar sau administrator al acestui workspace să partajeze un depozit sau să schimbe o partajare.",
   "sharing.details": "Detalii",

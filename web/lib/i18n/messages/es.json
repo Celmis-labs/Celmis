@@ -4558,6 +4558,7 @@
   "sharing.unblockedDone": "La persona puede volver a leer el recurso compartido.",
   "sharing.licenceNeeded": "Crear o ampliar un recurso compartido requiere una licencia de Celmis Enterprise que incluya sharing. Aun así puede restringir y revocar los existentes.",
   "sharing.licenceAddYourself": "Usted administra esta instalación: añada una clave de licencia que incluya sharing en Estado del sistema.",
+  "sharing.licenceInEnv": "Usted administra esta instalación: la licencia la define {variable} en la API. Ponga allí una clave que incluya el uso compartido y reinicie la API.",
   "sharing.forbiddenTitle": "Compartir es para propietarios y administradores del espacio de trabajo",
   "sharing.forbiddenDesc": "Pida a un propietario o administrador de este espacio de trabajo que comparta un repositorio o cambie un recurso compartido.",
   "sharing.details": "Detalles",

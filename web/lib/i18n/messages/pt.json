@@ -4558,6 +4558,7 @@
   "sharing.unblockedDone": "A pessoa pode ler este compartilhamento de novo.",
   "sharing.licenceNeeded": "Criar ou prorrogar um compartilhamento exige uma licença Celmis Enterprise com o recurso de compartilhamento. Você ainda pode restringir e revogar os existentes.",
   "sharing.licenceAddYourself": "Você administra esta instalação: adicione uma chave de licença com o recurso de compartilhamento em Status do sistema.",
+  "sharing.licenceInEnv": "Você administra esta instalação: a licença é definida por {variable} na API. Coloque lá uma chave com o recurso de compartilhamento e reinicie a API.",
   "sharing.forbiddenTitle": "O compartilhamento é para proprietários e administradores do workspace",
   "sharing.forbiddenDesc": "Peça a um proprietário ou administrador deste workspace que compartilhe um repositório ou altere um compartilhamento.",
   "sharing.details": "Detalhes",

@@ -4558,6 +4558,7 @@
   "sharing.unblockedDone": "Osoba znów może czytać to udostępnienie.",
   "sharing.licenceNeeded": "Tworzenie i przedłużanie udostępnień wymaga licencji Celmis Enterprise z funkcją udostępniania. Istniejące udostępnienia nadal możesz zawężać i cofać.",
   "sharing.licenceAddYourself": "To ty zarządzasz tą instalacją: dodaj klucz licencji z funkcją udostępniania na stronie Status systemu.",
+  "sharing.licenceInEnv": "To ty zarządzasz tą instalacją: licencję ustawia {variable} w API. Wpisz tam klucz z funkcją udostępniania i uruchom ponownie API.",
   "sharing.forbiddenTitle": "Udostępnianie jest dla właścicieli i administratorów workspace'u",
   "sharing.forbiddenDesc": "Poproś właściciela lub administratora tego workspace'u o udostępnienie repozytorium albo zmianę udostępnienia.",
   "sharing.details": "Szczegóły",

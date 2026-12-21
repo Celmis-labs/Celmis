@@ -4558,6 +4558,7 @@
   "sharing.unblockedDone": "Osoba může sdílení znovu číst.",
   "sharing.licenceNeeded": "Vytvoření nebo prodloužení sdílení vyžaduje licenci Celmis Enterprise, která sdílení zahrnuje. Stávající sdílení můžete dál zužovat a rušit.",
   "sharing.licenceAddYourself": "Tuto instalaci spravujete vy: přidejte licenční klíč, který zahrnuje sdílení, na stránce Stav systému.",
+  "sharing.licenceInEnv": "Tuto instalaci spravujete vy: licenci nastavuje {variable} na API. Zadejte tam klíč, který zahrnuje sdílení, a restartujte API.",
   "sharing.forbiddenTitle": "Sdílení je pro vlastníky a správce pracovního prostoru",
   "sharing.forbiddenDesc": "Požádejte vlastníka nebo správce tohoto pracovního prostoru, aby repozitář nasdílel nebo sdílení změnil.",
   "sharing.details": "Podrobnosti",

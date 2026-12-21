@@ -25,12 +25,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { PlusIcon, RotateCwIcon, Share2Icon } from "lucide-react";
 
 import { CreateShareDialog, ExtendShareDialog } from "@/ee/sharing/create-share-dialog";
-import { sharingApi, type ShareDetail, type ShareSummary } from "@/lib/api";
-import { minuteOf, revokeReasonKey } from "@/lib/sharing";
+import { licenseApi, sharingApi, type ShareDetail, type ShareSummary } from "@/lib/api";
+import { licenceHintKey, minuteOf, revokeReasonKey } from "@/lib/sharing";
 import { useI18n, useT } from "@/lib/i18n";
 import { featureOff, useCapabilities } from "@/lib/use-capabilities";
 import { useToken } from "@/lib/use-token";
-import { useCanManageWorkspace } from "@/lib/use-workspace-role";
+import { useWorkspaceManageState } from "@/lib/use-workspace-role";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { SectionTabs } from "@/components/section-tabs";
 import { ShareDetailPanel, ShareStatusBadge } from "@/components/sharing/share-detail";
@@ -50,10 +50,10 @@ export default function SharingPage() {
   const { v2 } = useUiVersion();
   // Owner or admin of the active workspace (`require_workspace_admin` on the list):
   // anybody else is told so instead of being handed a page that is one 403.
-  // `undefined` = the membership is still loading.
-  const canManage = useCanManageWorkspace();
+  // `undefined` = the membership is still loading; `failed` = it could not be read.
+  const role = useWorkspaceManageState();
 
-  if (canManage === undefined || canManage === false) {
+  if (role.canManage !== true) {
     return (
       <PageShell width="wide">
         <PageHeader
@@ -62,12 +62,15 @@ export default function SharingPage() {
           description={t("sharing.subtitle")}
           tabs={!v2 ? <SectionTabs set="team" /> : undefined}
         />
-        {canManage === undefined ? (
+        {role.failed ? (
+          <ErrorState error={role.error} onRetry={role.retry} retrying={role.retrying} />
+        ) : role.canManage === undefined ? (
           <Skeleton className="h-40 w-full" />
         ) : (
+          // The page says whom to ask in its own words, in place of the generic line.
           <LockedState
             title={t("sharing.forbiddenTitle")}
-            description={t("sharing.forbiddenDesc")}
+            reason={t("sharing.forbiddenDesc")}
             backHref="/admin/workspaces"
             backLabel={t("admin.workspaces.pageTitle")}
           />
@@ -85,10 +88,8 @@ function SharingView() {
   const token = useToken();
   const qc = useQueryClient();
   const caps = useCapabilities();
-  // A global admin runs the installation and adds its licence keys
-  // (/admin/health), so is not told to ask an administrator.
   const { data: session } = useSession();
-  const addsLicence = Boolean(session?.isAdmin);
+  const isAdmin = Boolean(session?.isAdmin);
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [extending, setExtending] = useState<ShareDetail | null>(null);
@@ -99,6 +100,21 @@ function SharingView() {
   // is not written.
   const canGrant = caps.data?.features?.repo_sharing_grant?.available === true;
   const needsLicence = featureOff(caps.data, "repo_sharing_grant");
+
+  // A global admin runs the installation, so is not told to ask an administrator,
+  // and is sent to System status only where it can take a key (licenceHintKey).
+  // Same query as the licence card there, so the two share it.
+  const licenceRoutes = isAdmin && !featureOff(caps.data, "license");
+  const licence = useQuery({
+    queryKey: ["license"],
+    queryFn: () => licenseApi.get(token!),
+    enabled: !!token && licenceRoutes && needsLicence,
+    retry: false,
+  });
+  const hint = licenceHintKey(isAdmin, licenceRoutes, licence.data?.managed_by_env);
+  const licenceReason = hint
+    ? t(hint, { variable: licence.data?.env_variable ?? "CELMIS_LICENSE_KEY" })
+    : undefined;
 
   const list = useQuery({
     queryKey: ["sharing-shares"],
@@ -200,8 +216,8 @@ function SharingView() {
           variant="module"
           moduleName={t("sharing.title")}
           description={t("sharing.intro")}
-          reason={addsLicence ? t("sharing.licenceAddYourself") : undefined}
-          action={addsLicence ? (
+          reason={licenceReason}
+          action={hint === "sharing.licenceAddYourself" ? (
             <Link href="/admin/health" className={buttonVariants()}>{t("admin.health.heading")}</Link>
           ) : undefined}
           backHref="/admin/workspaces"

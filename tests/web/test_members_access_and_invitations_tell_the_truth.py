@@ -49,8 +49,8 @@ def _after(text: str, marker: str) -> str:
 def test_code_access_is_drawn_only_for_owners_and_admins() -> None:
     page = _code(APP / "admin" / "access" / "page.tsx")
     gate = page[page.index("export default function AccessPage"):page.index("function AccessView")]
-    assert "useCanManageWorkspace()" in gate
-    assert "if (canManage === true) return <AccessView />;" in gate
+    assert "useWorkspaceManageState()" in gate
+    assert "if (role.canManage === true) return <AccessView />;" in gate
     assert "admin.access.forbiddenTitle" in gate and "admin.access.forbiddenDesc" in gate
     assert "<LockedState" in gate
     # Nothing is asked before the role is known, and a refused role asks nothing.
@@ -58,6 +58,27 @@ def test_code_access_is_drawn_only_for_owners_and_admins() -> None:
         assert request not in gate, request
     view = _after(page, "function AccessView")
     assert "useUnruled()" in view
+
+
+@pytest.mark.parametrize("page_dir, view", [("access", "function AccessView"), ("sharing", "function SharingView")])
+def test_a_membership_that_cannot_be_read_is_an_error_with_a_retry(page_dir: str, view: str) -> None:
+    page = _code(APP / "admin" / page_dir / "page.tsx")
+    gate = page[page.index("export default function"):page.index(view)]
+    assert "<ErrorState error={role.error} onRetry={role.retry} retrying={role.retrying} />" in gate
+    # The error comes first: `canManage` is undefined then too, and is not loading.
+    assert gate.index("role.failed ?") < gate.index("role.canManage === undefined ?")
+    hook = _code(WEB / "lib" / "use-workspace-role.ts")
+    assert "failed: me.isError" in hook
+
+
+@pytest.mark.parametrize("page_dir, key", [("access", "admin.access.forbiddenDesc"), ("sharing", "sharing.forbiddenDesc")])
+def test_the_refusal_says_whom_to_ask_once(page_dir: str, key: str) -> None:
+    page = _code(APP / "admin" / page_dir / "page.tsx")
+    locked = _after(page, "<LockedState")
+    locked = locked[:locked.index("/>")]
+    # The page's own words replace the generic "Ask a workspace administrator".
+    assert f'reason={{t("{key}")}}' in locked
+    assert "description=" not in locked
 
 
 def test_code_access_names_a_repository_the_way_its_dialog_does() -> None:
@@ -119,8 +140,15 @@ def test_deleting_a_team_does_not_ask_for_the_deleted_team_again() -> None:
 def test_the_installation_administrator_is_told_where_to_add_a_licence() -> None:
     page = _code(APP / "admin" / "sharing" / "page.tsx")
     assert "session?.isAdmin" in page
-    assert 'reason={addsLicence ? t("sharing.licenceAddYourself") : undefined}' in page
+    assert "reason={licenceReason}" in page
     assert 'href="/admin/health"' in page
+    # Sent to System status only where it takes a key: the licence routes are
+    # mounted and the licence is not set in the API's environment.
+    assert 'isAdmin && !featureOff(caps.data, "license")' in page
+    assert "licenceHintKey(isAdmin, licenceRoutes, licence.data?.managed_by_env)" in page
+    assert 'action={hint === "sharing.licenceAddYourself" ? (' in page
+    sharing = _code(WEB / "lib" / "sharing.ts")
+    assert '"sharing.licenceInEnv"' in sharing
     locked = _code(WEB / "components" / "ui" / "locked-state.tsx")
     assert "reasonOverride ??" in locked
 
@@ -145,7 +173,7 @@ def test_joined_survives_the_full_page_load() -> None:
 @pytest.mark.parametrize("locale", sorted(p.stem for p in MESSAGES.glob("*.json")))
 @pytest.mark.parametrize("key", [
     "admin.access.forbiddenTitle", "admin.access.forbiddenDesc",
-    "invite.emailRejected", "sharing.licenceAddYourself",
+    "invite.emailRejected", "sharing.licenceAddYourself", "sharing.licenceInEnv",
 ])
 def test_the_new_sentences_are_in_every_language(locale: str, key: str) -> None:
     messages = json.loads((MESSAGES / f"{locale}.json").read_text(encoding="utf-8"))

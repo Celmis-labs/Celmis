@@ -28,7 +28,7 @@ import { PencilIcon, PlusIcon, Trash2Icon, PlusCircleIcon } from "lucide-react";
 import { api, accessApi, teamsApi, type RepoOut } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
-import { useCanManageWorkspace } from "@/lib/use-workspace-role";
+import { useWorkspaceManageState } from "@/lib/use-workspace-role";
 import { LimitsPanel } from "@/components/codebase/limits-panel";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { SectionTabs } from "@/components/section-tabs";
@@ -57,8 +57,9 @@ export default function AccessPage() {
   const t = useT();
   const { v2 } = useUiVersion();
   // `undefined` while the membership loads: no flash of a refusal, no request.
-  const canManage = useCanManageWorkspace();
-  if (canManage === true) return <AccessView />;
+  // When it cannot be read, an error with a retry, not a skeleton for ever.
+  const role = useWorkspaceManageState();
+  if (role.canManage === true) return <AccessView />;
   return (
     <PageShell width="wide">
       <PageHeader
@@ -67,12 +68,15 @@ export default function AccessPage() {
         description={t("admin.access.subtitle")}
         tabs={!v2 ? <SectionTabs set="team" /> : undefined}
       />
-      {canManage === undefined ? (
+      {role.failed ? (
+        <ErrorState error={role.error} onRetry={role.retry} retrying={role.retrying} />
+      ) : role.canManage === undefined ? (
         <Skeleton className="h-40 w-full" />
       ) : (
+        // The page says whom to ask in its own words, in place of the generic line.
         <LockedState
           title={t("admin.access.forbiddenTitle")}
-          description={t("admin.access.forbiddenDesc")}
+          reason={t("admin.access.forbiddenDesc")}
         />
       )}
     </PageShell>

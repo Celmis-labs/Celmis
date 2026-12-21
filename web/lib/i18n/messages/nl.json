@@ -4558,6 +4558,7 @@
   "sharing.unblockedDone": "De persoon kan de deling weer lezen.",
   "sharing.licenceNeeded": "Voor het maken of verlengen van een deling is een Celmis Enterprise-licentie met delen nodig. Bestaande delingen kunt u nog steeds beperken en intrekken.",
   "sharing.licenceAddYourself": "U beheert deze installatie: voeg bij Systeemstatus een licentiesleutel toe die delen omvat.",
+  "sharing.licenceInEnv": "U beheert deze installatie: de licentie wordt ingesteld via {variable} op de API. Zet daar een sleutel die delen omvat en herstart de API.",
   "sharing.forbiddenTitle": "Delen is voor eigenaren en beheerders van de werkruimte",
   "sharing.forbiddenDesc": "Vraag een eigenaar of beheerder van deze werkruimte om een repository te delen of een deling te wijzigen.",
   "sharing.details": "Details",
