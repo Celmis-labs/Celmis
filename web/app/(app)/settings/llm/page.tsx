@@ -126,7 +126,11 @@ const CHOICES_ANCHORS = ["review-fallback", "review-agents"];
 function TabFromUrl({ onTab }: { onTab: (tab: TabId) => void }) {
   const q = useSearchParams().get("tab");
   useEffect(() => {
-    onTab(q && TAB_IDS.includes(q as TabId) ? (q as TabId) : "providers");
+    if (q && TAB_IDS.includes(q as TabId)) onTab(q as TabId);
+    // No ?tab: a bare link to an anchor in Model choices (#review-agents) opens
+    // that tab; anything else is the default tab.
+    else if (CHOICES_ANCHORS.includes(window.location.hash.slice(1))) onTab("choices");
+    else onTab("providers");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
   return null;
