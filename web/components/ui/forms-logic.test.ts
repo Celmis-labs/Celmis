@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { typedConfirmationMatches } from "@/components/ui/confirm-logic";
+import { confirmInitialFocus, typedConfirmationMatches } from "@/components/ui/confirm-logic";
 import { differsFromInherited, fieldIds, secretMode, showRevealToggle } from "@/components/ui/field-logic";
 import {
   acceptExtensions, formatBytes, matchesAccept, validateFile,
@@ -278,5 +278,21 @@ describe("tag input", () => {
     expect(tagKeyAction("Backspace", "", false)).toBe("removeLast");
     expect(tagKeyAction("Backspace", "x", false)).toBe("none");
     expect(tagKeyAction("Enter", "x", true)).toBe("none");
+  });
+});
+
+describe("confirmInitialFocus", () => {
+  it("starts a dangerous confirmation on Cancel, so a stray Enter deletes nothing", () => {
+    expect(confirmInitialFocus({ danger: true }, false)).toBe("cancel");
+  });
+  it("starts a harmless confirmation on its button", () => {
+    expect(confirmInitialFocus({}, false)).toBe("confirm");
+    expect(confirmInitialFocus(null, false)).toBe("confirm");
+  });
+  it("starts a typed confirmation in its field, dangerous or not", () => {
+    expect(confirmInitialFocus({ danger: true, typedConfirmation: "acme/api" }, false)).toBe("typed");
+  });
+  it("takes no focus when drawn in place", () => {
+    expect(confirmInitialFocus({ danger: true }, true)).toBeNull();
   });
 });
