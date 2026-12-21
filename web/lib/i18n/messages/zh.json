@@ -3629,6 +3629,7 @@
   "automation.assistant.planReady": "计划已就绪。请先查看，再决定是否运行。",
   "automation.assistant.composerLabel": "提问或描述任务",
   "automation.assistant.noProvider": "尚未设置模型提供商，因此助手暂时无法读取请求。",
+  "automation.assistant.introShort": "在您查看计划并点击“运行”之前，不会执行任何操作。",
   "automation.plan.run": "运行此计划",
   "automation.plan.runAgain": "重新提问",
   "automation.plan.nothingRuns": "在你点击“运行此计划”之前，不会运行任何内容。",

@@ -3629,6 +3629,7 @@
   "automation.assistant.planReady": "Plan klaar. Bekijk het voordat er iets draait.",
   "automation.assistant.composerLabel": "Stel een vraag of beschrijf het werk",
   "automation.assistant.noProvider": "Er is geen modelaanbieder ingesteld, dus de assistent kan nog geen verzoeken lezen.",
+  "automation.assistant.introShort": "Er wordt niets uitgevoerd voordat u het plan hebt gezien en op Uitvoeren hebt gedrukt.",
   "automation.plan.run": "Dit plan uitvoeren",
   "automation.plan.runAgain": "Opnieuw vragen",
   "automation.plan.nothingRuns": "Er draait niets totdat u op ‘Dit plan uitvoeren’ drukt.",

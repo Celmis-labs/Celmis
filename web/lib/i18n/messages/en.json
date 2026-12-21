@@ -4105,6 +4105,7 @@
   "automation.assistant.planReady": "Plan ready. Review it before anything runs.",
   "automation.assistant.composerLabel": "Ask or describe the work",
   "automation.assistant.noProvider": "No model provider is set up, so the assistant cannot read requests yet.",
+  "automation.assistant.introShort": "Nothing runs until you have seen the plan and pressed Run.",
   "automation.plan.run": "Run this plan",
   "automation.plan.runAgain": "Ask again",
   "automation.plan.nothingRuns": "Nothing runs until you press Run this plan.",

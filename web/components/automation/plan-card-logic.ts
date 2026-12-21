@@ -22,3 +22,19 @@ export function looksLikeNoProvider(error: string | null | undefined): boolean {
   return /api[ _-]?key|no (llm |model )?provider|provider.*(not|no) (set|config)|not configured|no model/i
     .test(error);
 }
+
+/** The state of one step of a run that was pressed. The server reports the
+ *  steps it has finished in `result.steps`; a finished step that carries an
+ *  `error` failed, a finished one without it was handed to the queue, and one
+ *  not reported yet is still waiting its turn. */
+export function stepState(
+  runStatus: string,
+  index: number,
+  done: { action: string; result: Record<string, unknown> }[] | undefined,
+): RunStatus | null {
+  if (runStatus !== "started") return null;
+  const d = done?.[index];
+  if (!d) return done && done.length > 0 ? "running" : "queued";
+  const err = d.result?.error;
+  return typeof err === "string" && err !== "" ? "failed" : "queued";
+}

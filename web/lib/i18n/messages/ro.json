@@ -3629,6 +3629,7 @@
   "automation.assistant.planReady": "Planul este gata. Verificați-l înainte să pornească ceva.",
   "automation.assistant.composerLabel": "Întrebați sau descrieți lucrul",
   "automation.assistant.noProvider": "Niciun furnizor de modele nu este configurat, deci asistentul nu poate citi încă cererile.",
+  "automation.assistant.introShort": "Nimic nu rulează până nu vezi planul și nu apeși Rulează.",
   "automation.plan.run": "Rulează acest plan",
   "automation.plan.runAgain": "Întreabă din nou",
   "automation.plan.nothingRuns": "Nimic nu pornește până nu apăsați „Rulează acest plan”.",

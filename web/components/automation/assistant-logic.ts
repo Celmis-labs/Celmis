@@ -10,10 +10,12 @@ type TurnLike = { id: string; status: string };
 export function assistantStatus(
   last: TurnLike | undefined,
   dismissed: boolean,
+  /** The plan can actually be run: not blocked and has steps. */
+  runnable = true,
 ): string {
   if (!last) return "";
   if (last.status === "reading") return "automation.assistant.thinking";
-  if (last.status === "planned" && !dismissed) return "automation.assistant.planReady";
+  if (last.status === "planned" && !dismissed && runnable) return "automation.assistant.planReady";
   return "";
 }
 

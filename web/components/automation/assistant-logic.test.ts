@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { anchorAfterAsk, assistantStatus } from "./assistant-logic";
-import { looksLikeNoProvider, planState } from "./plan-card-logic";
+import { looksLikeNoProvider, planState, stepState } from "./plan-card-logic";
 
 describe("assistantStatus", () => {
   it("is empty for an empty thread and a finished answer", () => {
@@ -12,6 +12,9 @@ describe("assistantStatus", () => {
     expect(assistantStatus({ id: "a", status: "reading" }, false)).toBe("automation.assistant.thinking");
     expect(assistantStatus({ id: "a", status: "planned" }, false)).toBe("automation.assistant.planReady");
     expect(assistantStatus({ id: "a", status: "planned" }, true)).toBe("");
+  });
+  it("stays quiet for a plan that cannot be run", () => {
+    expect(assistantStatus({ id: "a", status: "planned" }, false, false)).toBe("");
   });
 });
 
@@ -45,5 +48,24 @@ describe("looksLikeNoProvider", () => {
     expect(looksLikeNoProvider("Could not read that: No API key configured")).toBe(true);
     expect(looksLikeNoProvider("Could not read that: timeout")).toBe(false);
     expect(looksLikeNoProvider(null)).toBe(false);
+  });
+});
+
+describe("stepState", () => {
+  it("shows steps only for a pressed plan", () => {
+    expect(stepState("planned", 0, undefined)).toBeNull();
+    expect(stepState("started", 0, undefined)).toBe("queued");
+  });
+  it("marks reported steps queued or failed and the next one running", () => {
+    const done = [{ action: "a", result: {} }, { action: "b", result: { error: "boom" } }];
+    expect(stepState("started", 0, done)).toBe("queued");
+    expect(stepState("started", 1, done)).toBe("failed");
+    expect(stepState("started", 2, done)).toBe("running");
+  });
+});
+
+describe("looksLikeNoProvider wording from the server", () => {
+  it("matches the planner's own phrase", () => {
+    expect(looksLikeNoProvider("Could not read that: no API key is configured")).toBe(true);
   });
 });

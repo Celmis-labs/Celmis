@@ -61,7 +61,7 @@ import { toast } from "sonner";
 import { ChevronDownIcon, ChevronRightIcon, HistoryIcon, PlusIcon } from "lucide-react";
 
 import { api } from "@/lib/api";
-import { useT } from "@/lib/i18n";
+import { useI18n, useT } from "@/lib/i18n";
 import { ChatThread, type ThreadMessage } from "@/components/chat/chat-thread";
 import { Composer } from "@/components/chat/composer";
 import {
@@ -84,6 +84,7 @@ const STARTERS = [
 
 export default function AutomationPage() {
   const t = useT();
+  const { locale } = useI18n();
   const qc = useQueryClient();
   // Aliased on purpose: `confirm` on this page is already the mutation that
   // RUNS a plan. A `confirm` that asks and a `confirm` that starts an hour of
@@ -116,6 +117,8 @@ export default function AutomationPage() {
   };
 
   const sendDraft = () => {
+    // The field stays enabled (so focus is kept); only a second send is held.
+    if (propose.isPending) return;
     setAsked({ sid: sessionId, count: thread.length });
     send();
   };
@@ -196,12 +199,13 @@ export default function AutomationPage() {
   [thread, dismissed, stop.isPending, stop.variables, confirm.isPending, confirm.variables, t]);
 
   const last = thread[thread.length - 1];
-  const statusKey = assistantStatus(last, last ? dismissed.includes(last.id) : false);
+  const statusKey = assistantStatus(last, last ? dismissed.includes(last.id) : false,
+    !!last && !last.blocked && last.steps.length > 0);
   const contentVersion = `${thread.length}:${last?.status ?? ""}:${(last?.partial_note ?? last?.partial_text ?? last?.partial ?? "").length}`;
 
   const empty = (
     <div className="space-y-4 py-6 sm:py-10">
-      <p className="max-w-[60ch] text-base leading-relaxed">{t("automation.assistant.intro")}</p>
+      <p className="max-w-[60ch] text-base leading-relaxed">{t("automation.assistant.introShort")}</p>
       <div className="flex flex-wrap gap-2">
         {STARTERS.map((key) => (
           <Button key={key} type="button" variant="outline" size="sm" onClick={() => pick(t(key))}>
@@ -275,7 +279,7 @@ export default function AutomationPage() {
                         </span>
                         <span className="block truncate text-2xs text-[var(--color-muted-foreground)]">
                           {t("automation.sessionRuns", { count: String(s.runs) })}
-                          {s.last_at ? ` · ${new Date(s.last_at).toLocaleString()}` : ""}
+                          {s.last_at ? ` · ${new Date(s.last_at).toLocaleString(locale)}` : ""}
                         </span>
                       </span>
                     </DropdownMenuRadioItem>
@@ -321,7 +325,7 @@ export default function AutomationPage() {
               ariaLabel={t("automation.assistant.composerLabel")}
               placeholder={t("automation.placeholder")}
               sendLabel={t("automation.send")}
-              disabled={!sessionId || propose.isPending}
+              disabled={!sessionId}
               textareaRef={composerRef}
             />
           </div>

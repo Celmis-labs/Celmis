@@ -42,7 +42,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { PlanCard } from "@/components/automation/plan-card";
-import { looksLikeNoProvider, planState } from "@/components/automation/plan-card-logic";
+import { RunStatePill } from "@/components/ui/run-state";
+import { looksLikeNoProvider, planState, stepState } from "@/components/automation/plan-card-logic";
 import { ShowMe } from "@/components/automation/show-me";
 import { ShowInUi } from "@/components/automation/show-in-ui";
 import { sanitizeUiAction } from "@/lib/ui-action";
@@ -772,11 +773,15 @@ export function Reply({
       {/* One block per step. The list, not the count: a misread scope is
           visible here and nowhere else — and with two steps, so is a misread
           pairing of branch to repository. */}
-      {run.status === "planned" && run.steps.map((s, i) => (
+      {(run.status === "planned" || run.status === "started") && run.steps.map((s, i) => {
+        const stState = stepState(run.status, i, run.result?.steps);
+        return (
         <div key={i}
              className="rounded-lg border border-[var(--color-border)] bg-[var(--color-background)]/60 p-3">
           <div className="mb-1 flex flex-wrap items-center gap-2 text-sm font-medium">
+            <span className="text-xs text-[var(--color-muted-foreground)]">{i + 1}.</span>
             {said(`automation.action.${s.action}`)}
+            {stState && <RunStatePill state={stState} />}
             {!CONFIG_VERBS.includes(s.action ?? "") && !OPS_WRITES.includes(s.action ?? "") && (
               <Badge variant="brand" className="text-2xs">
                 {said("automation.repoCount", { count: String(s.resolved_repos.length) })}
@@ -809,7 +814,8 @@ export function Reply({
             <p className="mt-1 text-xs text-[var(--color-destructive)]">{s.blocked}</p>
           )}
         </div>
-      ))}
+        );
+      })}
 
       {run.status === "planned" && !run.blocked && run.steps.length > 0 && (
         dismissed ? (

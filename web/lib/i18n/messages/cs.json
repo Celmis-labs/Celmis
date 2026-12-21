@@ -3629,6 +3629,7 @@
   "automation.assistant.planReady": "Plán je připraven. Zkontrolujte ho, než se cokoli spustí.",
   "automation.assistant.composerLabel": "Zeptejte se nebo popište práci",
   "automation.assistant.noProvider": "Není nastaven žádný poskytovatel modelů, takže asistent zatím nemůže číst požadavky.",
+  "automation.assistant.introShort": "Nic se nespustí, dokud neuvidíte plán a nestisknete Spustit.",
   "automation.plan.run": "Provést tento plán",
   "automation.plan.runAgain": "Zeptat se znovu",
   "automation.plan.nothingRuns": "Nic se nespustí, dokud nestisknete „Provést tento plán“.",

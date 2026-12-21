@@ -4105,6 +4105,7 @@
   "automation.assistant.planReady": "План готовий. Перегляньте його, перш ніж щось запуститься.",
   "automation.assistant.composerLabel": "Запитайте або опишіть роботу",
   "automation.assistant.noProvider": "Провайдера моделей не налаштовано, тож асистент поки не може читати запити.",
+  "automation.assistant.introShort": "Нічого не запускається, поки ви не побачите план і не натиснете «Виконати».",
   "automation.plan.run": "Виконати цей план",
   "automation.plan.runAgain": "Запитати ще раз",
   "automation.plan.nothingRuns": "Нічого не запуститься, доки ви не натиснете «Виконати цей план».",

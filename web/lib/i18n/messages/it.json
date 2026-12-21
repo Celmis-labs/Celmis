@@ -3629,6 +3629,7 @@
   "automation.assistant.planReady": "Piano pronto. Controllalo prima che parta qualcosa.",
   "automation.assistant.composerLabel": "Fai una domanda o descrivi il lavoro",
   "automation.assistant.noProvider": "Nessun provider di modelli è configurato, quindi l'assistente non può ancora leggere le richieste.",
+  "automation.assistant.introShort": "Nulla viene eseguito finché non hai visto il piano e premuto Esegui.",
   "automation.plan.run": "Esegui questo piano",
   "automation.plan.runAgain": "Chiedi di nuovo",
   "automation.plan.nothingRuns": "Nulla parte finché non premi «Esegui questo piano».",
