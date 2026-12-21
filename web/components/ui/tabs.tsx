@@ -63,7 +63,15 @@ export function Tabs({
   );
 }
 
-export function TabsList({ className, children }: { className?: string; children: React.ReactNode }) {
+export function TabsList({
+  className, children, "aria-label": ariaLabel, "aria-labelledby": ariaLabelledBy,
+}: {
+  className?: string;
+  children: React.ReactNode;
+  /** What the row of tabs is for, read before the tabs themselves. */
+  "aria-label"?: string;
+  "aria-labelledby"?: string;
+}) {
   const ref = React.useRef<HTMLDivElement>(null);
   const ctx = React.useContext(TabsContext);
 
@@ -106,6 +114,8 @@ export function TabsList({ className, children }: { className?: string; children
       ref={ref}
       role="tablist"
       aria-orientation="horizontal"
+      aria-label={ariaLabel}
+      aria-labelledby={ariaLabelledBy}
       onKeyDown={onKeyDown}
       className={cn(
         // The 44px phone target belongs HERE, not on the trigger: a trigger
@@ -164,10 +174,14 @@ export function TabsContent({
   value,
   children,
   className,
+  keepMounted = false,
 }: {
   value: string;
   children: React.ReactNode;
   className?: string;
+  /** Keep the panel in the document, hidden, while another tab is selected:
+   *  for a panel holding unsaved drafts that must survive a tab switch. */
+  keepMounted?: boolean;
 }) {
   const ctx = React.useContext(TabsContext);
   const ref = React.useRef<HTMLDivElement>(null);
@@ -190,11 +204,14 @@ export function TabsContent({
     if (focusable) panel.removeAttribute("tabindex");
     else panel.tabIndex = 0;
   });
-  if (!ctx || ctx.value !== value) return null;
+  if (!ctx) return null;
+  const active = ctx.value === value;
+  if (!active && !keepMounted) return null;
   return (
     <div
       ref={ref}
       role="tabpanel"
+      hidden={!active}
       id={tabDomId(ctx.baseId, "panel", value)}
       aria-labelledby={tabDomId(ctx.baseId, "tab", value)}
       className={cn("mt-2", className)}
