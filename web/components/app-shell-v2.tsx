@@ -108,7 +108,10 @@ function NavRow({
   const t = useT();
   const counted = typeof count === "number" && count > 0;
   return (
-    <FloatingTooltip label={label} disabled={expanded}>
+    // The wrapper fills the column: inline, it was as wide as the label, so
+    // on the rail the link reached far past the 48px and the tooltip sat at
+    // the end of the hidden label instead of beside the icon.
+    <FloatingTooltip label={label} disabled={expanded} className="flex w-full">
       <Link
         href={href}
         onClick={onClick}
@@ -233,10 +236,15 @@ export function SidebarV2({
           once in the authenticated layout. Every page the person may open,
           the search page among them, is reached from it. */}
       <div data-slot="command-palette-trigger" className="shrink-0 px-1.5 pt-2">
-        <FloatingTooltip label={t("nav.search")} disabled={expanded}>
+        <FloatingTooltip label={t("nav.search")} disabled={expanded} className="flex w-full">
           <button
             type="button"
-            onClick={openCommandPalette}
+            onClick={() => {
+              // From the phone drawer: the palette replaces it rather than
+              // opening on top of a second modal.
+              if (mobileOpen) setMobileOpen(false);
+              openCommandPalette();
+            }}
             aria-keyshortcuts="Meta+K Control+K"
             aria-haspopup="dialog"
             className={cn(
@@ -356,7 +364,8 @@ export function TopBarV2({ chrome }: { chrome: ShellChrome }) {
       <button
         type="button"
         onClick={() => setMobileOpen(true)}
-        aria-label={t("shell.expandSidebar")}
+        // It opens the navigation as a panel over the page; nothing expands.
+        aria-label={t("shell.navigation")}
         aria-controls="app-sidebar"
         aria-expanded={mobileOpen}
         className="-ml-1.5 grid size-11 shrink-0 place-items-center rounded-md text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)] md:hidden"
