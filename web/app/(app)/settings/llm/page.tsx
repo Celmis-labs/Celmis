@@ -4,8 +4,10 @@
  * /settings/llm — Models and providers.
  *
  *   Providers      keys per vendor, one row each, and the LiteLLM proxy
- *   Model choices  provider + model for every LLM surface (chat, agent,
- *                  review, embeddings), the review agents, the vector store
+ *   Model choices  provider + model for chat, the assistant, 1C checks and
+ *                  embeddings, the vector store; the review engine, model,
+ *                  fallback and per-agent overrides are in Review settings
+ *                  › Models (this tab links there)
  *   Prices         what a call to each proxy alias costs
  *   Catalogue      every model Celmis knows, with its price
  *
@@ -20,22 +22,17 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { toast } from "sonner";
 import {
-  BrainIcon, DatabaseIcon, GitPullRequestIcon, LockIcon, MessagesSquareIcon, RefreshCwIcon,
+  DatabaseIcon, GitPullRequestIcon, LockIcon, MessagesSquareIcon, RefreshCwIcon,
   WandIcon, ZapIcon,
 } from "lucide-react";
 
 import {
-  claudeApi, llmApi, vectorStoreApi, workspacesApi, REVIEW_AGENTS,
-  type AgentLLMOverride, type AgentSettings, type LLMConfig, type LLMProfile,
-  type LLMSurface, type ReviewAgent,
+  llmApi, vectorStoreApi, workspacesApi,
+  type LLMConfig, type LLMProfile, type LLMSurface,
 } from "@/lib/api";
 import { useToken } from "@/lib/use-token";
 import { useT } from "@/lib/i18n";
-import {
-  AgentLLMRow, BaseReasoning, DEFAULT_AGENT_MAX_OUTPUT, agentDraftFrom, agentEntryToSave,
-  agentMaxOutError, agentMaxOutLimit, storedReasoning, useAgentCapabilities,
-  type AgentDraft,
-} from "@/components/agent-llm-controls";
+import { modelsAnchorHref, settingsHref } from "@/lib/review-settings-routes";
 import { LocalSetupGuidePanel } from "@/components/local-setup-guide";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { SectionTabs } from "@/components/section-tabs";
@@ -43,7 +40,7 @@ import {
   Card, CardContent, CardDescription, CardHeader, CardTitle,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
@@ -54,7 +51,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import { CatalogueTab } from "./_components/catalogue-tab";
 import {
-  changedRows, profileDiff, profileProblem, vectorStoreChanges,
+  profileDiff, profileProblem, vectorStoreChanges,
   type ProfileFields, type ProfileScope,
 } from "./_components/choices-draft";
 import {
@@ -128,10 +125,8 @@ const REVIEW_LANGS = [
 
 type TabId = "providers" | "choices" | "prices" | "catalogue";
 const TAB_IDS: TabId[] = ["providers", "choices", "prices", "catalogue"];
-/** Anchors other pages link to (review runs, the tour): they live in Model choices. */
-const CHOICES_ANCHORS = ["review-fallback", "review-agents"];
 /** The cards of Model choices, top to bottom: the order they are saved in. */
-const CHOICES_CARDS = ["chat", "agent", "review", "agents", "onec_check", "embeddings", "vector"];
+const CHOICES_CARDS = ["chat", "agent", "onec_check", "embeddings", "vector"];
 
 /** A dot and a screen-reader word on a tab that holds unsaved changes. */
 function UnsavedDot({ count }: { count: number }) {
@@ -151,9 +146,6 @@ function TabFromUrl({ onTab }: { onTab: (tab: TabId) => void }) {
   const q = useSearchParams().get("tab");
   useEffect(() => {
     if (q && TAB_IDS.includes(q as TabId)) onTab(q as TabId);
-    // No ?tab: a bare link to an anchor in Model choices (#review-agents) opens
-    // that tab; anything else is the default tab.
-    else if (CHOICES_ANCHORS.includes(window.location.hash.slice(1))) onTab("choices");
     else onTab("providers");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
@@ -183,13 +175,11 @@ export default function LLMConfigPage() {
 
   // The tab is part of the address (?tab=prices), so a link or a refresh lands
   // on the same one. Read once, written with replaceState, so the page
-  // needs no Suspense boundary and renders the same on the server. An anchor
-  // that lives in Model choices (#review-fallback) opens that tab.
+  // needs no Suspense boundary and renders the same on the server.
   const [tab, setTabState] = useState<TabId>(() => {
     if (typeof window === "undefined") return "providers";
     const q = new URLSearchParams(window.location.search).get("tab") as TabId | null;
-    if (q && TAB_IDS.includes(q)) return q;
-    return CHOICES_ANCHORS.includes(window.location.hash.slice(1)) ? "choices" : "providers";
+    return q && TAB_IDS.includes(q) ? q : "providers";
   });
   const setTab = (next: string) => {
     if (!TAB_IDS.includes(next as TabId)) return;
@@ -200,29 +190,19 @@ export default function LLMConfigPage() {
     url.hash = "";
     window.history.replaceState(null, "", url);
   };
-  // An anchor other pages link to (#review-agents) is scrolled to once its tab
-  // is on screen. It is read at load and again whenever the hash changes, so a
-  // link followed while the page is already open on another tab still lands.
-  const pendingAnchor = useRef<string>(
-    typeof window === "undefined" ? "" : window.location.hash.slice(1),
-  );
+  // The review engine, model, fallback and per-agent overrides moved to Review
+  // settings. Other pages still link to their anchors here (a review run's
+  // remedy links, the guided tour): forward them to where the controls are now.
+  const router = useRouter();
   useEffect(() => {
-    if (!pendingAnchor.current || tab !== "choices" || !config.data) return;
-    const id = pendingAnchor.current;
-    pendingAnchor.current = "";
-    document.getElementById(id)?.scrollIntoView();
-  }, [tab, config.data]);
-  useEffect(() => {
-    const onHash = () => {
-      const id = window.location.hash.slice(1);
-      if (!CHOICES_ANCHORS.includes(id)) return;
-      pendingAnchor.current = id;
-      if (tab === "choices") document.getElementById(id)?.scrollIntoView();
-      else setTabState("choices");
+    const forward = () => {
+      const href = modelsAnchorHref(window.location.hash);
+      if (href) router.replace(href);
     };
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
-  }, [tab]);
+    forward();
+    window.addEventListener("hashchange", forward);
+    return () => window.removeEventListener("hashchange", forward);
+  }, [router]);
 
   // Model choices is one form: every card reports its changes here, and the
   // tab stays mounted while another tab is open so a switch loses nothing.
@@ -239,7 +219,6 @@ export default function LLMConfigPage() {
   }, [unsaved]);
   // A link inside the app does not unload the page, so beforeunload never
   // fires for it: ask in the page's own dialog instead.
-  const router = useRouter();
   const { confirm: confirmLeave, dialog: leaveDialog } = useConfirm();
   useLeaveGuard(
     unsaved > 0,
@@ -350,13 +329,7 @@ export default function LLMConfigPage() {
             <ProfileCard isAdmin={isAdmin} surface="agent" icon={<WandIcon className="h-4 w-4" />}
               title={t("settings.llm.agentTitle")} description={t("settings.llm.agentDescription")}
               config={config.data} />
-            <ProfileCard isAdmin={isAdmin} surface="review" icon={<GitPullRequestIcon className="h-4 w-4" />}
-              title={t("settings.llm.reviewTitle")} description={t("settings.llm.reviewDescription")}
-              config={config.data} />
-            {/* Directly under the review card, because everything on it is a
-                refinement of the model chosen there — each agent either inherits
-                that model or replaces it for itself. */}
-            <ReviewAgentsCard isAdmin={isAdmin} config={config.data} />
+            <ReviewMovedCard />
             <ProfileCard isAdmin={isAdmin} surface="onec_check" icon={<WandIcon className="h-4 w-4" />}
               title={t("settings.llm.onecCheckTitle")} description={t("settings.llm.onecCheckDescription")}
               config={config.data} />
@@ -526,28 +499,24 @@ function ProfileCard({
   const [dims, setDims] = useSyncedState(String(prof.dimensions ?? 3072));
   const [baseUrl, setBaseUrl] = useSyncedState(prof.base_url ?? "");
   const [localKey, setLocalKey] = useState("");
-  // Review card only: the model a failing agent retries on once the primary
-  // is exhausted. "" = no fallback, which is also the backend's default.
-  const [fallbackModel, setFallbackModel] = useSyncedState(config.review_fallback_model ?? "");
-  // Review card only: the base reasoning level agents on "inherit" run with.
+  // The review engine, model, fallback and reasoning are set in Review
+  // settings now; they ride along unchanged in the diff below.
+  const savedFallback = config.review_fallback_model ?? "";
   const savedReasoning = config.review_reasoning != null ? String(config.review_reasoning) : "";
-  const [baseReasoning, setBaseReasoning] = useSyncedState(savedReasoning);
-  // The four settings that used to save the moment they changed. They are
-  // part of the tab's form now, like everything else on the card.
   const savedEngine = config.review_engine ?? "api";
   const savedLanguage = config.review_language ?? "en";
+  // Documentation language and engine, which used to save the moment they
+  // changed, are part of the tab's form now, like everything else on the card.
   const savedDocsLanguage = config.docs_language ?? "uk";
   const savedDocsEngine = config.docs_engine ?? "api";
-  const [engine, setEngine] = useSyncedState<string>(savedEngine);
-  const [language, setLanguage] = useSyncedState(savedLanguage);
   const [docsLanguage, setDocsLanguage] = useSyncedState(savedDocsLanguage);
   const [docsEngine, setDocsEngine] = useSyncedState(savedDocsEngine);
   const goProviders = useGoProviders();
 
   // Chat, review and the agent planner share one LiteLLM path
-  // (build_llm_client → resolve_profile → api_base), so all three may point
-  // at a self-hosted server. Embeddings get the info entry below instead.
-  const selfHostedAllowed = surface === "chat" || surface === "review" || surface === "agent";
+  // (build_llm_client → resolve_profile → api_base), so they may point at a
+  // self-hosted server. Embeddings get the info entry below instead.
+  const selfHostedAllowed = surface === "chat" || surface === "agent";
   const isLocal = selfHostedAllowed && provider === SELF_HOSTED;
   // The embeddings info entry: not a provider, reveals the operator
   // instructions instead of a form — see SELF_HOSTED_INFO.
@@ -625,14 +594,6 @@ function ProfileCard({
               ...(embeddings ? { dimensions: Number(dims) } : {}),
               ...(isLocal ? { base_url: baseUrl.trim() } : {}),
             } },
-            // The fallback rides the same save as the review model so the backend
-            // can judge the pair together — "" clears it (empty = no fallback).
-            ...(surface === "review" ? { review_fallback_model: fallbackModel.trim() } : {}),
-            // Only when changed: the server judges it against the model this save
-            // ends up with, and an untouched value must not turn a model change
-            // into a refusal about a level nobody edited.
-            ...(surface === "review" && baseReasoning.trim() !== savedReasoning
-              ? { review_reasoning: baseReasoning.trim() } : {}),
             // An optional key typed on this card rides along in the same save.
             // Local servers rarely need one, so it has no row in the keys card.
             ...(isLocal && localKey.trim() ? { provider_keys: { [SELF_HOSTED]: localKey.trim() } } : {}),
@@ -640,46 +601,11 @@ function ProfileCard({
         }
         setLocalKey("");
       }
-      if (diff.engine) await llmApi.saveConfig(token!, { review_engine: engine } as Record<string, unknown>);
-      if (diff.language) await llmApi.saveConfig(token!, { review_language: language } as Record<string, unknown>);
       if (diff.docsLanguage) await llmApi.saveConfig(token!, { docs_language: docsLanguage } as Record<string, unknown>);
       if (diff.docsEngine) await llmApi.saveConfig(token!, { docs_engine: docsEngine } as Record<string, unknown>);
     },
     onSettled: () => { void qc.invalidateQueries({ queryKey: ["llm-config"] }); },
   });
-  // "Apply to all agents": the base level becomes the one every agent runs
-  // with. Agents holding their own value would still beat it, so those are
-  // reset to inherit in the same save (the agents block is sent whole — it is
-  // the only way to say "stop overriding that"); their other overrides stay.
-  const overridingReasoning = REVIEW_AGENTS.filter(
-    (a) => storedReasoning(config.agents?.[a]) != null);
-  const applyAll = useMutation({
-    mutationFn: () => {
-      const agents: Partial<Record<ReviewAgent, AgentLLMOverride>> = {};
-      REVIEW_AGENTS.forEach((a) => {
-        const rest: AgentLLMOverride = config.agents?.[a] ?? {};
-        const entry: AgentLLMOverride = {};
-        if (rest.model) entry.model = rest.model;
-        if (rest.max_output_tokens != null) entry.max_output_tokens = rest.max_output_tokens;
-        if (rest.temperature != null) entry.temperature = rest.temperature;
-        if (Object.keys(entry).length > 0) agents[a] = entry;
-      });
-      return llmApi.saveConfig(token!, { review_reasoning: baseReasoning.trim(), agents });
-    },
-    onSuccess: () => {
-      toast.success(t("settings.llm.base.applied"));
-      qc.invalidateQueries({ queryKey: ["llm-config"] });
-    },
-    onError: (e) => toast.error(t("settings.llm.error", { message: (e as Error).message })),
-  });
-  // The LiteLLM string the capability lookups are asked about. The draft is
-  // what the operator is looking at, saved or not, so it is derived here
-  // rather than read back from a per-agent `effective_model`.
-  const baseModelString = !model ? ""
-    : provider === LITELLM ? `litellm_proxy/${model}`
-      : provider === "google" ? `gemini/${model}`
-        : provider === SELF_HOSTED ? `openai/${model}`
-          : `${provider}/${model}`;
   const localKeyStatus = config.provider_keys.find((k) => k.provider === SELF_HOSTED);
   const [localTest, setLocalTest] = useState<TestOutcome | null>(null);
   const testLocal = useMutation({
@@ -751,16 +677,6 @@ function ProfileCard({
     onSuccess: (r) => setEffTest({ result: r }),
     onError: (e) => setEffTest({ error: (e as Error).message }),
   });
-  const isReview = surface === "review";
-  const claudeEngine = isReview && engine === "claude_code";
-  // Reviews never run on a subscription token (src/review/claude_engine.py
-  // resolve_auth); say so to whoever has one connected, and to nobody else.
-  const claudeConn = useQuery({
-    queryKey: ["claude-connection"],
-    queryFn: () => claudeApi.connection(token!),
-    enabled: Boolean(token) && claudeEngine,
-  });
-  const subscriptionConnected = claudeConn.data?.personal_kind === "oauth";
   // Vault generation runs on the chat profile (get_gemini_client resolves
   // "chat"), so the documentation language belongs on this card and not with
   // review — which is a different audience anyway: PR comments are read by
@@ -774,17 +690,18 @@ function ProfileCard({
 
   const saved: ProfileFields = {
     provider: prof.provider, model: prof.model, dims: String(prof.dimensions ?? 3072),
-    baseUrl: prof.base_url ?? "", localKey: "", fallbackModel: config.review_fallback_model ?? "",
+    baseUrl: prof.base_url ?? "", localKey: "", fallbackModel: savedFallback,
     baseReasoning: savedReasoning, engine: savedEngine, language: savedLanguage,
     docsLanguage: savedDocsLanguage, docsEngine: savedDocsEngine,
   };
   const draft: ProfileFields = {
-    provider, model, dims, baseUrl, localKey, fallbackModel, baseReasoning,
-    engine, language, docsLanguage, docsEngine,
+    provider, model, dims, baseUrl, localKey, fallbackModel: savedFallback,
+    baseReasoning: savedReasoning, engine: savedEngine, language: savedLanguage,
+    docsLanguage, docsEngine,
   };
   const scope: ProfileScope = {
     surface, embeddings: Boolean(embeddings), isLocal,
-    profileVisible: !claudeEngine && !envManaged && !isEmbeddingsInfo,
+    profileVisible: !envManaged && !isEmbeddingsInfo,
     editable: isAdmin,
   };
   const diff = profileDiff(saved, draft, scope);
@@ -796,9 +713,8 @@ function ProfileCard({
     save: async () => { await save.mutateAsync(); },
     discard: () => {
       setProvider(saved.provider); setModel(saved.model); setDims(saved.dims);
-      setBaseUrl(saved.baseUrl); setLocalKey(""); setFallbackModel(saved.fallbackModel);
-      setBaseReasoning(saved.baseReasoning); setEngine(saved.engine);
-      setLanguage(saved.language); setDocsLanguage(saved.docsLanguage);
+      setBaseUrl(saved.baseUrl); setLocalKey("");
+      setDocsLanguage(saved.docsLanguage);
       setDocsEngine(saved.docsEngine);
     },
   });
@@ -810,40 +726,6 @@ function ProfileCard({
         <CardDescription>{description}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        {isReview && (
-          <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
-            <div>
-              <Label>{t("settings.llm.engineLabel")}</Label>
-              <Select className="w-full" value={engine} disabled={!isAdmin}
-                onChange={(v) => setEngine(v)}
-                options={[
-                  { value: "api", label: t("settings.llm.engineApi") },
-                  { value: "claude_code", label: t("settings.llm.engineClaude") },
-                ]} />
-            </div>
-            <div className="flex items-end pb-1 text-xs text-[var(--color-muted-foreground)]">
-              {claudeEngine ? t("settings.llm.engineClaudeHint") : t("settings.llm.engineApiHint")}
-            </div>
-            {claudeEngine && subscriptionConnected && (
-              <Callout tone="warning" className="sm:col-span-2">
-                {t("settings.llm.engineClaudeTermsWarning")}
-              </Callout>
-            )}
-          </div>
-        )}
-        {isReview && (
-          <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
-            <div>
-              <Label>{t("settings.llm.languageLabel")}</Label>
-              <Select className="w-full" value={language} disabled={!isAdmin}
-                onChange={(v) => setLanguage(v)}
-                options={REVIEW_LANGS} />
-            </div>
-            <div className="flex items-end pb-1 text-xs text-[var(--color-muted-foreground)]">
-              {t("settings.llm.languageHint")}
-            </div>
-          </div>
-        )}
         {isChat && (
           <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
             <div>
@@ -915,7 +797,7 @@ function ProfileCard({
             <TestResultPanel outcome={effTest} />
           </div>
         )}
-        {claudeEngine || envManaged ? null : (
+        {envManaged ? null : (
         <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
           <div>
             <Label>{t("settings.llm.providerLabel")}</Label>
@@ -954,64 +836,6 @@ function ProfileCard({
           )}
         </div>
         )}
-        {/* Directly under the review model, because it modifies that exact
-            choice: when the primary is overloaded, a failing agent makes one
-            more attempt on this model instead of dying. The hint states the
-            trade in full — liveness for comparability — because a fallback
-            that kicks in silently means two runs of one PR were judged by
-            different models, and the operator must have chosen that. */}
-        {isReview && !claudeEngine && (
-          // `id` because the reviews page links here: a run whose agent was
-          // taken over by the fallback, or whose reasoning level the provider
-          // refused, names this control as the remedy — the link has to land
-          // on it, not at the top of a long page.
-          <div id="review-fallback" className="grid gap-3 sm:grid-cols-[1fr_2fr] scroll-mt-20">
-            <div>
-              <Label>{t("settings.llm.fallbackModelLabel")}</Label>
-              {isLocal ? (
-                <Input value={fallbackModel} disabled={!isAdmin}
-                  placeholder={t("settings.llm.selfHostedModelPlaceholder")}
-                  onChange={(e) => setFallbackModel(e.target.value)} />
-              ) : (
-                <Select className="w-full"
-                  value={fallbackModel} disabled={!isAdmin}
-                  onChange={(v) => setFallbackModel(v)}
-                  options={[
-                    { value: "", label: t("settings.llm.fallbackNone") },
-                    ...(fallbackModel && fallbackModel !== model && !options.includes(fallbackModel)
-                      ? [{ value: fallbackModel, label: t("settings.llm.currentModel", { model: fallbackModel }) }]
-                      : []),
-                    // The primary is filtered out because picking it is the
-                    // one pointless choice — the backend refuses it too.
-                    ...options.filter((m) => m !== model).map((m) => ({ value: m, label: m })),
-                  ]} />
-              )}
-              {!!fallbackModel.trim() && fallbackModel.trim() === model.trim() && (
-                <p className="mt-1 text-2xs text-[var(--color-destructive)]">
-                  {t("settings.llm.fallbackSameAsPrimary")}
-                </p>
-              )}
-            </div>
-            <div className="flex items-end pb-1 text-xs text-[var(--color-muted-foreground)]">
-              {t("settings.llm.fallbackModelHint")}
-            </div>
-          </div>
-        )}
-        {/* Directly under the model every agent inherits: the level they run
-            with when they set none of their own. */}
-        {isReview && !claudeEngine && !isLocal && (
-          <BaseReasoning
-            model={baseModelString}
-            value={baseReasoning}
-            onChange={setBaseReasoning}
-            disabled={!isAdmin}
-            overriding={overridingReasoning}
-            // The server judges the level against the SAVED review model.
-            canApply={model === prof.model && provider === prof.provider}
-            applying={applyAll.isPending}
-            onApply={() => applyAll.mutate()}
-          />
-        )}
         {isEmbeddingsInfo && (
           /* The WHY, on the page and not behind a toggle: indexing ships
              the customer's source code to the embedder, so the decision
@@ -1028,7 +852,6 @@ function ProfileCard({
             The Claude Code engine is the one case without it — reviews then
             run on a subscription and there is no provider select above at
             all, so a line pointing at one would be pointing at nothing. */}
-        {!claudeEngine && (
           <LocalSetupGuidePanel
             // Picking the embeddings info entry IS the request to read the
             // instructions, and it happens long after this panel mounted — so
@@ -1041,8 +864,7 @@ function ProfileCard({
               : t("settings.llm.selfHostedHint", { option: selfHostedLabel })}
             defaultOpen={isEmbeddingsInfo}
           />
-        )}
-        {isLocal && !claudeEngine && (
+        {isLocal && (
           <>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
@@ -1121,199 +943,27 @@ function ProfileCard({
   );
 }
 
-// ─── Per-agent overrides for the review agents ───────────────────────
-//
-// The row itself, and every decision behind it, now live in
-// web/components/agent-llm-controls.tsx — because the layer that WINS over
-// this one, a repository's review policy, renders the same three controls and
-// a second copy of them would have drifted. The vendor-prefix note that used
-// to sit here moved with them; so did `reasoningToSave`, which is the one
-// function in this feature that can delete a setting nobody touched.
+// ─── Review: moved ───────────────────────────────────────────────────
 
-/**
- * Model, output ceiling and reasoning, per review agent.
- *
- * WHY THE CEILING IS ON THIS SCREEN AT ALL: the architect agent (whose remit
- * the defect and contract agents now carry) failed in 43%
- * of runs against a 4096 ceiling, because in Gemini 3.x the thinking tokens
- * are drawn from the SAME output budget as the answer — 572 reasoning tokens
- * out of 613 output in one measurement. The findings array was cut mid-JSON
- * and the agent reported "no JSON array in the reply", which reads as a model
- * failure and is really a truncation. So the number is 16384, and lowering it
- * is how you reproduce that bug on purpose.
- *
- * All three settings also exist one layer down, per repository, on
- * /admin/review-policies/<slug> → Models. That layer wins over this one; this
- * is the workspace-wide default under it, and it is still the only layer that
- * can set anything at all for the compliance agent's MODEL (repo policy has no
- * column for it).
- */
-function ReviewAgentsCard({ config, isAdmin }: { config: LLMConfig; isAdmin: boolean }) {
-  const token = useToken();
-  const qc = useQueryClient();
+/** The review engine, model, fallback and per-agent overrides are Review
+ *  settings now ("a setting has one home"): this row says so and links there.
+ *  `data-tour` keeps the guided tour's "review model" stop on this page. */
+function ReviewMovedCard() {
   const t = useT();
-
-  // Serialised rather than compared by identity: the config object is new on
-  // every refetch, and resyncing on identity would wipe what somebody is
-  // typing here each time a neighbouring card saved something.
-  const storedKey = JSON.stringify(config.agents ?? {});
-  const [draft, setDraft] = useState<Record<ReviewAgent, AgentDraft>>(
-    () => buildDraft(config.agents),
-  );
-  const [syncedKey, setSyncedKey] = useState(storedKey);
-  if (syncedKey !== storedKey) {
-    // React's documented "adjust state when a prop changes" — during render,
-    // not in an effect, so the form never paints one frame of stale values.
-    setSyncedKey(storedKey);
-    setDraft(buildDraft(config.agents));
-  }
-
-  // The model each agent will actually call, as the STRING we ask about —
-  // verbatim, whatever shape it is in. A typed override wins; otherwise
-  // `effective_model`, which the server resolved through the whole chain and
-  // already prefixed. Neither is touched on the way out (see the note at the
-  // top of components/agent-llm-controls.tsx): a bare "gpt-4o" is a question
-  // litellm can answer, and rewriting it into the review profile's vendor is
-  // what turned a known model into an unrecognised one.
-  //
-  // `effective_model` describes what is SAVED, so between clearing an override
-  // and pressing Save it still names the model being cleared. Refetching it
-  // would mean asking the server to resolve a chain for a state that does not
-  // exist yet; the value corrects itself on save, and until then the row says
-  // which model it asked about rather than implying a different one.
-  const effectiveModels = REVIEW_AGENTS.map((agent) =>
-    draft[agent].model.trim()
-    || config.agents?.[agent]?.effective_model
-    || "",
-  );
-
-  // One capabilities lookup per agent, on that model — at CARD level, because
-  // the Save button has to refuse a value above a ceiling before the row that
-  // knows the ceiling has finished rendering.
-  const caps = useAgentCapabilities(effectiveModels);
-
-  /** Refused in the form, so the server never has to 422 it. */
-  const maxOutError = (i: number, agent: ReviewAgent): "range" | "over" | null =>
-    agentMaxOutError(draft[agent].maxOut, caps[i].caps);
-  const blocked = REVIEW_AGENTS.some((agent, i) => maxOutError(i, agent) !== null);
-
-  /** Whichever rows are about to save a reasoning value the operator cannot
-   *  see or edit, because their capabilities lookup gave no answer and is not
-   *  going to. Drives the note beside Save: the save is safe, and saying so
-   *  is the point.
-   *
-   *  A lookup still in flight is excluded on purpose — it answers in a moment
-   *  and listing it would only flash a callout in and out on every page load.
-   *  What is left is the two states that stay: errored (`retry: false`, so it
-   *  never comes back on its own) and no model to ask about. */
-  const preservingReasoning = REVIEW_AGENTS.filter(
-    (agent, i) =>
-      caps[i].caps === null
-      && !caps[i].loading
-      && storedReasoning(config.agents?.[agent]) != null,
-  );
-
-  const save = useMutation({
-    mutationFn: () => {
-      const agents: Partial<Record<ReviewAgent, AgentLLMOverride>> = {};
-      REVIEW_AGENTS.forEach((agent, i) => {
-        const entry = agentEntryToSave(
-          draft[agent], config.agents?.[agent], caps[i].caps,
-        );
-        if (entry) agents[agent] = entry;
-      });
-      return llmApi.saveConfig(token!, { agents });
-    },
-    onSettled: () => { void qc.invalidateQueries({ queryKey: ["llm-config"] }); },
-  });
-
-  // Reviews on the Claude Code engine are one subscription pass, not the
-  // agent pipeline — the same reason the review card hides its model select.
-  // The controls stay visible and go read-only: which agents exist and what
-  // they were pointed at is information, and hiding it would only make the
-  // operator wonder where the settings went.
-  const claudeEngine = (config.review_engine ?? "api") === "claude_code";
-  const editable = isAdmin && !claudeEngine;
-  const storedDraft = buildDraft(config.agents);
-  const changed = editable ? changedRows(REVIEW_AGENTS, storedDraft, draft) : [];
-  useChoicesCard("agents", {
-    title: t("settings.llm.agents.title"), count: changed.length, valid: !blocked,
-    note: blocked ? t("settings.llm.agents.saveBlocked") : undefined,
-  }, {
-    save: async () => { await save.mutateAsync(); },
-    discard: () => setDraft(buildDraft(config.agents)),
-  });
-
   return (
-    <Card id="review-agents" data-tour="llm-review-agents">
+    <Card data-tour="llm-review-card">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <BrainIcon className="h-4 w-4" /> {t("settings.llm.agents.title")}
+          <GitPullRequestIcon className="h-4 w-4" aria-hidden /> {t("settings.llm.reviewTitle")}
         </CardTitle>
-        <CardDescription>
-          {t("settings.llm.agents.description")}{" "}
-          {t("settings.llm.agents.repoPolicyNote")}{" "}
-          <Link className="underline" href="/admin/review-policies">
-            {t("settings.llm.agents.repoPolicyLink")}
-          </Link>.
-        </CardDescription>
+        <CardDescription>{t("reviewSettings.models.movedBody")}</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-3">
-        {/* The whole reason this screen exists, in the place it gets read. */}
-        <Callout tone="info">
-          {t("settings.llm.agents.budgetNote", { tokens: DEFAULT_AGENT_MAX_OUTPUT })}
-        </Callout>
-        {claudeEngine && (
-          <Callout tone="warning">{t("settings.llm.agents.claudeEngineNote")}</Callout>
-        )}
-        {REVIEW_AGENTS.map((agent, i) => (
-          <AgentLLMRow
-            key={agent}
-            agent={agent}
-            draft={draft[agent]}
-            stored={config.agents?.[agent] ?? null}
-            effective={config.agents?.[agent] ?? null}
-            model={effectiveModels[i]}
-            caps={caps[i].caps}
-            loading={caps[i].loading}
-            failed={caps[i].failed}
-            limit={agentMaxOutLimit(caps[i].caps)}
-            error={maxOutError(i, agent)}
-            disabled={!editable}
-            onChange={(patch) =>
-              setDraft((prev) => ({ ...prev, [agent]: { ...prev[agent], ...patch } }))
-            }
-          />
-        ))}
-        {/* Save is deliberately NOT blocked by this: the value survives the
-            press either way, and locking an operator out over a lookup that
-            blipped costs more than it protects. The note exists so nobody has
-            to guess what a read-only reasoning box is about to do. */}
-        {editable && preservingReasoning.length > 0 && (
-          <Callout tone="info">
-            {t("settings.llm.agents.reasoningPreservedNote", {
-              agents: preservingReasoning.join(", "),
-            })}
-          </Callout>
-        )}
-        {blocked && (
-          <p className="text-right text-xs text-[var(--color-destructive)]">
-            {t("settings.llm.agents.saveBlocked")}
-          </p>
-        )}
+      <CardContent>
+        <Link href={settingsHref({ section: "models" })} data-tour="llm-review-agents"
+          className={buttonVariants({ variant: "outline", size: "sm" })}>
+          {t("reviewSettings.models.movedLink")}
+        </Link>
       </CardContent>
     </Card>
   );
 }
-
-/** The six form rows from the stored map. Per-screen, because each layer
- *  stores its overrides in its own shape; `agentDraftFrom` is the shared half
- *  and knows that an empty string means inherit. */
-function buildDraft(
-  stored: Partial<Record<ReviewAgent, AgentSettings>> | undefined,
-): Record<ReviewAgent, AgentDraft> {
-  const out = {} as Record<ReviewAgent, AgentDraft>;
-  for (const agent of REVIEW_AGENTS) out[agent] = agentDraftFrom(stored?.[agent]);
-  return out;
-}
-

@@ -11,6 +11,7 @@ import { createContext, useContext } from "react";
 import type {
   AgentInfo,
   AgentSettings,
+  LLMConfig,
   ReviewPolicy,
   WorkspaceReviewDefaults,
 } from "@/lib/api";
@@ -58,6 +59,10 @@ export type SettingsContextValue = {
   policy?: ReviewPolicy;
   wsAgents?: AgentInfo[];
   llm: AgentLLMState;
+  /** The workspace LLM config the Models section reads (provider keys, the
+   *  saved review profile). Undefined until it has loaded. */
+  llmConfig?: LLMConfig;
+  llmLoad: { error: Error | null; retry: () => void; retrying: boolean };
   /** An agent a link asked to open (`?agent=`). */
   focusAgent: string | null;
   /** Go to another section of the same scope. */

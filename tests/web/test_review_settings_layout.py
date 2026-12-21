@@ -50,7 +50,7 @@ def test_delivery_reuses_the_insights_panel_and_stays_at_the_workspace():
     code = _code("section-delivery.tsx")
     assert "SyncPanel" in code and "useSyncOverview" in code
     routes = _strip_comments((WEB / "lib" / "review-settings-routes.ts").read_text(encoding="utf-8"))
-    assert 'WORKSPACE_ONLY_SECTIONS: readonly SectionId[] = ["delivery"]' in routes
+    assert 'WORKSPACE_ONLY_SECTIONS: readonly SectionId[] = ["delivery", "models"]' in routes
 
 
 def test_the_origin_note_is_the_shared_inherit_note_and_a_blocked_save_says_why():

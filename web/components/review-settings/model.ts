@@ -29,6 +29,7 @@ import type {
 import { agentDraftFrom, agentEntryToSave, type AgentDraft } from "@/components/agent-llm-controls";
 import { globLines } from "@/lib/ignore-globs";
 import type { SectionId } from "@/lib/review-settings-routes";
+import { reviewLLMChangeCount, type ReviewLLMDraft } from "@/components/review-settings/review-models";
 
 export type Scope = { kind: "workspace" } | { kind: "repo"; slug: string };
 
@@ -236,6 +237,10 @@ export type Draft = {
   guidelinesExtend: string[];
   /** Per-agent model / output ceiling / reasoning / temperature. */
   agentLLM: Record<string, AgentDraft>;
+  /** Workspace only: the review engine, model, fallback and base reasoning
+   *  (the workspace LLM config). Null at a repository, and until the config
+   *  has been read. */
+  reviewLLM: ReviewLLMDraft | null;
 };
 
 /** What a field inherits at this scope, and from where. */
@@ -276,6 +281,7 @@ export function emptyDraft(): Draft {
     agentGuidelines: {},
     guidelinesExtend: [],
     agentLLM: {},
+    reviewLLM: null,
   };
 }
 
@@ -284,9 +290,11 @@ export function draftFromDefaults(
   agents: readonly AgentInfo[] | undefined,
   llmAgents: Record<string, AgentLLMOverride | null | undefined> | undefined,
   llmAgentNames: readonly string[],
+  reviewLLM: ReviewLLMDraft | null = null,
 ): Draft {
   return {
     ...emptyDraft(),
+    reviewLLM,
     own: ownFrom(d as unknown as Record<string, unknown>),
     workspacePrompts: Object.fromEntries(
       (agents ?? []).map((a) => [a.name, { text: a.system_prompt, reset: false }]),
@@ -696,6 +704,8 @@ export function changedSections(
   const b = canonicalOwn(original.own, scope);
   for (const key of INHERITABLE_KEYS) if (!sameValue(a[key], b[key])) bump(FIELD_SECTION[key]);
   if (!sameValue(draft.agentLLM, original.agentLLM)) bump("categories");
+  const modelChanges = reviewLLMChangeCount(original.reviewLLM, draft.reviewLLM);
+  if (modelChanges > 0) out.set("models", modelChanges);
   for (const agent of new Set([...Object.keys(draft.agentPrompts), ...Object.keys(original.agentPrompts)])) {
     if ((draft.agentPrompts[agent] ?? "").trim() !== (original.agentPrompts[agent] ?? "").trim()) {
       bump("prompts");

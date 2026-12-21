@@ -65,6 +65,9 @@ SECTION_FILE = {
     "general": "section-general.tsx",
     "categories": "section-categories.tsx",
     "filters": "section-filters.tsx",
+    # Arrived from Models and providers (the review engine, model, fallback and
+    # per-agent overrides); workspace scope only.
+    "models": "section-models.tsx",
     "prompts": "section-prompts.tsx",
     "summary": "section-summary.tsx",
     "rules": "section-rules.tsx",

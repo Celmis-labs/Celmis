@@ -1,5 +1,5 @@
 import {
-  BotIcon, BrainIcon, DatabaseIcon, FilterIcon, MessageSquareTextIcon, ScrollTextIcon,
+  BotIcon, BrainIcon, CpuIcon, DatabaseIcon, FilterIcon, MessageSquareTextIcon, ScrollTextIcon,
   SettingsIcon, SparklesIcon, TerminalIcon, TextQuoteIcon, WrenchIcon,
 } from "lucide-react";
 
@@ -10,6 +10,7 @@ export const SECTION_ICON: Record<SectionId, typeof SettingsIcon> = {
   general: SettingsIcon,
   categories: BotIcon,
   filters: FilterIcon,
+  models: CpuIcon,
   prompts: SparklesIcon,
   summary: TextQuoteIcon,
   rules: ScrollTextIcon,
