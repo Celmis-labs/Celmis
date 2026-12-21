@@ -23,6 +23,8 @@ import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from src.deps.files import regular_file
+
 logger = logging.getLogger(__name__)
 
 
@@ -310,7 +312,7 @@ def scan_repo(repo_path: Path, notes: list[dict] | None = None,
         if manifests >= _MAX_MANIFESTS_PER_REPO:
             truncated_at = str(path.relative_to(repo_path))
             break
-        if not path.is_file() or path.name not in _MANIFEST_SCANNERS:
+        if path.name not in _MANIFEST_SCANNERS or not regular_file(path):
             continue
         if any(part in _SKIP_DIRS for part in path.relative_to(repo_path).parts):
             continue

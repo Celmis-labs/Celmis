@@ -28,6 +28,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from urllib.parse import urlparse
 
+from src.deps.files import read_regular, regular_file
 from src.deps.locks import (
     OFFICIAL_HOSTS,
     LockEntry,
@@ -440,10 +441,7 @@ _SKIP_DIRS = {"node_modules", ".git", "vendor", "dist", "build", ".venv",
 
 
 def _read(path: Path) -> str | None:
-    try:
-        return path.read_text(encoding="utf-8", errors="replace")
-    except Exception:  # noqa: BLE001
-        return None
+    return read_regular(path)
 
 
 def _json(path: Path) -> dict | None:
@@ -471,7 +469,7 @@ def _toml(path: Path) -> dict | None:
 def _dirs_with(repo_path: Path, filename: str, limit: int = 8) -> list[Path]:
     found: list[tuple[int, Path]] = []
     for path in repo_path.rglob(filename):
-        if not path.is_file():
+        if not regular_file(path):
             continue
         rel = path.relative_to(repo_path)
         if any(part in _SKIP_DIRS for part in rel.parts):

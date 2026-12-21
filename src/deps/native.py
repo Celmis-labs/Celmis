@@ -43,6 +43,7 @@ from src.deps.applicability import (
     lowest_fix_above,
     semver_range_contains,
 )
+from src.deps.files import links_outside, read_regular, regular_file
 from src.deps.severity import normalize_severity, severity_from_vector
 
 logger = logging.getLogger(__name__)
@@ -1025,10 +1026,13 @@ def go_direct_modules(text: str) -> set[str]:
 def _manifest_dirs(repo_path: Path, filename: str) -> list[Path]:
     dirs: list[tuple[int, Path]] = []
     for path in repo_path.rglob(filename):
-        if not path.is_file():
+        if not regular_file(path):
             continue
         rel = path.relative_to(repo_path)
         if any(part in _SKIP_DIRS for part in rel.parts):
+            continue
+        if links_outside(repo_path, path.parent):
+            logger.warning("deps_dir_links_outside dir=%s", rel.parent)
             continue
         dirs.append((len(rel.parts), path.parent))
     dirs.sort(key=lambda t: (t[0], str(t[1])))
@@ -1047,10 +1051,7 @@ def _rel(repo_path: Path, directory: Path) -> str:
 
 
 def _read(path: Path) -> str:
-    try:
-        return path.read_text(encoding="utf-8", errors="replace")
-    except Exception:  # noqa: BLE001
-        return ""
+    return read_regular(path) or ""
 
 
 _DEV_REQ_HINT = re.compile(r"(dev|test|lint|doc|ci)", re.I)

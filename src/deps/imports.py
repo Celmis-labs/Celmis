@@ -43,6 +43,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from src.deps.files import read_regular, regular_file
+
 logger = logging.getLogger(__name__)
 
 #: Answers. Kept apart for the reason `unknown` exists at all.
@@ -160,7 +162,7 @@ def _readable_files(repo_path: Path, suffixes: tuple[str, ...]) -> tuple[list[Pa
         if len(files) >= MAX_FILES_PER_REPO:
             truncated = True
             break
-        if path.suffix not in suffixes or not path.is_file():
+        if path.suffix not in suffixes or not regular_file(path):
             continue
         if any(part in _SKIP_DIRS for part in path.relative_to(repo_path).parts):
             continue
@@ -220,7 +222,9 @@ def scan_imports(
         found: dict[str, list[ImportSite]] = {p: [] for p in names}
         for path in files:
             try:
-                text = path.read_text(encoding="utf-8", errors="replace")
+                text = read_regular(path)
+                if text is None:
+                    continue
             except OSError:
                 continue
             rel = str(path.relative_to(repo_path))
