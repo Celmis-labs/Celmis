@@ -252,7 +252,7 @@ function WorkspaceSwitcher() {
         <BuildingIcon className="h-3.5 w-3.5 shrink-0 text-[var(--color-muted-foreground)]" />
         <span className="max-w-40 truncate">{active?.name || "default"}</span>
         {active?.role && (
-          <span className="font-normal text-[10px] text-[var(--color-muted-foreground)]">
+          <span className="font-normal text-2xs text-[var(--color-muted-foreground)]">
             ({active.role})
           </span>
         )}
@@ -299,12 +299,12 @@ function WorkspaceSwitcher() {
                   onClick={() => switchWs(w.slug, w.name)}
                   className={cn(
                     "flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-[var(--color-accent)] sm:min-h-0",
-                    w.id === me?.active_id && "bg-[var(--color-brand-muted)] text-[var(--color-brand)]",
+                    w.id === me?.active_id && "bg-[var(--color-primary-soft)] text-[var(--color-primary)]",
                   )}
                 >
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium">{w.name}</div>
-                    <div className="truncate text-[10px] text-[var(--color-muted-foreground)]">
+                    <div className="truncate text-2xs text-[var(--color-muted-foreground)]">
                       {w.slug} · {w.role}
                     </div>
                   </div>
@@ -318,7 +318,7 @@ function WorkspaceSwitcher() {
             {data?.isSuperadmin && (
             <button
               onClick={() => { setOpen(false); setName(""); setDialogOpen(true); }}
-              className="flex w-full items-center gap-2 border-t border-[var(--color-border)] px-3 py-2 text-xs font-medium text-[var(--color-brand)] transition-colors hover:bg-[var(--color-accent)]"
+              className="flex w-full items-center gap-2 border-t border-[var(--color-border)] px-3 py-2 text-xs font-medium text-[var(--color-primary)] transition-colors hover:bg-[var(--color-accent)]"
             >
             <PlusIcon className="h-3.5 w-3.5" />
             {t("shell.newWorkspace")}
@@ -345,7 +345,7 @@ function WorkspaceSwitcher() {
               onKeyDown={(e) => { if (e.key === "Enter" && name.trim()) createWs(); }}
             />
             {name.trim() && (
-              <p className="text-[11px] text-[var(--color-muted-foreground)]">
+              <p className="text-2xs text-[var(--color-muted-foreground)]">
                 {t("shell.slugPreview")} <code>{slugify(name)}</code>
               </p>
             )}
@@ -491,7 +491,7 @@ function RailAccount() {
           aria-haspopup="menu"
           aria-expanded={open}
           aria-label={t("shell.account")}
-          className="grid size-8 place-items-center rounded-full bg-[var(--color-brand-muted)] text-xs font-semibold text-[var(--color-brand)] ring-offset-2 ring-offset-[var(--color-card)] transition-shadow hover:ring-2 hover:ring-[var(--color-ring)]/40"
+          className="grid size-8 place-items-center rounded-full bg-[var(--color-primary-soft)] text-xs font-semibold text-[var(--color-primary)] ring-offset-2 ring-offset-[var(--color-card)] transition-shadow hover:ring-2 hover:ring-[var(--color-ring)]/40"
         >
           {initial}
         </button>

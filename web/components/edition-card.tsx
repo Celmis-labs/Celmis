@@ -166,7 +166,7 @@ function AdminLicence({ canManage }: { canManage: boolean }) {
           <dt className="text-[var(--color-muted-foreground)]">{t("edition.customer")}</dt>
           <dd>{lic.customer}</dd>
           <dt className="text-[var(--color-muted-foreground)]">{t("edition.expires")}</dt>
-          <dd className={lic.expired ? "font-semibold text-red-600" : undefined}>
+          <dd className={lic.expired ? "font-semibold text-[var(--color-destructive)]" : undefined}>
             {formatDate(lic.expires_at)}
             {lic.expired && ` — ${t("edition.expired")}`}
           </dd>

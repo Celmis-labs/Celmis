@@ -212,7 +212,7 @@ export function ParameterAdjustmentsPanel({ run }: { run: ReviewRunOut }) {
   return (
     <div className="mt-2 rounded border border-[var(--color-border)] bg-[var(--color-secondary)]/60 p-2">
       <p className="mb-1 text-xs font-medium">{t("reviews.adjustmentsTitle")}</p>
-      <p className="mb-2 text-[11px] text-[var(--color-muted-foreground)]">
+      <p className="mb-2 text-2xs text-[var(--color-muted-foreground)]">
         {t("reviews.adjustmentsIntro")}
       </p>
       <Table>
@@ -240,7 +240,7 @@ export function ParameterAdjustmentsPanel({ run }: { run: ReviewRunOut }) {
                       that would not take it — it is the model the operator
                       goes looking for on the LLM page. */}
                   {adj.model && (
-                    <span className="block font-mono text-[10px] text-[var(--color-muted-foreground)]">
+                    <span className="block font-mono text-2xs text-[var(--color-muted-foreground)]">
                       {adj.model}
                     </span>
                   )}
@@ -249,7 +249,7 @@ export function ParameterAdjustmentsPanel({ run }: { run: ReviewRunOut }) {
                   {KNOWN_PARAMETERS.has(parameter.toLowerCase())
                     ? t(`reviews.adjParam.${parameter.toLowerCase()}`)
                     : parameter || "—"}
-                  <span className="ml-1 text-[10px] uppercase tracking-wide text-[var(--color-muted-foreground)]">
+                  <span className="ml-1 text-2xs uppercase tracking-wide text-[var(--color-muted-foreground)]">
                     {KNOWN_ACTIONS.has(action.toLowerCase())
                       ? t(`reviews.adjAction.${action.toLowerCase()}`)
                       : action}
@@ -264,7 +264,7 @@ export function ParameterAdjustmentsPanel({ run }: { run: ReviewRunOut }) {
                   {/* The remedy, in the row it belongs to. Not a footnote
                       under the table: an operator reading one agent's row
                       should not have to match a list of fixes back to it. */}
-                  <div className="mt-1 text-[11px] text-[var(--color-muted-foreground)]">
+                  <div className="mt-1 text-2xs text-[var(--color-muted-foreground)]">
                     {"→ "}{t(`reviews.adjRemedy.${remedy.kind}`)}
                     {remedy.links.map((l) => (
                       <span key={l.label}>

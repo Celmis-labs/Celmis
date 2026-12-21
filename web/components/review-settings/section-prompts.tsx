@@ -184,7 +184,7 @@ function AdvancedReplace({ active, children, tour }: { active: boolean; children
       <summary className="flex cursor-pointer select-none flex-wrap items-center gap-2 text-xs font-medium">
         {t("reviewSettings.prompts.advancedReplace")}
         {active && (
-          <Badge variant="outline" className="text-[10px] text-[var(--color-warning)]">
+          <Badge variant="outline" className="text-2xs text-[var(--color-warning)]">
             {t("reviewSettings.prompts.replaces")}
           </Badge>
         )}
@@ -248,12 +248,12 @@ function RepoAgentPrompt({ agent, ws }: { agent: string; ws?: AgentInfo }) {
           {ownGuidelines ? (
             <OverriddenPill label={t("reviewSettings.prompts.custom")} />
           ) : (
-            <Badge variant="outline" className="text-[10px] font-normal text-[var(--color-muted-foreground)]">
+            <Badge variant="outline" className="text-2xs font-normal text-[var(--color-muted-foreground)]">
               {wsGuidelines ? t("reviewSettings.prompts.inherited") : t("reviewSettings.prompts.notSet")}
             </Badge>
           )}
           {ownReplace && (
-            <Badge variant="outline" className="text-[10px] text-[var(--color-warning)]">
+            <Badge variant="outline" className="text-2xs text-[var(--color-warning)]">
               {t("reviewSettings.prompts.replaces")}
             </Badge>
           )}
@@ -558,14 +558,14 @@ function WorkspaceAgentPrompt({
           {ownGuidelines ? (
             <OverriddenPill label={t("reviewSettings.prompts.custom")} />
           ) : (
-            <Badge variant="outline" className="text-[10px] font-normal text-[var(--color-muted-foreground)]">
+            <Badge variant="outline" className="text-2xs font-normal text-[var(--color-muted-foreground)]">
               {t("reviewSettings.prompts.notSet")}
             </Badge>
           )}
           {d.reset ? (
-            <Badge variant="outline" className="text-[10px]">{t("reviewSettings.prompts.resetPending")}</Badge>
+            <Badge variant="outline" className="text-2xs">{t("reviewSettings.prompts.resetPending")}</Badge>
           ) : (custom || changed) && (
-            <Badge variant="outline" className="text-[10px] text-[var(--color-warning)]">
+            <Badge variant="outline" className="text-2xs text-[var(--color-warning)]">
               {t("reviewSettings.prompts.replaces")}
             </Badge>
           )}
@@ -690,7 +690,7 @@ function WorkspaceAgentPrompt({
               </h3>
               <div className="flex flex-wrap gap-1.5">
                 {agent.context_used.map((c) => (
-                  <Badge key={c} variant="outline" className="text-[10px] font-normal">{c}</Badge>
+                  <Badge key={c} variant="outline" className="text-2xs font-normal">{c}</Badge>
                 ))}
               </div>
             </div>

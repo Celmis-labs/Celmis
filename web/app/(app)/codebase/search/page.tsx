@@ -141,7 +141,7 @@ export default function CodebaseSearchPage() {
                           </Badge>
                           <span className="text-xs text-[var(--color-muted-foreground)]">{hit.pack_title}</span>
                         </div>
-                        <div className="break-all font-mono text-[11px] text-[var(--color-muted-foreground)]">
+                        <div className="break-all font-mono text-2xs text-[var(--color-muted-foreground)]">
                           {hit.pack_slug}/{hit.path}
                         </div>
                         {hit.snippet && (
@@ -175,7 +175,7 @@ export default function CodebaseSearchPage() {
                   onChange={(e) => setTask(e.target.value)}
                   placeholder={t("codebase.brief.placeholder")}
                 />
-                <div className="text-right text-[11px] text-[var(--color-muted-foreground)]">
+                <div className="text-right text-2xs text-[var(--color-muted-foreground)]">
                   {task.length} / {TASK_MAX}
                 </div>
               </div>

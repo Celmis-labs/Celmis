@@ -185,7 +185,7 @@ function IngestCard() {
             <div>
               <div className="mb-1 font-medium">{t("alerts.helpGenericTitle")}</div>
               <p className="mb-1 text-xs text-[var(--color-muted-foreground)]">{t("alerts.helpGenericBody")}</p>
-              <pre className="overflow-x-auto rounded-md border border-[var(--color-border)] bg-[var(--color-muted)]/40 px-3 py-2 text-[11px] leading-relaxed">
+              <pre className="overflow-x-auto rounded-md border border-[var(--color-border)] bg-[var(--color-muted)]/40 px-3 py-2 text-2xs leading-relaxed">
 {`curl -X POST <ingest-url> \\
   -H 'Content-Type: application/json' \\
   -d '{

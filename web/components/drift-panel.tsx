@@ -48,12 +48,12 @@ export function DriftPanel({ drift }: { drift: Drift | null }) {
   if (!drift || drift.hits.length === 0) return null;
 
   return (
-    <Card className="border-[var(--color-brand)]/40">
+    <Card className="border-[var(--color-primary)]/40">
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-base">
-          <GitCompareIcon className="h-4 w-4 text-[var(--color-brand)]" />
+          <GitCompareIcon className="h-4 w-4 text-[var(--color-primary)]" />
           {t("drift.title")}
-          <Badge variant="success" className="text-[10px]">
+          <Badge variant="success" className="text-2xs">
             {t("drift.proven")}
           </Badge>
         </CardTitle>
@@ -107,7 +107,7 @@ export function DriftPanel({ drift }: { drift: Drift | null }) {
                       {m.file}:{m.line}
                     </code>
                   </div>
-                  <code className="mt-1 block overflow-x-auto whitespace-pre text-[11px] text-[var(--color-muted-foreground)]">
+                  <code className="mt-1 block overflow-x-auto whitespace-pre text-2xs text-[var(--color-muted-foreground)]">
                     {m.excerpt}
                   </code>
                 </div>

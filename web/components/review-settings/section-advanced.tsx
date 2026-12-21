@@ -76,9 +76,9 @@ export function AdvancedSection() {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-medium">{r.title || r.pattern}</span>
                   <code className="rounded bg-[var(--color-muted)] px-1 text-xs">{r.pattern}</code>
-                  {r.severity_hint && <Badge variant="outline" className="text-[10px]">{r.severity_hint}</Badge>}
+                  {r.severity_hint && <Badge variant="outline" className="text-2xs">{r.severity_hint}</Badge>}
                   {(r.agents ?? []).map((a) => (
-                    <Badge key={a} variant="outline" className="text-[10px] font-normal">{agentLabel(a)}</Badge>
+                    <Badge key={a} variant="outline" className="text-2xs font-normal">{agentLabel(a)}</Badge>
                   ))}
                 </div>
                 <p className="whitespace-pre-wrap text-xs text-[var(--color-muted-foreground)]">{r.prompt}</p>

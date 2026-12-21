@@ -126,7 +126,7 @@ export function SegmentedControl<V extends string>({
             {s.count !== undefined && (
               <span
                 className={cn(
-                  "rounded px-1 text-[11px] tabular-nums leading-4 transition-colors",
+                  "rounded px-1 text-2xs tabular-nums leading-4 transition-colors",
                   active
                     ? "bg-[var(--color-primary-soft)] text-[var(--color-primary-soft-foreground)]"
                     : "bg-[var(--color-neutral-soft)] text-[var(--color-muted-foreground)]",

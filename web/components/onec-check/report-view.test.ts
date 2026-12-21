@@ -20,7 +20,7 @@ describe("ReportView", () => {
     ]);
     expect(out).toContain("<strong>Verdict</strong>");
     expect(out).toContain(">X</code>");
-    expect(out).toContain("border-red-500/40");
+    expect(out).toContain("border-[var(--color-destructive)]/40");
     expect(out).toMatch(/<td[^>]*font-mono[^>]*>Foo\(\)<\/td>/);
     expect(out).toContain("<pre");
     expect(out).toContain("a = 1;\nb = 2;");

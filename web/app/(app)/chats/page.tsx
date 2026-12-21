@@ -80,16 +80,16 @@ function ChatCard({ chat: c }: { chat: ChatOut }) {
         </div>
         <div className="flex items-center gap-2 mt-1 text-xs text-muted-foreground">
           {c.project_id ? (
-            <Badge variant="outline" className="text-[10px]">
+            <Badge variant="outline" className="text-2xs">
               {t("chats.projectBadge")}
             </Badge>
           ) : (
-            <Badge variant="warning" className="text-[10px]">
+            <Badge variant="warning" className="text-2xs">
               {t("chats.legacyNoProject")}
             </Badge>
           )}
           {c.repo_slug && (
-            <Badge variant="outline" className="text-[10px]">
+            <Badge variant="outline" className="text-2xs">
               {c.repo_slug}
             </Badge>
           )}
@@ -108,7 +108,7 @@ function ChatCard({ chat: c }: { chat: ChatOut }) {
 
   return (
     <Link href={`/projects/${c.project_id}/chats/${c.id}`}>
-      <Card className="hover:shadow-md transition-shadow cursor-pointer">{body}</Card>
+      <Card className="hover:shadow-[var(--shadow-md)] transition-shadow cursor-pointer">{body}</Card>
     </Link>
   );
 }

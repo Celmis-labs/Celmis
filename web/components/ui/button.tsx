@@ -51,7 +51,7 @@ const buttonVariants = cva(
         ghost:
           "text-[var(--color-muted-foreground)] hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)]",
         destructive:
-          "bg-[var(--color-danger-solid)] text-white shadow-[var(--shadow-xs)] hover:bg-[var(--color-danger-solid-hover)] focus-visible:ring-[var(--color-destructive)]",
+          "bg-[var(--color-danger-solid)] text-[var(--color-destructive-foreground)] shadow-[var(--shadow-xs)] hover:bg-[var(--color-danger-solid-hover)] focus-visible:ring-[var(--color-destructive)]",
         link: "h-auto px-0 text-[var(--color-primary)] underline-offset-4 hover:underline",
       },
       size: {

@@ -243,7 +243,7 @@ export function SeverityBadge({
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-semibold uppercase leading-4 tracking-wide",
+        "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-2xs font-semibold uppercase leading-4 tracking-wide",
         SEVERITY_CLASS[severity],
         className,
       )}
@@ -275,7 +275,7 @@ export function SeverityCounts({
           key={s}
           title={`${labels[s]}: ${counts[s]}`}
           className={cn(
-            "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums leading-4",
+            "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-2xs font-semibold tabular-nums leading-4",
             SEVERITY_CLASS[s],
           )}
         >
@@ -311,7 +311,7 @@ export function OriginTag({
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[11px] font-medium leading-4",
+        "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-2xs font-medium leading-4",
         // The library is the one curated source, so it alone gets a hue.
         origin === "library"
           ? "border-[var(--color-info)]/35 text-[var(--color-info)]"
@@ -340,7 +340,7 @@ export function OverriddenPill({
     <span
       title={title}
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--color-attention)]/40 bg-[var(--color-attention-soft)] px-2 py-0.5 text-[11px] font-medium leading-4 text-[var(--color-attention)]",
+        "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--color-attention)]/40 bg-[var(--color-attention-soft)] px-2 py-0.5 text-2xs font-medium leading-4 text-[var(--color-attention)]",
         className,
       )}
     >

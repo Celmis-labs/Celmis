@@ -274,7 +274,7 @@ function TeamCard({ team }: { team: Team }) {
               }}
               aria-label={t("admin.teams.deleteAriaLabel")}
             >
-              <Trash2Icon className="h-4 w-4 text-red-600" />
+              <Trash2Icon className="h-4 w-4 text-[var(--color-destructive)]" />
             </Button>
           </div>
         </div>

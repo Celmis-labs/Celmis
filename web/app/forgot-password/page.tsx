@@ -52,7 +52,7 @@ export default function ForgotPasswordPage() {
           ) : (
             <div className="space-y-3">
               <p className="text-sm">{t("auth.forgotSent")}</p>
-              <p className="rounded-md border border-[var(--color-border)] bg-[var(--color-muted)]/50 p-3 text-[11px] text-[var(--color-muted-foreground)]">
+              <p className="rounded-md border border-[var(--color-border)] bg-[var(--color-muted)]/50 p-3 text-2xs text-[var(--color-muted-foreground)]">
                 {t("auth.noMailerNotice")}
               </p>
             </div>

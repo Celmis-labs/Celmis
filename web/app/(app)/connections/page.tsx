@@ -41,7 +41,7 @@ const PROVIDER_INFO: Record<Provider, {
 }> = {
   github: {
     name: "GitHub",
-    color: "bg-zinc-900 text-white",
+    color: "bg-[var(--color-provider-github)] text-[var(--color-provider-foreground)]",
     tokenUrl: "https://github.com/settings/tokens?type=beta",
     scopes: "connections.github.scopes",
     steps: [
@@ -54,7 +54,7 @@ const PROVIDER_INFO: Record<Provider, {
   },
   gitlab: {
     name: "GitLab",
-    color: "bg-orange-600 text-white",
+    color: "bg-[var(--color-provider-gitlab)] text-[var(--color-provider-foreground)]",
     tokenUrl: "https://gitlab.com/-/user_settings/personal_access_tokens",
     scopes: "connections.gitlab.scopes",
     steps: [],
@@ -83,7 +83,7 @@ const PROVIDER_INFO: Record<Provider, {
   },
   bitbucket: {
     name: "Bitbucket",
-    color: "bg-blue-600 text-white",
+    color: "bg-[var(--color-provider-bitbucket)] text-[var(--color-provider-foreground)]",
     tokenUrl: "https://id.atlassian.com/manage-profile/security/api-tokens",
     scopes: "connections.bitbucket.scopes",
     steps: [
@@ -191,7 +191,7 @@ export default function ConnectionsPage() {
           admin-managed, so they don't belong next to personal git tokens. */}
       <p className="text-xs text-[var(--color-muted-foreground)]">
         {t("connections.llmMoved")}{" "}
-        <Link href="/settings/llm" className="font-medium text-[var(--color-brand)] underline">
+        <Link href="/settings/llm" className="font-medium text-[var(--color-primary)] underline">
           {t("connections.llmMovedLink")}
         </Link>
       </p>
@@ -424,7 +424,7 @@ function ProviderCard({
             href={tokenUrl}
             target="_blank"
             rel="noreferrer"
-            className="text-sm text-[var(--color-brand)] hover:underline inline-flex items-center gap-1"
+            className="text-sm text-[var(--color-primary)] hover:underline inline-flex items-center gap-1"
           >
             {t("connections.openTokenPage")} <ExternalLinkIcon className="h-3 w-3" />
           </a>

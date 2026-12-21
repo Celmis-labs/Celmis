@@ -84,7 +84,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 
 function Snippet({ children }: { children: string }) {
   return (
-    <pre className="mt-2 overflow-x-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)]/40 p-3 text-[11px] leading-relaxed">
+    <pre className="mt-2 overflow-x-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)]/40 p-3 text-2xs leading-relaxed">
       <code>{children}</code>
     </pre>
   );
@@ -244,11 +244,11 @@ export default function McpPage() {
                 <label key={scope} className="flex items-center gap-1.5 text-xs">
                   <input type="checkbox" checked={writeScopes.includes(scope)}
                          onChange={() => toggleScope(scope)} />
-                  <code className="text-[11px]">{scope}</code>
+                  <code className="text-2xs">{scope}</code>
                 </label>
               ))}
             </div>
-            <p className="text-[11px] text-[var(--color-muted-foreground)]">
+            <p className="text-2xs text-[var(--color-muted-foreground)]">
               {t("mcp.writeScopesHint")}
             </p>
           </fieldset>
@@ -260,12 +260,12 @@ export default function McpPage() {
               <>
                 {issued.scopes.some((x) => x.startsWith("write:"))
                   ? (
-                    <Badge variant="warning" className="text-[10px]">
+                    <Badge variant="warning" className="text-2xs">
                       {t("mcp.canWrite")}
                     </Badge>
                   )
                   : (
-                    <Badge variant="success" className="text-[10px]">
+                    <Badge variant="success" className="text-2xs">
                       {t("mcp.readOnly")}
                     </Badge>
                   )}
@@ -279,7 +279,7 @@ export default function McpPage() {
           {issued && (
             <>
               <div className="flex flex-wrap items-center gap-2">
-                <code className="flex-1 overflow-x-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)]/40 p-2 text-[11px]">
+                <code className="flex-1 overflow-x-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)]/40 p-2 text-2xs">
                   {issued.token}
                 </code>
                 <CopyButton text={issued.token} label={t("mcp.copyToken")} />

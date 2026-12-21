@@ -41,7 +41,7 @@ export function Tooltip({
           // at 512px against a 390px viewport on /dependencies. Wrap instead
           // of overflowing, and never exceed the viewport.
           "pointer-events-none absolute z-50 max-w-[calc(100vw-2rem)] text-balance rounded-md border border-[var(--color-border)] sm:whitespace-nowrap",
-          "bg-[var(--color-popover)] px-2 py-1 text-[11px] text-[var(--color-popover-foreground)]",
+          "bg-[var(--color-popover)] px-2 py-1 text-2xs text-[var(--color-popover-foreground)]",
           "opacity-0 shadow-[var(--shadow-md)] transition-opacity duration-100",
           "group-hover/tip:opacity-100 group-focus-within/tip:opacity-100",
           placement,
@@ -126,7 +126,7 @@ export function FloatingTooltip({
           >
             {label}
             {shortcut && (
-              <kbd className="rounded border border-[var(--color-border)] bg-[var(--color-muted)] px-1 font-sans text-[10px] text-[var(--color-muted-foreground)]">
+              <kbd className="rounded border border-[var(--color-border)] bg-[var(--color-muted)] px-1 font-sans text-2xs text-[var(--color-muted-foreground)]">
                 {shortcut}
               </kbd>
             )}

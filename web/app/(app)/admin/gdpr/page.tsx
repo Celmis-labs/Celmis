@@ -116,7 +116,7 @@ export default function GdprPage() {
             <p className="text-sm text-[var(--color-muted-foreground)]">{t("admin.gdpr.usersLoading")}</p>
           )}
           {users.isError && (
-            <p className="text-sm text-red-600">
+            <p className="text-sm text-[var(--color-destructive)]">
               {t("admin.gdpr.usersLoadError", { message: (users.error as Error).message })}
             </p>
           )}
@@ -170,7 +170,7 @@ export default function GdprPage() {
         <Card>
           <CardHeader><CardTitle className="text-base">{t("admin.gdpr.lastExportTitle")}</CardTitle></CardHeader>
           <CardContent>
-            <pre className="max-h-96 overflow-auto rounded bg-[var(--color-muted)] p-3 text-[11px] font-mono">
+            <pre className="max-h-96 overflow-auto rounded bg-[var(--color-muted)] p-3 text-2xs font-mono">
               {preview}
             </pre>
           </CardContent>

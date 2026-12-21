@@ -147,7 +147,7 @@ function RepoBadge({ repo }: { repo: QaRepoOption }) {
       <Tooltip label={t("projects.repoNoVaultHint")}>
         <Badge variant="outline" className="gap-1.5">
           {repo.slug}
-          <span className="text-[10px] text-[var(--color-muted-foreground)]">
+          <span className="text-2xs text-[var(--color-muted-foreground)]">
             {t("projects.repoNoVault")}
           </span>
         </Badge>
@@ -165,7 +165,7 @@ function ProjectCard({ project, onDelete }: { project: ProjectOut; onDelete: () 
   const t = useT();
   const { confirm, dialog } = useConfirm();
   return (
-    <Card className="hover:shadow-md transition-shadow">
+    <Card className="hover:shadow-[var(--shadow-md)] transition-shadow">
       <CardHeader>
         <CardTitle className="flex items-center justify-between text-base">
           <Link href={`/projects/${project.id}`} className="hover:underline">
@@ -305,13 +305,13 @@ function CreateProjectDialog({
                     <span className="truncate text-sm">{r.slug}</span>
                     {r.hasVault ? (
                       <Tooltip label={t("projects.pointsCount", { count: r.vaultPoints })}>
-                        <Badge variant="outline" className="text-[10px]">
+                        <Badge variant="outline" className="text-2xs">
                           {t("projects.repoVaultReady")}
                         </Badge>
                       </Tooltip>
                     ) : (
                       <Tooltip label={t("projects.repoNoVaultHint")}>
-                        <Badge variant="outline" className="text-[10px]">
+                        <Badge variant="outline" className="text-2xs">
                           {t("projects.repoNoVault")}
                         </Badge>
                       </Tooltip>

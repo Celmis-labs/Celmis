@@ -62,7 +62,7 @@ export function IngestError({ error }: { error: unknown }) {
           <div className="mb-1 font-medium">
             {t("codebase.ingest.hits", { count: refusal.hits.length })}
           </div>
-          <ul className="max-h-48 space-y-0.5 overflow-y-auto font-mono text-[11px]">
+          <ul className="max-h-48 space-y-0.5 overflow-y-auto font-mono text-2xs">
             {shown.map((hit, i) => (
               <li key={`${hit.path}:${hit.line}:${i}`} className="break-all">{hitLabel(hit)}</li>
             ))}

@@ -164,7 +164,7 @@ export default function IntelPage() {
                       key={tabId}
                       onClick={() => setTab(tabId)}
                       className={`rounded-md px-3 py-1.5 text-xs ${
-                        tab === tabId ? "bg-[var(--color-brand-muted)] text-[var(--color-brand)]" : "hover:bg-[var(--color-accent)]"
+                        tab === tabId ? "bg-[var(--color-primary-soft)] text-[var(--color-primary)]" : "hover:bg-[var(--color-accent)]"
                       }`}
                     >
                       {t(`admin.intel.tab.${tabId}`)}
@@ -283,7 +283,7 @@ function ReverseIndexView({ data }: { data: ReverseIndexOut | undefined }) {
 
   if (!structured) {
     return (
-      <pre className="max-h-[28rem] overflow-auto rounded bg-[var(--color-muted)] p-3 text-[11px] font-mono">
+      <pre className="max-h-[28rem] overflow-auto rounded bg-[var(--color-muted)] p-3 text-2xs font-mono">
         {JSON.stringify(data ?? {}, null, 2)}
       </pre>
     );
@@ -313,7 +313,7 @@ function ReverseIndexView({ data }: { data: ReverseIndexOut | undefined }) {
             <code className="text-xs font-medium">{file}</code>
             <div className="mt-1 flex flex-wrap gap-1">
               {notes.map((n) => (
-                <Badge key={n} variant="outline" className="font-mono text-[9px]">
+                <Badge key={n} variant="outline" className="font-mono text-2xs">
                   {n}
                 </Badge>
               ))}

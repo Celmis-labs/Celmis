@@ -130,14 +130,14 @@ export function ModelSelect({
             <> · {(selected.max_context / 1000).toFixed(0)}K ctx</>
           )}
           {!selected.available && (
-            <> · <span className="text-amber-600">no key — will fail at runtime</span></>
+            <> · <span className="text-[var(--color-warning)]">no key — will fail at runtime</span></>
           )}
         </div>
       )}
 
       {open && (
         <div
-          className="absolute z-20 mt-1 w-full max-h-72 overflow-y-auto rounded-md border border-[var(--color-border)] bg-[var(--color-card)] shadow-lg"
+          className="absolute z-20 mt-1 w-full max-h-72 overflow-y-auto rounded-md border border-[var(--color-border)] bg-[var(--color-card)] shadow-[var(--shadow-lg)]"
           onMouseDown={(e) => e.preventDefault()}
         >
           <Row
@@ -174,12 +174,12 @@ export function ModelSelect({
                     ${m.input_per_m.toFixed(2)}/${m.output_per_m.toFixed(2)}
                   </span>
                   {!m.available && (
-                    <Badge variant="outline" className="text-[9px] px-1 py-0">
+                    <Badge variant="outline" className="text-2xs px-1 py-0">
                       no key
                     </Badge>
                   )}
                   {m.recommended_for && (
-                    <Badge variant="outline" className="text-[9px] px-1 py-0">
+                    <Badge variant="outline" className="text-2xs px-1 py-0">
                       {m.recommended_for}
                     </Badge>
                   )}

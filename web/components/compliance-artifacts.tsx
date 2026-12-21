@@ -69,12 +69,12 @@ export function ComplianceArtifacts({
   };
 
   return (
-    <Card className="border-[var(--color-brand)]/40 print:hidden">
+    <Card className="border-[var(--color-primary)]/40 print:hidden">
       <CardHeader className="pb-3">
         <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-          <FileBoxIcon className="h-4 w-4 text-[var(--color-brand)]" />
+          <FileBoxIcon className="h-4 w-4 text-[var(--color-primary)]" />
           {t("deps.artifactsTitle")}
-          <Badge variant="brand" className="text-[10px]">
+          <Badge variant="brand" className="text-2xs">
             {t("deps.artifactsBadge")}
           </Badge>
         </CardTitle>

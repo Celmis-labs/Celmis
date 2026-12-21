@@ -42,7 +42,7 @@ function ImageAsText({ alt, src }: { alt?: string; src?: string | Blob }) {
       href={href}
       target="_blank"
       rel="noreferrer"
-      className="text-[var(--color-brand)] italic underline underline-offset-2 hover:opacity-80"
+      className="text-[var(--color-primary)] italic underline underline-offset-2 hover:opacity-80"
     >
       {text}
     </a>
@@ -81,7 +81,7 @@ export function Markdown({
               href={href}
               target="_blank"
               rel="noreferrer"
-              className="text-[var(--color-brand)] underline underline-offset-2 hover:opacity-80"
+              className="text-[var(--color-primary)] underline underline-offset-2 hover:opacity-80"
             >
               <InsideLink.Provider value>{children}</InsideLink.Provider>
             </a>
@@ -97,7 +97,7 @@ export function Markdown({
                 <button
                   type="button"
                   onClick={() => openCitation(content.trim())}
-                  className="inline break-all rounded bg-[var(--color-muted)] px-1 py-0.5 font-mono text-[0.85em] text-[var(--color-brand)] underline underline-offset-2 hover:opacity-80"
+                  className="inline break-all rounded bg-[var(--color-muted)] px-1 py-0.5 font-mono text-[0.85em] text-[var(--color-primary)] underline underline-offset-2 hover:opacity-80"
                 >
                   {content.trim()}
                 </button>

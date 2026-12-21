@@ -35,9 +35,9 @@ function Inline({ text }: { text: string }) {
 
 const TONE: Record<string, string> = {
   neutral: "border-[var(--color-border)] bg-[var(--color-muted)]/40",
-  bad: "border-red-500/40 bg-red-500/10",
-  warn: "border-amber-500/40 bg-amber-500/10",
-  good: "border-emerald-500/40 bg-emerald-500/10",
+  bad: "border-[var(--color-destructive)]/40 bg-[var(--color-destructive-soft)]",
+  warn: "border-[var(--color-warning)]/40 bg-[var(--color-warning-soft)]",
+  good: "border-[var(--color-success)]/40 bg-[var(--color-success-soft)]",
 };
 
 export function ReportView({ blocks }: { blocks: ReportBlock[] }) {
@@ -115,7 +115,7 @@ export function ReportView({ blocks }: { blocks: ReportBlock[] }) {
             );
           case "code":
             return (
-              <pre key={i} className="overflow-x-auto rounded-md border border-[var(--color-border)] bg-[var(--color-muted)]/40 p-2 font-mono text-[12px] leading-relaxed">
+              <pre key={i} className="overflow-x-auto rounded-md border border-[var(--color-border)] bg-[var(--color-muted)]/40 p-2 font-mono text-xs leading-relaxed">
                 {b.lines.join("\n")}
               </pre>
             );

@@ -530,7 +530,7 @@ export function NoteText({
 }) {
   const box = cn(
     streaming && "celmis-streaming",
-    "space-y-1.5 wrap-anywhere text-[13px] leading-relaxed text-[var(--color-foreground)]/90",
+    "space-y-1.5 wrap-anywhere text-dense leading-relaxed text-[var(--color-foreground)]/90",
     "[&_ol]:list-decimal [&_ol]:space-y-1 [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:space-y-1 [&_ul]:pl-5",
     className,
   );
@@ -548,11 +548,11 @@ export function NoteText({
         components={{
           a: ({ href, children }) =>
             streaming ? (
-              <span className="font-medium text-[var(--color-brand)]">{children}</span>
+              <span className="font-medium text-[var(--color-primary)]">{children}</span>
             ) : isInAppHref(href) ? (
               <Link
                 href={href}
-                className="font-medium text-[var(--color-brand)] underline decoration-[var(--color-brand)]/40 underline-offset-2 transition-colors hover:decoration-[var(--color-brand)]"
+                className="font-medium text-[var(--color-primary)] underline decoration-[var(--color-primary)]/40 underline-offset-2 transition-colors hover:decoration-[var(--color-primary)]"
               >
                 {children}
               </Link>
@@ -591,7 +591,7 @@ function GuideLinks({ links }: { links: { label: string; href: string }[] }) {
         <Link
           key={l.href}
           href={l.href}
-          className="inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-background)] px-2.5 py-1 text-xs font-medium transition-colors hover:border-[var(--color-brand)]/40 hover:bg-[var(--color-accent)] hover:text-[var(--color-brand)]"
+          className="inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-background)] px-2.5 py-1 text-xs font-medium transition-colors hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-accent)] hover:text-[var(--color-primary)]"
         >
           {l.label}
           <ArrowRightIcon className="h-3 w-3" />
@@ -648,7 +648,7 @@ export function Reply({
         className="min-w-0 space-y-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)]/30 px-3 py-3"
       >
         <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
-          <Loader2Icon className="h-4 w-4 shrink-0 animate-spin text-[var(--color-brand)]" />
+          <Loader2Icon className="h-4 w-4 shrink-0 animate-spin text-[var(--color-primary)]" />
           <span className="text-[var(--color-muted-foreground)]">
             {t("automation.reading")}
           </span>
@@ -690,12 +690,12 @@ export function Reply({
         {bad
           ? <AlertTriangleIcon className="h-4 w-4 shrink-0 text-[var(--color-destructive)]" />
           : run.status === "answered"
-            ? <MessageSquareIcon className="h-4 w-4 shrink-0 text-[var(--color-brand)]" />
+            ? <MessageSquareIcon className="h-4 w-4 shrink-0 text-[var(--color-primary)]" />
             : run.status === "started"
-              ? <CheckCircle2Icon className="h-4 w-4 shrink-0 text-[var(--color-brand)]" />
+              ? <CheckCircle2Icon className="h-4 w-4 shrink-0 text-[var(--color-primary)]" />
               : run.status === "stopped"
                 ? <XCircleIcon className="h-4 w-4 shrink-0 text-[var(--color-muted-foreground)]" />
-                : <PlayIcon className="h-4 w-4 shrink-0 text-[var(--color-brand)]" />}
+                : <PlayIcon className="h-4 w-4 shrink-0 text-[var(--color-primary)]" />}
         {run.status === "stopped"
           ? said("automation.status.stopped")
           : run.status === "failed"
@@ -733,7 +733,7 @@ export function Reply({
           <div className="mb-1 flex flex-wrap items-center gap-2 text-sm font-medium">
             {said(`automation.action.${s.action}`)}
             {!CONFIG_VERBS.includes(s.action ?? "") && !OPS_WRITES.includes(s.action ?? "") && (
-              <Badge variant="brand" className="text-[10px]">
+              <Badge variant="brand" className="text-2xs">
                 {said("automation.repoCount", { count: String(s.resolved_repos.length) })}
               </Badge>
             )}
@@ -741,7 +741,7 @@ export function Reply({
               .filter(([, v]) => v !== null && v !== undefined && v !== "")
               .filter(([k]) => k !== "repo_slugs" && k !== "owner")
               .map(([k, v]) => (
-                <code key={k} className="rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-[11px]">
+                <code key={k} className="rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-2xs">
                   {k}: {String(v)}
                 </code>
               ))}
@@ -755,7 +755,7 @@ export function Reply({
           )}
           <div className="flex flex-wrap gap-1">
             {s.resolved_repos.map((r) => (
-              <code key={r} className="rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-[11px]">
+              <code key={r} className="rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-2xs">
                 {r}
               </code>
             ))}
@@ -795,7 +795,7 @@ export function Reply({
         <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-muted-foreground)]">
           <span>{said("automation.started", { count: String(howMany(run.result)) })}</span>
           {howMany(run.result) > 0 && (
-            <Badge variant="brand" className="text-[10px]">
+            <Badge variant="brand" className="text-2xs">
               {said("automation.queuedCount", { count: String(howMany(run.result)) })}
             </Badge>
           )}
@@ -841,14 +841,14 @@ function ChangePreview({ preview, said }: { preview: ChangePreviewData; said: Tr
   if (preview.kind === "setting") {
     return (
       <div className="mb-1 flex flex-wrap items-center gap-1.5 text-xs">
-        <code className="rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-[11px]">
+        <code className="rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-2xs">
           {where(preview.repo)}
         </code>
-        <code className="rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-[11px]">
+        <code className="rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-2xs">
           {preview.key}
         </code>
         <ArrowRightIcon className="h-3 w-3 text-[var(--color-muted-foreground)]" />
-        <code className="rounded bg-[var(--color-brand)]/10 px-1.5 py-0.5 text-[11px] font-semibold text-[var(--color-brand)]">
+        <code className="rounded bg-[var(--color-primary)]/10 px-1.5 py-0.5 text-2xs font-semibold text-[var(--color-primary)]">
           {settingValue(preview.value, said)}
         </code>
       </div>
@@ -865,7 +865,7 @@ function ChangePreview({ preview, said }: { preview: ChangePreviewData; said: Tr
         {Object.entries(preview)
           .filter(([k, v]) => k !== "kind" && v !== null && v !== undefined && v !== "")
           .map(([k, v]) => (
-            <code key={k} className="rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-[11px]">
+            <code key={k} className="rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-2xs">
               {k}: {String(v)}
             </code>
           ))}
@@ -875,7 +875,7 @@ function ChangePreview({ preview, said }: { preview: ChangePreviewData; said: Tr
   if (preview.kind === "generate") {
     return (
       <p className="mb-1 text-xs text-[var(--color-muted-foreground)]">
-        <code className="mr-1 rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-[11px]">
+        <code className="mr-1 rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-2xs">
           {preview.repo}
         </code>
         {said("automation.config.willGenerate")}
@@ -885,7 +885,7 @@ function ChangePreview({ preview, said }: { preview: ChangePreviewData; said: Tr
   return (
     <div className="mb-1 space-y-2">
       <p className="text-xs text-[var(--color-muted-foreground)]">
-        <code className="mr-1 rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-[11px]">
+        <code className="mr-1 rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-2xs">
           {where(preview.repo)}
         </code>
         {preview.status === "pending"
@@ -898,13 +898,13 @@ function ChangePreview({ preview, said }: { preview: ChangePreviewData; said: Tr
             <div className="flex flex-wrap items-center gap-1.5">
               {r.title && <span className="font-medium">{r.title}</span>}
               {r.severity && (
-                <Badge variant="outline" className="text-[10px]">{r.severity}</Badge>
+                <Badge variant="outline" className="text-2xs">{r.severity}</Badge>
               )}
-              <code className="rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-[11px]">
+              <code className="rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-2xs">
                 {r.path_glob ?? said("automation.config.allFiles")}
               </code>
               {(r.agents ?? []).map((a) => (
-                <Badge key={a} variant="outline" className="text-[10px]">{a}</Badge>
+                <Badge key={a} variant="outline" className="text-2xs">{a}</Badge>
               ))}
             </div>
             <p className="mt-0.5 whitespace-pre-wrap wrap-anywhere text-[var(--color-muted-foreground)]">
@@ -930,11 +930,11 @@ function OpsOutcome({ result, said }: { result: RunResult; said: Translate }) {
         return (
           <div key={i} className="space-y-1.5">
             <p className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--color-muted-foreground)]">
-              <CheckCircle2Icon className="h-3.5 w-3.5 text-[var(--color-brand)]" />
+              <CheckCircle2Icon className="h-3.5 w-3.5 text-[var(--color-primary)]" />
               {said("automation.ops.done")}
               <span>{said(`automation.action.${s.action}`)}</span>
               {(r.id || r.run_id) && (
-                <code className="rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-[11px]">
+                <code className="rounded bg-[var(--color-muted)]/60 px-1.5 py-0.5 text-2xs">
                   {r.id || r.run_id}
                 </code>
               )}
@@ -1020,12 +1020,12 @@ function OpsRead({
       <ul className="space-y-1">
         {rows.slice(0, 8).map((a) => (
           <li key={a.id} className="flex flex-wrap items-center gap-2 text-xs">
-            <Badge variant="outline" className="text-[10px]">{a.severity}</Badge>
+            <Badge variant="outline" className="text-2xs">{a.severity}</Badge>
             <span className="wrap-anywhere">{a.title}</span>
-            <Badge variant={a.status === "new" ? "brand" : "outline"} className="text-[10px]">
+            <Badge variant={a.status === "new" ? "brand" : "outline"} className="text-2xs">
               {a.status}
             </Badge>
-            <code className="text-[10px] text-[var(--color-muted-foreground)]">{a.id}</code>
+            <code className="text-2xs text-[var(--color-muted-foreground)]">{a.id}</code>
           </li>
         ))}
       </ul>
@@ -1040,13 +1040,13 @@ function OpsRead({
             {rows.slice(0, 8).map((j) => (
               <li key={j.id} className="flex flex-wrap items-center gap-2 text-xs">
                 <code>{j.kind}</code>
-                <Badge variant="outline" className="text-[10px]">{j.status}</Badge>
+                <Badge variant="outline" className="text-2xs">{j.status}</Badge>
                 {j.last_error && (
                   <span className="wrap-anywhere text-[var(--color-muted-foreground)]">
                     {String(j.last_error).slice(0, 120)}
                   </span>
                 )}
-                <code className="text-[10px] text-[var(--color-muted-foreground)]">{j.id}</code>
+                <code className="text-2xs text-[var(--color-muted-foreground)]">{j.id}</code>
               </li>
             ))}
           </ul>
@@ -1078,9 +1078,9 @@ function OpsRead({
         {rows.slice(0, 25).map((m) => (
           <li key={m.user_id} className="flex flex-wrap items-center gap-2 text-xs">
             <span>{m.name || m.email}</span>
-            <Badge variant="outline" className="text-[10px]">{m.role}</Badge>
+            <Badge variant="outline" className="text-2xs">{m.role}</Badge>
             {(m.teams ?? []).map((tm: string) => (
-              <Badge key={tm} variant="outline" className="text-[10px]">{tm}</Badge>
+              <Badge key={tm} variant="outline" className="text-2xs">{tm}</Badge>
             ))}
           </li>
         ))}
@@ -1126,7 +1126,7 @@ function ConfigOutcome({ result, said }: { result: RunResult; said: Translate })
         return (
           <div key={i} className="space-y-1.5">
             <p className="flex items-center gap-1.5 text-xs text-[var(--color-muted-foreground)]">
-              <CheckCircle2Icon className="h-3.5 w-3.5 text-[var(--color-brand)]" />
+              <CheckCircle2Icon className="h-3.5 w-3.5 text-[var(--color-primary)]" />
               {r.status === "pending"
                 ? said("automation.config.donePending")
                 : r.status === "active"
@@ -1139,7 +1139,7 @@ function ConfigOutcome({ result, said }: { result: RunResult; said: Translate })
                   <Link
                     key={l.href}
                     href={l.href}
-                    className="inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-background)] px-2.5 py-1 text-xs font-medium transition-colors hover:border-[var(--color-brand)]/40 hover:bg-[var(--color-accent)] hover:text-[var(--color-brand)]"
+                    className="inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-background)] px-2.5 py-1 text-xs font-medium transition-colors hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-accent)] hover:text-[var(--color-primary)]"
                   >
                     {said(CONFIG_LINK_LABELS[l.label])}
                     <ArrowRightIcon className="h-3 w-3" />
@@ -1223,7 +1223,7 @@ export function Capabilities({
               key={key}
               type="button"
               onClick={() => onPick(t(key))}
-              className="rounded-md border border-[var(--color-border)] bg-[var(--color-background)] px-2.5 py-1.5 text-left text-xs hover:border-[var(--color-brand)]/40 hover:bg-[var(--color-accent)]"
+              className="rounded-md border border-[var(--color-border)] bg-[var(--color-background)] px-2.5 py-1.5 text-left text-xs hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-accent)]"
             >
               {t(key)}
             </button>
@@ -1312,7 +1312,7 @@ function SurfaceList({ label, names }: { label: string; names: string[] }) {
                     text-[var(--color-muted-foreground)]">
       {label}
       {names.map((name) => (
-        <Badge key={name} variant="outline" className="text-[10px]">{name}</Badge>
+        <Badge key={name} variant="outline" className="text-2xs">{name}</Badge>
       ))}
     </div>
   );
@@ -1384,7 +1384,7 @@ function SelfHosted({
         // to arrive used to leave this answer with a heading it never
         // reached and no reason why — the reader saw a paragraph, then
         // nothing, and had no way to tell that anything was missing.
-        <p className="whitespace-pre-wrap text-xs text-red-700 dark:text-red-400">
+        <p className="whitespace-pre-wrap text-xs text-[var(--color-destructive)]">
           {(guide.error as Error).message}
         </p>
       ) : null}
@@ -1493,17 +1493,17 @@ function Answer({
                 <div key={repo.repo}
                      className="flex flex-wrap items-center gap-2 rounded-lg border
                                 border-[var(--color-border)] px-3 py-2 text-sm">
-                  <code className="text-[12px]">{repo.full_name || repo.repo}</code>
+                  <code className="text-xs">{repo.full_name || repo.repo}</code>
                   {repo.branch && (
-                    <Badge variant="outline" className="text-[10px]">{repo.branch}</Badge>
+                    <Badge variant="outline" className="text-2xs">{repo.branch}</Badge>
                   )}
                   {repo.indexed && (
-                    <Badge variant="outline" className="text-[10px]">
+                    <Badge variant="outline" className="text-2xs">
                       {t("repositories.indexedBadge")}
                     </Badge>
                   )}
                   {repo.auto_review && (
-                    <Badge variant="brand" className="text-[10px]">
+                    <Badge variant="brand" className="text-2xs">
                       {t("automation.action.set_auto_review")}
                     </Badge>
                   )}
@@ -1530,7 +1530,7 @@ function Answer({
             <ul key={i} className="space-y-1">
               {(r.findings ?? []).slice(0, 25).map((f: any, j: number) => (
                 <li key={j} className="flex flex-wrap items-center gap-2 text-xs">
-                  <Badge variant="outline" className="text-[10px]">{f.severity}</Badge>
+                  <Badge variant="outline" className="text-2xs">{f.severity}</Badge>
                   <code>{f.package}</code>
                   <span className="text-[var(--color-muted-foreground)]">
                     {f.installed} → {f.latest || "—"}

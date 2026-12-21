@@ -263,7 +263,7 @@ function WorkspaceCard({ ws, activeId, isSuperadmin, myId }: {
               }}
               aria-label={t("admin.workspaces.deleteAriaLabel")}
             >
-              <Trash2Icon className="h-4 w-4 text-red-600" />
+              <Trash2Icon className="h-4 w-4 text-[var(--color-destructive)]" />
             </Button>
           )}
         </div>
@@ -483,7 +483,7 @@ function InviteSection({ wsId, wsSlug, grantable }: {
 
       {lastLink && (
         <div className="mt-2 flex items-center gap-2">
-          <p className="min-w-0 flex-1 break-all rounded border border-[var(--color-border)] bg-[var(--color-muted)]/40 px-2 py-1.5 font-mono text-[11px]">
+          <p className="min-w-0 flex-1 break-all rounded border border-[var(--color-border)] bg-[var(--color-muted)]/40 px-2 py-1.5 font-mono text-2xs">
             {lastLink}
           </p>
           <Button size="sm" variant="ghost" title={t("invite.copyLink")} onClick={() => {
@@ -506,7 +506,7 @@ function InviteSection({ wsId, wsSlug, grantable }: {
             <div key={i.id} className="flex items-center justify-between text-xs">
               <span>
                 {i.email ?? t("invite.openLink")} · <Badge variant="outline">{roleLabel(t, i.role)}</Badge>
-                <span className="ml-1 text-[10px] text-[var(--color-muted-foreground)]">
+                <span className="ml-1 text-2xs text-[var(--color-muted-foreground)]">
                   {i.used_count}/{i.max_uses}
                 </span>
               </span>

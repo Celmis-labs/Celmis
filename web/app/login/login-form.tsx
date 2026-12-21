@@ -221,7 +221,7 @@ function LoginInner({ passwordLogin, ssoName }: { passwordLogin: boolean; ssoNam
         : t("login.welcome");
 
   return (
-    <div className="relative min-h-screen flex items-center justify-center bg-gradient-to-br from-[var(--color-brand-muted)] to-[var(--color-background)] px-4">
+    <div className="relative min-h-screen flex items-center justify-center bg-gradient-to-br from-[var(--color-primary-soft)] to-[var(--color-background)] px-4">
       <div className="absolute right-4 top-4 flex items-center gap-2">
         <LanguageSwitcher direction="down" />
         <ThemeToggle />

@@ -75,7 +75,7 @@ export default function SearchPage() {
 
       {q.isLoading && <div className="text-sm">{t("search.searching")}</div>}
       {q.error && (
-        <div className="text-sm text-red-600">{(q.error as Error).message}</div>
+        <div className="text-sm text-[var(--color-destructive)]">{(q.error as Error).message}</div>
       )}
 
       {q.data && (
@@ -88,7 +88,7 @@ export default function SearchPage() {
             </CardHeader>
             <CardContent className="space-y-1">
               {q.data.symbols_error && (
-                <p className="text-xs text-red-600">
+                <p className="text-xs text-[var(--color-destructive)]">
                   {t("search.symbolsError", { error: q.data.symbols_error })}
                 </p>
               )}
@@ -131,7 +131,7 @@ export default function SearchPage() {
                   {t("search.docsNotGenerated")}
                 </p>
               ) : q.data.notes_error ? (
-                <p className="text-xs text-red-600">
+                <p className="text-xs text-[var(--color-destructive)]">
                   {t("search.docsError", { error: q.data.notes_error })}
                 </p>
               ) : null}

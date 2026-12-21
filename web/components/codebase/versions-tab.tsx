@@ -106,19 +106,19 @@ export function VersionsTab({ pack }: { pack: PackDetail }) {
                       <TD className="whitespace-nowrap">
                         <span className="font-medium">v{row.number}</span>{" "}
                         {row.current && <Badge variant="success">{t("codebase.versions.current")}</Badge>}
-                        <div className="font-mono text-[11px] text-[var(--color-muted-foreground)]" title={row.sha}>
+                        <div className="font-mono text-2xs text-[var(--color-muted-foreground)]" title={row.sha}>
                           {row.sha.slice(0, 8)}
                         </div>
                       </TD>
                       <TD>
                         <div className="whitespace-nowrap">{formatDateTime(row.created_at)}</div>
                         {row.created_by && (
-                          <div className="text-[11px] text-[var(--color-muted-foreground)]">{row.created_by}</div>
+                          <div className="text-2xs text-[var(--color-muted-foreground)]">{row.created_by}</div>
                         )}
                       </TD>
                       <TD className="whitespace-nowrap">
                         {t("codebase.versions.fileCount", { count: row.file_count })}
-                        <div className="text-[11px] text-[var(--color-muted-foreground)]">
+                        <div className="text-2xs text-[var(--color-muted-foreground)]">
                           {formatBytes(row.total_bytes)}
                         </div>
                       </TD>
@@ -222,7 +222,7 @@ function DiffPanel({
           <Badge variant={list.variant}>
             {t(`codebase.diff.${list.key}`, { count: list.paths.length })}
           </Badge>
-          <ul className="max-h-48 space-y-0.5 overflow-y-auto font-mono text-[11px]">
+          <ul className="max-h-48 space-y-0.5 overflow-y-auto font-mono text-2xs">
             {list.paths.map((entry, i) => {
               const path = diffPath(entry);
               return <li key={`${path}:${i}`} className="break-all">{path}</li>;

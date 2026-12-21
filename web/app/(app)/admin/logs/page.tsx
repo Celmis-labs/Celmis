@@ -29,9 +29,9 @@ import { QueryState } from "@/components/ui/query-state";
 import { Select } from "@/components/ui/select";
 
 const LEVEL_TONE: Record<string, string> = {
-  ERROR: "text-red-500",
-  CRITICAL: "text-red-500 font-semibold",
-  WARNING: "text-amber-500",
+  ERROR: "text-[var(--color-sev-error)]",
+  CRITICAL: "text-[var(--color-sev-critical)] font-semibold",
+  WARNING: "text-[var(--color-sev-warning)]",
   INFO: "text-[var(--color-muted-foreground)]",
   DEBUG: "text-[var(--color-muted-foreground)] opacity-70",
 };
@@ -123,7 +123,7 @@ export default function LogsPage() {
               empty={{ icon: ScrollTextIcon, title: t("admin.logs.empty") }}
             >
               {(data) => (
-                <div className="max-h-[60vh] overflow-auto rounded-md border border-[var(--color-border)] bg-[var(--color-muted)]/20 p-2 font-mono text-[11px] leading-relaxed">
+                <div className="max-h-[60vh] overflow-auto rounded-md border border-[var(--color-border)] bg-[var(--color-muted)]/20 p-2 font-mono text-2xs leading-relaxed">
                   {data.records.length === 0 && (
                     <div className="p-2 text-[var(--color-muted-foreground)]">
                       {t("admin.logs.empty")}
@@ -140,7 +140,7 @@ export default function LogsPage() {
                       </span>{" "}
                       <span className="break-all">{r.message}</span>
                       {r.exc && (
-                        <pre className="mt-1 whitespace-pre-wrap text-red-500/80">
+                        <pre className="mt-1 whitespace-pre-wrap text-[var(--color-destructive)]/80">
                           {r.exc}
                         </pre>
                       )}
@@ -167,12 +167,12 @@ export default function LogsPage() {
                     {Object.entries(
                       (data.jobs_by_status ?? {}) as Record<string, number>,
                     ).map(([k, v]) => (
-                      <Badge key={k} variant="outline" className="font-mono text-[10px]">
+                      <Badge key={k} variant="outline" className="font-mono text-2xs">
                         {k}: {v}
                       </Badge>
                     ))}
                   </div>
-                  <pre className="max-h-80 overflow-auto rounded-md border border-[var(--color-border)] bg-[var(--color-muted)]/20 p-2 font-mono text-[11px]">
+                  <pre className="max-h-80 overflow-auto rounded-md border border-[var(--color-border)] bg-[var(--color-muted)]/20 p-2 font-mono text-2xs">
                     {JSON.stringify(data, null, 2)}
                   </pre>
                   <Button

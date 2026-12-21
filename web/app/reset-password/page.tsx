@@ -66,7 +66,7 @@ function ResetForm() {
               <Input id="pw2" type="password" autoComplete="new-password" required
                      value={confirm} onChange={(e) => setConfirm(e.target.value)} />
               {mismatch && (
-                <p className="mt-1 text-[11px] text-red-600 dark:text-red-400">
+                <p className="mt-1 text-2xs text-[var(--color-destructive)]">
                   {t("auth.passwordsDiffer")}
                 </p>
               )}
