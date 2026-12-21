@@ -137,7 +137,9 @@ export function AlertPanel({
       footer={footer}
     >
       {alert && (
-        <div className="space-y-4">
+        // A flex column, not space-y: KeyValueList's own `m-0` cancels the
+        // margin space-y would put on the line after it.
+        <div className="flex flex-col gap-4">
           <p className="break-words text-base font-semibold leading-snug text-[var(--color-foreground)]">{alert.title}</p>
           <section className="space-y-1.5">
             <h3 className="text-xs font-medium text-[var(--color-muted-foreground)]">{t("alerts.panel.body")}</h3>

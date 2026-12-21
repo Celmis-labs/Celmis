@@ -35,7 +35,7 @@
  */
 
 import * as React from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { toast } from "sonner";
 import { DownloadIcon } from "lucide-react";
@@ -199,6 +199,17 @@ export default function AuditPage() {
   // From the rows on screen, which during a page change are the last page's.
   const shownBefore = list.data?.before ?? cursor.before;
   const range = pageRange(shownBefore, rows.length, totals?.records, list.data?.more ?? false);
+  // The page already holds more rows than the stats counted: they are older
+  // than the log. Ask for them once per page, never in a loop, so the totals
+  // line and the footer agree again.
+  const qc = useQueryClient();
+  const statsAskedFor = React.useRef<string | null>(null);
+  const pageId = `${filterId}|${cursor.offset}`;
+  React.useEffect(() => {
+    if (!range.stale || statsAskedFor.current === pageId) return;
+    statsAskedFor.current = pageId;
+    void qc.invalidateQueries({ queryKey: ["audit", "stats"] });
+  }, [range.stale, pageId, qc]);
 
   // Whether this list is scoped, and by how much it falls short of the whole
   // installation. Both come from the server; the session is only the fallback

@@ -225,6 +225,9 @@ export type UsageFormat = {
   /** A cost figure: four decimals under one dollar, so $0.0001 of a cheap
    *  model does not read as $0.00. */
   usd: (n: number) => string;
+  /** One precision for a whole column of costs, so "$1.08" and "$0.6000"
+   *  never sit together: cents, unless a non-zero value would read $0.00. */
+  usdColumn: (values: readonly number[]) => (n: number) => string;
   /** Money against a budget: always cents ("$61.20"). */
   money: (n: number) => string;
   /** 1.2K: bars carry a label per bucket, full figures would not fit. */
@@ -260,6 +263,10 @@ export function formatters(locale: string): UsageFormat {
   return {
     int: (n) => int.format(Math.round(n)),
     usd: (n) => (Math.abs(n) < 1 && n !== 0 ? usd4 : usd2).format(n),
+    usdColumn: (values) => {
+      const fine = values.some((v) => v !== 0 && Math.abs(v) < 0.005);
+      return (n) => (fine ? usd4 : usd2).format(n);
+    },
     money: (n) => usd2.format(n),
     compact: (n) => compact.format(Math.round(n)),
     share: (p) => (p < 10 ? pct1 : pct0).format(p / 100),

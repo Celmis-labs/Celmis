@@ -141,6 +141,11 @@ describe("numbers", () => {
     expect(en.money(50)).toBe("$50.00");
     expect(en.usd(0.0001)).toBe("$0.0001");
     expect(en.usd(12.345)).toBe("$12.35");
+    // One precision per column: cents unless a value would read $0.00.
+    const col = en.usdColumn([1.08, 0.6]);
+    expect([col(1.08), col(0.6)]).toEqual(["$1.08", "$0.60"]);
+    const fine = en.usdColumn([1.08, 0.0001, 0]);
+    expect([fine(1.08), fine(0.0001), fine(0)]).toEqual(["$1.0800", "$0.0001", "$0.0000"]);
     expect(en.usd(0)).toBe("$0.00");
     expect(en.int(1234.4)).toBe("1,234");
     expect(en.share(4.25)).toBe("4.3%");

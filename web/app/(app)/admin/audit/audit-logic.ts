@@ -225,11 +225,15 @@ export async function scanPage<T>(
 export function pageRange(before: number, shown: number, total: number | undefined, more: boolean) {
   const from = shown === 0 ? 0 : before + 1;
   const to = before + shown;
-  const shownTotal = !more ? to : total != null ? Math.max(total, to) : undefined;
-  // Exactly at the total is the end; past it, the total is older than the
-  // page and the scan's "there is more" is the better answer.
+  // Past the total while the log says there is more, the total is older than
+  // the page: no number is right, so none is shown ("501–550") until the stats
+  // catch up. "of 550" with Next still active would contradict itself.
+  const stale = more && total != null && to > total;
+  const shownTotal = !more ? to : stale ? undefined : total;
+  // Exactly at the total is the end; past it, the scan's "there is more" is
+  // the better answer.
   const hasNext = more && (total == null || to !== total);
-  return { from, to, total: shownTotal, hasNext };
+  return { from, to, total: shownTotal, hasNext, stale };
 }
 
 /** Same filter, other page: the part of the list's query key that names the

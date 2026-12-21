@@ -139,20 +139,22 @@ describe("scanPage", () => {
 
 describe("pageRange", () => {
   it("reads 1–50 of 312 and knows the last page", () => {
-    expect(pageRange(0, 50, 312, true)).toEqual({ from: 1, to: 50, total: 312, hasNext: true });
-    expect(pageRange(300, 12, 312, false)).toEqual({ from: 301, to: 312, total: 312, hasNext: false });
+    expect(pageRange(0, 50, 312, true)).toEqual({ from: 1, to: 50, total: 312, hasNext: true, stale: false });
+    expect(pageRange(300, 12, 312, false)).toEqual({ from: 301, to: 312, total: 312, hasNext: false, stale: false });
   });
   it("never shows a range past its total", () => {
     // The stats said 535, the log grew to 538 while paging.
-    expect(pageRange(500, 38, 535, false)).toEqual({ from: 501, to: 538, total: 538, hasNext: false });
-    expect(pageRange(500, 50, 535, true)).toEqual({ from: 501, to: 550, total: 550, hasNext: true });
-    expect(pageRange(500, 35, 535, true)).toEqual({ from: 501, to: 535, total: 535, hasNext: false });
+    expect(pageRange(500, 38, 535, false)).toEqual({ from: 501, to: 538, total: 538, hasNext: false, stale: false });
+    expect(pageRange(500, 50, 535, true)).toEqual({ from: 501, to: 550, total: undefined, hasNext: true, stale: true });
+    // Stats said 30, the first page already holds 50 and there is more.
+    expect(pageRange(0, 50, 30, true)).toEqual({ from: 1, to: 50, total: undefined, hasNext: true, stale: true });
+    expect(pageRange(500, 35, 535, true)).toEqual({ from: 501, to: 535, total: 535, hasNext: false, stale: false });
     // The stats count more than the log turned out to hold.
-    expect(pageRange(50, 20, 500, false)).toEqual({ from: 51, to: 70, total: 70, hasNext: false });
+    expect(pageRange(50, 20, 500, false)).toEqual({ from: 51, to: 70, total: 70, hasNext: false, stale: false });
   });
   it("leaves the total out when nothing knows it", () => {
-    expect(pageRange(50, 50, undefined, true)).toEqual({ from: 51, to: 100, total: undefined, hasNext: true });
-    expect(pageRange(0, 0, 0, false)).toEqual({ from: 0, to: 0, total: 0, hasNext: false });
+    expect(pageRange(50, 50, undefined, true)).toEqual({ from: 51, to: 100, total: undefined, hasNext: true, stale: false });
+    expect(pageRange(0, 0, 0, false)).toEqual({ from: 0, to: 0, total: 0, hasNext: false, stale: false });
   });
 });
 

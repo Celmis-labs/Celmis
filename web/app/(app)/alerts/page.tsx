@@ -135,7 +135,12 @@ function AlertsView() {
     },
     {
       id: "repo", header: t("alerts.col.repo"), priority: 2, cards: "hide", mono: true,
-      cell: (a) => a.repo_hint ?? <span className="text-[var(--color-muted-foreground)]">—</span>,
+      cell: (a) =>
+        a.repo_hint ? (
+          <span title={a.repo_hint} className="block max-w-xs truncate whitespace-nowrap">{a.repo_hint}</span>
+        ) : (
+          <span className="text-[var(--color-muted-foreground)]">—</span>
+        ),
     },
     {
       id: "received", header: t("alerts.col.received"), priority: 4, cards: "hide", className: "w-32",

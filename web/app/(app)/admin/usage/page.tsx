@@ -132,11 +132,9 @@ export default function UsagePage() {
     return (
       <PageShell width="wide">
         <PageHeader variant="current" title={title} description={t("admin.usage.description")} tabs={tabs} />
-        <LockedState
-          title={title}
-          description={t("common.spendAdminOnly")}
-          role={t("admin.usage.lockedRole")}
-        />
+        {/* No `role`: its "Only owners and admins can open it" would repeat
+            the sentence above; the default line says what to do instead. */}
+        <LockedState title={title} description={t("common.spendAdminOnly")} />
       </PageShell>
     );
   }

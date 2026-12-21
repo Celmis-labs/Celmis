@@ -44,6 +44,7 @@ export function BreakdownTable({
   const pct = (r: SpendGroupRow) => (summary ? shareOf(r, summary) : 0);
   const basis = summary ? shareBasis(summary) : "cost";
   const clickable = Boolean(filterKey && onPick);
+  const cost = f.usdColumn(rows.map((r) => r.cost_usd));
 
   const columns: DataTableColumn<SpendGroupRow>[] = [
     {
@@ -59,7 +60,7 @@ export function BreakdownTable({
               <span className="truncate font-medium">{m.label}</span>
               {active === r.key && <Badge variant="brand">{t("admin.usage.filterActive")}</Badge>}
               {/* The phone layout's first line is the name and the cost. */}
-              <span className="ml-auto shrink-0 font-medium tabular-nums md:hidden">{f.usd(r.cost_usd)}</span>
+              <span className="ml-auto shrink-0 font-medium tabular-nums md:hidden">{cost(r.cost_usd)}</span>
             </div>
             {m.hint && <div className="mt-0.5 truncate text-xs text-[var(--color-muted-foreground)]">{m.hint}</div>}
           </div>
@@ -79,7 +80,7 @@ export function BreakdownTable({
     },
     {
       id: "cost", header: t("admin.usage.colCost"), numeric: true, cards: "hide",
-      cell: (r) => <span className="font-medium">{f.usd(r.cost_usd)}</span>,
+      cell: (r) => <span className="font-medium">{cost(r.cost_usd)}</span>,
     },
     {
       id: "share",
