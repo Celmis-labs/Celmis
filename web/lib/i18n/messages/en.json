@@ -3582,6 +3582,12 @@
   "reviewSettings.jira.urlsHint": "Lets a comment ask for a check against a Confluence page of the connected site, given by its link instead of a task key. Other links are never read.",
   "uiKit.forms.title": "Forms and flows",
   "uiKit.forms.description": "Forms and flows: fields, form sections, save bar, dialogs, steps, code blocks and progress.",
+  "uiKit.forms.modal.open.form": "Open 480px form dialog",
+  "uiKit.forms.modal.open.steps": "Open 640px dialog with steps",
+  "uiKit.forms.modal.open.confirm": "Open confirmation with typing",
+  "uiKit.forms.modal.open.secret": "Open one-time secret dialog",
+  "uiKit.forms.s.modal": "Real modal dialogs",
+  "uiKit.forms.modal.hint": "These open over the page, so focus trap, Esc, outside click and focus return can be tried.",
   "ui.forms.field.optional": "Optional",
   "ui.forms.inherit.changed": "Changed from the {source}: {value}",
   "ui.forms.inherit.reset": "Reset",
@@ -5010,11 +5016,5 @@
   "runState.failed": "Failed",
   "runState.stale": "Stale",
   "runState.skipped": "Skipped",
-  "runState.deferred": "Waiting for model",
-  "uiKit.forms.modal.open.form": "Open 480px form dialog",
-  "uiKit.forms.modal.open.steps": "Open 640px dialog with steps",
-  "uiKit.forms.modal.open.confirm": "Open confirmation with typing",
-  "uiKit.forms.modal.open.secret": "Open one-time secret dialog",
-  "uiKit.forms.s.modal": "Real modal dialogs",
-  "uiKit.forms.modal.hint": "These open over the page, so focus trap, Esc, outside click and focus return can be tried."
+  "runState.deferred": "Waiting for model"
 }

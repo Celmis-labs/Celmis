@@ -3582,6 +3582,12 @@
   "reviewSettings.jira.urlsHint": "Дозволяє коментарем попросити перевірку за сторінкою Confluence підключеного сайту, заданою посиланням замість ключа задачі. Інші посилання не читаються ніколи.",
   "uiKit.forms.title": "Форми і кроки",
   "uiKit.forms.description": "Форми і кроки: поля, розділи форми, панель збереження, діалоги, кроки, блоки коду і прогрес.",
+  "uiKit.forms.modal.open.form": "Відкрити форму 480px",
+  "uiKit.forms.modal.open.steps": "Відкрити діалог 640px з кроками",
+  "uiKit.forms.modal.open.confirm": "Відкрити підтвердження з введенням",
+  "uiKit.forms.modal.open.secret": "Відкрити діалог разового секрету",
+  "uiKit.forms.s.modal": "Справжні модальні діалоги",
+  "uiKit.forms.modal.hint": "Ці відкриваються поверх сторінки, тож можна перевірити пастку фокуса, Esc, клік поза діалогом і повернення фокуса.",
   "ui.forms.field.optional": "Необов’язково",
   "ui.forms.inherit.changed": "Змінено відносно {source}: {value}",
   "ui.forms.inherit.reset": "Скинути",
@@ -5010,11 +5016,5 @@
   "runState.failed": "Помилка",
   "runState.stale": "Застаріло",
   "runState.skipped": "Пропущено",
-  "runState.deferred": "Чекає на модель",
-  "uiKit.forms.modal.open.form": "Відкрити форму 480px",
-  "uiKit.forms.modal.open.steps": "Відкрити діалог 640px з кроками",
-  "uiKit.forms.modal.open.confirm": "Відкрити підтвердження з введенням",
-  "uiKit.forms.modal.open.secret": "Відкрити діалог разового секрету",
-  "uiKit.forms.s.modal": "Справжні модальні діалоги",
-  "uiKit.forms.modal.hint": "Ці відкриваються поверх сторінки, тож можна перевірити пастку фокуса, Esc, клік поза діалогом і повернення фокуса."
+  "runState.deferred": "Чекає на модель"
 }
