@@ -54,7 +54,7 @@ export default function GdprPage() {
   const [picked, setPicked] = useState<PickerOption | null>(null);
   const [last, setLast] = useState<LastExport | null>(null);
   const userId = picked?.value ?? "";
-  const locked = Boolean(session) && !session?.isAdmin;
+  const locked = !!session && !session.isAdmin;
 
   const users = useQuery({
     queryKey: ["users", "directory", "gdpr"],
@@ -127,7 +127,7 @@ export default function GdprPage() {
         {header}
         <LockedState
           title={t("admin.gdpr.pageTitle")}
-          description={t("admin.gdpr.lockedWhat")}
+          description={<>{t("admin.gdpr.lockedWhat")} {t("admin.gdpr.adminRequiredWhy")}</>}
           role={t("ui.frame.locked.roleGlobalAdmin")}
         />
       </PageShell>

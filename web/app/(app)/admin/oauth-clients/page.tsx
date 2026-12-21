@@ -26,6 +26,7 @@ import { useToken } from "@/lib/use-token";
 import { useI18n } from "@/lib/i18n";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { SectionTabs } from "@/components/section-tabs";
+import { AdminGate } from "@/components/admin-gate";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -37,7 +38,6 @@ import { ErrorState } from "@/components/ui/error-state";
 import { Field } from "@/components/ui/field";
 import { FormDialog } from "@/components/ui/form-dialog";
 import { Input } from "@/components/ui/input";
-import { LockedState } from "@/components/ui/locked-state";
 import { Select } from "@/components/ui/select";
 import { SidePanel } from "@/components/ui/side-panel";
 import { formatDay, sentenceCase } from "../_instance/format";
@@ -150,97 +150,92 @@ export default function OAuthClientsPage() {
     />
   );
 
-  if (locked) {
-    return (
-      <PageShell width="wide">
-        {header}
-        <LockedState
-          title={t("admin.oauthClients.title")}
-          description={t("admin.oauthClients.lockedWhat")}
-          role={t("ui.frame.locked.roleGlobalAdmin")}
-        />
-      </PageShell>
-    );
-  }
-
   return (
     <PageShell width="wide">
       {header}
 
-      <DataTable
-        label={t("admin.oauthClients.registeredClients")}
-        columns={columns}
-        rows={clients}
-        rowId={(c) => c.client_id}
-        rowLabel={(c) => c.name}
-        cardMeta={(c) => (c.redirect_uris ?? [])[0] ?? c.client_id}
-        rowMenu={(c) => [
-          {
-            id: "delete",
-            label: t("common.delete"),
-            icon: <Trash2Icon aria-hidden className="size-4" />,
-            destructive: true,
-            onSelect: async () => {
-              const ok = await confirm({
-                title: t("admin.oauthClients.deleteConfirm", { name: c.name }),
-                subject: c.client_id,
-                confirmLabel: t("common.delete"),
-                danger: true,
-              });
-              if (ok) del.mutate(c.client_id);
-            },
-          },
-        ]}
-        loading={list.isLoading || !session}
-        empty={
-          <EmptyState
-            variant="first-use"
-            title={t("admin.oauthClients.emptyState")}
-            description={t("admin.oauthClients.emptyDescription")}
-            action={register}
-          />
-        }
-        error={list.isError
-          ? <ErrorState error={list.error} onRetry={() => list.refetch()} retrying={list.isFetching} />
-          : undefined}
-      />
-
-      <RegisterDialog
-        open={registerOpen}
-        onOpenChange={setRegisterOpen}
-        onCreated={(c) => {
-          setRegisterOpen(false);
-          setJustCreated(c);
-          qc.invalidateQueries({ queryKey: ["oauth-clients"] });
-        }}
-      />
-
-      {/* One-time secret display: a dialog that a stray click outside, or Esc,
-          cannot close, so the "copy it now" moment is impossible to lose. */}
-      <FormDialog
-        open={!!justCreated}
-        onOpenChange={(open) => { if (!open) setJustCreated(null); }}
-        title={t("admin.oauthClients.registeredTitle")}
-        description={t("admin.oauthClients.registeredDescription")}
-        submitLabel={t("admin.oauthClients.close")}
-        onSubmit={() => setJustCreated(null)}
-        oneTimeSecret
+      {/* Installation-level clients say nothing about a workspace, so the gate
+          is the global-admin one, drawn as the shared locked state. */}
+      <AdminGate
+        look="locked"
+        title={t("admin.oauthClients.title")}
+        description={t("admin.oauthClients.lockedWhat")}
       >
-        <div className="space-y-3">
-          <CodeBlock code={justCreated?.client_id ?? ""} label="client_id" />
-          {justCreated?.client_secret ? (
-            <>
-              <Callout variant="soft" tone="warning">{t("admin.oauthClients.secretWarning")}</Callout>
-              <CodeBlock code={justCreated.client_secret} label="client_secret" shownOnce />
-            </>
-          ) : (
-            <Callout variant="soft" tone="info">{t("admin.oauthClients.noSecretBadge")}</Callout>
-          )}
-        </div>
-      </FormDialog>
+        <DataTable
+          label={t("admin.oauthClients.registeredClients")}
+          columns={columns}
+          rows={clients}
+          rowId={(c) => c.client_id}
+          rowLabel={(c) => c.name}
+          cardMeta={(c) => (c.redirect_uris ?? [])[0] ?? c.client_id}
+          rowMenu={(c) => [
+            {
+              id: "delete",
+              label: t("common.delete"),
+              icon: <Trash2Icon aria-hidden className="size-4" />,
+              destructive: true,
+              onSelect: async () => {
+                const ok = await confirm({
+                  title: t("admin.oauthClients.deleteConfirm", { name: c.name }),
+                  subject: c.client_id,
+                  confirmLabel: t("common.delete"),
+                  danger: true,
+                });
+                if (ok) del.mutate(c.client_id);
+              },
+            },
+          ]}
+          loading={list.isLoading || !session}
+          empty={
+            <EmptyState
+              variant="first-use"
+              title={t("admin.oauthClients.emptyState")}
+              description={t("admin.oauthClients.emptyDescription")}
+              action={register}
+            />
+          }
+          error={list.isError
+            ? <ErrorState error={list.error} onRetry={() => list.refetch()} retrying={list.isFetching} />
+            : undefined}
+        />
 
-      <HelpPanel open={helpOpen} onClose={() => setHelpOpen(false)} />
-      {dialog}
+        <RegisterDialog
+          open={registerOpen}
+          onOpenChange={setRegisterOpen}
+          onCreated={(c) => {
+            setRegisterOpen(false);
+            setJustCreated(c);
+            qc.invalidateQueries({ queryKey: ["oauth-clients"] });
+          }}
+        />
+
+        {/* One-time secret display: a dialog that a stray click outside, or Esc,
+            cannot close, so the "copy it now" moment is impossible to lose. */}
+        <FormDialog
+          open={!!justCreated}
+          onOpenChange={(open) => { if (!open) setJustCreated(null); }}
+          title={t("admin.oauthClients.registeredTitle")}
+          description={t("admin.oauthClients.registeredDescription")}
+          submitLabel={t("admin.oauthClients.close")}
+          onSubmit={() => setJustCreated(null)}
+          oneTimeSecret
+        >
+          <div className="space-y-3">
+            <CodeBlock code={justCreated?.client_id ?? ""} label="client_id" />
+            {justCreated?.client_secret ? (
+              <>
+                <Callout variant="soft" tone="warning">{t("admin.oauthClients.secretWarning")}</Callout>
+                <CodeBlock code={justCreated.client_secret} label="client_secret" shownOnce />
+              </>
+            ) : (
+              <Callout variant="soft" tone="info">{t("admin.oauthClients.noSecretBadge")}</Callout>
+            )}
+          </div>
+        </FormDialog>
+
+        <HelpPanel open={helpOpen} onClose={() => setHelpOpen(false)} />
+        {dialog}
+      </AdminGate>
     </PageShell>
   );
 }
