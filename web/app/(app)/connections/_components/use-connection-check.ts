@@ -10,8 +10,9 @@ import type { RunStatus } from "@/components/ui/status";
 /** What a row says about the saved token without anyone opening anything. */
 export type RowState = { status: RunStatus; label: string; failed: boolean; error: string | null };
 
-/** The host answered, and refused the token (as opposed to being unreachable). */
-const REFUSED = /401|403|unauthori[sz]ed|forbidden|expired|revoked|bad credentials|invalid.*token|token.*invalid/i;
+/** The host answered, and refused the token (as opposed to being unreachable). A 403 is not
+ * counted: hosts also send it for rate limits and missing repository access. */
+const REFUSED = /\b401\b|unauthori[sz]ed|expired|revoked|bad credentials|invalid.*token|token.*invalid/i;
 
 /**
  * Checks a saved token once when the row appears (and at most every five

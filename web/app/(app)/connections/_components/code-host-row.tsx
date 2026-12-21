@@ -183,7 +183,14 @@ export function CodeHostRow({
     </>
   );
 
-  const webhookLine = connected && webhook ? (
+  const webhookLine = connected && webhooks.isError ? (
+    <span className="inline-flex flex-wrap items-center gap-x-2">
+      {t("connections.webhookFailed")}
+      <Button variant="link" size="xs" onClick={() => webhooks.refetch()}>
+        {t("common.retry")}
+      </Button>
+    </span>
+  ) : connected && webhook ? (
     <span className="inline-flex flex-wrap items-center gap-x-2">
       {webhook.configured ? t("connections.webhookSet") : t("connections.webhookNotSet")}
       <Button
@@ -261,10 +268,9 @@ export function CodeHostRow({
         current={current}
         open={open}
         onOpenChange={setOpen}
-        onSaved={(res) => {
-          qc.setQueryData(["connection-check", provider, current?.updated_at ?? null], res);
-          onUpdated();
-        }}
+        checked={check.data}
+        // The refetch changes updated_at, which gives the row's check a new key and a fresh verify.
+        onSaved={() => onUpdated()}
       />
       {dialog}
     </>
@@ -276,13 +282,55 @@ function ConnectDialog({
   current,
   open,
   onOpenChange,
+  checked,
   onSaved,
 }: {
   provider: CodeHost;
   current: ConnectionStatus | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The row's last check of the saved token (from Verify or on load). */
+  checked?: ConnectionVerifyResult;
   onSaved: (res: ConnectionVerifyResult) => void;
+}) {
+  const t = useT();
+  const info = PROVIDER_INFO[provider];
+  const connected = Boolean(current?.connected);
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className={cn("sm:max-w-lg", FULL_SCREEN_ON_PHONE)}>
+        {/* The body unmounts with the dialog, so a reopened dialog starts clean. */}
+        <ConnectForm
+          provider={provider}
+          current={current}
+          checked={checked}
+          onOpenChange={onOpenChange}
+          onSaved={onSaved}
+          title={
+            connected
+              ? t("connections.replaceTitle", { name: info.name })
+              : t("connections.connectTitle", { name: info.name })
+          }
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ConnectForm({
+  provider,
+  current,
+  checked,
+  onOpenChange,
+  onSaved,
+  title,
+}: {
+  provider: CodeHost;
+  current: ConnectionStatus | undefined;
+  checked?: ConnectionVerifyResult;
+  onOpenChange: (open: boolean) => void;
+  onSaved: (res: ConnectionVerifyResult) => void;
+  title: string;
 }) {
   const token = useToken();
   const t = useT();
@@ -296,13 +344,16 @@ function ConnectDialog({
   const [lastResult, setLastResult] = useState<ConnectionVerifyResult | null>(null);
   const meta = current?.metadata ?? {};
   const asKeys = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
-  const scopeKind = lastResult?.token_kind ?? (meta.token_kind as string | undefined);
-  const scopeMissing = lastResult
-    ? { required: lastResult.missing_scopes, optional: lastResult.missing_optional_scopes }
+  // The newest finding wins: this dialog's save, then the row's Verify, then what was saved.
+  const found = lastResult ?? (checked?.ok ? checked : null);
+  const scopeKind = found?.token_kind ?? (meta.token_kind as string | undefined);
+  const scopeMissing = found
+    ? { required: found.missing_scopes, optional: found.missing_optional_scopes }
     : { required: asKeys(meta.missing_scopes), optional: asKeys(meta.missing_optional_scopes) };
-  const scopesChecked = lastResult
-    ? lastResult.scopes_checked
+  const scopesChecked = found
+    ? found.scopes_checked
     : typeof meta.scopes_checked === "boolean" ? meta.scopes_checked : undefined;
+  const missingFound = (found?.missing_scopes?.length ?? 0) > 0;
   const missingNow = (lastResult?.missing_scopes?.length ?? 0) > 0;
   const gitlabUrl =
     provider === "gitlab" ? String(current?.metadata?.gitlab_base_url ?? "") : "";
@@ -377,14 +428,9 @@ function ConnectDialog({
 
   const formId = `${provider}-connect-form`;
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={cn("sm:max-w-lg", FULL_SCREEN_ON_PHONE)}>
+    <>
         <DialogHeader className="pr-8">
-          <DialogTitle>
-            {connected
-              ? t("connections.replaceTitle", { name: info.name })
-              : t("connections.connectTitle", { name: info.name })}
-          </DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{t(`connections.hostDesc.${provider}`)}</DialogDescription>
         </DialogHeader>
 
@@ -462,7 +508,7 @@ function ConnectDialog({
             kind={scopeKind}
             missing={scopeMissing}
             scopesChecked={scopesChecked}
-            open={missingNow || (!!formError && (scopeMissing.required?.length ?? 0) > 0)}
+            open={missingNow || missingFound || (!!formError && (scopeMissing.required?.length ?? 0) > 0)}
           />
           <Disclosure summary={t("connections.howToCreate")}>
             <div className="space-y-3 text-sm text-[var(--color-muted-foreground)]">
@@ -500,7 +546,6 @@ function ConnectDialog({
             {upsert.isPending ? t("connections.verifying") : t("connections.verifyAndSave")}
           </Button>
         </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    </>
   );
 }

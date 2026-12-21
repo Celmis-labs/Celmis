@@ -94,13 +94,18 @@ export default function NotificationsPage() {
         description={t("admin.notifications.pageIntro")}
         tabs={<SectionTabs set="monitoring" />}
         actions={
-          <Button data-tour="notifications-channel" onClick={() => setDialog({ kind: "new" })}>
-            <PlusIcon />
-            {t("admin.notifications.newChannel")}
-          </Button>
+          // With no channels the empty state carries the one New channel button.
+          (channels.data?.length ?? 0) > 0 ? (
+            <Button data-tour="notifications-channel" onClick={() => setDialog({ kind: "new" })}>
+              <PlusIcon />
+              {t("admin.notifications.newChannel")}
+            </Button>
+          ) : undefined
         }
       />
 
+      {/* The wrapper always renders, so the tour finds the routes even on an empty page. */}
+      <div data-tour="notifications-binding">
       <QueryState
         query={channels}
         empty={{
@@ -108,7 +113,7 @@ export default function NotificationsPage() {
           title: t("admin.notifications.noChannels"),
           description: t("admin.notifications.emptyDesc"),
           action: (
-            <Button onClick={() => setDialog({ kind: "new" })}>
+            <Button data-tour="notifications-channel" onClick={() => setDialog({ kind: "new" })}>
               <PlusIcon />
               {t("admin.notifications.newChannel")}
             </Button>
@@ -117,7 +122,6 @@ export default function NotificationsPage() {
       >
         {(list) => (
           <div
-            data-tour="notifications-binding"
             className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-card)]"
           >
             <Table aria-label={t("admin.notifications.pageTitle")} className="max-md:block">
@@ -138,6 +142,8 @@ export default function NotificationsPage() {
                     c={c}
                     routes={routesOf(c.id)}
                     routesReady={bindings.isSuccess}
+                    routesFailed={bindings.isError}
+                    onRetryRoutes={() => bindings.refetch()}
                     onAddRoute={() => setDialog({ kind: "route", channel: c })}
                     onChanged={refresh}
                   />
@@ -147,6 +153,7 @@ export default function NotificationsPage() {
           </div>
         )}
       </QueryState>
+      </div>
 
       <ChannelDialog
         mode={dialog}
@@ -162,6 +169,8 @@ function ChannelRow({
   c,
   routes,
   routesReady,
+  routesFailed,
+  onRetryRoutes,
   onAddRoute,
   onChanged,
 }: {
@@ -169,6 +178,8 @@ function ChannelRow({
   routes: ChannelBinding[];
   /** The routes have loaded: until then "Nothing yet" would be a guess. */
   routesReady: boolean;
+  routesFailed: boolean;
+  onRetryRoutes: () => void;
   onAddRoute: () => void;
   onChanged: () => void;
 }) {
@@ -191,6 +202,11 @@ function ChannelRow({
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const severityLabel = (v: string) => {
+    const key = `admin.notifications.severity.${v}`;
+    const label = t(key);
+    return label === key ? v : label;
+  };
   const eventLabel = (e: string) =>
     e === "*" ? t("admin.notifications.anyEvent") : t(`admin.notifications.event.${e}`);
 
@@ -206,7 +222,14 @@ function ChannelRow({
         {t(KIND_KEY[c.kind])}
       </TD>
       <TD className="py-3 max-md:col-span-2 max-md:p-0">
-        {!routesReady ? null : routes.length === 0 ? (
+        {routesFailed ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--color-muted-foreground)]">
+            {t("admin.notifications.routesFailed")}
+            <Button variant="link" size="xs" onClick={onRetryRoutes}>
+              {t("common.retry")}
+            </Button>
+          </div>
+        ) : !routesReady ? null : routes.length === 0 ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <StatusPill status="partial" label={t("admin.notifications.nothingYet")} icon />
             <Button variant="link" size="xs" onClick={onAddRoute}>
@@ -220,7 +243,7 @@ function ChannelRow({
                 <span className="min-w-0 break-words">
                   {t("admin.notifications.routeLine", {
                     event: eventLabel(b.event),
-                    severity: b.min_severity,
+                    severity: severityLabel(b.min_severity),
                     repo: b.repo_slug ?? t("admin.notifications.allRepositories"),
                   })}
                   {!b.enabled && (
@@ -238,7 +261,7 @@ function ChannelRow({
                   onClick={async () => {
                     const ok = await confirm({
                       title: t("admin.notifications.deleteBindingConfirm"),
-                      description: `${c.name} · ${eventLabel(b.event)} · ${b.min_severity}+`,
+                      description: `${c.name} · ${eventLabel(b.event)} · ${severityLabel(b.min_severity)}+`,
                       confirmLabel: t("common.delete"),
                       danger: true,
                     });
