@@ -65,9 +65,9 @@ close the tab.
 Connect a Claude account once:
 1. In console.anthropic.com open API keys, create a key and copy it
    (`sk-ant-api…`). Usage is billed per token to the key's owner.
-2. Press "Connect Claude account", paste the key, choose "Personal — my
-   sessions only" or "Workspace — shared API key" (only an owner or admin may
-   save the workspace one), press "Save token".
+2. Press "Connect Claude account" and paste the key. Choose
+   "Personal — my sessions only", or "Workspace — shared API key" (only an
+   owner or admin may save that one). Press "Save token".
 A subscription token from `claude setup-token` (`sk-ant-oat…`) is a different
 thing: Anthropic's terms do not allow a third-party product to store one or to
 send requests on a subscription, and Anthropic may block such use. The

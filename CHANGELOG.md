@@ -20,6 +20,21 @@ derives it from there.
 
 ## [Unreleased]
 
+### Changed
+
+- **The personal Claude slot takes a subscription token only after a named warning.** Anthropic's
+  terms do not allow a third-party product to store a Claude subscription token (`claude
+  setup-token`, `sk-ant-oat…`) or to send requests on a subscription on its user's behalf, and
+  Anthropic may block such use without notice. The workspace slot already refused one. Saving one
+  in the personal slot now returns 422 with that text unless the request carries
+  `acknowledge_subscription_terms: true`; the page asks for it with a checkbox. While such a token
+  is stored, the connection card and the review engine settings keep saying so
+  (`GET /api/claude/connection` reports `personal_kind`). An Anthropic API key is unaffected.
+- **Help, README and the in-app assistant lead with an Anthropic API key.** They described the
+  subscription token as the way to connect, "the way Cursor does it". A coming release stops using
+  stored subscription tokens on the server; a subscription belongs in your own `claude` on your
+  own computer.
+
 ## [3.2.10] — 2026-12-21
 
 ### Security
