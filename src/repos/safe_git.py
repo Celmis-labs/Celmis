@@ -98,4 +98,56 @@ def tracked_files(root: Path, *, timeout: float = 30) -> list[str] | None:
     return [ln.strip() for ln in run.stdout.splitlines() if ln.strip()]
 
 
-__all__ = ["git_allowed", "git_env", "run_git", "tracked_files"]
+class FactoryGit:
+    """The product's :class:`src.factory.gitops.SafeGit`.
+
+    Software Factory code never starts git itself; it asks the SafeGit that
+    :func:`src.factory.gitops.set_safe_git` installed, and the API and the
+    factory runner install this one at startup (:func:`install_factory_git`).
+    It applies the factory's own rules (``REQUIRED_CONFIG``, ``REQUIRED_ENV``,
+    the argument and environment allowlists) and, on top of them, the keys of
+    :data:`PROGRAMS_OFF` that the factory list does not already set, so a
+    factory git switches off every program a repository's config could name,
+    exactly as every other git here does. ``core.sshCommand`` is left to the
+    factory's protocol allowlist, which permits ssh.
+    """
+
+    def run(self, args: list[str], *, git_dir: Path, work_tree: Path | None = None,
+            env_extra=None, input: bytes | None = None,
+            timeout: float) -> subprocess.CompletedProcess[bytes]:
+        from src.factory import gitops
+
+        gitops.check_args(args)
+        gitops.check_env_extra(env_extra)
+        argv = ["git"]
+        factory_keys = {item.split("=", 1)[0] for item in gitops.REQUIRED_CONFIG}
+        for item in gitops.REQUIRED_CONFIG:
+            argv += ["-c", item]
+        for item in PROGRAMS_OFF:
+            key = item.split("=", 1)[0]
+            if key in factory_keys or key == "core.sshCommand":
+                continue
+            argv += ["-c", item]
+        argv.append(f"--git-dir={git_dir}")
+        if work_tree is not None:
+            argv.append(f"--work-tree={work_tree}")
+        argv += list(args)
+        # REQUIRED_ENV last, so a caller's extras cannot override it.
+        env = {**git_env(), **dict(env_extra or {}), **gitops.REQUIRED_ENV}
+        # From the git directory, never the API's own working directory, so no
+        # repository is discovered by walking up.
+        return subprocess.run(  # noqa: S603 - fixed argv, no shell
+            argv, input=input, capture_output=True, timeout=timeout, env=env,
+            cwd=git_dir, check=False)
+
+
+def install_factory_git() -> None:
+    """Install :class:`FactoryGit` as the factory's SafeGit, unless something
+    (a test) already installed one."""
+    from src.factory import gitops
+
+    if isinstance(gitops.get_safe_git(), gitops._NotWired):  # noqa: SLF001 - the refusing default
+        gitops.set_safe_git(FactoryGit())
+
+
+__all__ = ["FactoryGit", "git_allowed", "git_env", "install_factory_git", "run_git", "tracked_files"]

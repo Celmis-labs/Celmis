@@ -579,6 +579,12 @@ def build_app() -> FastAPI:
     except ImportError:  # the module is optional in a trimmed build
         logger.debug("deployment_checks_unavailable")
 
+    # Software Factory git runs only through the SafeGit installed here
+    # (src/factory/gitops.py); without it every factory git call refuses.
+    from src.repos.safe_git import install_factory_git
+
+    install_factory_git()
+
     app.include_router(auth_router.router)
     app.include_router(capabilities_router.router)
     app.include_router(connections_router.router)
