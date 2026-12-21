@@ -40,7 +40,9 @@ from tests.web.test_a_configured_reasoning_setting_survives_the_save import (
     _strip_comments,
 )
 
-REVIEWS_PAGE = WEB / "app" / "(app)" / "reviews" / "page.tsx"
+# The two helpers moved out of page.tsx when the page was split into a list and
+# a run page: a Next page file may export nothing but the page.
+REVIEWS_PAGE = WEB / "app" / "(app)" / "reviews" / "_components" / "run-helpers.ts"
 REPOSITORIES_PAGE = WEB / "app" / "(app)" / "repositories" / "page.tsx"
 
 HIDDEN = {"by_rule": {"quality.todo": 2, "tests.no-coverage": 1},

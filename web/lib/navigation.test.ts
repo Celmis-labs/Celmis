@@ -218,10 +218,12 @@ describe("every page has one place", () => {
   });
 
   it("finds the redirect stubs, and they are the old review and key pages", () => {
-    // Seven today. A number rather than a list of addresses: more is a new
-    // redirect somebody should look at, fewer is a stub this test stopped
-    // recognising, and either way every page is still held to one place above.
-    expect(REDIRECTS).toHaveLength(7);
+    // Eight today: the seven old review and key pages, and /settings/models,
+    // whose prices and catalogue are tabs of Models and providers now. A
+    // number rather than a list of addresses: more is a new redirect somebody
+    // should look at, fewer is a stub this test stopped recognising, and
+    // either way every page is still held to one place above.
+    expect(REDIRECTS).toHaveLength(8);
     expect(REDIRECTS.filter((route) => route.startsWith("/admin/"))).toHaveLength(5);
     for (const route of REDIRECTS) {
       expect(allEntries().some((entry) => matchesEntry(route, entry)), route).toBe(false);

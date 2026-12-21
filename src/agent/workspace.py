@@ -72,7 +72,13 @@ def _split_credential(url: str) -> tuple[str, str, str] | None:
         return None
     return (f"{m['scheme']}{m['rest']}", unquote(m["user"]), unquote(m["secret"]))
 
-_AGENT_GIT_USER = ["-c", "user.name=Celmis Agent", "-c", "user.email=agent@celmis.local"]
+
+#: The bot identity every agent commit carries. The Software Factory commits
+#: under the same name (src/factory/patches.py), so both kinds of agent commit
+#: read the same in a repository's history.
+AGENT_GIT_NAME = "Celmis Agent"
+AGENT_GIT_EMAIL = "agent@celmis.local"
+_AGENT_GIT_USER = ["-c", f"user.name={AGENT_GIT_NAME}", "-c", f"user.email={AGENT_GIT_EMAIL}"]
 
 
 def agent_workspaces_root() -> Path:

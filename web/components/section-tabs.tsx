@@ -150,7 +150,6 @@ export const SECTION_TABS = {
     { href: "/settings/appearance", labelKey: "settings.appearance.title" },
     { href: "/settings/notifications", labelKey: "settings.notifications.title" },
     { href: "/settings/llm", labelKey: "nav.llm" },
-    { href: "/settings/models", labelKey: "nav.models" },
     { href: "/connections", labelKey: "nav.connections", workspaceAdminOnly: true },
     { href: "/settings/mcp", labelKey: "nav.mcp" },
   ],
