@@ -201,14 +201,6 @@ derives it from there.
   Claude Code on its own path rather than ACP, and on the server points each engine at the LiteLLM
   proxy with the run's virtual key. Its docstring lists which of those settings each vendor's
   documentation confirms and which are still to be checked on a real install.
-- **A new navigation you can switch on, and off again.** The account menu has "Try the new
-  navigation". It replaces the eleven sidebar sections with seven places (Home, Code, Ask, Review,
-  Factory, Operations, Settings); Settings opens its own sidebar in three groups (Personal,
-  Workspace, Instance) with a way back. "Back to the classic navigation" is in the same menu. The
-  choice is remembered per browser in the `celmis-ui-v2` cookie. It is off by default; an operator
-  who wants it for everyone sets `CELMIS_UI_V2=1` in `.env` and restarts web, and a person's
-  own choice still wins. No address changed: every page is where it was, bookmarks and links keep
-  working, and each person sees exactly the pages they saw before
 - **A new navigation, on by default, and the classic one a click away.** It replaces the eleven
   sidebar sections with seven places (Home, Code, Ask, Review, Factory, Operations, Settings);
   Settings opens its own sidebar in three groups (Personal, Workspace, Instance) with a way back.
