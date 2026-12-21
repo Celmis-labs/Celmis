@@ -58,18 +58,24 @@ derives it from there.
 - **The interface takes the colours and typefaces of the Celmis design system, the same as the
   site.** The action colour moves from teal to green (`#0e5537` in light, `#3dbe83` in dark), the
   greys take a green-grey undertone, and the status colours (info, success, warning, attention,
-  danger) take the system's values. Only the values in `web/app/globals.css` changed: every
+  danger) take the system's values (light `success` is a notch darker than the design value so
+  that it stays at 4.5:1 on a selected row). Only the values in `web/app/globals.css` changed: every
   variable keeps its name, and the header of that file says which design token each one carries.
   `--color-muted-foreground` and `--color-subtle-foreground` are now the same colour (the system
   has three ranks of text, and both were its third); `--color-supporting-foreground` is new and
   carries the middle rank for call sites that want it.
-- **In dark, `--color-muted` is now darker than a card, not lighter.** It is the "sunken" ground
-  of the design system (code, logs, wells) in both themes. A skeleton, a tab strip or a chip that
-  sits on a card with `bg-muted` is a shade below the card in dark where it used to be a shade
-  above.
+- **`--color-muted` keeps its light value (a shade under the card) and, in dark, is a raised fill.**
+  The design token is a "sunken" ground, but every `bg-muted` in the app is a fill that has to be
+  seen on a card (a skeleton, a hover wash, an inline code chip, a progress track), and the token's
+  dark value was 1.04:1 on the card, so they vanished. In dark it is now `#1e2623`, 1.2:1 on the
+  card, with muted text still 5.3:1 on it. The skeleton is filled with `selected`, which shows on a
+  card in both themes. A recessed well in dark should use `--color-background`.
 - Buttons, inputs, selects and text areas have a 6px corner (was 8px) and cards and dialogs a
   10px one (was 12px). This is set once, in the Tailwind radius scale (`rounded-lg` is 6px and
-  `rounded-xl` is 10px), so anything else that says `rounded-lg` is 6px too.
+  `rounded-xl` is 10px), so anything else that says `rounded-lg` is 6px too. Bare `rounded` (chips,
+  code boxes) is 4px: Tailwind 4 reads it from `--radius`, which is now 4px and no longer the card
+  radius; the tour popover and toasts read `--radius-xl`. Two bordered boxes in the review
+  settings still read `--radius` and are 4px until they say `rounded-xl`.
 - The typefaces are Archivo (text) and IBM Plex Mono (code and identifiers) in place of Geist and
   Geist Mono. Headings use Archivo's wider cut. **Archivo has no Cyrillic, Greek or CJK glyphs**:
   Ukrainian, Japanese, Korean and Chinese text is drawn in the system's interface font, as CJK

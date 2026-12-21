@@ -43,6 +43,8 @@ EDGE = 3.0
 THEMES = ("light", "dark")
 
 _TEXT_GROUNDS = ("background", "card", "popover", "muted", "accent", "selected", "secondary")
+#: Grounds a row or chip is drawn on besides the card and the page.
+_FILLS = ("accent", "selected", "muted", "popover")
 _STATES = ("success", "warning", "destructive", "info", "attention")
 
 #: (what is drawn, what it is drawn on, the floor). Names are `--color-*`
@@ -57,14 +59,19 @@ PAIRS: tuple[tuple[str, str, float], ...] = (
     # The action colour: as a fill under its label, as link text, as a tint.
     ("primary-foreground", "primary", TEXT),
     ("primary-foreground", "primary-hover", TEXT),
+    ("primary-soft-foreground", "primary-soft", TEXT),
+    # Links, state labels and the soft action text also sit on the hover
+    # wash, the selected row, the muted fill and the popover, not only on
+    # the card and the page: a row that is hovered or chosen is where a
+    # status pill is read.
     ("primary", "background", TEXT),
     ("primary", "card", TEXT),
-    ("primary", "popover", TEXT),
-    ("primary", "muted", TEXT),
-    ("primary-soft-foreground", "primary-soft", TEXT),
-    # States: as text on a card, on the page, and on their own tint.
-    *((state, "card", TEXT) for state in _STATES),
-    *((state, "background", TEXT) for state in _STATES),
+    *((ink, ground, TEXT)
+      for ink in ("primary", "primary-soft-foreground")
+      for ground in _FILLS),
+    # States: as text on a card, on the page, on those fills and on their
+    # own tint.
+    *((state, ground, TEXT) for state in _STATES for ground in ("card", "background", *_FILLS)),
     *((state, f"{state}-soft", TEXT) for state in _STATES),
     ("destructive-foreground", "danger-solid", TEXT),
     ("destructive-foreground", "danger-solid-hover", TEXT),
@@ -72,10 +79,12 @@ PAIRS: tuple[tuple[str, str, float], ...] = (
     ("input", "card", EDGE),
     ("input", "background", EDGE),
     ("input", "popover", EDGE),
+    ("input", "muted", EDGE),
     ("ring", "background", EDGE),
     ("ring", "card", EDGE),
     ("ring", "popover", EDGE),
     ("ring", "muted", EDGE),
+    ("ring", "selected", EDGE),
 )
 
 _COMMENT = re.compile(r"/\*.*?\*/", re.S)

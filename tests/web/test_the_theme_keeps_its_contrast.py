@@ -27,6 +27,7 @@ whichever machine happens to have a network.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import subprocess
 import sys
@@ -88,6 +89,55 @@ def test_the_pairs_cover_text_edges_and_the_focus_ring() -> None:
     assert floors[("ring", "background")] == 3.0
     for state in ("success", "warning", "destructive", "info", "attention"):
         assert floors[(state, f"{state}-soft")] == 4.5
+
+
+def test_the_pairs_cover_states_and_the_action_on_every_fill_a_row_is_drawn_on() -> None:
+    pairs = {(ink, ground): floor for ink, ground, floor in wc.PAIRS}
+    assert len(pairs) == len(wc.PAIRS), "a pair is listed twice"
+    for ground in ("accent", "selected", "muted", "popover"):
+        for ink in ("success", "warning", "destructive", "info", "attention",
+                    "primary", "primary-soft-foreground"):
+            assert pairs[(ink, ground)] == 4.5, f"{ink} on {ground} is not measured"
+    assert pairs[("input", "muted")] == 3.0
+    assert pairs[("ring", "selected")] == 3.0
+
+
+def test_light_success_on_the_selected_row_is_text_that_can_be_read() -> None:
+    rows = {(r.theme, r.ink, r.ground): r for r in wc.measure(CSS)}
+    assert rows[("light", "success", "selected")].ratio >= 4.5
+
+
+def test_a_muted_fill_can_be_seen_on_a_card_in_dark() -> None:
+    # In dark `muted` is a raised fill, not a well (see the header of
+    # globals.css): the skeleton, the hover wash and the code chip are drawn
+    # with it, and at 1.04:1 on the card they were not there.
+    dark = wc.declarations(CSS)["dark"]
+    muted, card = (wc.resolve(f"--color-{n}", dark) for n in ("muted", "card"))
+    assert wc.luminance(muted) > wc.luminance(card)
+    assert wc.contrast(muted, card) >= 1.15
+    # ... and the text that sits on it still reads.
+    for ink in ("foreground", "supporting-foreground", "muted-foreground"):
+        assert wc.contrast(wc.resolve(f"--color-{ink}", dark), muted) >= 4.5
+
+
+def test_the_skeleton_is_filled_with_a_token_that_shows_on_a_card_in_both_themes() -> None:
+    fill = re.search(r"bg-\[var\(--color-([\w-]+)\)\]", _code(WEB / "components" / "ui" / "skeleton.tsx"))
+    assert fill, "skeleton.tsx fills with no colour token"
+    for theme, tokens in wc.declarations(CSS).items():
+        ratio = wc.contrast(wc.resolve(f"--color-{fill.group(1)}", tokens),
+                            wc.resolve("--color-card", tokens))
+        assert ratio >= 1.15, f"the skeleton is {ratio:.2f}:1 on a card in {theme}"
+
+
+def test_bare_rounded_is_the_chip_radius_and_cards_do_not_read_it() -> None:
+    # Tailwind 4 derives `rounded` from --radius. It is 4px (chips, code
+    # boxes), so a stylesheet rule that wants the card corner names --radius-xl.
+    theme = wc.declarations(CSS)["light"]
+    assert theme["--radius"] == "0.25rem"
+    assert theme["--radius-xl"] == "0.625rem"
+    code = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
+    assert "var(--radius)" not in code
+    assert "calc(var(--radius)" not in code
 
 
 def test_the_script_passes_on_the_repository_and_prints_every_pair() -> None:
@@ -229,3 +279,12 @@ def test_the_theme_reads_the_two_families_the_layout_provides() -> None:
         match = re.fullmatch(r"var\((--font-[\w-]+)\)", theme[token])
         assert match, f"{token} is {theme[token]!r}, not a variable from next/font"
         assert f'variable: "{match.group(1)}"' in layout, f"{match.group(1)} is set by no font"
+
+
+def test_provenance_states_the_sha256_of_every_shipped_font() -> None:
+    provenance = (ROOT / "PROVENANCE.md").read_text(encoding="utf-8")
+    for path in sorted(FONTS.glob("*.woff2")):
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        assert digest in provenance, f"PROVENANCE.md does not state the sha256 of {path.name}"
+    assert "github.com/Omnibus-Type/Archivo" in provenance
+    assert "googlefonts/Archivo" not in provenance
