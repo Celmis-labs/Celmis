@@ -26,9 +26,13 @@ export interface SourceEntry {
   cited: boolean;
 }
 
-const CODE_EXT = "ts|tsx|py|go|rs|js|jsx|md|json|yml|yaml|sql|css|java|kt|cs|rb|php|c|h|cpp|swift|vue|svelte|sh|bsl";
+const CODE_EXT = "ts|tsx|py|go|rs|js|jsx|mjs|cjs|md|mdx|json|toml|ini|cfg|xml|html|yml|yaml|sql|css|scss|java|kt|cs|rb|php|c|h|hpp|cc|cpp|swift|vue|svelte|sh|bat|ps1|bsl|cls|proto|tf|gradle|lua|dart|scala|ex|exs";
+const BARE_NAMES = "Makefile|Dockerfile|Jenkinsfile|Procfile|Gemfile|Rakefile";
+const LINE = "(?:(?:#L|:)(\\d+(?:-\\d+)?))?";
+// A known extension, a well-known file without one, or a path with a
+// directory and any short extension (`deploy/app.conf`).
 const CITE_IN_TEXT = new RegExp(
-  "`([\\w./@-]+\\.(?:" + CODE_EXT + "))(?:(?:#L|:)(\\d+(?:-\\d+)?))?`",
+  "`((?:[\\w./@-]+\\.(?:" + CODE_EXT + ")|(?:[\\w.@-]+/)*(?:" + BARE_NAMES + ")|[\\w.@-]+(?:/[\\w.@-]+)+\\.[A-Za-z0-9]{1,6}))" + LINE + "`",
   "g",
 );
 
@@ -73,4 +77,16 @@ export function buildSources(text: string, meta: MessageMeta | null): SourceEntr
 export function sourceHref(e: Pick<SourceEntry, "path">): string {
   const base = e.path.split("/").pop() ?? e.path;
   return `/search?q=${encodeURIComponent(base.replace(/\.md$/, ""))}`;
+}
+
+const cache = new Map<string, { text: string; meta: MessageMeta | null; list: SourceEntry[] }>();
+
+/** buildSources for a saved answer: rebuilt only when its text or meta changes. */
+export function buildSourcesCached(id: string, text: string, meta: MessageMeta | null): SourceEntry[] {
+  const hit = cache.get(id);
+  if (hit && hit.text === text && hit.meta === meta) return hit.list;
+  const list = buildSources(text, meta);
+  if (cache.size > 300) cache.clear();
+  cache.set(id, { text, meta, list });
+  return list;
 }

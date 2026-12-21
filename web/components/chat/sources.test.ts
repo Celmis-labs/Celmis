@@ -11,6 +11,16 @@ describe("extractCitations", () => {
     ]);
   });
 
+  it("finds files without a listed extension and well-known bare names", () => {
+    const text = "Build with `Makefile`, `Dockerfile:3`, `deploy/app.conf:7` and `lib/x.cls`.";
+    expect(extractCitations(text)).toEqual([
+      { path: "lib/x.cls", line: null },
+      { path: "Makefile", line: null },
+      { path: "Dockerfile", line: "3" },
+      { path: "deploy/app.conf", line: "7" },
+    ].sort((a, b) => text.indexOf(a.path) - text.indexOf(b.path)));
+  });
+
   it("ignores inline code that is not a file", () => {
     expect(extractCitations("call `refund()` then `x = 1`")).toEqual([]);
   });

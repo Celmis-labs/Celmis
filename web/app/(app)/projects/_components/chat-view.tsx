@@ -23,7 +23,7 @@ import { Markdown } from "@/components/markdown";
 import { ChatThread, type ThreadMessage } from "@/components/chat/chat-thread";
 import { Composer } from "@/components/chat/composer";
 import { SourceList } from "@/components/chat/source-list";
-import { buildSources, type SourceEntry } from "@/components/chat/sources";
+import { buildSources, buildSourcesCached, type SourceEntry } from "@/components/chat/sources";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -110,6 +110,8 @@ export function ChatView({ projectId, chatId }: { projectId: string | null; chat
 
   const sse = useSSE();
   const sendCount = useRef(0);
+  const statusTimer = useRef<number | null>(null);
+  const cachedSources = buildSourcesCached;
   const stopped = useRef(false);
   const [lastQuestion, setLastQuestion] = useState("");
 
@@ -127,6 +129,7 @@ export function ChatView({ projectId, chatId }: { projectId: string | null; chat
   }, []);
   useEffect(() => () => {
     if (frame.current != null) cancelAnimationFrame(frame.current);
+    if (statusTimer.current != null) window.clearTimeout(statusTimer.current);
   }, []);
 
   const persistedVaultUnavailable = useMemo(() => {
@@ -155,6 +158,9 @@ export function ChatView({ projectId, chatId }: { projectId: string | null; chat
     setOptimisticUser({ id: `pending-${n}`, content });
     setAnchorId(`pending-${n}`);
     setStreamingMsg({ content: "", meta: null });
+    if (statusTimer.current != null) window.clearTimeout(statusTimer.current);
+    statusTimer.current = null;
+    setRailMsgId(null);
     setStatusText(t("projects.ask.statusAnswering"));
     let failed = false;
 
@@ -216,7 +222,7 @@ export function ChatView({ projectId, chatId }: { projectId: string | null; chat
     setStatusText(
       failed ? "" : stopped.current ? t("projects.ask.statusStopped") : t("projects.ask.statusReady"),
     );
-    window.setTimeout(() => setStatusText(""), 4000);
+    statusTimer.current = window.setTimeout(() => setStatusText(""), 4000);
 
     // The server keeps the question and whatever was answered, so the saved
     // thread replaces the live one. Wait for it, so nothing blinks out.
@@ -346,7 +352,7 @@ export function ChatView({ projectId, chatId }: { projectId: string | null; chat
     id: string, content: string, meta: MessageMeta | null,
     opts: { streaming?: boolean; endKind?: "stopped" | "error" } = {},
   ): ThreadMessage => {
-    const sources = buildSources(content, meta);
+    const sources = id === "live" ? buildSources(content, meta) : cachedSources(id, content, meta);
     return {
       id,
       role: "assistant",
@@ -415,7 +421,7 @@ export function ChatView({ projectId, chatId }: { projectId: string | null; chat
   const sourcesOf = (id: string): SourceEntry[] => {
     if (id === "live" && streamingMsg) return buildSources(streamingMsg.content, streamingMsg.meta);
     const m = persisted.find((x) => `m-${x.id}` === id);
-    return m ? buildSources(m.content, m.meta) : [];
+    return m ? cachedSources(id, m.content, m.meta) : [];
   };
   const latestWithSources = [...messages].reverse().find((m) => m.role === "assistant" && sourcesOf(m.id).length > 0);
   const railId = railMsgId && messages.some((m) => m.id === railMsgId) ? railMsgId : latestWithSources?.id ?? null;
