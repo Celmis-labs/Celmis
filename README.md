@@ -880,7 +880,7 @@ The HTTP mount also writes with `review_pr` (queue a review of one PR or every o
 **The two transports are not the same set.** `analyzer mcp serve` over stdio
 serves 38 tools: eight older, graph-shaped lookups found only there (`find_symbol`,
 `find_callers`, `query_graph`) and thirty the HTTP mount serves too; the HTTP mount serves
-64, the 47 read-only ones among them (the two project-token tools, `search_project` and `ask_project`, among them). Neither is a subset of the
+64, the 47 read-only ones included (the two project-token tools, `search_project` and `ask_project`, among them). Neither is a subset of the
 other — pick the transport for the tools you want.
 
 A step-by-step guide, with the scopes each tool needs and the failure modes,
