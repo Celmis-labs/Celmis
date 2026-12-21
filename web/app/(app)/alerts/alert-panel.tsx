@@ -12,8 +12,7 @@ import Link from "next/link";
 import { BotIcon, CheckIcon } from "lucide-react";
 
 import type { IncomingAlert } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
-import { useT } from "@/lib/i18n";
+import { useI18n, useT } from "@/lib/i18n";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
@@ -21,7 +20,7 @@ import { KeyValueList, type KeyValueItem } from "@/components/ui/key-value";
 import { SidePanel, type SidePanelState } from "@/components/ui/side-panel";
 import { SeverityBadge, StatusPill } from "@/components/ui/status";
 
-import { STATE_PILL, alertSeverity, fixFromHereHref } from "./alerts-logic";
+import { STATE_PILL, alertSeverity, fixFromHereHref, formatWhen } from "./alerts-logic";
 
 export const STATE_LABEL_KEY: Record<IncomingAlert["status"], string> = {
   new: "alerts.state.new",
@@ -71,7 +70,7 @@ export function AlertPanel({
   /** The status being written to this alert right now, if any. */
   pendingStatus?: string | null;
 }) {
-  const t = useT();
+  const { t, locale } = useI18n();
 
   const facts: KeyValueItem[] = alert
     ? [
@@ -79,7 +78,7 @@ export function AlertPanel({
         { key: t("alerts.col.state"), value: <AlertStatePill status={alert.status} /> },
         { key: t("alerts.col.repo"), value: alert.repo_hint ?? t("alerts.noRepo"), mono: !!alert.repo_hint },
         { key: t("alerts.panel.source"), value: alert.source },
-        { key: t("alerts.col.received"), value: formatDateTime(alert.created_at) },
+        { key: t("alerts.col.received"), value: formatWhen(alert.created_at, locale) },
         ...(alert.session_id
           ? [{
               key: t("alerts.panel.session"),
@@ -126,7 +125,9 @@ export function AlertPanel({
     <SidePanel
       open={open}
       onClose={onClose}
-      title={alert?.title ?? t("alerts.panel.title")}
+      // The panel's heading is one line and cuts a long title off; the hover
+      // text and the first line of the body carry it whole.
+      title={alert ? <span title={alert.title}>{alert.title}</span> : t("alerts.panel.title")}
       status={alert ? <AlertStatePill status={alert.status} /> : undefined}
       state={state}
       errorContent={<ErrorState error={error} onRetry={onRetry} />}
@@ -137,6 +138,7 @@ export function AlertPanel({
     >
       {alert && (
         <div className="space-y-4">
+          <p className="break-words text-base font-semibold leading-snug text-[var(--color-foreground)]">{alert.title}</p>
           <section className="space-y-1.5">
             <h3 className="text-xs font-medium text-[var(--color-muted-foreground)]">{t("alerts.panel.body")}</h3>
             {alert.body ? (

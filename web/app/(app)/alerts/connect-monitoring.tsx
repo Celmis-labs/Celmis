@@ -27,6 +27,7 @@ import { useToken } from "@/lib/use-token";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { CodeBlock } from "@/components/ui/code-block";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
@@ -40,6 +41,9 @@ import { curlExample, ingestUrl } from "./alerts-logic";
  *  workspace administrator, while the list is empty) to tell "not connected"
  *  from "nothing received yet". */
 export const INGEST_KEY = ["alerts-ingest-token"] as const;
+
+/** The tab panel is the dialog's one scroll container. */
+const PANEL = "min-h-0 space-y-3 overflow-y-auto overscroll-contain pr-1";
 
 /** i18n stem → number of numbered steps under it (alertGuide.*). */
 const GRAFANA = { stem: "alertGuide.in.grafana", steps: 4 };
@@ -76,6 +80,8 @@ export function ConnectMonitoringDialog({
   const qc = useQueryClient();
   const [revealed, setRevealed] = React.useState(false);
   const headingId = React.useId();
+  const titleRef = React.useRef<HTMLHeadingElement>(null);
+  const { confirm, dialog: confirmDialog } = useConfirm();
 
   const ingest = useQuery({
     queryKey: INGEST_KEY,
@@ -96,6 +102,17 @@ export function ConnectMonitoringDialog({
   const changeOpen = (next: boolean) => {
     if (!next) setRevealed(false);
     onOpenChange(next);
+  };
+
+  // Rotating breaks every sender still using the old URL, at once: ask first.
+  const rotate = async () => {
+    const ok = await confirm({
+      title: t("alerts.connect.rotateTitle"),
+      description: t("alerts.connect.rotateBody"),
+      confirmLabel: t("alerts.rotate"),
+      danger: true,
+    });
+    if (ok) create.mutate();
   };
 
   // The page may already know there is no URL (it asked, for its empty state):
@@ -124,7 +141,7 @@ export function ConnectMonitoringDialog({
     ingestBody = (
       <div className="space-y-2">
         <CodeBlock code={url} label={t("alerts.connect.urlLabel")} />
-        <Button size="sm" variant="outline" loading={create.isPending} onClick={() => create.mutate()}>
+        <Button size="sm" variant="outline" loading={create.isPending} onClick={() => void rotate()}>
           <RefreshCwIcon aria-hidden /> {t("alerts.rotate")}
         </Button>
         <p className="text-xs text-[var(--color-muted-foreground)]">{t("alerts.connect.rotateHint")}</p>
@@ -140,30 +157,43 @@ export function ConnectMonitoringDialog({
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogContent size="md" className="overflow-y-auto sm:max-h-[85dvh]" closeLabel={t("alerts.connect.close")}>
-        <DialogHeader>
-          <DialogTitle>{t("alerts.connect.title")}</DialogTitle>
+      {/* The header, the ingest URL and the tab row stay put; only the tab
+          panel scrolls, so the close button and the heading never leave the
+          screen on the long Chat channels tab. Focus starts on the heading,
+          not on the first button, so Enter right after opening creates
+          nothing. */}
+      <DialogContent
+        size="md"
+        className="flex flex-col overflow-hidden sm:max-h-[85dvh]"
+        closeLabel={t("alerts.connect.close")}
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          titleRef.current?.focus();
+        }}
+      >
+        <DialogHeader className="shrink-0">
+          <DialogTitle ref={titleRef} tabIndex={-1} className="outline-none">{t("alerts.connect.title")}</DialogTitle>
           <DialogDescription>{t("alerts.helpIntro")}</DialogDescription>
         </DialogHeader>
 
-        <section data-tour="alerts-webhook" aria-labelledby={headingId} className="space-y-2">
+        <section data-tour="alerts-webhook" aria-labelledby={headingId} className="shrink-0 space-y-2">
           <h3 id={headingId} className="text-sm font-semibold">{t("alerts.connect.ingestTitle")}</h3>
           <p className="text-sm text-[var(--color-muted-foreground)]">{t("alerts.connect.ingestSecret")}</p>
           {ingestBody}
         </section>
 
-        <Tabs defaultValue="grafana">
+        <Tabs defaultValue="grafana" className="min-h-0 flex-1">
           <TabsList>
             <TabsTrigger value="grafana">{t("alertGuide.in.grafana.title")}</TabsTrigger>
             <TabsTrigger value="json">{t("alerts.connect.tabJson")}</TabsTrigger>
             <TabsTrigger value="chat">{t("alerts.connect.tabChat")}</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="grafana" className="space-y-3">
+          <TabsContent value="grafana" className={PANEL}>
             <Steps {...GRAFANA} />
           </TabsContent>
 
-          <TabsContent value="json" className="space-y-3">
+          <TabsContent value="json" className={PANEL}>
             <Steps {...PLAIN} />
             <CodeBlock code={curlExample(url)} label={t("alerts.connect.curlLabel")} />
             <p className="text-sm text-[var(--color-muted-foreground)]">
@@ -172,7 +202,7 @@ export function ConnectMonitoringDialog({
             </p>
           </TabsContent>
 
-          <TabsContent value="chat" className="space-y-3">
+          <TabsContent value="chat" className={PANEL}>
             <Callout variant="soft" tone="info">{t("alerts.connect.chatMoving")}</Callout>
             <p className="text-sm text-[var(--color-muted-foreground)]">{t("alertGuide.twoHalves")}</p>
             <p className="text-sm text-[var(--color-muted-foreground)]">{t("alertGuide.outboundIntro")}</p>
@@ -188,6 +218,7 @@ export function ConnectMonitoringDialog({
             </Link>
           </TabsContent>
         </Tabs>
+        {confirmDialog}
       </DialogContent>
     </Dialog>
   );

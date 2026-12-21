@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { IncomingAlert } from "@/lib/api";
 import {
-  NO_REPO, alertSeverity, curlExample, fixFromHereHref, ingestUrl, isNarrowed, neighbours,
+  NO_REPO, alertSeverity, curlExample, fixFromHereHref, formatWhen, ingestUrl, isNarrowed, neighbours,
   repoChoices, toView, viewCounts, visibleAlerts,
 } from "./alerts-logic";
 
@@ -128,5 +128,20 @@ describe("ingestUrl and curlExample", () => {
     expect(curlExample(null)).toContain("curl -X POST <ingest-url>");
     expect(curlExample("https://h/x")).toContain("curl -X POST https://h/x");
     expect(curlExample(null)).toContain('"title": "Payment API 500s"');
+  });
+});
+
+describe("formatWhen", () => {
+  it("formats in the language it is given, not the browser's", () => {
+    const iso = "2026-12-21T14:32:00Z";
+    const opts: Intl.DateTimeFormatOptions = { dateStyle: "short", timeStyle: "short" };
+    expect(formatWhen(iso, "uk")).toBe(new Intl.DateTimeFormat("uk", opts).format(new Date(iso)));
+    expect(formatWhen(iso, "en")).toBe(new Intl.DateTimeFormat("en", opts).format(new Date(iso)));
+    expect(formatWhen(iso, "uk")).not.toBe(formatWhen(iso, "en"));
+  });
+
+  it("says nothing for nothing and keeps text it cannot read", () => {
+    expect(formatWhen(null, "en")).toBe("—");
+    expect(formatWhen("soon", "en")).toBe("soon");
   });
 });

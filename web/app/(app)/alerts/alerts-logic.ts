@@ -134,3 +134,17 @@ export function curlExample(url: string | null): string {
     "repo": "owner/payments"
   }'`;
 }
+
+/** A moment in the interface's language ("21.12.26, 14:32" in Ukrainian),
+ *  not the browser's: `formatDateTime` in lib/format reads navigator.language,
+ *  which can differ from the language the person chose. "—" for nothing. */
+export function formatWhen(iso: string | null | undefined, locale: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  try {
+    return new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }).format(d);
+  } catch {
+    return new Intl.DateTimeFormat("en", { dateStyle: "short", timeStyle: "short" }).format(d);
+  }
+}

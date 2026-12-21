@@ -19,7 +19,6 @@ import { toast } from "sonner";
 import { BellRingIcon, CheckIcon, PlugIcon } from "lucide-react";
 
 import { alertsApi, type IncomingAlert } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { relativeTime } from "@/lib/review-stages";
 import { useToken } from "@/lib/use-token";
@@ -38,7 +37,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { SEVERITIES } from "@/components/ui/status";
 
 import {
-  ALERT_FILTERS, ALERT_VIEWS, NO_REPO, OPEN_PARAM, curlExample, fixFromHereHref, isNarrowed,
+  ALERT_FILTERS, ALERT_VIEWS, NO_REPO, OPEN_PARAM, curlExample, fixFromHereHref, formatWhen, isNarrowed,
   neighbours, repoChoices, toView, viewCounts, visibleAlerts, type AlertView,
 } from "./alerts-logic";
 import {
@@ -141,7 +140,7 @@ function AlertsView() {
     {
       id: "received", header: t("alerts.col.received"), priority: 4, cards: "hide", className: "w-32",
       cell: (a) => (
-        <time dateTime={a.created_at} title={formatDateTime(a.created_at)} className="whitespace-nowrap text-[var(--color-muted-foreground)]">
+        <time dateTime={a.created_at} title={formatWhen(a.created_at, locale)} className="whitespace-nowrap text-[var(--color-muted-foreground)]">
           {relativeTime(a.created_at, locale)}
         </time>
       ),
