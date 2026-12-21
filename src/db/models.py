@@ -2984,7 +2984,9 @@ class FactoryRun(Base):
     is what the runner reported. `claim_nonce_hash` is the hash of the nonce
     the runner sent with the claim that took the run: a retry of that same
     claim (its answer was lost) is handed the run again, another process
-    with the same runner token is not. At most one run of a task is live (pending,
+    with the same runner token is not, and only within one lease of
+    `claimed_at`, when that claim took the run (a redelivery moves
+    `started_at` and `heartbeat_at`, never `claimed_at`). At most one run of a task is live (pending,
     active, awaiting_input), and a runner holds at most one run (active,
     awaiting_input): partial unique indexes, not conventions."""
 
@@ -3021,6 +3023,7 @@ class FactoryRun(Base):
     created_at: Mapped[datetime] = _ts(nullable=False, now=True)
     heartbeat_at: Mapped[datetime | None] = _ts()
     started_at: Mapped[datetime | None] = _ts()
+    claimed_at: Mapped[datetime | None] = _ts()
     finished_at: Mapped[datetime | None] = _ts()
 
     __table_args__ = (

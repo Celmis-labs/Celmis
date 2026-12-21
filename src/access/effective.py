@@ -187,7 +187,8 @@ def effective_access_sync(
     not read — or that does not exist for it — is ``denied``.
 
     ``strict``: a registry or share list that cannot be read raises instead of
-    counting as empty, so a ``denied`` is a real one."""
+    counting as empty, so a ``denied`` is a real one. It reaches the whole
+    decision: every registry read of :func:`resolve_access_sync` too."""
     from src.access.resolver import resolve_access_sync
 
     registry = registered_repos(workspace_id, strict=strict)
@@ -231,6 +232,7 @@ def effective_access_sync(
             is_admin=principal.is_admin,
             workspace_id=workspace_id,
             repos=known,
+            strict=strict,
         ))
     out.update({slug: grant.decision() for slug, grant in shared.items() if slug in out})
     return out

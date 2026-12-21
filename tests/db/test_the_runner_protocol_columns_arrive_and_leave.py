@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 REVISION = "e5c1a9d47b23"
 VERSIONS = Path(__file__).resolve().parents[2] / "alembic" / "versions"
-NEW_COLUMNS = {"repo_slugs", "claim_spec", "result", "claim_nonce_hash"}
+NEW_COLUMNS = {"repo_slugs", "claim_spec", "result", "claim_nonce_hash", "claimed_at"}
 INDEX = "uq_factory_runs_one_live_per_task"
 HELD = "uq_factory_runs_one_held_per_runner"
 

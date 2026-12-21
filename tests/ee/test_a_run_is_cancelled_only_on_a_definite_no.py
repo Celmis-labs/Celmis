@@ -6,8 +6,10 @@ A rule that cannot be read just now (the repository registry is busy, the
 account store fails) leaves the run as it is, and the next attempt asks
 again; so does an engine this build does not know. Every run the factory
 cancels on its own is audited. Taking a person's access away cancels a run
-that a claim took a moment before. An idle claim does not read the same runs
-again, and the pass that retires untakeable runs runs at most every 30 s.
+that a claim took a moment before. Every claim reads the pending runs from
+the oldest again, and the pass that retires untakeable runs runs at most
+every 30 s. "Strict" reaches every registry read of the access decision, and
+every other caller still narrows on an unreadable registry as before.
 """
 
 from __future__ import annotations
@@ -17,7 +19,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
-from sqlalchemy import event as sa_event
 from sqlalchemy.orm import Session
 
 from tests.api.rbac_world import A_REPO, B_REPO
@@ -172,37 +173,59 @@ async def test_access_ending_cancels_a_run_a_claim_took_a_moment_before(fw, monk
         (run_id, ACCESS_ENDED)]
 
 
-# ─── an idle claim, and the retiring pass ────────────────────────────
+# ─── paging, and the retiring pass ───────────────────────────────────
 
 
-async def test_an_idle_claim_does_not_read_the_same_runs_again(fw, monkeypatch) -> None:
+async def test_a_takeable_run_that_sorts_before_an_unfit_one_is_still_claimed(
+        fw, monkeypatch) -> None:
+    """Runs are not made in (created_at, id) order: a run made later may sort
+    first. Every claim reads from the oldest pending run again, so nothing
+    this runner has paged past once hides a run it may take."""
     from src.ee.factory import runner_service as svc
 
     monkeypatch.setattr(svc.People, "reads_all", lambda *_a: True)
     runner_id, _token = server_runner(fw, repos=(A_REPO,))
     start = datetime(2026, 12, 21, 9, tzinfo=UTC)
-    for i in range(svc.CANDIDATES + 10):
-        add_run(fw, placement="server", repos=("github_aco-other",),
-                created_at=start + timedelta(seconds=i))
-    pages: list[str] = []
-
-    def _count(_conn, _cursor, statement, *_a) -> None:  # noqa: ANN001
-        # The candidate pages (the retiring pass reads with a `member` column).
-        if statement.lstrip().startswith("SELECT factory_runs.") and "JOIN factory_tasks" in (
-                statement) and "LIMIT" in statement and "AS member" not in statement:
-            pages.append(statement)
-
-    sa_event.listen(fw.engine, "before_cursor_execute", _count)
+    unfit = add_run(fw, placement="server", repos=("github_aco-other",),
+                    created_at=start + timedelta(minutes=10))
     runner = _server(runner_id, (A_REPO,))
     with Session(fw.engine) as s:
         assert svc.try_claim(s, runner, ["claude-code"]) is None
-        first = len(pages)
-        pages.clear()
-        assert svc.try_claim(s, runner, ["claude-code"]) is None
-        assert (first, len(pages)) == (3, 1)
-    mine = add_run(fw, placement="server", created_at=start + timedelta(hours=1))
+    earlier = add_run(fw, placement="server", created_at=start + timedelta(minutes=5))
     with Session(fw.engine) as s:
-        assert svc.try_claim(s, runner, ["claude-code"]).run_id == mine
+        assert svc.try_claim(s, runner, ["claude-code"]).run_id == earlier
+    assert run_row(fw, unfit).status == "pending"
+
+
+def test_two_claims_at_once_make_one_retiring_pass(monkeypatch) -> None:
+    """The throttle's read and write are one step: two worker threads that
+    look at the same moment do not both find the pass due."""
+    import threading
+    import time
+
+    from src.ee.factory import runner_service as svc
+
+    gate = threading.Barrier(2)
+
+    class Slow(dict):
+        def get(self, *a):  # noqa: ANN002, ANN202
+            found = super().get(*a)
+            time.sleep(0.05)            # both threads would read before either writes
+            return found
+
+    monkeypatch.setattr(svc, "_RETIRED_AT", Slow())
+    due: list[bool] = []
+
+    def look() -> None:
+        gate.wait()
+        due.append(svc._retire_due((WS_A, "server")))
+
+    threads = [threading.Thread(target=look) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(due) == [False, True]
 
 
 async def test_untakeable_runs_are_retired_at_most_every_thirty_seconds(fw) -> None:
@@ -235,3 +258,88 @@ def test_the_strict_registry_read_raises_and_the_default_one_still_answers_empty
     assert effective.registered_repos(WS_A) == {}
     with pytest.raises(sqlite3.OperationalError):
         effective.registered_repos(WS_A, strict=True)
+
+
+# ─── strict reaches the whole access decision ────────────────────────
+
+
+def _only_the_owner_bypass(fw) -> None:
+    """``owner_a`` leaves team A, so A_REPO is theirs only as the owner of
+    workspace A: no team grant, no rule."""
+    from src.db.models import TeamMember
+
+    with Session(fw.engine) as s:
+        s.execute(sa.delete(TeamMember).where(TeamMember.user_id == fw.uid("owner_a")))
+        s.commit()
+
+
+class FailsOnce:
+    """The registry read: answers, except the ``nth`` call, which fails."""
+
+    def __init__(self, real, nth: int) -> None:  # noqa: ANN001
+        self.real, self.nth, self.calls = real, nth, 0
+
+    def __call__(self, *a, **k):  # noqa: ANN204
+        self.calls += 1
+        if self.calls == self.nth:
+            raise sqlite3.OperationalError("database is locked")
+        return self.real(*a, **k)
+
+
+async def test_an_owner_bypass_unread_for_a_moment_leaves_the_run_pending(
+        fw, monkeypatch) -> None:
+    """``owner_a`` reads A_REPO only as the owner of workspace A (no team, no
+    rule). The first registry read answers; the second, the owner bypass's,
+    is locked. That is not a "no": the run stays pending, nothing audited."""
+    from src.api.auto_review import get_auto_review_store
+
+    _only_the_owner_bypass(fw)
+    _sid, token = server_runner(fw)
+    run_id = add_run(fw, placement="server", accountable="owner_a")
+    store = get_auto_review_store()
+    hiccup = FailsOnce(store.list_for_workspace, nth=2)
+    monkeypatch.setattr(store, "list_for_workspace", hiccup)
+    assert (await claim(fw, token)).status_code == 204
+    assert hiccup.calls >= 2
+    assert run_row(fw, run_id).status == "pending"
+    assert _cancel_audits(fw) == []
+    r = await claim(fw, token)
+    assert r.status_code == 200, r.text
+    assert r.json()["run_id"] == run_id
+
+
+async def test_every_other_caller_still_narrows_on_an_unreadable_registry(
+        fw, monkeypatch) -> None:
+    """The default is unchanged: the owner bypass and the grant spellings
+    narrow on a registry that cannot be read; only ``strict`` raises."""
+    from src.access.effective import Principal, effective_access_sync
+    from src.access.resolver import _owned_by_workspace_admin, resolve_access_sync
+    from src.api import auto_review
+    from src.api.deps import repo_grant_candidates
+
+    class Broken:
+        def list_for_workspace(self, _ws):  # noqa: ANN001, ANN202
+            raise sqlite3.OperationalError("database is locked")
+
+    _only_the_owner_bypass(fw)
+    owner = fw.uid("owner_a")
+    with Session(fw.engine) as s:
+        before = effective_access_sync(s, Principal(user_id=owner), WS_A, [A_REPO])
+        assert before[A_REPO].code_visible
+        real = auto_review.get_auto_review_store().list_for_workspace
+        monkeypatch.setattr(auto_review.get_auto_review_store(), "list_for_workspace",
+                            FailsOnce(real, nth=2))
+        narrowed = effective_access_sync(s, Principal(user_id=owner), WS_A, [A_REPO])
+        assert not narrowed[A_REPO].code_visible
+        monkeypatch.setattr(auto_review, "get_auto_review_store", lambda: Broken())
+        assert _owned_by_workspace_admin(s, owner, WS_A, [A_REPO]) == set()
+        assert not resolve_access_sync(s, user_id=owner, is_admin=False, workspace_id=WS_A,
+                                       repos=[A_REPO])[A_REPO].code_visible
+        assert repo_grant_candidates(A_REPO, WS_A) == [A_REPO]
+        for strict_read in (
+                lambda: _owned_by_workspace_admin(s, owner, WS_A, [A_REPO], strict=True),
+                lambda: resolve_access_sync(s, user_id=owner, is_admin=False,
+                                            workspace_id=WS_A, repos=[A_REPO], strict=True),
+                lambda: repo_grant_candidates(A_REPO, WS_A, strict=True)):
+            with pytest.raises(sqlite3.OperationalError):
+                strict_read()

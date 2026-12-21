@@ -335,6 +335,42 @@ async def test_a_run_handed_out_again_starts_its_heartbeat_clock_again(fw) -> No
     assert beat > datetime.now(UTC) - timedelta(minutes=1)
 
 
+async def test_a_runner_that_only_re_claims_is_swept_within_one_lease_of_its_claim(
+        fw, monkeypatch) -> None:
+    """A runner that retries its claim with the same nonce every 30 s and
+    never reports is handed the run again only within one lease of the
+    original claim; then it gets nothing, and the sweeper ends the run one
+    lease after the last delivery at the latest."""
+    from src.ee.factory import runner_service as svc
+    from src.factory.sweeper import STALE_REASON, stale_after_seconds, sweep_stale_runs
+
+    monkeypatch.delenv("CELMIS_FACTORY_LEASE_SECONDS", raising=False)
+    lease = timedelta(seconds=stale_after_seconds())
+    runner_id, _token = server_runner(fw, repos=(A_REPO,))
+    runner = svc.RunnerRef(id=runner_id, workspace_id=WS_A, placement="server",
+                           owner_user_id=None, repo_slugs=(A_REPO,))
+    run_id = add_run(fw, placement="server")
+    t0 = datetime.now(UTC)
+    with Session(fw.engine) as s:
+        assert svc.try_claim(s, runner, ["claude-code"], nonce=NONCE, now=t0).run_id == run_id
+    delivered: list[timedelta] = []
+    swept_at = None
+    for k in range(1, 21):          # ten minutes of retries, five leases
+        at = t0 + timedelta(seconds=30 * k)
+        with Session(fw.engine) as s:
+            if sweep_stale_runs(s, now=at) == [run_id]:
+                swept_at = at - t0
+                break
+            if svc.try_claim(s, runner, ["claude-code"], nonce=NONCE, now=at) is not None:
+                delivered.append(at - t0)
+    assert delivered and max(delivered) < lease
+    assert swept_at is not None and swept_at <= 2 * lease + timedelta(seconds=30)
+    row = run_row(fw, run_id)
+    assert (row.status, row.status_reason) == ("stale", STALE_REASON)
+    claimed = row.claimed_at if row.claimed_at.tzinfo else row.claimed_at.replace(tzinfo=UTC)
+    assert claimed == t0
+
+
 def test_the_claim_nonce_is_kept_only_as_a_hash_and_out_of_repr() -> None:
     from src.ee.factory.runner_service import nonce_hash
     from src.factory.protocol import ClaimIn

@@ -50,11 +50,11 @@ import hashlib
 import hmac
 import logging
 import secrets
+import threading
 import time
 import uuid
-from collections import OrderedDict
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from fnmatch import fnmatchcase
 from typing import Any
 
@@ -505,7 +505,20 @@ def _cancel_pending(session, run_id: str, reason: str, now: datetime) -> bool:
 
 
 #: When this process last retired untakeable runs, per (workspace, placement).
+#: Claims run in worker threads, so the read and the write are one step.
 _RETIRED_AT: dict[tuple[str, str], float] = {}
+_RETIRED_LOCK = threading.Lock()
+
+
+def _retire_due(key: tuple[str, str]) -> bool:
+    """True, and the pass counted as made now, when this process has not
+    retired runs of ``key`` in the last :data:`RETIRE_EVERY_SECONDS`."""
+    with _RETIRED_LOCK:
+        clock = time.monotonic()
+        if clock - _RETIRED_AT.get(key, -RETIRE_EVERY_SECONDS) < RETIRE_EVERY_SECONDS:
+            return False
+        _RETIRED_AT[key] = clock
+        return True
 
 
 def retire_untakeable(session, workspace_id: str, placement: str, now: datetime, *,
@@ -518,11 +531,8 @@ def retire_untakeable(session, workspace_id: str, placement: str, now: datetime,
     a run on an engine this build does not know is left alone. Commits."""
     from src.db.models import FactoryRun, FactoryTask
 
-    key = (workspace_id, placement)
-    clock = time.monotonic()
-    if clock - _RETIRED_AT.get(key, -RETIRE_EVERY_SECONDS) < RETIRE_EVERY_SECONDS:
+    if not _retire_due((workspace_id, placement)):
         return []
-    _RETIRED_AT[key] = clock
     known = list(engines.ENGINES)
     rows = session.execute(
         sa.select(FactoryRun, FactoryTask, _is_member().label("member"))
@@ -583,6 +593,26 @@ def _never_reported(run) -> bool:
             and started is not None and (beat is None or beat <= started))
 
 
+def _aware(at: datetime | None) -> datetime | None:
+    """``at`` with its zone (SQLite hands timestamps back without one)."""
+    return at.replace(tzinfo=UTC) if at is not None and at.tzinfo is None else at
+
+
+def redelivery_window() -> timedelta:
+    """How long after the claim that took a run the same claim may be
+    answered again: one lease (src/factory/sweeper.py). After it a runner
+    that only ever re-claims gets nothing, its last delivery is at most this
+    old when the window shuts, and the sweeper ends the run one lease later."""
+    from src.factory.sweeper import stale_after_seconds
+
+    return timedelta(seconds=stale_after_seconds())
+
+
+def _within_redelivery(run, now: datetime) -> bool:
+    claimed = _aware(run.claimed_at)
+    return claimed is not None and now - claimed < redelivery_window()
+
+
 def _same_claim(run, nonce: str) -> bool:
     """``nonce`` is the one the claim that took ``run`` came with."""
     stored = run.claim_nonce_hash or ""
@@ -627,8 +657,11 @@ def redeliver(session, runner: RunnerRef, run, nonce: str, now: datetime) -> Cla
     """The runner retries the claim that took ``run`` (same nonce) and has
     not reported on the run since: the answer to that claim was lost. It gets
     the same run again under a NEW lease and a new MCP token; the old ones
-    stop working, and the heartbeat clock starts again. Any other claim of a
-    runner that holds a run (another process with the same token, a restart
+    stop working, and the heartbeat clock starts again. Only within
+    :func:`redelivery_window` of the ORIGINAL claim (``claimed_at``, which a
+    redelivery never moves): a runner that keeps re-claiming and never
+    reports cannot keep its run alive, the sweeper still ends it. Any other
+    claim of a runner that holds a run (another process with the same token, a restart
     that lost the nonce) gets nothing; the lease sweeper ends a run nobody
     reports on. None if the run moved on meanwhile.
 
@@ -637,7 +670,8 @@ def redeliver(session, runner: RunnerRef, run, nonce: str, now: datetime) -> Cla
     run it, or read its repositories, the run is cancelled instead."""
     from src.db.models import FactoryRun, FactoryTask
 
-    if not _same_claim(run, nonce) or not _never_reported(run):
+    if not _same_claim(run, nonce) or not _never_reported(run) or not _within_redelivery(
+            run, now):
         return None
     task = session.get(FactoryTask, run.task_id)
     if task is None:
@@ -670,7 +704,9 @@ def redeliver(session, runner: RunnerRef, run, nonce: str, now: datetime) -> Cla
                sa.or_(FactoryRun.heartbeat_at.is_(None),
                       FactoryRun.heartbeat_at <= FactoryRun.started_at))
         # Handed out again now: the sweeper counts from here, and the run
-        # still reads as never reported on until the runner speaks.
+        # still reads as never reported on until the runner speaks. The
+        # window keeps this "now" within one lease of the original claim;
+        # claimed_at stays as it was.
         .values(lease_hash=digest, heartbeat_at=now, started_at=now)
         .execution_options(synchronize_session=False)).rowcount
     if moved != 1:
@@ -681,30 +717,6 @@ def redeliver(session, runner: RunnerRef, run, nonce: str, now: datetime) -> Cla
     run_token.forget(old)
     logger.info("factory_run_redelivered run=%s runner=%s", run.id, runner.id)
     return claim
-
-
-#: Per runner and engine set, the last pending run this process has paged
-#: past as one the runner may never take (another runner's repositories, or
-#: cancelled as untakeable). The next claim of that runner starts after it,
-#: so an idle poll does not read the same runs again. Only runs whose answer
-#: cannot change are paged past this way; a run left for an unreadable rule
-#: stops the cursor. Bounded; lost on restart, which costs one rescan.
-_SKIPPED: OrderedDict[tuple[str, tuple[str, ...]], tuple[Any, str]] = OrderedDict()
-SKIPPED_KEPT = 1024
-
-
-def _skipped_through(key) -> tuple[Any, str] | None:  # noqa: ANN001
-    found = _SKIPPED.get(key)
-    if found is not None:
-        _SKIPPED.move_to_end(key)
-    return found
-
-
-def _remember_skipped(key, at: tuple[Any, str]) -> None:  # noqa: ANN001
-    _SKIPPED[key] = at
-    _SKIPPED.move_to_end(key)
-    while len(_SKIPPED) > SKIPPED_KEPT:
-        _SKIPPED.popitem(last=False)
 
 
 def try_claim(session, runner: RunnerRef, engines_ready: list[str], *, nonce: str = "",
@@ -752,9 +764,10 @@ def try_claim(session, runner: RunnerRef, engines_ready: list[str], *, nonce: st
                    FactoryTask.accountable_user_id.is_not(None), _is_member()))
     if runner.placement == Placement.LOCAL.value:
         base = base.where(FactoryTask.accountable_user_id == runner.owner_user_id)
-    key = (runner.id, ready)
-    after = _skipped_through(key)
-    settled = True          # every run read so far is one this runner never takes
+    # Every attempt reads from the oldest pending run again: runs are not
+    # made in (created_at, id) order, so a position kept between attempts
+    # would pass over a takeable run that sorts before it.
+    after: tuple[Any, str] | None = None
     for _page in range(MAX_PAGES):
         query = base
         if after is not None:
@@ -767,12 +780,10 @@ def try_claim(session, runner: RunnerRef, engines_ready: list[str], *, nonce: st
             return None
         after = (rows[-1][0].created_at, rows[-1][0].id)
         for run, task in rows:
-            here = (run.created_at, run.id)
             try:
                 reason = untakeable(people, run, task)
             except Unsure as exc:
                 logger.warning("factory_run_left_pending run=%s why=%s", run.id, exc)
-                settled = False
                 continue
             if reason is not None:
                 if _cancel_pending(session, run.id, reason, now):
@@ -781,14 +792,9 @@ def try_claim(session, runner: RunnerRef, engines_ready: list[str], *, nonce: st
                                     f"runner:{runner.id}")
                 else:
                     session.rollback()
-                if settled:
-                    _remember_skipped(key, here)
                 continue
             if unfit(runner, run, task) is not None:
-                if settled:     # another runner's run: paged past, left pending
-                    _remember_skipped(key, here)
-                continue
-            settled = False
+                continue        # another runner's run: left pending
             if not _lock_live_runner(session, runner):
                 session.rollback()
                 return None
@@ -801,7 +807,7 @@ def try_claim(session, runner: RunnerRef, engines_ready: list[str], *, nonce: st
                            sa.exists().where(FactoryRunner.id == runner.id,
                                              FactoryRunner.revoked_at.is_(None))],
                     values={"runner_id": runner.id, "lease_hash": digest, "heartbeat_at": now,
-                            "claim_nonce_hash": nonce_hash(nonce),
+                            "claimed_at": now, "claim_nonce_hash": nonce_hash(nonce),
                             "agent_session_id": sa.func.coalesce(FactoryRun.agent_session_id,
                                                                  FactoryRun.id)},
                     now=now)

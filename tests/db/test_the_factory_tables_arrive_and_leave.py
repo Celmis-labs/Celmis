@@ -55,7 +55,8 @@ def _run(engine, direction: str) -> None:
 
 #: What a later revision added to these tables (e5c1a9d47b23, the runner
 #: protocol): this revision is held to the models minus that.
-LATER_COLUMNS = {"factory_runs": {"repo_slugs", "claim_spec", "result", "claim_nonce_hash"}}
+LATER_COLUMNS = {"factory_runs": {"repo_slugs", "claim_spec", "result", "claim_nonce_hash",
+                                  "claimed_at"}}
 LATER_INDEXES = {"uq_factory_runs_one_live_per_task", "uq_factory_runs_one_held_per_runner"}
 
 

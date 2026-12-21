@@ -37,8 +37,6 @@ SHA = "a" * 40
 
 @contextlib.asynccontextmanager
 async def runner_world(tmp_path, monkeypatch, features=("factory",)):
-    from collections import OrderedDict
-
     from src.access import resolver
     from src.api.main import _install_validation_redaction
     from src.ee.factory import runner_service
@@ -50,7 +48,6 @@ async def runner_world(tmp_path, monkeypatch, features=("factory",)):
     monkeypatch.setenv("MCP_JWT_SECRET", SECRET)
     # What one process remembers between claims starts empty in every world.
     monkeypatch.setattr(runner_service, "_RETIRED_AT", {})
-    monkeypatch.setattr(runner_service, "_SKIPPED", OrderedDict())
     async with world(tmp_path, monkeypatch) as w:
         engine = create_engine(f"sqlite:///{tmp_path / 'celmis.db'}")
         event.listen(engine, "connect", _sqlite_booleans)

@@ -18,6 +18,9 @@ What the runner protocol (src/ee/factory/runner_api.py) needs on
 * ``result``: what the runner reported.
 * ``claim_nonce_hash``: the hash of the nonce the claim that took the run
   came with, so only a retry of that claim is handed the run again.
+* ``claimed_at``: when that claim took the run. A retry is handed the run
+  again only within one lease of it, and nothing moves it afterwards, so a
+  runner that only ever re-claims cannot keep its run alive.
 
 Additive and idempotent both ways, like its neighbours: every add and drop is
 guarded by an inspection. The index's condition is repeated here rather than
@@ -49,7 +52,7 @@ ONE_HELD_RUN = "uq_factory_runs_one_held_per_runner"
 HELD_WHERE = "status IN ('active', 'awaiting_input')"
 #: In the order they are added. Spelled out again in the loops below, as
 #: literals: tests/db/test_migration_chain.py reads the chain as text.
-COLUMNS = ("repo_slugs", "claim_spec", "result", "claim_nonce_hash")
+COLUMNS = ("repo_slugs", "claim_spec", "result", "claim_nonce_hash", "claimed_at")
 
 
 def _inspector() -> sa.engine.reflection.Inspector:
@@ -78,6 +81,9 @@ def upgrade() -> None:
     if "claim_nonce_hash" not in have:
         op.add_column("factory_runs", sa.Column("claim_nonce_hash", sa.Text(), nullable=False,
                                                 server_default=""))
+    if "claimed_at" not in have:
+        op.add_column("factory_runs", sa.Column("claimed_at", sa.DateTime(timezone=True),
+                                                nullable=True))
     if not _has_index(ONE_LIVE_RUN):
         op.create_index(ONE_LIVE_RUN, TABLE, ["task_id"], unique=True,
                         postgresql_where=sa.text(LIVE_WHERE),
@@ -94,6 +100,6 @@ def downgrade() -> None:
     if _has_index(ONE_LIVE_RUN):
         op.drop_index(ONE_LIVE_RUN, table_name=TABLE)
     have = _columns()
-    for name in ("claim_nonce_hash", "result", "claim_spec", "repo_slugs"):
+    for name in ("claimed_at", "claim_nonce_hash", "result", "claim_spec", "repo_slugs"):
         if name in have:
             op.drop_column("factory_runs", name)

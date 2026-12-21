@@ -194,7 +194,8 @@ async def claim_run(
     that is no longer listening. If the answer is lost anyway (the
     connection drops while it travels), the runner retries with the same
     ``nonce`` and gets the same run again under a new lease
-    (``runner_service.redeliver``); a claim with another nonce, or none,
+    (``runner_service.redeliver``), within one lease of the original claim;
+    a claim with another nonce, or none,
     gets nothing while the runner holds a run, and a runner that never
     comes back loses it to the lease sweeper."""
 
