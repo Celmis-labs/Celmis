@@ -53,6 +53,7 @@ import { RunAuditDialog, type ReportEngineChoice } from "./_components/run-audit
 import { SeverityPill } from "./_components/severity-pill";
 import { SummaryLine, summaryExtra } from "./_components/summary-line";
 import { useAuditScope } from "./_components/use-audit-scope";
+import { useSearchDraft } from "./_components/use-search-draft";
 
 /** Minutes without a progress write after which a run is treated as stuck.
  * The auditor heartbeats every ~20 registry lookups / every OSV chunk, so a
@@ -120,6 +121,7 @@ function DependenciesView() {
     rec: url.values.rec as string,
   };
   const group = (url.values.group === "repository" ? "repository" : "finding") as Group;
+  const [searchDraft, setSearchDraft] = useSearchDraft(filters.q, (q) => url.set({ q }));
 
   // Report generation blocks its own request for minutes — a Claude Code
   // session start to finish — and the server SAVES the result onto the run
@@ -587,8 +589,8 @@ function DependenciesView() {
             <div className="space-y-3">
               <FilterBar
                 search={{
-                  value: filters.q,
-                  onChange: (v) => url.set({ q: v }),
+                  value: searchDraft,
+                  onChange: setSearchDraft,
                   placeholder: t("deps.search.placeholder"),
                   label: t("deps.search.label"),
                 }}
