@@ -224,3 +224,35 @@ def _review_model_preflight_off(monkeypatch):
     model_preflight.reset_cache()
     yield
     model_preflight.reset_cache()
+
+
+# ── CI shards ────────────────────────────────────────────────────────────────
+# CELMIS_TEST_SHARD="i/n" (1-based) keeps only shard i of n and deselects the
+# rest, so CI runs the suite as n parallel jobs instead of one 40-minute job.
+# The unit is a test FILE, never a single test: a module's fixtures, its
+# setup order and anything it shares between its tests stay in one process.
+# Files go to shards by test count, largest first, each to the lightest shard
+# so far (ties by name), so every job sees the same split from the same
+# collection and the shards come out about even. Unset, nothing changes.
+def pytest_collection_modifyitems(config, items):  # noqa: ARG001 - pytest hook signature
+    spec = os.environ.get("CELMIS_TEST_SHARD", "").strip()
+    if not spec:
+        return
+    index, total = (int(part) for part in spec.split("/", 1))
+    if not 1 <= index <= total:
+        raise pytest.UsageError(f"CELMIS_TEST_SHARD={spec!r}: want i/n with 1 <= i <= n")
+    per_file: dict[str, int] = {}
+    for item in items:
+        per_file[item.nodeid.split("::", 1)[0]] = per_file.get(item.nodeid.split("::", 1)[0], 0) + 1
+    load = [0] * total
+    shard_of: dict[str, int] = {}
+    for path, count in sorted(per_file.items(), key=lambda kv: (-kv[1], kv[0])):
+        lightest = min(range(total), key=lambda s: (load[s], s))
+        shard_of[path] = lightest
+        load[lightest] += count
+    keep, drop = [], []
+    for item in items:
+        (keep if shard_of[item.nodeid.split("::", 1)[0]] == index - 1 else drop).append(item)
+    if drop:
+        config.hook.pytest_deselected(items=drop)
+    items[:] = keep
