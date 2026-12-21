@@ -28,6 +28,7 @@ not here but in ``src/users/seats.py`` (AGPL); this file plugs into it through
 from __future__ import annotations
 
 import threading
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -57,35 +58,57 @@ class _Published:
 
 
 _lock = threading.Lock()
-_published: _Published | None = None
-_until: datetime | None = None
+#: One entry per licence key: (what it allows, when it lapses).
+_published: tuple[tuple[_Published, datetime | None], ...] = ()
+
+
+def _checked(limit: int | None) -> int | None:
+    if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0):
+        raise ValueError("the single sign-on limit must be a positive integer or None")
+    return limit
 
 
 def publish(limit: int | None, *, from_licence: bool, expires_at: datetime | None = None) -> None:
     """Called by ``src.ee`` when it applies a licence. ``limit`` ``None`` is
     unlimited. ``expires_at`` makes it lapse by itself back to the free
     allowance — a process outlives its licence."""
-    global _published, _until
-    if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0):
-        raise ValueError("the single sign-on limit must be a positive integer or None")
+    global _published
+    entry = (_Published(_checked(limit), bool(from_licence)), expires_at)
     with _lock:
-        _published, _until = _Published(limit, bool(from_licence)), expires_at
+        _published = (entry,)
+
+
+def publish_grants(grants: Iterable[tuple[int | None, bool, datetime | None]]) -> None:
+    """Several licence keys at once: ``(limit, from_licence, expires_at)`` per
+    key. The limit in force is the most generous of the keys not yet lapsed
+    (``None`` wins), so each key's allowance lapses with that key."""
+    global _published
+    entries = tuple((_Published(_checked(limit), bool(from_licence)), until)
+                    for limit, from_licence, until in grants)
+    with _lock:
+        _published = entries
 
 
 def clear() -> None:
     """No licence in force: the free allowance."""
-    global _published, _until
+    global _published
     with _lock:
-        _published, _until = None, None
+        _published = ()
 
 
 def effective(now: datetime | None = None) -> tuple[int | None, bool]:
     """``(limit, from_licence)`` in force; limit ``None`` is unlimited."""
     with _lock:
-        published, until = _published, _until
-    if published is None or (until is not None and (now or datetime.now(UTC)) >= until):
+        entries = _published
+    moment = now or datetime.now(UTC)
+    live = [p for p, until in entries if until is None or moment < until]
+    if not live:
         return FREE_SSO_SEATS, False
-    return published.limit, published.from_licence
+    unlimited = [p for p in live if p.limit is None]
+    if unlimited:
+        return None, any(p.from_licence for p in unlimited)
+    best = max(p.limit for p in live if p.limit is not None)
+    return best, any(p.from_licence for p in live if p.limit == best)
 
 
 def used(store: UserStore | None = None) -> int:
@@ -170,6 +193,7 @@ __all__ = [
     "create_person",
     "effective",
     "publish",
+    "publish_grants",
     "report",
     "used",
 ]

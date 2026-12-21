@@ -84,7 +84,7 @@ calls home. Its claims:
 | `sub` | the customer, as shown to an administrator |
 | `features` | list of licence names: `sso`, `analytics`, `sharing` |
 | `iat`, `exp` | required; `nbf` optional |
-| `seats` | optional whole number from 1 to 1,000,000: how many people the installation may hold. Absent = **unlimited**, which is what every licence issued before seats existed means |
+| `seats` | optional whole number from 1 to 1,000,000: how many people the installation may hold. Absent on a key minted before 2026-12-22 with no `kid` header = **unlimited**, which is what every licence issued before seats existed means. Absent on a key minted since (the mint script writes `kid: celmis-main-1`) = **no seats added**: a key for one module does not lift the limit |
 | `sso_seats` | optional whole number from 1 to 1,000,000: how many people may sign in through single sign-on, on a licence that grants `sso`. Absent = **unlimited** |
 
 A `seats` or `sso_seats` that is **present but malformed** (zero, negative,
@@ -150,14 +150,17 @@ nothing is stored. A valid one is stored encrypted in the credential store
 the workspace volume — it survives restarts and container rebuilds) and
 applied **at once**: the features it grants are mounted, `/api/capabilities`
 reports `enterprise` on the next request, and the Analytics tab appears (and
-the seat limits change) without a reload. **Remove licence** (`DELETE /api/license`)
-takes them away just as fast: their routes are unmounted, and every
+the seat limits change) without a reload. An installation holds a **set** of
+keys — modules bought separately, a trial beside a paid licence — so a second
+key is *added*, not swapped in (the same key again replaces itself), and the
+card lists every key with its own state. **Remove key** (`DELETE
+/api/license/{id}`; `DELETE /api/license` removes every key entered in the UI)
+takes its features away just as fast, unless another key grants them: their routes are unmounted, and every
 enterprise route re-checks the licence in force per request, so a request
 already in flight is refused with 403. A *new* request to an unmounted route
 gets **404**, not 403 — deliberately: it is what a restart without the licence
 gives, and it keeps `/api/capabilities` (which reads the route table) telling
-the truth. Replacing a licence with one that drops
-a feature does the same for that feature. Saves and removals are serialised,
+the truth. Saves and removals are serialised,
 so two admins acting at once cannot leave one licence in force while another,
 or none, is stored. If the stored licence cannot be read at start-up (a
 changed master key, a locked store), the card says so
@@ -173,6 +176,12 @@ CELMIS_LICENSE_KEY=eyJhbGciOiJFZERTQSIs...        # the token itself
 CELMIS_LICENSE_FILE=/workspace/data/celmis.license  # or a file holding it
 ```
 
+Several keys go in either one, separated by commas or newlines. Each is
+verified on its own: one that does not verify is logged (`license_invalid
+key=<id> reason=...`) and takes away only its own features. The features in
+force are the union of the valid keys; the seat limits come from the paid
+keys only, the most generous of them. A trial key never grants seats.
+
 A file must be somewhere the API container can see. The shipped
 `docker-compose.yml` mounts only the `workspace_data` volume at
 `/workspace/data` (and the vault), so put the file there — a path like
@@ -184,15 +193,34 @@ environment*: the Edition card shows it read-only, and `PUT`/`DELETE
 /api/license` answer 409 rather than store a key the variable would silently
 shadow. The variable wins even when what it holds does not verify. Restart
 the API after changing it; the log says `license_valid source=env_key
-customer=... features=... expires_at=...`, and `/admin/health` shows the
-edition. SSO additionally needs the `AUTH_OIDC_*` variables, which the shipped
+key=... customer=... features=... expires_at=...` for each key, and `/admin/health` shows the
+edition, every key, and this installation's id (what a trial key is issued
+for). SSO additionally needs the `AUTH_OIDC_*` variables, which the shipped
 compose forwards to both the web and the API container — see `.env.example`.
 (The API also accepts bare `OIDC_ISSUER` / `OIDC_CLIENT_ID`, but compose does
 not forward those names, so under it they never arrive.)
 
 A UI change applies to the API process that received it. A deployment running
 several API replicas picks it up on the others at their next restart; the
-shipped compose runs one.
+shipped compose runs one. Likewise a key taken out of `CELMIS_LICENSE_KEY` or
+`CELMIS_LICENSE_FILE` stays in force until the API restarts.
+
+### Trial keys
+
+A trial key is signed by a separate trial issuer key (`TRIAL_PUBLIC_KEYS` in
+`src/ee/license.py`, empty in this repository), and the verifier accepts from
+it only one shape: `features` exactly `["factory"]`, at most 14 days, `limits`
+of at most `{"tasks": 2, "repos": 1}`, and the `installation_id` shown on
+`/admin/health`. `scripts/ee_mint_license.py --trial --installation-id <id>
+--kid trial-... --key <trial key>` mints exactly that.
+
+An installation takes **one** trial, recorded in its own database. That is as
+far as an offline check can go: a copy of the database (a second server
+restored from a dump) carries the same installation id and record, so the same
+trial key works on the copy as well, and restoring a backup taken before the
+trial was accepted forgets the record. The key itself still ends after its 14
+days. Setting the server's clock back more than a day behind the latest time
+the trial check has seen turns trial keys off until the clock is right.
 
 ## Minting a licence
 
@@ -202,9 +230,11 @@ python scripts/ee_mint_license.py --customer "Acme Corp" \
     --key ~/.celmis-ee/license-signing-key.pem
 ```
 
-Add `--seats 50` to limit the people the installation may hold and
-`--sso-seats 25` to limit those who sign in through single sign-on; leave a
-flag out for "no limit". The script refuses a value the verifier would read as
+Add `--seats 50` for the people the installation may hold and `--sso-seats 25`
+to limit those who sign in through single sign-on. Leaving `--seats` out adds
+no seats (only a key minted before this, with no `kid`, was unlimited without
+it); give `--seats 1000000` for no practical limit. Leaving `--sso-seats` out
+on a key that grants `sso` is unlimited single sign-on, within the seats. The script refuses a value the verifier would read as
 malformed: anything but a whole number from 1 to 1,000,000 (a fraction or a
 boolean is refused, not rounded).
 
@@ -235,7 +265,7 @@ a person asks it, so it is the one check, not a second copy of it.
 
 | | Without a licence | With a licence |
 |---|---|---|
-| People (seats) | 5 | `seats` claim, at least 5; absent = unlimited |
+| People (seats) | 5 | `seats` claim, at least 5; absent = unlimited on a legacy key only (see the claims table) |
 | People signing in through single sign-on | 5 (the SSO allowance) | `sso_seats` claim on a licence that grants `sso`, at least 5; absent = unlimited. A licence that does not grant `sso` leaves the allowance of 5 |
 
 - **A seat** is an active account that is not platform-owned (the master
