@@ -266,7 +266,8 @@ export default function OnboardingPage() {
     <PageShell width="wide" className="pb-24 sm:pb-8">
       <PageHeader
         variant="current"
-        title={t("onboarding.setup.title")}
+        // The same name as its tab, palette entry and breadcrumb.
+        title={t("nav.onboarding")}
         description={t("onboarding.setup.description")}
         tabs={<SectionTabs set="dashboard" />}
       />

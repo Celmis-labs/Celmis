@@ -22,7 +22,8 @@ export default function CapabilitiesPage() {
     <PageShell width="wide">
       <PageHeader
         variant="current"
-        title={t("onboarding.guides.title")}
+        // The same name as its tab, palette entry and breadcrumb.
+        title={t("capabilities.title")}
         description={t("onboarding.guides.subtitle")}
         tabs={<SectionTabs set="dashboard" />}
         actions={
