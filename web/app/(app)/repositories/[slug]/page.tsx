@@ -364,7 +364,9 @@ function RepositoryInner() {
                   ...(repo.last_indexed_sha
                     ? [{ key: t("repositories.railRevision"), value: repo.last_indexed_sha.slice(0, 7), mono: true }]
                     : []),
-                  { key: t("repositories.colChecked"), value: agoLabel(checkedAt(repo), t) ?? "—" },
+                  ...(isUpload(repo) ? [] : [
+                    { key: t("repositories.colChecked"), value: agoLabel(checkedAt(repo), t) ?? "—" },
+                  ]),
                   { key: t("repositories.colAutoReview"), value: autoReviewText(repo, t) },
                 ]}
               />

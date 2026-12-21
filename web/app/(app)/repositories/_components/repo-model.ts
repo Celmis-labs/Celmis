@@ -18,8 +18,10 @@ export function agoLabel(iso: string | null | undefined, t: Translate): string |
   return t("freshness.daysAgo", { n: Math.round(hours / 24) });
 }
 
-/** The newest moment the remote was asked about, or the graph was built. */
+/** The newest moment the remote was asked about, or the graph was built.
+ *  An upload has no remote, so it is never "checked": null. */
 export function checkedAt(repo: RepoOut): string | null {
+  if (repo.provider === "upload") return null;
   return repo.last_checked_at ?? repo.last_indexed_at ?? null;
 }
 
