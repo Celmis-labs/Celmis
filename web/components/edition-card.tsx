@@ -309,7 +309,7 @@ function KeyRow({
         {k.expires_at && (
           <>
             <dt className="text-[var(--color-muted-foreground)]">{t("edition.expires")}</dt>
-            <dd className={k.expired ? "font-semibold text-red-600" : undefined}>
+            <dd className={k.expired ? "font-semibold text-[var(--color-destructive)]" : undefined}>
               {formatDate(k.expires_at)}
             </dd>
           </>
@@ -332,7 +332,7 @@ function KeyRow({
         )}
       </dl>
       {k.problem && (
-        <p className="mt-1 text-[var(--color-warning,#b45309)]">
+        <p className="mt-1 text-[var(--color-warning)]">
           {t("ee.license.keyProblem", { reason: k.problem })}
         </p>
       )}
