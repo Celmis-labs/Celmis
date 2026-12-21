@@ -360,6 +360,9 @@ export function ReviewSettings() {
         title={t("reviewSettings.pageTitle")}
         description={t("reviewSettings.description")}
         actions={<ScopePicker overview={overview.data} scope={scope} onChange={onScope} />}
+        // The picker is wide: below lg it goes under the title, so the
+        // description beside it is not cut short.
+        actionsBeside="lg"
         tabs={<SectionTabs set="review" />}
       />
 
