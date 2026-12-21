@@ -1350,7 +1350,7 @@
   "login.signupFailed": "Registrácia zlyhala. E-mail už môže byť obsadený.",
   "login.tagline": "Inteligencia nad kódom + automatické review PR",
   "login.tokensNote": "Pripojenia s tokenmi sú na tomto serveri uložené zašifrované a nikdy ho neopustia, pokiaľ nezapnete webhooky.",
-  "login.tooManyAttempts": "Prihlásenie je po príliš mnohých pokusoch pozastavené: skúste to neskôr (najneskôr o hodinu), a ak pokusy neboli vaše, dajte vedieť správcovi.",
+  "login.tooManyAttempts": "Prihlásenie je po príliš mnohých pokusoch pozastavené: skúste to neskôr, a ak pokusy neboli vaše, dajte vedieť správcovi.",
   "login.welcome": "Vitajte späť. Prihláste sa e-mailom a heslom.",
   "login.welcomeGoogle": "Vitajte späť. Prihláste sa e-mailom alebo cez Google.",
   "login.welcomeToast": "Vitajte späť.",

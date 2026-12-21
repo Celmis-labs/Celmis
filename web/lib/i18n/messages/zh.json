@@ -1350,7 +1350,7 @@
   "login.signupFailed": "注册失败。该邮箱可能已被使用。",
   "login.tagline": "代码洞察 + PR 自动审查",
   "login.tokensNote": "令牌连接以加密形式存储在本服务器上，除非你启用 Webhook，否则不会离开这台服务器。",
-  "login.tooManyAttempts": "尝试次数过多，登录已暂停：请稍后（最多一小时）再试；如果这些尝试不是你本人所为，请告知管理员。",
+  "login.tooManyAttempts": "尝试次数过多，登录已暂停：请稍后再试；如果这些尝试不是你本人所为，请告知管理员。",
   "login.welcome": "欢迎回来。请用邮箱和密码登录。",
   "login.welcomeGoogle": "欢迎回来。可用邮箱或 Google 登录。",
   "login.welcomeToast": "欢迎回来。",

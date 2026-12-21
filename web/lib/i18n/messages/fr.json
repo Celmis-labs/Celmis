@@ -1350,7 +1350,7 @@
   "login.signupFailed": "Échec de l'inscription. L'email est peut-être déjà utilisé.",
   "login.tagline": "Intelligence du code + revue automatique des PR",
   "login.tokensNote": "Les connexions par jeton sont stockées chiffrées sur ce serveur et n'en sortent jamais, sauf si vous activez des webhooks.",
-  "login.tooManyAttempts": "La connexion est suspendue après trop de tentatives : réessayez plus tard (jusqu'à une heure) et, si ces tentatives ne venaient pas de vous, prévenez votre administrateur.",
+  "login.tooManyAttempts": "La connexion est suspendue après trop de tentatives : réessayez plus tard et, si ces tentatives ne venaient pas de vous, prévenez votre administrateur.",
   "login.welcome": "Bon retour. Connectez-vous avec votre email et votre mot de passe.",
   "login.welcomeGoogle": "Bon retour. Connectez-vous avec votre email ou Google.",
   "login.welcomeToast": "Bon retour.",

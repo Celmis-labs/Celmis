@@ -1350,7 +1350,7 @@
   "login.signupFailed": "Înregistrarea a eșuat. Adresa de email poate fi deja folosită.",
   "login.tagline": "Code intelligence + review automat de PR",
   "login.tokensNote": "Conexiunile prin token sunt stocate criptat pe acest server și nu îl părăsesc decât dacă activezi webhook-urile.",
-  "login.tooManyAttempts": "Autentificarea este suspendată după prea multe încercări: încearcă mai târziu (până la o oră), iar dacă încercările nu au fost ale tale, anunță administratorul.",
+  "login.tooManyAttempts": "Autentificarea este suspendată după prea multe încercări: încearcă mai târziu, iar dacă încercările nu au fost ale tale, anunță administratorul.",
   "login.welcome": "Bine ai revenit. Autentifică-te cu email și parolă.",
   "login.welcomeGoogle": "Bine ai revenit. Autentifică-te cu email sau cu Google.",
   "login.welcomeToast": "Bine ai revenit.",

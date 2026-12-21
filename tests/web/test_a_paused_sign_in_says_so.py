@@ -78,3 +78,16 @@ def test_the_sentence_is_in_every_language() -> None:
     assert "administrator" in en
     assert "адміністратор" in uk
     assert "будь ласка" not in uk.lower()
+
+
+def test_the_sentence_promises_no_length_of_pause() -> None:
+    """The pause has no one length: login_lockout.lock_seconds() is at least an
+    hour and an operator may lengthen it, and the per-address rate limit answers
+    the same 429 for far less. So the sentence names no duration in any language."""
+    lockout = (ROOT / "src" / "security" / "login_lockout.py").read_text(encoding="utf-8")
+    assert "return max(LOCK_SECONDS, value)" in lockout
+    hour = re.compile(
+        r"hour|hodin|stunde|\bhora\b|heure|\bora\b|\buur\b|godzin|\boră\b|\bsaat\b|годин|時間|시간|小时|\d")
+    for path in sorted(MESSAGES.glob("*.json")):
+        text = json.loads(path.read_text(encoding="utf-8"))[KEY]
+        assert not hour.search(text.lower()), f"{path.name}: {text}"

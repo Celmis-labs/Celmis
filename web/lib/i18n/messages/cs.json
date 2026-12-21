@@ -1350,7 +1350,7 @@
   "login.signupFailed": "Registrace selhala. E-mail už možná někdo používá.",
   "login.tagline": "Porozumění kódu + automatické review PR",
   "login.tokensNote": "Připojení s tokeny se ukládají zašifrovaná na tomto serveru a neopouštějí ho, dokud nezapnete webhooky.",
-  "login.tooManyAttempts": "Přihlášení je po příliš mnoha pokusech pozastaveno: zkuste to později (nejdéle za hodinu), a pokud pokusy nebyly vaše, dejte vědět správci.",
+  "login.tooManyAttempts": "Přihlášení je po příliš mnoha pokusech pozastaveno: zkuste to později, a pokud pokusy nebyly vaše, dejte vědět správci.",
   "login.welcome": "Vítejte zpět. Přihlaste se e-mailem a heslem.",
   "login.welcomeGoogle": "Vítejte zpět. Přihlaste se e-mailem nebo přes Google.",
   "login.welcomeToast": "Vítejte zpět.",

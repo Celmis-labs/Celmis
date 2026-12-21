@@ -1350,7 +1350,7 @@
   "login.signupFailed": "Falha no cadastro. O e-mail pode já estar em uso.",
   "login.tagline": "Inteligência de código + revisão automática de PR",
   "login.tokensNote": "As conexões por token são armazenadas criptografadas neste servidor e nunca saem dele, a menos que você ative webhooks.",
-  "login.tooManyAttempts": "O login está pausado após tentativas demais: tente de novo mais tarde (até uma hora) e, se as tentativas não foram suas, avise seu administrador.",
+  "login.tooManyAttempts": "O login está pausado após tentativas demais: tente de novo mais tarde e, se as tentativas não foram suas, avise seu administrador.",
   "login.welcome": "Bem-vindo de volta. Faça login com seu e-mail e senha.",
   "login.welcomeGoogle": "Bem-vindo de volta. Faça login com e-mail ou Google.",
   "login.welcomeToast": "Bem-vindo de volta.",

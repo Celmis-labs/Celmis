@@ -1350,7 +1350,7 @@
   "login.signupFailed": "Kayıt başarısız. E-posta zaten kullanılıyor olabilir.",
   "login.tagline": "Kod zekâsı + otomatik PR incelemesi",
   "login.tokensNote": "Token bağlantıları bu sunucuda şifreli saklanır ve webhook'ları açmadığınız sürece sunucudan çıkmaz.",
-  "login.tooManyAttempts": "Çok fazla deneme nedeniyle giriş duraklatıldı: daha sonra (en fazla bir saat içinde) yeniden deneyin ve denemeler size ait değilse yöneticinize bildirin.",
+  "login.tooManyAttempts": "Çok fazla deneme nedeniyle giriş duraklatıldı: daha sonra yeniden deneyin ve denemeler size ait değilse yöneticinize bildirin.",
   "login.welcome": "Tekrar hoş geldiniz. E-postanız ve parolanızla giriş yapın.",
   "login.welcomeGoogle": "Tekrar hoş geldiniz. E-posta veya Google ile giriş yapın.",
   "login.welcomeToast": "Tekrar hoş geldiniz.",

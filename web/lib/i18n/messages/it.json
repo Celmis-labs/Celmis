@@ -1350,7 +1350,7 @@
   "login.signupFailed": "Registrazione non riuscita. L'email potrebbe essere già in uso.",
   "login.tagline": "Code intelligence + revisione automatica delle PR",
   "login.tokensNote": "Le connessioni token sono memorizzate cifrate su questo server e non lo lasciano mai a meno che tu non abiliti i webhook.",
-  "login.tooManyAttempts": "L'accesso è sospeso dopo troppi tentativi: riprova più tardi (fino a un'ora) e, se i tentativi non erano tuoi, avvisa il tuo amministratore.",
+  "login.tooManyAttempts": "L'accesso è sospeso dopo troppi tentativi: riprova più tardi e, se i tentativi non erano tuoi, avvisa il tuo amministratore.",
   "login.welcome": "Bentornato. Accedi con la tua email e password.",
   "login.welcomeGoogle": "Bentornato. Accedi con email o Google.",
   "login.welcomeToast": "Bentornato.",
