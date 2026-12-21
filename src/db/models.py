@@ -2829,3 +2829,253 @@ class KnowledgePackToken(Base):
     __table_args__ = (
         Index("ix_knowledge_pack_tokens_pack", "pack_id"),
     )
+
+
+# ─── Software Factory (docs/design/ai-sdlc.md §3, §15, §16) ──────────
+#
+# Every table carries `workspace_id` and every handler filters by it, as the
+# rest of the schema does. States are the values of src/factory/states.py and
+# change only through move_task / move_run. Nothing here is mounted until the
+# licence grants "factory".
+
+
+def _ts(*, nullable: bool = True, now: bool = False):
+    return mapped_column(DateTime(timezone=True), nullable=nullable,
+                         server_default=func.now() if now else None)
+
+
+class FactoryTask(Base, TimestampMixin):
+    """One unit of work, as long-lived as the tracker issue it came from.
+
+    Keyed by the tracker's IMMUTABLE id plus the site; `external_key`
+    (PROJ-123) is for display and changes when an issue moves. A new trigger
+    on a finished task reopens it as a new attempt rather than a new row."""
+
+    __tablename__ = "factory_tasks"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True, default=_uuid_pk)
+    workspace_id: Mapped[str] = mapped_column(Text, nullable=False)
+    source: Mapped[str] = mapped_column(Text, nullable=False)
+    site: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    external_id: Mapped[str] = mapped_column(Text, nullable=False)
+    external_key: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    external_url: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="new")
+    status_reason: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    #: "small" | "large": whether a specification comes before the plan.
+    size_class: Mapped[str] = mapped_column(Text, nullable=False, server_default="small")
+    #: The member who handed the task over and answers for the result.
+    accountable_user_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    repo_slugs: Mapped[list] = mapped_column(JSONB, nullable=False, server_default="[]")
+    #: TrackerIssue.snapshot_hash() at the last read.
+    snapshot_hash: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    #: Fragment ids a person approved for the prompt (trust is per fragment).
+    approved_fragments: Mapped[list] = mapped_column(JSONB, nullable=False, server_default="[]")
+
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "source", "site", "external_id",
+                         name="uq_factory_tasks_external"),
+        Index("ix_factory_tasks_ws_status", "workspace_id", "status"),
+    )
+
+
+class FactoryArtifact(Base):
+    """A clarification, specification, plan or summary. Rows never change: an
+    edit is a new version, so an approval always names exactly what it saw."""
+
+    __tablename__ = "factory_artifacts"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True, default=_uuid_pk)
+    workspace_id: Mapped[str] = mapped_column(Text, nullable=False)
+    task_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("factory_tasks.id", ondelete="CASCADE"), nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    structured: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default="{}")
+    sha256: Mapped[str] = mapped_column(Text, nullable=False)
+    #: "agent:<run_id>" | "user:<id>".
+    author: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = _ts(nullable=False, now=True)
+
+    __table_args__ = (
+        UniqueConstraint("task_id", "kind", "version", name="uq_factory_artifacts_version"),
+    )
+
+
+class FactoryApproval(Base):
+    """A person's decision on one exact artifact version and tracker snapshot."""
+
+    __tablename__ = "factory_approvals"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True, default=_uuid_pk)
+    workspace_id: Mapped[str] = mapped_column(Text, nullable=False)
+    task_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("factory_tasks.id", ondelete="CASCADE"), nullable=False)
+    artifact_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("factory_artifacts.id", ondelete="CASCADE"), nullable=True)
+    artifact_sha256: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    #: The tracker text the decision was made on; a later change voids it.
+    snapshot_hash: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    #: "task" | "spec" | "plan" | "merge" | "fragments".
+    gate: Mapped[str] = mapped_column(Text, nullable=False)
+    #: "approved" | "changes_requested" | "rejected".
+    decision: Mapped[str] = mapped_column(Text, nullable=False)
+    comments: Mapped[list] = mapped_column(JSONB, nullable=False, server_default="[]")
+    decided_by: Mapped[str] = mapped_column(Text, nullable=False)
+    decided_at: Mapped[datetime] = _ts(nullable=False, now=True)
+
+    __table_args__ = (Index("ix_factory_approvals_task", "task_id"),)
+
+
+class FactoryRunner(Base):
+    """Where runs execute: a developer's machine or the server sandbox.
+
+    Only the token's hash is kept. A runner sees nothing but its own runs on
+    the repositories it was registered for."""
+
+    __tablename__ = "factory_runners"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True, default=_uuid_pk)
+    workspace_id: Mapped[str] = mapped_column(Text, nullable=False)
+    owner_user_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    placement: Mapped[str] = mapped_column(Text, nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    token_hash: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    repo_slugs: Mapped[list] = mapped_column(JSONB, nullable=False, server_default="[]")
+    capabilities: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default="{}")
+    created_at: Mapped[datetime] = _ts(nullable=False, now=True)
+    last_seen_at: Mapped[datetime | None] = _ts()
+    revoked_at: Mapped[datetime | None] = _ts()
+
+    __table_args__ = (Index("ix_factory_runners_ws", "workspace_id"),)
+
+
+class FactoryRun(Base):
+    """One attempt at one stage on one runner.
+
+    `lease` grows with every claim; a report carrying an older lease is
+    refused. `last_seq` is the highest event stored, so a resent batch is
+    harmless. Events, transcript and SSE live in agent_sessions."""
+
+    __tablename__ = "factory_runs"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True, default=_uuid_pk)
+    workspace_id: Mapped[str] = mapped_column(Text, nullable=False)
+    task_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("factory_tasks.id", ondelete="CASCADE"), nullable=False)
+    stage: Mapped[str] = mapped_column(Text, nullable=False)
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+    runner_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("factory_runners.id", ondelete="SET NULL"), nullable=True)
+    placement: Mapped[str] = mapped_column(Text, nullable=False)
+    engine: Mapped[str] = mapped_column(Text, nullable=False)
+    engine_version: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    model_source: Mapped[str] = mapped_column(Text, nullable=False)
+    lease: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    last_seq: Mapped[int] = mapped_column(Integer, nullable=False, server_default="-1")
+    agent_session_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
+    status_reason: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    branch: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    pr_url: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    review_run_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    budget_usd: Mapped[float] = mapped_column(Float, nullable=False, server_default="0")
+    spent_usd: Mapped[float] = mapped_column(Float, nullable=False, server_default="0")
+    tokens_in: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+    tokens_out: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+    created_at: Mapped[datetime] = _ts(nullable=False, now=True)
+    heartbeat_at: Mapped[datetime | None] = _ts()
+    started_at: Mapped[datetime | None] = _ts()
+    finished_at: Mapped[datetime | None] = _ts()
+
+    __table_args__ = (
+        Index("ix_factory_runs_task", "task_id"),
+        Index("ix_factory_runs_ws_status", "workspace_id", "status"),
+    )
+
+
+class FactoryEvidence(Base):
+    """What was checked and how it came out. `source` says who checked: the
+    harness, the review, or the agent's own claim, which is shown apart and
+    never counts as a passed check."""
+
+    __tablename__ = "factory_evidence"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True, default=_uuid_pk)
+    workspace_id: Mapped[str] = mapped_column(Text, nullable=False)
+    run_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("factory_runs.id", ondelete="CASCADE"), nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    #: "passed" | "failed" | "not_run".
+    outcome: Mapped[str] = mapped_column(Text, nullable=False)
+    #: "harness" | "review" | "agent_claim".
+    source: Mapped[str] = mapped_column(Text, nullable=False)
+    detail: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default="{}")
+    created_at: Mapped[datetime] = _ts(nullable=False, now=True)
+
+    __table_args__ = (Index("ix_factory_evidence_run", "run_id"),)
+
+
+class FactoryPolicy(Base):
+    """A workspace's factory policy (design §10): gates, budgets, protected
+    paths, allowed commands, hidden checks. One JSON document per workspace."""
+
+    __tablename__ = "factory_policies"
+
+    workspace_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    policy: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default="{}")
+    updated_by: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    updated_at: Mapped[datetime] = _ts(nullable=False, now=True)
+
+
+class FactoryMeasurement(Base):
+    """An outcome measured after the merge (design §11a), from a deploy signal."""
+
+    __tablename__ = "factory_measurements"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True, default=_uuid_pk)
+    workspace_id: Mapped[str] = mapped_column(Text, nullable=False)
+    task_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("factory_tasks.id", ondelete="CASCADE"), nullable=False)
+    metric: Mapped[str] = mapped_column(Text, nullable=False)
+    baseline: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default="{}")
+    observed: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default="{}")
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="waiting_for_deploy")
+    deployed_at: Mapped[datetime | None] = _ts()
+    started_at: Mapped[datetime | None] = _ts()
+    finished_at: Mapped[datetime | None] = _ts()
+
+    __table_args__ = (Index("ix_factory_measurements_task", "task_id"),)
+
+
+class FactoryAccess(Base):
+    """A person's Software Factory access in one workspace (src/factory/access.py).
+
+    One row per (workspace, user), kept after a revoke so the audit and the
+    page can say who had access and who took it away; a new grant reuses it."""
+
+    __tablename__ = "factory_access"
+
+    workspace_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    granted_by: Mapped[str] = mapped_column(Text, nullable=False)
+    granted_at: Mapped[datetime] = _ts(nullable=False, now=True)
+    revoked_by: Mapped[str | None] = mapped_column(Text, nullable=True)
+    revoked_at: Mapped[datetime | None] = _ts()
+
+
+class TrackerDelivery(Base):
+    """A webhook delivery already seen. Trackers redeliver (Jira up to five
+    times), and dedup in process memory forgets on restart and is not shared
+    between workers."""
+
+    __tablename__ = "tracker_deliveries"
+
+    source: Mapped[str] = mapped_column(Text, primary_key=True)
+    site: Mapped[str] = mapped_column(Text, primary_key=True)
+    delivery_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(Text, nullable=False)
+    received_at: Mapped[datetime] = _ts(nullable=False, now=True)
