@@ -23,7 +23,7 @@ import { useSession } from "next-auth/react";
 import { toast } from "sonner";
 import {
   DatabaseIcon, GitPullRequestIcon, LockIcon, MessagesSquareIcon, RefreshCwIcon,
-  WandIcon, ZapIcon,
+  WandIcon,
 } from "lucide-react";
 
 import {
