@@ -3,10 +3,12 @@
 /**
  * SidePanel: look at one row's detail without losing the list.
  *
- * A panel on the right edge, up to 480px wide, over the page. Non-modal: the
- * list behind it keeps working (no overlay, no focus trap), so a person can
- * click or arrow down the list and the panel follows. Below 768px it is a
- * full-screen sheet and the footer stays fixed at the bottom.
+ * A panel on the right edge, up to 480px wide, over the page. Non-modal from
+ * 768px: the list beside it keeps working (no overlay, no focus trap), so a
+ * person can click or arrow down the list and the panel follows. Below 768px
+ * it is a full-screen sheet with the footer fixed at the bottom, and there it
+ * is modal: nothing under the sheet can be seen, so the page is made `inert`
+ * (the toasts excepted) and Tab cycles inside the panel.
  *
  *   header   title, an optional StatusPill, previous / next, close
  *   body     scrolls; shows `children`, or a skeleton, an error or a
@@ -25,7 +27,22 @@ import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n";
 import { Skeleton } from "./skeleton";
-import { ARROW_WIDGETS, panelKeyAction, pickReturnTarget } from "./side-panel-logic";
+import { useIsDesktop } from "@/lib/use-media-query";
+import { ARROW_WIDGETS, inertTargets, panelKeyAction, pickReturnTarget, trapTabTarget } from "./side-panel-logic";
+
+/** The toaster's live region: it stays usable over a modal panel, so a
+ *  "Saved" is still read out and can still be dismissed. */
+const STAYS_LIVE = "[data-react-aria-top-layer],[data-sonner-toaster]";
+
+const CONTROLS =
+  'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"]),[contenteditable="true"]';
+
+/** The panel's own controls that Tab can reach, in order. */
+function tabbable(panel: HTMLElement): HTMLElement[] {
+  return Array.from(panel.querySelectorAll<HTMLElement>(CONTROLS)).filter(
+    (el) => !el.closest("[inert]") && el.getClientRects().length > 0,
+  );
+}
 
 export type SidePanelState = "ready" | "loading" | "error" | "notFound";
 
@@ -76,13 +93,34 @@ export function SidePanel({
   });
 
   const inline = placement === "inline";
+  // Below 768px the sheet covers the whole page, so it is modal there.
+  const modal = !useIsDesktop(true) && !inline;
 
   React.useEffect(() => {
     if (!open || inline) return;
     const opener = document.activeElement as HTMLElement | null;
-    panelRef.current?.focus({ preventScroll: true });
+    const panel = panelRef.current;
+    // Read the opener before the page goes inert: an inert element loses focus.
+    const madeInert: Element[] = [];
+    if (modal && panel) {
+      const keep = [panel, ...Array.from(document.querySelectorAll(STAYS_LIVE))];
+      for (const el of inertTargets<Element>(document.body, keep)) {
+        if (el.hasAttribute("inert")) continue;
+        el.setAttribute("inert", "");
+        madeInert.push(el);
+      }
+    }
+    panel?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
+      if (modal && panel && e.key === "Tab" && !e.defaultPrevented && (target === panel || panel.contains(target))) {
+        const to = trapTabTarget(tabbable(panel), document.activeElement as HTMLElement | null, e.shiftKey, panel);
+        if (to) {
+          e.preventDefault();
+          to.focus();
+        }
+        return;
+      }
       const action = panelKeyAction({
         key: e.key,
         shiftKey: e.shiftKey,
@@ -107,11 +145,13 @@ export function SidePanel({
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
+      // Give the page back before focus returns to it.
+      for (const el of madeInert) el.removeAttribute("inert");
       // Read the named element now, not at open: its row may have re-rendered.
       // eslint-disable-next-line react-hooks/exhaustive-deps
       pickReturnTarget(returnFocusRef?.current, opener, document.body)?.focus({ preventScroll: true });
     };
-  }, [open, inline, returnFocusRef]);
+  }, [open, inline, modal, returnFocusRef]);
 
   if (!open) return null;
 
@@ -121,7 +161,7 @@ export function SidePanel({
     <aside
       ref={panelRef}
       role="dialog"
-      aria-modal="false"
+      aria-modal={modal}
       aria-labelledby={titleId}
       aria-busy={state === "loading" || undefined}
       tabIndex={-1}

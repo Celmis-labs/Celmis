@@ -143,6 +143,11 @@ derives it from there.
 - **The language menu is a menu.** It was a hand-made list over a full-screen click-away layer,
   with no menu role and no Escape. It is now the same Radix menu as every other one: arrow keys,
   type-ahead, Escape, focus back on the button, the current language announced as checked.
+- **On a phone, Tab stays inside the side panel.** Below 768px the panel covers the whole screen,
+  so it is now a modal dialog there: the page under it is inert and Tab and Shift+Tab cycle
+  through the panel's own controls instead of reaching footer links and the agent button that
+  cannot be seen. Toasts stay readable and dismissable. From 768px the panel is non-modal as
+  before, and the list beside it keeps working.
 
 ### Removed
 
