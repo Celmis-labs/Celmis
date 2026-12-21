@@ -320,7 +320,10 @@ function StepShell({
 }) {
   const t = useT();
   return (
-    <Card className={done ? "opacity-80" : ""}>
+    // A finished step is marked by its check and the "Done" badge. It used to
+    // be faded as well, and at 80% opacity the muted text of the dark theme
+    // fell below 4.5:1.
+    <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           {done

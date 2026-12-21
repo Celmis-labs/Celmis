@@ -1,0 +1,32 @@
+Content-Type: application/json
+User-Agent: GitHub-Hookshot/0000000
+X-GitHub-Event: ping
+X-GitHub-Delivery: 6a1b0000-0000-4000-8000-000000000015
+X-Hub-Signature-256: sha256=239743af853c9126477eddee89e9f89b8a7f9790092f73c38af3cdc1168dd714
+
+{
+  "zen": "Keep it logically awesome.",
+  "hook_id": 1,
+  "hook": {
+    "type": "Repository"
+  },
+  "sender": {
+    "id": 9000002,
+    "login": "alice-example",
+    "type": "User",
+    "site_admin": false
+  },
+  "repository": {
+    "id": 700001,
+    "name": "storefront",
+    "full_name": "acme/storefront",
+    "private": true,
+    "owner": {
+      "id": 8000001,
+      "login": "acme",
+      "type": "Organization",
+      "site_admin": false
+    },
+    "html_url": "https://github.com/acme/storefront"
+  }
+}

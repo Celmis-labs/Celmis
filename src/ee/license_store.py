@@ -1,6 +1,6 @@
 # Celmis Enterprise Edition. Licensed under LICENSE_EE, not the AGPL —
 # see LICENSING.md and ee/README.md in the repository root.
-"""Where a licence entered in the UI is kept.
+"""Where the licence keys entered in the UI are kept.
 
 The encrypted credential store (``src/credentials``), under a slot of its
 own that no workspace and no user can name:
@@ -10,6 +10,9 @@ own that no workspace and no user can name:
 So it is installation-wide (not per workspace), encrypted at rest with the
 same master key as the git and LLM tokens, and it lives in the workspace
 volume — it survives a restart and a container rebuild exactly as those do.
+
+The slot holds the SET of keys, one token per line — so a slot written when
+it held a single licence reads back as a set of one, unchanged.
 
 A licence is not a password: holding one grants nothing a signature check
 did not. It is still kept out of logs and API responses, because it names a
@@ -25,7 +28,10 @@ silently shadowed.
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from typing import Any
+
+from src.ee.license import split_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -64,16 +70,32 @@ def read_token() -> str | None:
     return (stored.secret or "").strip() or None
 
 
-def save_token(token: str, *, metadata: dict[str, object]) -> None:
-    """Store `token`. `metadata` is the summary only — never the token."""
-    get_store().save(PROVIDER, token.strip(), metadata=metadata,
+def read_tokens() -> list[str]:
+    """The stored keys, in the order they were added (may raise
+    :class:`StoreUnreadable`, as :func:`read_token`)."""
+    return split_tokens(read_token())
+
+
+def save_tokens(tokens: Sequence[str], *, metadata: dict[str, object]) -> None:
+    """Store the set `tokens` (replacing what was stored); an empty set
+    removes the slot. `metadata` is the summaries only — never a token."""
+    tokens = [t.strip() for t in tokens if t.strip()]
+    if not tokens:
+        delete_token()
+        return
+    get_store().save(PROVIDER, "\n".join(tokens), metadata=metadata,
                      user_id=SLOT, account_label=LABEL)
 
 
+def save_token(token: str, *, metadata: dict[str, object]) -> None:
+    """Store `token` as the whole set. `metadata` is the summary only — never the token."""
+    save_tokens([token], metadata=metadata)
+
+
 def delete_token() -> bool:
-    """Remove the stored token. True when there was one."""
+    """Remove every stored key. True when there was a slot."""
     return bool(get_store().delete(PROVIDER, user_id=SLOT, account_label=LABEL))
 
 
 __all__ = ["LABEL", "PROVIDER", "SLOT", "StoreUnreadable", "delete_token", "get_store", "read_token",
-           "save_token"]
+           "read_tokens", "save_token", "save_tokens"]

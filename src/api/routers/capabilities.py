@@ -560,7 +560,8 @@ class DeploymentOut(BaseModel):
 
 
 class LicenseOut(BaseModel):
-    #: Licence feature names granted ("sso", "analytics", "sharing"); empty in community.
+    #: Licence feature names granted — the union over every valid key of the
+    #: installation (e.g. "sso", "analytics", "sharing", "factory"); empty in community.
     features: list[str] = []
     #: Who the licence was issued to — only for an authenticated caller.
     customer: str | None = None

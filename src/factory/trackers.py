@@ -14,6 +14,22 @@ rules below hold for all of them:
     marked and does not reach a prompt until a person approves it.
   * The bot's own comments and links are recognised by its account id and
     ignored as input.
+  * Every adapter raises the SAME errors, defined here, so the pipeline has one
+    set of classes to catch whatever the tracker:
+
+      - :class:`WriteBackRejected` – a 401/403 inside ``comment()`` or
+        ``link()``: a notice on the task and an alert to the admin; the run
+        goes on (design §15.3);
+      - :class:`TrackerAuthError` – a 401/403 on a read: tell the admin;
+      - :class:`TrackerIssueGone` – 404/410, or moved away: cancel the task;
+      - :class:`TrackerRateLimited` – 429: wait ``retry_after`` seconds;
+      - :class:`TrackerAPIError` – anything else, the base of all of them;
+        ``status`` is None when no answer came (timeout, unreachable, blocked).
+
+    ``WriteBackRejected`` is a ``TrackerAuthError`` and all of them are
+    ``TrackerAPIError``s, so catch the narrowest first. No error carries the
+    response body or the token. A webhook that does not check out is
+    :class:`WebhookRejected`, which is not an API error: no call was made.
 """
 
 from __future__ import annotations
@@ -150,6 +166,65 @@ class WebhookRejected(ValueError):
     """Signature, timestamp or shape did not check out. The body is never echoed."""
 
 
+# ─── API errors: the same classes from every adapter ───────────────────
+#
+# Split by what the pipeline does next, never by tracker. None of them carries
+# the response body or the token: a tracker's error text can quote the request,
+# and the request can carry issue text from somebody outside the workspace.
+
+
+class TrackerAPIError(RuntimeError):
+    """The tracker could not be read or written.
+
+    ``status`` is the HTTP status, or None when no answer came (timeout,
+    unreachable, blocked by the egress policy). ``kind`` says it in a word
+    (``auth``, ``forbidden``, ``not_found``, ``rate_limited``, ``timeout``,
+    ``unreachable``, ``blocked``, ``error``). ``str()`` is a sentence safe to
+    show an admin: what was called, the host and the status at most.
+    """
+
+    default_kind = "error"
+
+    def __init__(self, what: str, status: int | None = None, *,
+                 retry_after: float | None = None, kind: str = "", sentence: str = "") -> None:
+        self.what = what
+        self.status = status
+        #: Seconds the tracker asked to wait, when it said.
+        self.retry_after = retry_after
+        self.kind = kind or self.default_kind
+        self.sentence = sentence or (what if status is None else f"{what}: HTTP {status}")
+        super().__init__(self.sentence)
+
+    def __str__(self) -> str:
+        return self.sentence
+
+
+class TrackerAuthError(TrackerAPIError):
+    """401/403 on a read: the bot's token is wrong, revoked, or lacks a scope.
+    Tell an admin; the task cannot go on until the token is fixed."""
+
+    default_kind = "auth"
+
+
+class WriteBackRejected(TrackerAuthError):
+    """401/403 while writing back (:meth:`TrackerAdapter.comment`,
+    :meth:`TrackerAdapter.link`). Design §15.3: the task gets a "write-back
+    failed" notice and the admin an alert; a run that is going goes on."""
+
+
+class TrackerIssueGone(TrackerAPIError):
+    """404/410, or moved away: the issue as keyed no longer exists here. Cancel."""
+
+    default_kind = "not_found"
+
+
+class TrackerRateLimited(TrackerAPIError):
+    """429 (or GitHub's 403 with the quota at zero). Wait ``retry_after``
+    seconds (None: the tracker did not say) and try again."""
+
+    default_kind = "rate_limited"
+
+
 @runtime_checkable
 class TrackerAdapter(Protocol):
     source: TrackerSource
@@ -184,10 +259,15 @@ __all__ = [
     "Approved",
     "Delivery",
     "Fragment",
+    "TrackerAPIError",
     "TrackerAdapter",
+    "TrackerAuthError",
     "TrackerIssue",
+    "TrackerIssueGone",
+    "TrackerRateLimited",
     "TrackerSource",
     "TriggerKind",
     "Trust",
     "WebhookRejected",
+    "WriteBackRejected",
 ]

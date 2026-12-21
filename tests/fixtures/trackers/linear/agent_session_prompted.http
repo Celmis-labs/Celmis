@@ -1,0 +1,38 @@
+Content-Type: application/json; charset=utf-8
+User-Agent: Linear-Webhook
+Linear-Event: AgentSessionEvent
+Linear-Delivery: 00000000-0000-4000-8000-000000000013
+Linear-Timestamp: 1798000000000
+Linear-Signature: 8cdf710fc0b5077a806bab3ecdd4911b9df365b1572252a2395e7bc6869bfd74
+
+{
+  "action": "prompted",
+  "type": "AgentSessionEvent",
+  "actor": {
+    "id": "a11ce000-0000-4000-8000-000000000002",
+    "type": "user",
+    "name": "Alice Example",
+    "email": "alice@example.com"
+  },
+  "createdAt": "2026-12-21T10:00:00.000Z",
+  "data": null,
+  "url": "https://linear.app/acme/issue/ENG-42/login-fails-on-safari",
+  "organizationId": "0a6a0000-0000-4000-8000-000000000000",
+  "webhookTimestamp": 1798000000000,
+  "webhookId": "00000000-0000-4000-8000-0000000000aa",
+  "appUserId": "b0700000-0000-4000-8000-000000000001",
+  "agentSession": {
+    "id": "5e550000-0000-4000-8000-000000000001",
+    "status": "active",
+    "issueId": "1550e000-0000-4000-8000-000000000042",
+    "creatorId": "a11ce000-0000-4000-8000-000000000002"
+  },
+  "agentActivity": {
+    "id": "ac710000-0000-4000-8000-000000000001",
+    "userId": "a11ce000-0000-4000-8000-000000000002",
+    "content": {
+      "type": "prompt",
+      "body": "also check Safari 17"
+    }
+  }
+}
