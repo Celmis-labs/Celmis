@@ -34,6 +34,59 @@ _MAX_PAYLOAD_BYTES = 3800
 _TTL_SECONDS = 12 * 60 * 60
 
 
+#: The browsers' push services. A subscription endpoint is a URL the browser
+#: hands to the page and the page hands to us, so to the API it is a URL any
+#: signed-in person typed: it is accepted only on these hosts (or a subdomain).
+PUSH_SERVICE_HOSTS: tuple[str, ...] = (
+    "fcm.googleapis.com",                  # Chrome, Edge on Android, Opera, Samsung
+    "android.googleapis.com",              # older Chrome subscriptions
+    "updates.push.services.mozilla.com",   # Firefox
+    "push.services.mozilla.com",
+    "notify.windows.com",                  # Edge on Windows (wns2-*.notify.windows.com)
+    "push.apple.com",                      # Safari (web.push.apple.com)
+)
+
+
+def endpoint_problem(endpoint: object) -> str | None:
+    """Why ``endpoint`` is not a push service's address, or None.
+
+    pywebpush POSTs to it with `requests`, outside the egress transport, and
+    followed redirects, so an endpoint of any shape was a request from the API
+    container to any host, internal ones and the cloud metadata address
+    included, with the answer's class reported back.
+    """
+    from urllib.parse import urlsplit
+
+    if not isinstance(endpoint, str) or not endpoint or len(endpoint) > 2000:
+        return "a push endpoint is a URL of at most 2000 characters"
+    try:
+        parts = urlsplit(endpoint)
+        _ = parts.port
+    except ValueError:
+        return "a push endpoint must be a valid URL"
+    if parts.scheme != "https":
+        return "a push endpoint must use https"
+    if "@" in parts.netloc or parts.port not in (None, 443):
+        return "a push endpoint must be a push service's own address"
+    host = (parts.hostname or "").lower().rstrip(".")
+    if not any(host == h or host.endswith("." + h) for h in PUSH_SERVICE_HOSTS):
+        return "a push endpoint must belong to a browser push service"
+    return None
+
+
+def _session():
+    """A requests session that never follows a redirect: a push service
+    answers a delivery itself, and a 3xx is a failure, not directions."""
+    import requests
+
+    class _NoRedirects(requests.Session):
+        def request(self, *args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+            kwargs["allow_redirects"] = False
+            return super().request(*args, **kwargs)
+
+    return _NoRedirects()
+
+
 def vapid_public_key() -> str:
     return (os.environ.get("VAPID_PUBLIC_KEY") or "").strip()
 
@@ -115,7 +168,14 @@ def send_to_user(user_id: str, *, title: str, body: str, url: str,
             subs = list(session.scalars(
                 select(PushSubscription).where(PushSubscription.user_id == user_id)
             ).all())
+            http = _session()
             for sub in subs:
+                if endpoint_problem(sub.endpoint):
+                    # Stored before endpoints were checked: never called, and
+                    # removed like a subscription the service has dropped.
+                    dead.append(sub.id)
+                    counts["expired"] += 1
+                    continue
                 try:
                     webpush(
                         subscription_info={
@@ -126,6 +186,7 @@ def send_to_user(user_id: str, *, title: str, body: str, url: str,
                         vapid_private_key=_private_key(),
                         vapid_claims={"sub": _subject()},
                         ttl=_TTL_SECONDS,
+                        requests_session=http,
                     )
                     counts["sent"] += 1
                 except WebPushException as exc:
