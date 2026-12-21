@@ -133,3 +133,36 @@ def test_the_app_installs_the_guard_outside_every_other_middleware():
     from src.api.server_errors import UnhandledErrorMiddleware
 
     assert app.user_middleware[0].cls is UnhandledErrorMiddleware
+
+
+def test_the_log_of_an_unhandled_error_masks_a_credential_in_the_path(caplog):
+    """An invite token or an alert webhook secret sits in the path; the error
+    log masks it as the access log does, and keeps the rest of the path."""
+    import asyncio
+
+    from src.api.server_errors import UnhandledErrorMiddleware
+
+    async def broken(scope, receive, send):  # noqa: ANN001, ANN202
+        raise RuntimeError("boom")
+
+    sent: list[dict] = []
+
+    async def receive() -> dict:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: dict) -> None:
+        sent.append(message)
+
+    guard = UnhandledErrorMiddleware(broken)
+    for path, secret in (("/api/invites/preview/tok-SECRET-1", "tok-SECRET-1"),
+                         ("/webhook/alerts/ws-1.SECRET2", "ws-1.SECRET2")):
+        caplog.clear()
+        sent.clear()
+        scope = {"type": "http", "method": "GET", "path": path, "headers": [],
+                 "query_string": b""}
+        with caplog.at_level("ERROR", logger="src.api.server_errors"):
+            asyncio.run(guard(scope, receive, send))
+        assert sent[0]["status"] == 500
+        text = "\n".join(r.getMessage() for r in caplog.records)
+        assert "unhandled_error" in text and secret not in text, text
+        assert "[redacted]" in text

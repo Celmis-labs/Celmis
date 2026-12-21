@@ -31,6 +31,8 @@ import logging
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from src.security.access_log_filter import mask_secret_paths
+
 logger = logging.getLogger(__name__)
 
 
@@ -54,10 +56,13 @@ class UnhandledErrorMiddleware:
         try:
             await self.app(scope, receive, send_wrapper)
         except Exception:
-            # The path, not the query string: a query can carry a token.
-            logger.exception("unhandled_error method=%s path=%s",
-                             scope.get("method"), scope.get("path"))
             if started:
+                # uvicorn logs it and closes the connection.
                 raise
+            # The path, not the query string: a query can carry a token. Some
+            # paths carry one too (an invite, an alert webhook), and they are
+            # masked as the access log masks them.
+            logger.exception("unhandled_error method=%s path=%s",
+                             scope.get("method"), mask_secret_paths(scope.get("path") or ""))
             response = JSONResponse({"detail": "Internal Server Error"}, status_code=500)
             await response(scope, receive, send)
