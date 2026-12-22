@@ -139,6 +139,10 @@ describe("planApproval", () => {
     });
     expect(planApproval(art({}), "x.py")).toEqual({ sha256: SHA, allowed_paths: ["x.py"] });
   });
+  it("offers no approval for an emptied list, which the server would read as the plan's own", () => {
+    expect(planApproval(plan, " \n\n")).toBeNull();
+    expect(planApproval(art({}), "")).toBeNull();
+  });
 });
 
 describe("seenApproval", () => {

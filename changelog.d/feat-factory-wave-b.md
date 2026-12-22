@@ -2,7 +2,8 @@
 
 - **Software Factory: the gates are decided on the task page.** The Plan tab, while the plan waits
   for approval, shows the files the implementation may change (the plan's own list, editable) with
-  Approve and Reject (with a reason; the agent writes another plan). The Changes tab shows the
+  Approve (offered while the list names at least one file) and Reject (with a reason; the agent
+  writes another plan). The Changes tab shows the
   protected paths a series holds back (the paths, why, and where a symlink points) with their diff
   while nothing is pushed, and otherwise the newest diff in the diff viewer with its file list;
   each waiting one has Approve and Reject (with a reason; the task is cancelled). Files whose diff

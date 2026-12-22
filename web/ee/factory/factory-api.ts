@@ -157,9 +157,11 @@ export function pathsOf(text: string): string[] {
 }
 
 /** Approving a plan: its sha256, and `allowed_paths` only when the person
- *  changed the plan's own list. */
-export function planApproval(plan: FactoryArtifact, pathsText: string): GateBody {
+ *  changed the plan's own list. null while the list is empty: the server
+ *  reads an empty list as none named and would approve the plan's own. */
+export function planApproval(plan: FactoryArtifact, pathsText: string): GateBody | null {
   const paths = pathsOf(pathsText);
+  if (paths.length === 0) return null;
   const own = plan.allowed_paths ?? [];
   const same = paths.length === own.length && paths.every((p, i) => p === own[i]);
   return same ? { sha256: plan.sha256 } : { sha256: plan.sha256, allowed_paths: paths };
