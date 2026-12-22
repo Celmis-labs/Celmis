@@ -40,7 +40,8 @@ STAGES_TS = WEB / "lib" / "review-stages.ts"
 TIMELINE = WEB / "components" / "review-timeline.tsx"
 PRS_PAGE = WEB / "app" / "(app)" / "pull-requests" / "page.tsx"
 PRS_PANEL = WEB / "app" / "(app)" / "pull-requests" / "_components" / "pr-panel.tsx"
-REPOS_PAGE = WEB / "app" / "(app)" / "repositories" / "page.tsx"
+# The open-PR list moved to the repository's own page (a component of its route).
+REPOS_PAGE = WEB / "app" / "(app)" / "repositories" / "_components" / "pull-list.tsx"
 MESSAGES = WEB / "lib" / "i18n" / "messages"
 
 #: Where the server writes stage keys.
@@ -210,5 +211,5 @@ def test_the_open_pr_list_reviews_through_the_queue_with_confirmation():
     assert bulk.index("await confirm(") < bulk.index("bulk.mutate()")
     assert "tooMany" in bulk[:bulk.index("await confirm(")]
     # The branch filter defaults to every target branch.
-    assert 'useState<string>("")' in page[page.index("function ManualPullList"):]
+    assert 'useState<string>("")' in page[page.index("export function PullList"):]
     assert "target_branch" in page and "source_branch" in page

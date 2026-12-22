@@ -4,7 +4,7 @@ import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 
-import { focusReturnTarget } from "@/components/ui/focus-return";
+import { focusReturnTarget, resolveOpener } from "@/components/ui/focus-return";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -68,11 +68,16 @@ type DialogContentProps = React.ComponentPropsWithoutRef<typeof DialogPrimitive.
  *  dialog moves focus (an autoFocus child included): whatever has focus then
  *  is the opener. Render-phase read on purpose; the effect hands it up. */
 function OpenerCapture({ onCapture }: { onCapture: (el: HTMLElement | null) => void }) {
-  const [opener] = React.useState<HTMLElement | null>(() =>
-    typeof document !== "undefined" && document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null,
-  );
+  const [opener] = React.useState<HTMLElement | null>(() => {
+    if (typeof document === "undefined") return null;
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // Opened from a menu item: the menu's trigger is the opener (resolveOpener).
+    return resolveOpener<HTMLElement>(
+      active,
+      (el) => el.closest('[role="menu"]')?.getAttribute("aria-labelledby") ?? null,
+      (id) => document.getElementById(id),
+    );
+  });
   React.useEffect(() => {
     // Not cleared on unmount: Radix reads onCloseAutoFocus after the content
     // is gone. The next opening overwrites it.

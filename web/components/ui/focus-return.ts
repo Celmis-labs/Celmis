@@ -25,3 +25,28 @@ export function focusReturnTarget<T extends FocusCandidate>(opener: T | null | u
   if (opener.getAttribute?.("aria-hidden") === "true") return null;
   return opener;
 }
+
+/**
+ * The opener to remember when a dialog mounts. A dialog opened from a menu
+ * item mounts while that item has focus, and the item is gone as soon as the
+ * menu closes, so focus would fall to <body>. Radix labels a menu by its
+ * trigger (`aria-labelledby`), so an item inside a menu stands for the button
+ * that opened the menu; for a submenu, the walk goes on up to the top menu.
+ * `menuOf` gives the id a focused element's enclosing menu is labelled by
+ * (or null outside a menu); `byId` finds an element by id.
+ */
+export function resolveOpener<T>(
+  active: T | null,
+  menuOf: (el: T) => string | null,
+  byId: (id: string) => T | null,
+): T | null {
+  let current = active;
+  for (let depth = 0; current && depth < 4; depth++) {
+    const id = menuOf(current);
+    if (!id) return current;
+    const trigger = byId(id);
+    if (!trigger || trigger === current) return current;
+    current = trigger;
+  }
+  return current;
+}

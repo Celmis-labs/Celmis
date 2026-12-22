@@ -14,6 +14,7 @@
  * them rather than trusted (see sectionOwning).
  */
 
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronDownIcon } from "lucide-react";
@@ -23,6 +24,9 @@ import { useCanEditPrompts, useCanViewAnalytics } from "@/lib/use-analytics-acce
 import { useCanManageWorkspace } from "@/lib/use-workspace-role";
 import { featureOff, useCapabilities, useFeatureOff } from "@/lib/use-capabilities";
 import { cn } from "@/lib/utils";
+import { tabsFor } from "@/lib/navigation";
+import { useFactoryAccess } from "@/lib/use-nav-access";
+import { useUiVersion } from "@/components/ui-version";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -144,7 +148,6 @@ export const SECTION_TABS = {
   settings: [
     { href: "/settings", labelKey: "nav.account", exact: true },
     { href: "/settings/llm", labelKey: "nav.llm" },
-    { href: "/settings/models", labelKey: "nav.models" },
     { href: "/connections", labelKey: "nav.connections", workspaceAdminOnly: true },
     { href: "/settings/mcp", labelKey: "nav.mcp" },
   ],
@@ -264,11 +267,35 @@ export function SectionTabs({
   const canEditor = useCanEditPrompts() === true;
   const canManage = useCanManageWorkspace() === true;
   const capabilities = useCapabilities().data;
+  // The new navigation groups the same routes differently (lib/navigation.ts),
+  // so with it on the row is the one of the destination this route belongs
+  // to, filtered by the same answers as above. A destination with one tab
+  // draws no row, and neither does Settings, whose sidebar lists its pages.
+  const { v2 } = useUiVersion();
+  const hasFactoryAccess = useFactoryAccess();
+  const v2Tabs: SectionTab[] | undefined = v2 && !items
+    ? tabsFor(pathname, {
+        isAdmin,
+        isSuperadmin,
+        canViewAnalytics: canAnalytics,
+        canEdit: canEditor,
+        canManageWorkspace: canManage,
+        hasFactoryAccess,
+        featureOff: (feature) => featureOff(capabilities, feature),
+      }).map((d) => ({
+        href: d.href,
+        label: t(d.labelKey),
+        exact: d.exact,
+        more: d.more,
+        alsoUnder: d.alsoUnder,
+      }))
+    : undefined;
   // The section this route belongs to wins over the one the page asked for;
   // see sectionOwning(). Explicit `items` are never second-guessed.
   const key = items ? undefined : sectionOwning(pathname) ?? set;
   const tabs: SectionTab[] =
     items ??
+    v2Tabs ??
     (key
       ? TAB_SETS[key]
           .filter((d: TabDef) => !d.adminOnly || isAdmin)
@@ -285,7 +312,21 @@ export function SectionTabs({
             alsoUnder: d.alsoUnder,
           }))
       : []);
-  if (tabs.length === 0) return null;
+  // On a phone the strip is wider than the screen: bring the current tab
+  // into view inside the strip (never by scrolling the page), so a section
+  // past the fold does not open with its own tab hidden off to the right.
+  const stripRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const strip = stripRef.current;
+    const current = strip?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!strip || !current) return;
+    const s = strip.getBoundingClientRect();
+    const c = current.getBoundingClientRect();
+    if (c.left < s.left) strip.scrollLeft -= s.left - c.left + 16;
+    else if (c.right > s.right) strip.scrollLeft += c.right - s.right + 16;
+  }, [pathname]);
+
+  if (tabs.length === 0 || (v2Tabs && tabs.length === 1)) return null;
   const primary = tabs.filter((tab) => !tab.more);
   const more = tabs.filter((tab) => tab.more);
   const activeMore = more.find((tab) => matchesTab(pathname, tab));
@@ -302,6 +343,7 @@ export function SectionTabs({
 
   return (
     <nav
+      ref={stripRef}
       aria-label={t("nav.sectionTabs")}
       className={cn(
         "flex gap-1 overflow-x-auto border-b border-[var(--color-border)]",
