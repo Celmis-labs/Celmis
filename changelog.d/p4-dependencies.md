@@ -1,8 +1,12 @@
-### Changed
+### Added
 
-- **The dependencies page is one filterable table, and only workspace owners and admins can start an
-  audit.** Packages and findings share one table with filters kept in the URL, summary tiles that
-  act as filters, and a side panel for one dependency. The audit's scope, report and downloads moved
-  into a dialog and an Export menu. Members who are not owners or admins can read the audit but do
-  not see Run audit, Restart or Cancel, and the SBOM and evidence downloads show a preparing message
-  while they run.
+- **The data-display building blocks for the page redesign now exist, but no page uses them yet.**
+  DataTable (sorting, selection with a bulk bar, row menus, groups, pagination, loading/empty/error
+  states, keyboard control and a two-line phone layout), FilterBar with SearchField and URL-kept
+  filters, SidePanel, StatTile, KeyValueList, DetailRail, Tag and counts on SegmentedControl can be
+  seen in both themes on the hidden /ui-kit/data page. Existing pages look and behave as before.
+- **The shared form and flow components are ready for the page packages.** Dialog gains 480px and
+  640px sizes, a one-time-secret mode and a form variant; ConfirmDialog can name the object, list
+  consequences and ask for a typed confirmation. New Field, secret field, InheritNote, FormSection,
+  SaveBar, Stepper, CodeBlock with copy, ProgressLine, Meter, FileDrop, TagInput, ProviderRow and
+  TokenScopes are shown on /ui-kit/forms in English and Ukrainian. No existing page changes yet.
