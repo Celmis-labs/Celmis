@@ -130,12 +130,78 @@ def _shown(raw: str, rel: str) -> str | None:
         return None
 
 
+# What redaction puts in place of a value. For matching it becomes one NUL, which
+# no query word and no query phrase contains (NULs are taken out of the query):
+# a word that only the placeholder spells (``redacted``, ``literal``) finds
+# nothing, and nothing can match across the edge of a masked value. So every
+# match in the redacted text is also a match in the raw text, and a file whose
+# raw text matches nothing need not be redacted to know it has no hit.
+_PLACEHOLDER = re.compile(r"\[REDACTED:[^\]\n]*\]")
+
+
+def _matchable(shown: str) -> str:
+    return _PLACEHOLDER.sub("\0", shown)
+
+
+def _raw_line_numbers(raw_lines: list[str], shown_lines: list[str]) -> list[int]:
+    """The 1-based raw line number of each redacted line.
+
+    Redaction can fold a multi-line value (a PEM block) into one placeholder,
+    which shifts every line after it; a redacted line that stands for several
+    raw ones gets the number of the first."""
+    if len(raw_lines) == len(shown_lines):
+        return list(range(1, len(shown_lines) + 1))
+    import difflib
+
+    numbers = [1] * len(shown_lines)
+    ops = difflib.SequenceMatcher(None, raw_lines, shown_lines, autojunk=False).get_opcodes()
+    for _tag, i1, i2, j1, j2 in ops:
+        for j in range(j1, j2):
+            numbers[j] = min(i1 + (j - j1), max(i1, i2 - 1)) + 1
+    return numbers
+
+
 @dataclass(frozen=True)
 class TextHit:
     path: str
     line: int
     snippet: str
     score: int
+
+
+def _file_hits(
+    rel: str, text: str | None, phrase: str, words: list[str], name_bonus: int, per_file: int,
+) -> list[TextHit]:
+    """The lines of one file that match, judged on the file as the caller sees it.
+
+    Everything here is decided on the redacted text: whether the file has a hit,
+    which lines, and their scores. Deciding any of it on the raw text makes a
+    masked value answer questions: a line that matched only inside the value
+    scored higher than a wrong guess, and a file whose raw text matched a guess
+    lost its "file name matches" hit when the line loop then dropped every line,
+    so a file-name word plus a guessed fragment said yes or no for each guess.
+    Fails closed: a file that cannot be redacted has no line hits.
+    """
+    if text is None:
+        return []
+    low = norm(text)
+    if phrase not in low and not any(w in low for w in words):
+        return []  # exact: no match in the raw text, none in the redacted (_PLACEHOLDER)
+    shown = _shown(text, rel)
+    if shown is None:
+        return []
+    shown_lines = shown.splitlines()
+    numbers = _raw_line_numbers(text.splitlines(), shown_lines)
+    out: list[TextHit] = []
+    for n, line in zip(numbers, shown_lines, strict=True):
+        seen = norm(_matchable(line))
+        score = (3 if phrase in seen else 0) + sum(1 for w in words if w in seen)
+        if not score:
+            continue
+        out.append(TextHit(rel, n, line.strip()[:SNIPPET_CHARS], score + name_bonus))
+        if len(out) >= per_file:
+            break
+    return out
 
 
 def search_text(
@@ -149,7 +215,7 @@ def search_text(
     ran out before every file was read. Hits are ordered by how many distinct
     words the line has, then by file name match.
     """
-    phrase = norm(query.strip())
+    phrase = norm(query.strip()).replace("\0", "")
     words = terms_of(query)
     if len(phrase) < 2 and not words:
         return [], True
@@ -163,37 +229,11 @@ def search_text(
         if visible is not None and not visible(rel):
             continue
         name_bonus = 2 if any(w in norm(rel) for w in words) else 0
-        text = _read_text(full)
-        if text is None:
-            if name_bonus:
-                hits.append(TextHit(rel, 0, "(file name matches)", name_bonus))
-            continue
-        low = norm(text)
-        if phrase not in low and not any(w in low for w in words):
-            if name_bonus:
-                hits.append(TextHit(rel, 0, "(file name matches)", name_bonus))
-            continue
-        taken = 0
-        for n, (raw, line) in enumerate(zip(text.splitlines(), low.splitlines(), strict=False), 1):
-            score = (3 if phrase in line else 0) + sum(1 for w in words if w in line)
-            if not score:
-                continue
-            # Matched and scored on the line as the caller will see it. The
-            # snippet is redacted on the way out, but the hit and its score
-            # were computed on the raw line, so a query that guessed the next
-            # character of a masked secret scored higher than a wrong guess.
-            shown = _shown(raw, rel)
-            if shown is None:
-                continue
-            if shown != raw:
-                seen = norm(shown)
-                score = (3 if phrase in seen else 0) + sum(1 for w in words if w in seen)
-                if not score:
-                    continue
-            hits.append(TextHit(rel, n, shown.strip()[:SNIPPET_CHARS], score + name_bonus))
-            taken += 1
-            if taken >= per_file:
-                break
+        found = _file_hits(rel, _read_text(full), phrase, words, name_bonus, per_file)
+        if found:
+            hits.extend(found)
+        elif name_bonus:
+            hits.append(TextHit(rel, 0, "(file name matches)", name_bonus))
     hits.sort(key=lambda h: (-h.score, h.path, h.line))
     return hits[:limit], complete
 
@@ -207,7 +247,8 @@ def rank_files(
     how many distinct question words they contain (path matches count double).
 
     Words are compared as stems (case endings and ru/uk spellings levelled,
-    :mod:`src.qa.query_terms`); ``extra_terms`` are further stems to look for."""
+    :mod:`src.qa.query_terms`); ``extra_terms`` are further stems to look for.
+    The content is counted on the redacted text, as in :func:`search_text`."""
     from src.qa.query_terms import fold, lexical_terms
 
     words = list(dict.fromkeys([*lexical_terms(question), *extra_terms]))
@@ -220,11 +261,28 @@ def rank_files(
             break
         if visible is not None and not visible(rel):
             continue
-        text = _read_text(full)
-        low = fold(text) if text is not None else ""
         frel = fold(rel)
-        score = sum(1 for w in words if w in low) + 2 * sum(1 for w in words if w in frel)
+        score = _content_score(rel, _read_text(full), words, fold) + 2 * sum(
+            1 for w in words if w in frel)
         if score:
             scored.append((score, rel))
     scored.sort(key=lambda t: (-t[0], t[1]))
     return [rel for _, rel in scored[:limit]]
+
+
+def _content_score(rel: str, text: str | None, words: list[str], fold) -> int:  # noqa: ANN001
+    """How many of ``words`` the file's redacted text holds.
+
+    Counted on the raw text, a word that occurs only inside a masked value moved
+    the file up the ranking, which tells whoever sees the order whether a guess
+    is in the secret."""
+    if text is None:
+        return 0
+    folded = fold(text)
+    if not any(w in folded for w in words):
+        return 0  # exact: no word in the raw text, none in the redacted (_PLACEHOLDER)
+    shown = _shown(text, rel)
+    if shown is None:
+        return 0
+    low = fold(_matchable(shown))
+    return sum(1 for w in words if w in low)
