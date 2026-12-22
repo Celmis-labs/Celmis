@@ -134,6 +134,10 @@ def test_each_trial_kid_signs_trials_for_twelve_months(trusted_trials, here, mon
     made, and a kid without one signs nothing."""
     assert set(lic.TRIAL_KEY_LAST_DAY) >= set(lic.TRIAL_PUBLIC_KEYS)
     assert lic.TRIAL_KEY_LAST_DAY["trial-2027-1"] == datetime(2027, 12, 22, tzinfo=UTC)
+    # The whole of the last day still signs, not only its first instant.
+    today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    monkeypatch.setitem(lic.TRIAL_KEY_LAST_DAY, TRIAL_KID, today)
+    assert _verify(mint_test_trial(here), here).trial
     last = int(time.time()) - 86_400
     monkeypatch.setitem(lic.TRIAL_KEY_LAST_DAY, TRIAL_KID, datetime.fromtimestamp(last, UTC))
     assert _verify(mint_test_trial(here, now=last - 3_600), here).trial

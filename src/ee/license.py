@@ -554,7 +554,8 @@ def verify(token: str, *, installation_id: str | None = None) -> License:
     if extra:
         raise LicenseError("a trial key may not carry " + ", ".join(extra))
     last_day = TRIAL_KEY_LAST_DAY.get(kid)
-    if last_day is None or issued_at > last_day:
+    # The whole of the last day still signs: compare days, not instants.
+    if last_day is None or issued_at.date() > last_day.date():
         raise LicenseError(f"the trial issuer key {kid} signs no trial issued after "
                            + (last_day.date().isoformat() if last_day else "its last day"))
     # What the trial signing key may sign is pinned here, not taken from the

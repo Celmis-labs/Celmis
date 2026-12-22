@@ -27,7 +27,7 @@
 
 - **A trial key is a closed format.** A claim outside those a trial carries (`seats`, say) refuses
   the key with the claim's name, and each trial issuer key id signs trials only up to its built-in
-  last day (`trial-2027-1`: 22 December 2027).
+  last day, that whole day included (`trial-2027-1`: 22 December 2027).
 
 ### Fixed
 
