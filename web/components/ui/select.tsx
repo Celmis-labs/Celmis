@@ -5,6 +5,7 @@
  * the app's theme instead of falling back to the native OS <select> chrome.
  */
 
+import * as React from "react";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -61,6 +62,8 @@ export function Select({
   placeholder = "Select…",
   disabled = false,
   id,
+  "aria-label": ariaLabel,
+  "aria-labelledby": ariaLabelledBy,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -70,21 +73,43 @@ export function Select({
   disabled?: boolean;
   /** Lands on the trigger button so a <Label htmlFor> actually binds to it. */
   id?: string;
+  /** What the select chooses ("Event"), for a trigger with no visible label.
+   *  The trigger is read as this name followed by the current value ("Event
+   *  auth.login"), not as the value alone. */
+  "aria-label"?: string;
+  /** The id of a visible label; read the same way, label then value. Takes
+   *  precedence over `aria-label` and over a <Label htmlFor>, which on a
+   *  button would replace the value instead of naming it. */
+  "aria-labelledby"?: string;
 }) {
   const current = options.find((o) => o.value === value);
+  const nameId = React.useId();
+  const valueId = React.useId();
+  // Name, then value: a button's own name would otherwise replace the text
+  // showing the current choice, or be that text alone.
+  const labelledBy = ariaLabelledBy
+    ? `${ariaLabelledBy} ${valueId}`
+    : ariaLabel
+      ? `${nameId} ${valueId}`
+      : undefined;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild disabled={disabled}>
         <button
           type="button"
           id={id}
+          aria-labelledby={labelledBy}
           disabled={disabled}
           className={cn(
             "flex h-11 items-center justify-between gap-2 rounded-lg border border-[var(--color-input)] bg-[var(--color-card)] px-3 text-base shadow-[var(--shadow-xs)] sm:h-9 sm:text-sm transition-[border-color,box-shadow] duration-150 hover:border-[var(--color-muted-foreground)] focus:outline-none focus-visible:border-[var(--color-ring)] focus-visible:ring-[3px] focus-visible:ring-[var(--color-ring)]/25 data-[state=open]:border-[var(--color-ring)] disabled:cursor-not-allowed disabled:opacity-50",
             className,
           )}
         >
-          <span className={cn(
+          {ariaLabel && !ariaLabelledBy && (
+            // Referenced by aria-labelledby, which reads hidden text too.
+            <span id={nameId} hidden>{ariaLabel}</span>
+          )}
+          <span id={valueId} className={cn(
             "truncate",
             !current && "text-[var(--color-muted-foreground)]",
             // The current value is one the list no longer lets you choose —
