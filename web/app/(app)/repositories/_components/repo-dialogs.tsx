@@ -108,23 +108,29 @@ export function GenerateDocsDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">
-          <Label>{t("repositories.vaultLanguageLabel")}</Label>
-          <Select className="w-full" value={effLang} onChange={setLang} options={DOC_LANGS} />
+          {/* A group named by the visible label: the trigger keeps saying its
+              value, and the label is said with it. */}
+          <Label id="vault-lang-label">{t("repositories.vaultLanguageLabel")}</Label>
+          <div role="group" aria-labelledby="vault-lang-label">
+            <Select className="w-full" value={effLang} onChange={setLang} options={DOC_LANGS} />
+          </div>
           <p className="text-xs text-[var(--color-muted-foreground)]">
             {lang && lang !== wsLang
               ? t("repositories.vaultLanguageOverride")
               : t("repositories.vaultLanguageDefault")}
           </p>
-          <Label className="pt-2">{t("repositories.vaultEngineLabel")}</Label>
-          <Select
-            className="w-full"
-            value={effEngine}
-            onChange={setEngine}
-            options={[
-              { value: "api", label: t("repositories.vaultEngineApi") },
-              { value: "claude_code", label: t("repositories.vaultEngineAgent") },
-            ]}
-          />
+          <Label id="vault-engine-label" className="pt-2">{t("repositories.vaultEngineLabel")}</Label>
+          <div role="group" aria-labelledby="vault-engine-label">
+            <Select
+              className="w-full"
+              value={effEngine}
+              onChange={setEngine}
+              options={[
+                { value: "api", label: t("repositories.vaultEngineApi") },
+                { value: "claude_code", label: t("repositories.vaultEngineAgent") },
+              ]}
+            />
+          </div>
           <p className="text-xs text-[var(--color-muted-foreground)]">
             {effEngine === "claude_code"
               ? t("repositories.vaultEngineAgentHint")

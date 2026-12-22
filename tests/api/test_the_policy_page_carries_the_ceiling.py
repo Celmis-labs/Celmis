@@ -481,7 +481,9 @@ async def test_the_agent_with_no_model_column_is_told_where_its_model_comes_from
             "named a column that does not exist — the operator would go "
             "looking for a control nothing renders"
         )
-        assert "/settings/llm" in detail
+        assert "/review-settings?section=models" in detail, (
+            "sent the operator to /settings/llm, where the review models "
+            "no longer are")
 
 
 async def test_an_agent_nobody_ships_is_refused_and_named():

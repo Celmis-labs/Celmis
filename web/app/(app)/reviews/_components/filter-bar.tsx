@@ -56,6 +56,8 @@ export function FilterBar({
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.isContentEditable || /^(input|textarea|select)$/i.test(el.tagName))) return;
+      // A dialog or menu on top owns the keyboard; the page behind it does not.
+      if (e.defaultPrevented || el?.closest("[role=dialog],[role=menu],[role=listbox]")) return;
       e.preventDefault();
       ref.current?.focus();
     };

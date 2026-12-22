@@ -108,6 +108,11 @@ _RUN_MOVES: dict[RunStatus, frozenset[RunStatus]] = {
 }
 
 RUN_FINISHED: frozenset[RunStatus] = frozenset(s for s, m in _RUN_MOVES.items() if not m)
+#: A run that holds its task: at most one per task (a partial unique index on
+#: factory_runs), and what the lease sweeper and a revoke look at.
+RUN_LIVE: frozenset[RunStatus] = frozenset({R.PENDING, R.ACTIVE, R.AWAITING_INPUT})
+#: A run a runner holds: it heartbeats, and goes STALE when it stops.
+RUN_HELD: frozenset[RunStatus] = frozenset({R.ACTIVE, R.AWAITING_INPUT})
 
 
 class IllegalTransition(ValueError):
@@ -182,6 +187,8 @@ def attention(task: TaskStatus | str, run: RunStatus | str | None = None) -> Att
 
 __all__ = [
     "RUN_FINISHED",
+    "RUN_HELD",
+    "RUN_LIVE",
     "TASK_FINISHED",
     "Attention",
     "IllegalTransition",

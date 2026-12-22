@@ -108,6 +108,10 @@ ALLOWED_SRC: dict[str, Allowed] = {
                                  "a set of environment variable names an engine keeps"),
     "src.review.providers.github": Allowed(frozenset({"GITHUB_API_BASE"}),
                                            "a string, the API base URL"),
+    "src.mcp_server.token_store": Allowed(
+        None, "signs, stores and forgets MCP token rows and their cache; starts no program"),
+    "src.access.resolver": Allowed(frozenset({"_sync_engine"}),
+                                   "the SQLAlchemy engine the access reads use"),
     "src.review.webhook": Allowed(
         frozenset({"_verify_github_signature", "_verify_gitlab_token"}),
         "two constant-time comparisons of a webhook's signature or token"),
@@ -123,6 +127,12 @@ OWN_STDLIB: dict[str, tuple[frozenset[str], str]] = {
                       "policy allows it, in the run's workspace, and stops its process group"),
     "engine_registry.py": (frozenset({"os", "posixpath"}),
                            "reads the environment an engine keeps and writes its 0600 file"),
+    "run_token.py": (frozenset({"uuid"}),
+                     "uuid4 for a token row's id; never uuid1 or getnode, which can start a "
+                     "program to find the machine's address"),
+    "sweeper.py": (frozenset({"asyncio", "os"}),
+                   "a background task that sleeps and sweeps through a thread; reads one "
+                   "environment variable"),
 }
 #: Third-party packages a factory module may import, with their submodules.
 ALLOWED_THIRD_PARTY: dict[str, str] = {

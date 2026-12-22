@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  attentionStatus, canCreateTask, factoryMode, type FactoryStatusDoc,
+} from "@/lib/factory";
+
+const base: FactoryStatusDoc = {
+  licensed: false, trial: false, expires_at: null, ended: false, limits: null,
+  tasks_used: 0, repos_used: null, trial_repos: [], installation_id: "inst",
+  has_access: true, can_grant: false, grantors: [],
+};
+const doc = (o: Partial<FactoryStatusDoc>): FactoryStatusDoc => ({ ...base, ...o });
+
+describe("factoryMode", () => {
+  it("explains the factory when no key grants it", () => {
+    expect(factoryMode(base)).toBe("no_licence");
+  });
+  it("treats a licence for SSO only (no end date, not ended) as no licence", () => {
+    expect(factoryMode(doc({ expires_at: null, ended: false }))).toBe("no_licence");
+  });
+  it("is active on a trial and on a paid key", () => {
+    const trial = doc({ licensed: true, trial: true, expires_at: "2027-01-04T00:00:00Z", limits: { tasks: 2, repos: 1 } });
+    expect(factoryMode(trial)).toBe("active");
+    expect(factoryMode(doc({ licensed: true, expires_at: "2027-06-01T00:00:00Z" }))).toBe("active");
+  });
+  it("is ended, read-only, once a key that granted it is no longer in force", () => {
+    const s = doc({ licensed: false, ended: true, expires_at: "2026-12-01T00:00:00Z" });
+    expect(factoryMode(s)).toBe("ended");
+    expect(canCreateTask(s)).toBe(false);
+  });
+  it("asks for access before showing history", () => {
+    expect(factoryMode(doc({ licensed: true, has_access: false }))).toBe("no_access");
+    expect(factoryMode(doc({ ended: true, has_access: false }))).toBe("no_access");
+  });
+  it("offers no new task on a trial that used its tasks", () => {
+    const s = doc({ licensed: true, trial: true, limits: { tasks: 2 }, tasks_used: 2 });
+    expect(canCreateTask(s)).toBe(false);
+  });
+});
+
+describe("attentionStatus", () => {
+  it("draws waiting (pull request open) like the state machine's ready_for_review", () => {
+    expect(attentionStatus("waiting")).toBe("waiting");
+    expect(attentionStatus("waiting")).toBe(attentionStatus("ready_for_review"));
+    expect(attentionStatus("needs_you")).toBe("waiting");
+  });
+  it("draws queued (no runner holds the run yet) as queued, apart from running", () => {
+    expect(attentionStatus("queued")).toBe("queued");
+    expect(attentionStatus("queued")).not.toBe(attentionStatus("running"));
+  });
+  it("maps the rest and never reads an unknown word as done", () => {
+    expect(attentionStatus("running")).toBe("running");
+    expect(attentionStatus("done")).toBe("success");
+    expect(attentionStatus("failed")).toBe("failed");
+    expect(attentionStatus("???")).toBe("waiting");
+  });
+});

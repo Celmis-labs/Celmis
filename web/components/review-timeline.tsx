@@ -11,7 +11,7 @@
  * in. Under reduced motion both are a plain fade.
  */
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
@@ -140,6 +140,7 @@ function ReviewRunItem({ run, ordinal, defaultOpen }: {
 }) {
   const { t, locale } = useI18n();
   const [open, setOpen] = useState(defaultOpen);
+  const stagesId = useId();
   const status = run.status ?? run.verdict;
   const duration = runDurationMs(run);
   const statusText = t(`prs.review.${status}`) === `prs.review.${status}`
@@ -153,6 +154,7 @@ function ReviewRunItem({ run, ordinal, defaultOpen }: {
         type="button"
         variant="ghost"
         aria-expanded={open}
+        aria-controls={open ? stagesId : undefined}
         onClick={() => setOpen((v) => !v)}
         className="flex h-auto w-full flex-wrap items-center justify-start gap-x-2.5 gap-y-1 whitespace-normal rounded-none px-3 py-2.5 text-left font-normal text-[var(--color-foreground)] hover:bg-[var(--color-accent)]/60 sm:h-auto"
       >
@@ -181,6 +183,7 @@ function ReviewRunItem({ run, ordinal, defaultOpen }: {
         {open && (
           <m.div
             key="stages"
+            id={stagesId}
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
@@ -243,7 +246,14 @@ export function StageTimeline({ stages }: { stages: ReviewStage[] }) {
   };
   // The cascade adds up to at most ~0.3s however many stages there are.
   const step = Math.min(0.035, 0.3 / Math.max(1, stages.length));
+  // While the run is polled, the stage that is running is said once, politely,
+  // when it changes — not the whole timeline on every refresh.
+  const running = stages.find((s) => s.status && stageStatusWord(s.status) === "running");
   return (
+    <>
+    <span role="status" className="sr-only">
+      {running ? t("prs.stageRunningNow", { stage: label(running) }) : ""}
+    </span>
     <ol className="relative">
       {stages.map((s, i) => {
         const word = stageStatusWord(s.status);
@@ -267,9 +277,12 @@ export function StageTimeline({ stages }: { stages: ReviewStage[] }) {
                 <span className={cn("font-medium", word === "skipped" && "text-[var(--color-muted-foreground)]")}>
                   {label(s)}
                 </span>
-                {s.status && (
+                {s.status ? (
                   <StatusPill status={STAGE_PILL[word]} label={t(`prs.stageStatus.${word}`)}
                     className="px-1.5 text-2xs" />
+                ) : (
+                  // The hollow ring is the only mark of a stage not reached yet.
+                  <span className="sr-only">{t("prs.stageStatus.pending")}</span>
                 )}
                 <span className="ml-auto flex items-center gap-2 text-xs tabular-nums text-[var(--color-subtle-foreground)]">
                   <span>{formatDuration(s.duration_ms, locale)}</span>
@@ -295,5 +308,6 @@ export function StageTimeline({ stages }: { stages: ReviewStage[] }) {
         );
       })}
     </ol>
+    </>
   );
 }

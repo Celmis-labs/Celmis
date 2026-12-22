@@ -166,7 +166,7 @@ def _agent_names() -> tuple[str, ...]:
 
     `src.review.settings.REVIEW_AGENTS` is the one spelling of that set, and
     it deliberately includes `compliance` — which has no model column here and
-    inherits one from /settings/llm. Imported inside the function to keep this
+    inherits the workspace one (Review settings › Models). Imported inside the function to keep this
     router's import graph free of `src.review`, the way every other handler in
     this file already treats it.
     """
@@ -729,8 +729,8 @@ def _agent_llm_overrides_from_payload(
             where = (
                 f"set '{column}' on this policy instead"
                 if column else
-                f"'{name}' has no per-repo model — it inherits the one chosen "
-                f"on /settings/llm"
+                f"'{name}' has no per-repo model — it inherits the workspace "
+                f"one, set on /review-settings?section=models"
             )
             raise HTTPException(status_code=422, detail=(
                 f"agent '{name}': the model does not live in "

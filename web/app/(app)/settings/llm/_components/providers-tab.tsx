@@ -214,13 +214,23 @@ export function ProvidersTab({
           <span>{t("settings.llm.hub.providers.notAdded")}</span>
           {missingHosted.map((p) => (
             isAdmin ? (
-              <Button key={p.id} variant="outline" size="xs" onClick={() => setTarget({ kind: "provider", id: p.id })}>
+              <Button
+                key={p.id} variant="outline" size="xs"
+                // The visible word is the provider; what pressing it does is
+                // in the sentence before, which a list of buttons loses.
+                aria-label={t("settings.llm.hub.dialog.addNamedTitle", { provider: p.name })}
+                onClick={() => setTarget({ kind: "provider", id: p.id })}
+              >
                 {p.name}
               </Button>
             ) : <span key={p.id}>{p.name}</span>
           ))}
           {!proxyConnected && (isAdmin ? (
-            <Button variant="outline" size="xs" onClick={() => setTarget({ kind: "proxy" })}>
+            <Button
+              variant="outline" size="xs"
+              aria-label={t("settings.llm.hub.dialog.addNamedTitle", { provider: t("llm.litellm.rowName") })}
+              onClick={() => setTarget({ kind: "proxy" })}
+            >
               {t("llm.litellm.rowName")}
             </Button>
           ) : <span>{t("llm.litellm.rowName")}</span>)}
@@ -303,7 +313,7 @@ function KeyDialog({
           <DialogDescription>{t("settings.llm.hub.dialog.body")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <div className="flex flex-col gap-4">
           {!fixed && (
             <div className="space-y-1.5">
               <Label htmlFor="key-dialog-provider">{t("settings.llm.providerLabel")}</Label>

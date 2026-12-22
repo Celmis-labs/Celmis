@@ -37,6 +37,7 @@ import { agentLabel } from "@/lib/review-categories";
 import { useToken } from "@/lib/use-token";
 import { useT } from "@/lib/i18n";
 import { formatDate } from "@/lib/format";
+import { settingsHref } from "@/lib/review-settings-routes";
 import { ModelSelect } from "@/components/model-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -759,7 +760,7 @@ export function AgentLLMRow({
               {t("settings.llm.agents.savedReasoningRefused", {
                 value: String(boxRefusal.value ?? ""),
               })}{" "}
-              <Link className="underline" href="/settings/llm#review-fallback">
+              <Link className="underline" href={`${settingsHref({ section: "models" })}#review-fallback`}>
                 {t("settings.llm.agents.savedReasoningRefusedLink")}
               </Link>.
             </p>
@@ -781,8 +782,8 @@ export function AgentLLMRow({
       {fromWorkspace && (
         <p className="text-2xs text-[var(--color-muted-foreground)]">
           {t("settings.llm.agents.workspaceDefaultsNote")}{" "}
-          <Link className="underline" href="/settings/llm#review-agents">
-            {t("settings.llm.agents.workspaceDefaultsLink")}
+          <Link className="underline" href={`${settingsHref({ section: "models" })}#review-agents`}>
+            {t("reviewSettings.models.workspaceLink")}
           </Link>.
         </p>
       )}

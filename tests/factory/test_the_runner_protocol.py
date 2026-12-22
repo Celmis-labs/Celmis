@@ -158,12 +158,16 @@ def test_an_engine_the_table_refuses_is_refused_in_the_claim() -> None:
 
 def test_settings_files_by_placement() -> None:
     """Server: none, and none may be asked for. Local: the user's own by
-    default, never the cloned branch's project settings unless the policy says."""
+    default; the instance may ask for none, never for project or local
+    settings, which the developer chooses on the laptop (design §17.1 item 2)."""
     assert _claim().settings == []
     with pytest.raises(ValidationError):
         _claim(setting_sources=["user"])
     assert _local().settings == ["user"]
-    assert _local(setting_sources=["user", "project"]).settings == ["user", "project"]
+    assert _local(setting_sources=[]).settings == []
+    for asked in (["user", "project"], ["project"], ["local"]):
+        with pytest.raises(ValidationError, match="developer's choice"):
+            _local(setting_sources=asked)
 
 
 @pytest.mark.parametrize("stage", ["implement", "verify"])

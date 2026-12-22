@@ -281,6 +281,7 @@ describe("pageEntriesV2, under the new navigation's names", () => {
     ["admin", as({ isAdmin: true, canManage: true, canEditor: true, canAnalytics: true })],
     ["everything", everything],
     ["codebase off", as({ featureOff: (f) => f === "codebase" })],
+    ["factory off", as({ featureOff: (f) => f === "software_factory" })],
   ])("offers %s exactly the routes the new navigation shows", (_name, access) => {
     const n = navAccess(access);
     const shown = [
@@ -290,8 +291,12 @@ describe("pageEntriesV2, under the new navigation's names", () => {
     expect(hrefsV2(access).sort()).toEqual([...new Set(shown)].sort());
   });
 
-  it("never offers a Factory-grant tab, and hides what the member's role hides", () => {
-    expect(hrefsV2(everything).some((h) => h.startsWith("/factory"))).toBe(false);
+  it("offers Tasks wherever the server has the factory, and hides what the member's role hides", () => {
+    expect(hrefsV2(everything)).toContain("/factory");
+    const noFactory = as({ featureOff: (f) => f === "software_factory" });
+    expect(hrefsV2(noFactory)).not.toContain("/factory");
+    expect(hrefsV2(noFactory)).toContain("/claude");
+    expect(hrefsV2(nobody)).toContain("/factory");
     expect(hrefsV2(nobody)).not.toContain("/admin/usage");
     expect(hrefsV2(nobody)).not.toContain("/admin/health");
     expect(hrefsV2(nobody)).toContain("/claude");

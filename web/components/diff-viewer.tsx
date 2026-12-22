@@ -14,7 +14,7 @@
  * `parseUnifiedDiff` is a plain function so the parsing is tested on its own.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   AlertTriangleIcon, FileDiffIcon, FileMinusIcon, FilePlusIcon, FileSymlinkIcon,
   FileTextIcon,
@@ -216,6 +216,26 @@ export type DiffExcerpt = { path: string; line: number; context?: number };
 
 const FIRST_LINES = 400;
 
+/** Arrow keys, Home and End move between the buttons of a list (the file
+ *  list), so 40 files are not 40 Tab presses to walk through. */
+export function listKeyTarget(key: string, at: number, count: number): number | null {
+  if (count === 0) return null;
+  if (key === "ArrowDown") return Math.min(count - 1, at + 1);
+  if (key === "ArrowUp") return Math.max(0, at - 1);
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  return null;
+}
+
+/** `n` and `p` inside the diff move to the next and previous hunk. `at` is
+ *  the hunk that has focus, -1 when none does. */
+export function hunkKeyTarget(key: string, at: number, count: number): number | null {
+  if (count === 0) return null;
+  if (key === "n") return Math.min(count - 1, at + 1);
+  if (key === "p") return at < 0 ? 0 : Math.max(0, at - 1);
+  return null;
+}
+
 function FileStatusIcon({ file }: { file: DiffFile }) {
   const cls = "size-4 shrink-0 text-[var(--color-muted-foreground)]";
   if (file.status === "added") return <FilePlusIcon aria-hidden className={cls} />;
@@ -296,6 +316,7 @@ export function DiffViewer({
   const [picked, setPicked] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const keysHintId = useId();
 
   const wanted = excerpt?.path ?? activePath ?? picked;
   const defaultFile = files.find((f) => marksByFile.has(normPath(f.path))) ?? files[0];
@@ -312,7 +333,10 @@ export function DiffViewer({
     if (focusAt == null) return;
     const el = bodyRef.current?.querySelector<HTMLElement>(`[data-new-line="${focusAt}"]`);
     el?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [focusAt, current?.path, expanded]);
+    // "View in Changes" lands keyboard and screen-reader users on the line
+    // too, not only the eye; an excerpt in a card never takes the focus.
+    if (!excerpt && focusLine != null) el?.focus({ preventScroll: true });
+  }, [focusAt, current?.path, expanded, excerpt, focusLine]);
 
   if (loading) {
     return (
@@ -381,6 +405,25 @@ export function DiffViewer({
   );
   const excerptMissing = Boolean(excerpt) && shownHunks.length === 0;
 
+  const onFileListKey = (e: React.KeyboardEvent<HTMLUListElement>) => {
+    const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button")];
+    const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const to = listKeyTarget(e.key, at, buttons.length);
+    if (to === null || at < 0) return;
+    e.preventDefault();
+    buttons[to]?.focus();
+  };
+  const onBodyKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    const heads = [...e.currentTarget.querySelectorAll<HTMLElement>("[data-hunk]")];
+    const at = heads.indexOf(document.activeElement as HTMLElement);
+    const to = hunkKeyTarget(e.key, at, heads.length);
+    if (to === null) return;
+    e.preventDefault();
+    heads[to]?.focus();
+    heads[to]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+
   const fileOptions = files.map((f) => {
     const n = marksByFile.get(normPath(f.path))?.length ?? 0;
     return { value: f.path, label: f.path, hint: n > 0 ? String(n) : `+${f.added} −${f.removed}` };
@@ -390,7 +433,7 @@ export function DiffViewer({
     <div className={cn("grid min-w-0 gap-3", !excerpt && "md:grid-cols-[15rem_minmax(0,1fr)]", className)}>
       {!excerpt && (
         <>
-          <div className="md:hidden">
+          <div className="md:hidden" role="group" aria-label={t("reviews.diff.fileList")}>
             <Select
               className="w-full"
               value={openFile.path}
@@ -403,7 +446,7 @@ export function DiffViewer({
             aria-label={t("reviews.diff.fileList")}
             className="hidden max-h-[32rem] min-w-0 overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-card)] p-1 md:block"
           >
-            <ul className="flex flex-col">
+            <ul className="flex flex-col" onKeyDown={onFileListKey}>
               {files.map((f) => {
                 const n = marksByFile.get(normPath(f.path))?.length ?? 0;
                 const active = f.path === openFile.path;
@@ -430,7 +473,7 @@ export function DiffViewer({
                       {n > 0 && (
                         <span className={cn("inline-flex shrink-0 items-center gap-0.5 rounded-md px-1 text-2xs font-semibold tabular-nums", MARK_SOFT[worst(marksByFile.get(normPath(f.path)) ?? [])])}>
                           <SeverityIcon severity={worst(marksByFile.get(normPath(f.path)) ?? [])} />
-                          {n}
+                          <span aria-hidden>{n}</span>
                           <span className="sr-only">{t("reviews.diff.findingsInFile", { count: n })}</span>
                         </span>
                       )}
@@ -453,13 +496,24 @@ export function DiffViewer({
             </span>
           )}
           <span className="font-mono text-xs tabular-nums">
-            <span className="text-[var(--color-success)]">+{openFile.added}</span>{" "}
-            <span className="text-[var(--color-destructive)]">−{openFile.removed}</span>
+            <span aria-hidden>
+              <span className="text-[var(--color-success)]">+{openFile.added}</span>{" "}
+              <span className="text-[var(--color-destructive)]">−{openFile.removed}</span>
+            </span>
+            <span className="sr-only">
+              {t("reviews.diff.srCounts", { added: openFile.added, removed: openFile.removed })}
+            </span>
           </span>
         </div>
         {/* The box scrolls sideways; the page never does. */}
-        <div ref={bodyRef} className="max-h-[36rem] overflow-auto" tabIndex={0}
-          aria-label={openFile.path}>
+        <div ref={bodyRef} tabIndex={0} role="region" aria-label={openFile.path}
+          aria-describedby={shownHunks.length > 1 ? keysHintId : undefined}
+          aria-keyshortcuts={shownHunks.length > 1 ? "n p" : undefined}
+          onKeyDown={shownHunks.length > 1 ? onBodyKey : undefined}
+          className="max-h-[36rem] overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-ring)]">
+          {shownHunks.length > 1 && (
+            <span id={keysHintId} className="sr-only">{t("reviews.diff.keysHint")}</span>
+          )}
           {openFile.binary || shownHunks.length === 0 ? (
             <p className="px-3 py-6 text-center text-sm text-[var(--color-muted-foreground)]">
               {openFile.binary
@@ -470,7 +524,14 @@ export function DiffViewer({
             <div className="w-max min-w-full font-mono text-xs leading-5">
               {shownHunks.map((h, hi) => (
                 <div key={`${h.header}-${hi}`}>
-                  <div className="bg-[var(--color-info-soft)] px-3 py-0.5 text-[var(--color-info)]">
+                  <div
+                    data-hunk={hi}
+                    tabIndex={-1}
+                    className="scroll-mt-16 bg-[var(--color-info-soft)] px-3 py-0.5 text-[var(--color-info)] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-ring)]"
+                  >
+                    <span className="sr-only">
+                      {t("reviews.diff.hunkOf", { n: hi + 1, total: shownHunks.length })}{" "}
+                    </span>
                     {h.header}
                   </div>
                   {h.lines.map((l, li) => {
@@ -480,8 +541,11 @@ export function DiffViewer({
                       <div
                         key={li}
                         data-new-line={l.newNo ?? undefined}
+                        // The line "View in Changes" points at takes the focus;
+                        // scroll-mt keeps it clear of the sticky top bar.
+                        tabIndex={focused && !excerpt ? -1 : undefined}
                         className={cn(
-                          "flex border-l-2 border-transparent",
+                          "flex scroll-mt-16 border-l-2 border-transparent",
                           l.kind === "add" && "bg-[var(--color-success-soft)]",
                           l.kind === "del" && "bg-[var(--color-destructive-soft)]",
                           here && MARK_EDGE[worst(here)],
@@ -505,7 +569,9 @@ export function DiffViewer({
                                 onClick={() => onSelectMark(mk)}
                                 title={mk.label}
                                 aria-label={mk.label}
-                                className={cn("size-5 h-5 w-5 rounded p-0 hover:bg-transparent sm:h-5 sm:w-5", MARK_TEXT[mk.severity])}
+                                // 24px: the WCAG 2.2 minimum target. A line
+                                // with a mark grows by the 4px it needs.
+                                className={cn("size-6 h-6 w-6 rounded p-0 hover:bg-transparent sm:h-6 sm:w-6", MARK_TEXT[mk.severity])}
                               >
                                 {icon}
                               </Button>
@@ -517,10 +583,19 @@ export function DiffViewer({
                             );
                           })}
                         </span>
+                        {/* The +/− is drawn for the eye and said in words for
+                            a screen reader; the line numbers are not read. */}
                         <span aria-hidden className="w-4 shrink-0 select-none text-[var(--color-muted-foreground)]">
                           {l.kind === "add" ? "+" : l.kind === "del" ? "−" : ""}
                         </span>
-                        <span className="whitespace-pre pr-4">{l.text || " "}</span>
+                        <span className="whitespace-pre pr-4">
+                          {l.kind !== "ctx" && (
+                            <span className="sr-only">
+                              {t(l.kind === "add" ? "reviews.diff.srAdded" : "reviews.diff.srRemoved")}{" "}
+                            </span>
+                          )}
+                          {l.text || " "}
+                        </span>
                       </div>
                     );
                   })}
@@ -531,7 +606,11 @@ export function DiffViewer({
         </div>
         {hidden > 0 && (
           <div className="border-t border-[var(--color-border)] p-2 text-center">
-            <Button size="sm" variant="outline" onClick={() => setExpanded(openFile.path)}>
+            <Button size="sm" variant="outline" onClick={() => {
+              setExpanded(openFile.path);
+              // The button goes away with the click: keep the focus in the diff.
+              requestAnimationFrame(() => bodyRef.current?.focus({ preventScroll: true }));
+            }}>
               {t("reviews.diff.showMore", { count: hidden })}
             </Button>
           </div>

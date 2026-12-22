@@ -229,7 +229,7 @@ function RepositoryInner() {
                           : t("freshness.couldNotCheck")}
                       </span>
                       {problem.detail && (
-                        <span className="min-w-0 break-words font-mono text-2xs opacity-90">{problem.detail}</span>
+                        <span className="min-w-0 break-words font-mono text-2xs">{problem.detail}</span>
                       )}
                       {problem.kind === "unreachable" && (
                         <Link href="/connections" className="underline underline-offset-2">
@@ -373,16 +373,17 @@ function RepositoryInner() {
               <div className="space-y-1.5 border-t border-[var(--color-border)] pt-4 text-sm">
                 <p className="text-xs text-[var(--color-muted-foreground)]">{t("repositories.railLinks")}</p>
                 <ul className="space-y-1">
-                  <li><Link className="underline-offset-2 hover:underline" href="/dependencies">{t("nav.dependencies")}</Link></li>
-                  <li><Link className="underline-offset-2 hover:underline" href="/docs">{t("docs.title")}</Link></li>
-                  <li><Link className="underline-offset-2 hover:underline" href="/issues">{t("repositories.railIssues")}</Link></li>
+                  {/* min-h-6: stacked links one line apart are each a 24px target. */}
+                  <li><Link className="inline-flex min-h-6 items-center underline-offset-2 hover:underline" href="/dependencies">{t("nav.dependencies")}</Link></li>
+                  <li><Link className="inline-flex min-h-6 items-center underline-offset-2 hover:underline" href="/docs">{t("docs.title")}</Link></li>
+                  <li><Link className="inline-flex min-h-6 items-center underline-offset-2 hover:underline" href="/issues">{t("repositories.railIssues")}</Link></li>
                   {!isUpload(repo) && (
                     <li>
                       <a
                         href={safeHttpUrl(repo.url)}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 underline-offset-2 hover:underline"
+                        className="inline-flex min-h-6 items-center gap-1 underline-offset-2 hover:underline"
                       >
                         {t("repositories.openOnHost", { host: hostLabel(repo.provider, t) })}
                         <ExternalLinkIcon aria-hidden className="size-3" />

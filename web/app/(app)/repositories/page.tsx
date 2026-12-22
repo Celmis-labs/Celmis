@@ -175,6 +175,13 @@ export default function RepositoriesPage() {
     });
   const toggleAll = (on: boolean) =>
     setSelected(on ? new Set(shown.map((r) => r.slug)) : new Set());
+  // The bulk bar, and the button that was pressed, go away with the
+  // selection; the search field comes back in its place and takes the focus.
+  const clearSelection = () => {
+    setSelected(new Set());
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLInputElement>('input[name="repo-search"]')?.focus());
+  };
 
   const onAction = (a: RowAction, repo: RepoOut) => {
     switch (a) {
@@ -331,6 +338,7 @@ export default function RepositoriesPage() {
         <div
           role="region"
           aria-label={t("repositories.bulkBar")}
+          onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) clearSelection(); }}
           className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--color-border-strong)] bg-[var(--color-selected)] px-3 py-2"
         >
           <span className="mr-1 text-sm font-medium" aria-live="polite">
@@ -355,7 +363,7 @@ export default function RepositoriesPage() {
             onClick={() => bulk.mutate({ kind: "auto", enabled: false })}>
             {t("repositories.bulkAutoOffButton")}
           </Button>
-          <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setSelected(new Set())}>
+          <Button variant="ghost" size="sm" className="ml-auto" onClick={clearSelection}>
             <XIcon />{t("repositories.clearSelection")}
           </Button>
         </div>
@@ -436,13 +444,22 @@ export default function RepositoriesPage() {
               onChange={refresh}
             />
             {filtering && (
-              <p className="text-xs tabular-nums text-[var(--color-muted-foreground)]" aria-live="polite">
+              <p className="text-xs tabular-nums text-[var(--color-muted-foreground)]">
                 {t("repositories.listSearchCount", { shown: shown.length, total: list.length })}
               </p>
             )}
           </>
         )
       )}
+
+      {/* Outlives the branches above: "nothing matches" is said as well as "3 of 9". */}
+      <p role="status" className="sr-only">
+        {!showingShared && repos.data && list.length > 0 && filtering
+          ? (shown.length === 0
+            ? t("repositories.nothingMatches")
+            : t("repositories.listSearchCount", { shown: shown.length, total: list.length }))
+          : ""}
+      </p>
 
       <AddRepoDialog
         open={addOpen}
