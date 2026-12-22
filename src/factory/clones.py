@@ -7,7 +7,9 @@ and repository, under ``<data_dir>/factory-git/``:
 
 * :func:`fetch_base` fetches the branch a task starts from into a ref of the
   task's own (``refs/celmis-base/<task id>``), so the base a plan was made on
-  stays in the clone however the branch moves while the task goes on;
+  stays in the clone however the branch moves while the task goes on; and the
+  branch a local run pushed into :func:`pushed_ref`, so the API checks that
+  head itself rather than believing the developer's machine;
 * :func:`bundle` packs that ref as a `git bundle`, written by git straight
   into the run's file: what a server runner gets instead of a remote and a
   token; :func:`mark_applied` points the task's verify ref at the commit the
@@ -104,6 +106,12 @@ def base_ref(task_id: str) -> str:
 def verify_ref(task_id: str) -> str:
     """The task's ref for the commit a VERIFY run checks (next to its base ref)."""
     return base_ref(task_id).replace(BASE_REF_PREFIX, BASE_REF_PREFIX + "verify-", 1)
+
+
+def pushed_ref(task_id: str) -> str:
+    """The task's ref for the head of a branch a developer pushed from their
+    own machine, fetched by the API's own git to check it (next to its base ref)."""
+    return base_ref(task_id).replace(BASE_REF_PREFIX, BASE_REF_PREFIX + "pushed-", 1)
 
 
 def mark_applied(path: Path, task_id: str, sha: str, *, git: SafeGit | None = None) -> str:
@@ -362,6 +370,7 @@ __all__ = [
     "ensure_clone",
     "fetch_base",
     "mark_applied",
+    "pushed_ref",
     "root",
     "section_path",
     "set_root",

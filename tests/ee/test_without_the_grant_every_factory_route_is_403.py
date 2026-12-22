@@ -46,6 +46,11 @@ async def _approve_plan(w, who):
                                json={"sha256": SHA})
 
 
+async def _start_on_my_machine(w, who):
+    return await w.client.post(f"{API}/tasks/{TASK}/placement", headers=w.h(who, "ws-a"),
+                               json={"placement": "local"})
+
+
 async def _register(w, who):
     return await register(w, who)
 
@@ -66,7 +71,8 @@ async def _claim(w, who):
 
 
 ROUTES = {"create task": _create, "start": _start, "approve plan": _approve_plan,
-          "register runner": _register, "claim": _claim}
+          "register runner": _register, "claim": _claim,
+          "start on my machine": _start_on_my_machine}
 
 
 @pytest.mark.parametrize("route", sorted(ROUTES))

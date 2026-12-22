@@ -760,6 +760,51 @@ def _apply_series(git: SafeGit, bare_repo: Path, base_sha: str, messages: list[b
     return built, written, targets
 
 
+# ─── a branch a developer pushed ─────────────────────────────────────
+
+
+def pushed_changes(bare_repo: Path, base_sha: str, head_sha: str, *,
+                   policy_extra: Sequence[str] = (), git: SafeGit | None = None,
+                   ) -> tuple[list[FileChange], list[ProtectedItem]]:
+    """What the commit a local run pushed changes, and which of those files a
+    person must approve, read from the objects in ``bare_repo`` (the API's
+    own clone, which fetched the branch).
+
+    The contract of a local run (src/factory/protocol.py ``LocalResult``) is
+    one commit per repository, whose only parent is the base: anything else
+    is a :class:`PatchRefused`. So the tree diff of base..head is everything
+    the branch carries, and no commit in between can hide a change from it.
+    """
+    git = git or get_safe_git()
+    _check_sha(base_sha, "the base")
+    _check_sha(head_sha, "the pushed head")
+
+    def rev(spec: str) -> str | None:
+        proc = git.run(["rev-parse", "--verify", "--quiet", "--end-of-options", spec],
+                       git_dir=bare_repo, timeout=LOCAL_TIMEOUT)
+        out = (proc.stdout or b"").decode("ascii", "replace").strip()
+        return out if proc.returncode == 0 and out else None
+
+    if rev(f"{head_sha}^{{commit}}") != head_sha:
+        raise PatchRefused("the pushed head is not a commit in the API's clone")
+    if rev(f"{head_sha}^1") != base_sha or rev(f"{head_sha}^2") is not None:
+        raise PatchRefused("the pushed branch is not one commit on the base: a local run "
+                           "pushes exactly one commit whose only parent is the base")
+    old_tree, new_tree = rev(f"{base_sha}^{{tree}}"), rev(f"{head_sha}^{{tree}}")
+    if not old_tree or not new_tree:
+        raise PatchUnreadable("the trees of the pushed commit cannot be read")
+    changes: list[FileChange] = []
+    targets: dict[str, list[tuple[int, str]]] = {}
+    for change, blob in _tree_changes(git, bare_repo, old_tree, new_tree):
+        changes.append(change)
+        if change.new_mode == SYMLINK:
+            target = run_checked(git, ["cat-file", "blob", blob], git_dir=bare_repo,
+                                 timeout=LOCAL_TIMEOUT, what="reading a symlink")
+            targets.setdefault(change.path, []).append(
+                (1, target[:500].decode("utf-8", "replace")))
+    return changes, protected(changes, policy_extra, targets)
+
+
 # ─── push ────────────────────────────────────────────────────────────
 
 
@@ -955,5 +1000,6 @@ __all__ = [
     "parse_apply_report",
     "protected",
     "push_commits",
+    "pushed_changes",
     "split_series",
 ]

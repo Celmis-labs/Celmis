@@ -1,6 +1,6 @@
 # Celmis Enterprise Edition. Licensed under LICENSE_EE, not the AGPL —
 # see LICENSING.md and ee/README.md in the repository root.
-"""The Software Factory's working path for server runs (design §4, §17.7-§17.9).
+"""The Software Factory's working path (design §4, §17.7-§17.9, §18).
 
     task ─► CLARIFY run (questions wait for a person's answers) ─► PLAN run ─►
     plan gate (comments in one batch ─► the next PLAN run) ─► IMPLEMENT run ─►
@@ -102,10 +102,35 @@ PR body names the checks that passed. Anything else is a failed attempt: the
 task goes back to IMPLEMENTING, and the next implementation's prompt says what
 failed, a hidden check only as "a hidden check failed" (:func:`_checks_note`).
 
-NOT HERE YET
-------------
-Local runs are planned like server runs; their implementation results are not
-taken further by this pipeline.
+ON A PERSON'S OWN MACHINE (§18, "Start on my machine")
+-----------------------------------------------------
+A person with factory access, the review permission on every repository of
+the task and a live runner of their own for all of them chooses
+(:func:`set_placement`, ``POST /api/factory/tasks/{id}/placement``) that the
+task's next runs work on their machine. Every clarify, plan and
+implementation run made after that is LOCAL: ``started_by_user_id`` is that
+person, only their own runners take it (src/ee/factory/runner_service.py),
+the engine is one their runner offers that runs on their own subscription,
+and the claim carries the repository's remote with no credential in it,
+the branch to push (an implementation's), user settings only, the run's own
+MCP token, and no model key, no endpoint and no git token. A run no runner
+took yet is made again in the new place; one under way finishes where it
+is. One person holds at most one run on their own subscription at a time: a
+second task is refused while a run of another is live, and the database
+holds one active such run per person. The checks run by the system (VERIFY)
+stay the server's.
+
+A local implementation pushes its branch ``celmis/<key>-a<N>`` itself and
+reports the commit (``LocalResult``). Nothing it says is believed
+(:func:`_take_pushed`): the API's own git fetches that branch, which must be
+at exactly that commit, one commit whose only parent is the base; anything
+else is a failed attempt. Then the diff, the checks on that commit and the
+gate as for a server run, and the PR is opened from that branch, which is
+read again first and not pushed (it must still be at the reviewed commit).
+Its protected paths are already on the remote, so they cannot wait before a
+push: the diff gate holds them whatever the policy says, and names them. A
+local run that ends in error is a failed attempt; one cancelled on the
+laptop (not confirmed there) cancels the task with its reason.
 
 A task starts from the page or from a tracker (src/ee/factory/triggers.py,
 ``triggers.STARTABLE_SOURCES``); a polled or held-back one waits in
@@ -138,6 +163,7 @@ from src.factory.protocol import (
     MAX_TEXT,
     PLAN_FORMAT,
     Placement,
+    PushedBranch,
     Stage,
     plan_sha256,
 )
@@ -532,15 +558,35 @@ def _bundle_spec(task, run_id: str, base: dict[str, dict[str, str]],  # noqa: AN
     return repos
 
 
+def _remote_spec(task, base: dict[str, dict[str, str]]) -> list[dict]:  # noqa: ANN001
+    """Each repository's base for a LOCAL run: the remote the developer's own
+    git reaches, with no credential in it (the claim's contract refuses one
+    that has), never a bundle and never a token."""
+    hosting = get_hosting()
+    repos = []
+    for slug in task.repo_slugs or []:
+        info = base.get(slug)
+        if not info:
+            raise clones.CloneError(f"no base recorded for {slug}")
+        try:
+            url = hosting.remote(task.workspace_id, slug).companion_url
+        except HostingError as exc:
+            raise ValueError(f"{slug}: {exc}") from None
+        repos.append({"slug": slug, "base_sha": info["base_sha"], "remote_url": url})
+    return repos
+
+
 def _make_run(session, task, stage: Stage, pol: policies.Policy, extra: dict[str, Any],  # noqa: ANN202
               expected: TaskStatus, *, run_id: str | None = None,
               heads: dict[str, str] | None = None):
-    """A pending server run of ``stage`` for ``task``, its bundles written, its
-    claim checked against the contract, made only while the task is still in
-    ``expected``. None when another live run of the task won the race (one
-    live run per task is a unique index) or the task moved on. Raises
-    ValueError when the run would not make a valid claim, CloneError when its
-    base cannot be bundled. Commits."""
+    """A pending run of ``stage`` for ``task``, its claim checked against the
+    contract, made only while the task is still in ``expected``: a server run
+    with its bundles written, or, for a task a person chose to run on their
+    own machine (:func:`placement_of`), a local run of theirs on the remote
+    with no bundle. A VERIFY run is always the server's. None when another
+    live run of the task won the race (one live run per task is a unique
+    index) or the task moved on. Raises ValueError when the run would not
+    make a valid claim, CloneError when its base cannot be bundled. Commits."""
     from src.db.models import FactoryRun
 
     if not task.repo_slugs:
@@ -548,20 +594,30 @@ def _make_run(session, task, stage: Stage, pol: policies.Policy, extra: dict[str
 
     attempt = max((r.attempt for r in _runs(session, task.id, stage.value)), default=0) + 1
     run_id = run_id or str(uuid.uuid4())
+    local = placement_of(session, task) if stage in LOCAL_STAGES else None
     try:
         base = _base(session, task)
         fragments = _fragments(session, task)
-        spec: dict[str, Any] = {"repos": _bundle_spec(task, run_id, base, heads),
-                                "fragments": fragments,
-                                "deadline_seconds": pol.deadline_seconds, **extra}
-        if pol.verify_commands:
-            spec.setdefault("verify_commands", list(pol.verify_commands))
+        if local is not None:
+            # The checks run by the system are the server's (VERIFY), never
+            # the companion's: a local claim carries no verify commands.
+            spec: dict[str, Any] = {"repos": _remote_spec(task, base), "fragments": fragments,
+                                    "deadline_seconds": pol.deadline_seconds,
+                                    "setting_sources": ["user"], **extra}
+        else:
+            spec = {"repos": _bundle_spec(task, run_id, base, heads), "fragments": fragments,
+                    "deadline_seconds": pol.deadline_seconds, **extra}
+            if pol.verify_commands:
+                spec.setdefault("verify_commands", list(pol.verify_commands))
         branch = ""
         if stage is Stage.IMPLEMENT:
             branch = patches.attempt_ref(task_key(task), attempt, as_branch=True)
         run = FactoryRun(id=run_id, workspace_id=task.workspace_id, task_id=task.id,
-                         stage=stage.value, attempt=attempt, placement=Placement.SERVER.value,
-                         engine=pol.engine, model_source=pol.model_source,
+                         stage=stage.value, attempt=attempt,
+                         placement=(Placement.LOCAL if local else Placement.SERVER).value,
+                         engine=local["engine"] if local else pol.engine,
+                         model_source=local["model_source"] if local else pol.model_source,
+                         started_by_user_id=local["user_id"] if local else None,
                          status=R.PENDING.value, repo_slugs=list(task.repo_slugs or []),
                          claim_spec=spec, budget_usd=pol.run_budget_usd, branch=branch)
         runner_service.build_claim(run, task, "x" * 32)
@@ -729,6 +785,144 @@ def replan(session, task, reason: str = TEXT_CHANGED) -> bool:  # noqa: ANN001
     return True
 
 
+# ─── where a task's runs work: the server, or a person's own machine ─
+
+
+#: Where a person may choose where the task's next runs work: while runs of
+#: the stages an agent works in are still to be made.
+PLACEABLE = (T.NEW, T.CLARIFYING, T.PLANNING, T.AWAITING_PLAN_APPROVAL, T.IMPLEMENTING)
+#: The stages a person's own machine works; VERIFY (the checks run by the
+#: system) is always the server's.
+LOCAL_STAGES = frozenset({Stage.CLARIFY, Stage.PLAN, Stage.IMPLEMENT})
+#: The reason a pending run is cancelled with when a person moves the task
+#: to another place; the next run of its stage is made there, as after
+#: :data:`TEXT_CHANGED`.
+MOVED = "a person chose where the task runs; the run is made again there"
+
+
+def placement_of(session, task) -> dict | None:  # noqa: ANN001
+    """The task's choice to run on a person's own machine (its latest
+    ``placement`` artifact): ``{"placement": "local", "user_id", "engine",
+    "model_source"}``, or None for the server."""
+    row = _latest_artifact(session, task.id, "placement")
+    found = dict(row.structured or {}) if row is not None else {}
+    if found.get("placement") != Placement.LOCAL.value or not found.get("user_id"):
+        return None
+    return found
+
+
+def _local_engine(session, task, user, pol: policies.Policy) -> str:  # noqa: ANN001
+    """The engine the person's own live runners offer for every repository
+    of ``task`` that runs on their own subscription: the policy's engine, else
+    Claude Code, else the first such one they offer."""
+    from src.db.models import FactoryRunner
+    from src.factory import engines
+
+    runners = session.scalars(sa.select(FactoryRunner).where(
+        FactoryRunner.workspace_id == task.workspace_id,
+        FactoryRunner.owner_user_id == user.id,
+        FactoryRunner.placement == Placement.LOCAL.value,
+        FactoryRunner.revoked_at.is_(None))).all()
+    slugs = [str(s) for s in task.repo_slugs or []]
+    offered: list[str] = []
+    for row in runners:
+        patterns = tuple(str(p) for p in row.repo_slugs or [])
+        if not slugs or not all(runner_service._covers(patterns, slug) for slug in slugs):
+            continue
+        for engine in (row.capabilities or {}).get("engines") or []:
+            name = str(engine.get("name") or "") if isinstance(engine, dict) else ""
+            if name and name not in offered:
+                offered.append(name)
+    if not offered:
+        raise GateRefused(409, "you have no runner on your own machine for every repository of "
+                               "this task: sign one in with `celmis runner login` first")
+    for name in dict.fromkeys([pol.engine, "claude-code", *offered]):
+        if name not in offered:
+            continue
+        try:
+            engines.check(name, Placement.LOCAL, "subscription")
+        except engines.EngineNotAllowed:
+            continue
+        return name
+    raise GateRefused(409, "none of your runners offers an engine that runs on your own "
+                           f"subscription (they offer {', '.join(offered)})")
+
+
+def _own_subscription_run(session, task, user_id: str):  # noqa: ANN001,ANN202
+    """A live run on ``user_id``'s own subscription of another task, if any."""
+    from src.db.models import FactoryRun, FactoryTask
+
+    return session.execute(
+        sa.select(FactoryRun, FactoryTask).join(FactoryTask, FactoryTask.id == FactoryRun.task_id)
+        .where(FactoryRun.started_by_user_id == user_id,
+               FactoryRun.model_source == "subscription",
+               FactoryRun.status.in_([s.value for s in RUN_LIVE]),
+               FactoryRun.task_id != task.id).limit(1)).first()
+
+
+def _move_pending(session, task) -> list[str]:  # noqa: ANN001
+    """Cancel the task's pending run that no runner has taken, of a stage a
+    person's machine may work, with :data:`MOVED`: the next run of its stage
+    is made where the task now runs. A run a runner took goes on where it
+    is. The caller commits."""
+    from src.db.models import FactoryRun
+
+    moved = []
+    for run in _runs(session, task.id):
+        if (run.status == R.PENDING.value and run.runner_id is None
+                and Stage(run.stage) in LOCAL_STAGES
+                and transition(session, FactoryRun, run.id, expected=R.PENDING,
+                               target=R.CANCELLED, where=[FactoryRun.runner_id.is_(None)],
+                               values={"status_reason": MOVED})):
+            moved.append(run.id)
+    return moved
+
+
+def set_placement(session, task, *, user, placement: str, ip: str | None = None) -> None:  # noqa: ANN001
+    """A person chooses where the task's next runs work: ``local``, on their
+    own machine through their own runner and their own subscription (every
+    clarify, plan and implementation run made from now on is theirs, taken
+    only by their runners), or ``server``. The checks run by the system stay
+    on the server. A pending run no runner has taken yet is made again in the
+    new place; a run under way finishes where it is. One person has at most
+    one run on their own subscription at a time: a second task is refused
+    while a run of another is live. Audited. Commits."""
+    if TaskStatus(task.status) not in PLACEABLE:
+        raise GateRefused(409, f"the task is {task.status}: no run of it is still to be made "
+                               "that could run elsewhere")
+    pol = policies.for_workspace(session, task.workspace_id)
+    current = placement_of(session, task)
+    if placement == Placement.LOCAL.value:
+        engine = _local_engine(session, task, user, pol)
+        other = _own_subscription_run(session, task, user.id)
+        if other is not None:
+            raise GateRefused(409, "you already have a run on your own machine, for the task "
+                                   f"{other[1].title!r}: one person runs one task at a time on "
+                                   "their own subscription; wait for it to end, or move it to "
+                                   "the server")
+        chosen: dict[str, Any] = {"placement": Placement.LOCAL.value, "user_id": user.id,
+                                  "engine": engine, "model_source": "subscription"}
+        if current is not None and all(current.get(k) == v for k, v in chosen.items()):
+            return      # already so
+    elif placement == Placement.SERVER.value:
+        if current is None:
+            return      # already so
+        chosen = {"placement": Placement.SERVER.value}
+    else:
+        raise GateRefused(422, "placement is local or server")
+    if not _still(session, task, TaskStatus(task.status)):
+        session.rollback()
+        raise GateRefused(409, "the task moved on while its place was chosen")
+    _add_artifact(session, task, "placement", json.dumps(chosen, sort_keys=True), chosen,
+                  author=f"user:{user.id}")
+    moved = _move_pending(session, task)
+    session.commit()
+    _audit("factory.placement_set", task, actor=user.email, actor_id=user.id, ip=ip,
+           detail={**chosen, "moved_runs": moved})
+    if moved:
+        advance(session, task, heavy=False)
+
+
 # ─── starting a task ─────────────────────────────────────────────────
 
 
@@ -873,9 +1067,10 @@ def advance(session, task, *, heavy: bool = True, now: datetime | None = None) -
         # A series that did not apply, or whose checks did not pass, is a
         # failed attempt: on to the next run.
     elif (latest is not None and latest.status == R.CANCELLED.value
-          and latest.status_reason != TEXT_CHANGED):
+          and latest.status_reason not in (TEXT_CHANGED, MOVED)):
         # (A run cancelled because the task's text changed was replaced by a
-        # new plan: the next run of its stage is made as for any other.)
+        # new plan, and one a person moved to another place is made again
+        # there: the next run of its stage is made as for any other.)
         if _move(session, task, task.status, T.CANCELLED,
                  f"the run was cancelled: {latest.status_reason or 'no reason given'}"):
             session.commit()
@@ -910,13 +1105,34 @@ def on_run_finished(run_id: str, status: RunStatus) -> None:
 # ─── applying an implementation ──────────────────────────────────────
 
 
+def _is_local(run) -> bool:  # noqa: ANN001
+    return (run.result or {}).get("placement") == Placement.LOCAL.value
+
+
 def _result_patches(run) -> list[patches.PatchFile] | str:  # noqa: ANN001
     result = run.result or {}
     if result.get("placement") != Placement.SERVER.value:
-        return "a local run's implementation is not taken further by the server pipeline yet"
+        return "the result is not a server run's patch series"
     items = [patches.PatchFile.model_validate(p) for p in result.get("patches") or []]
     items = [p for p in items if p.commits > 0]
     return items or "the agent reported no change"
+
+
+def _result_pushed(run) -> list[PushedBranch] | str:  # noqa: ANN001
+    """The branches a local run says it pushed: only its own branch, each of
+    its repositories at most once. Still only the runner's word."""
+    items = [PushedBranch.model_validate(p) for p in (run.result or {}).get("pushed") or []]
+    if not items:
+        return "the agent reported no change"
+    slugs = [str(s) for s in run.repo_slugs or []]
+    seen: set[str] = set()
+    for item in items:
+        if item.branch != run.branch:
+            raise ValueError(f"{item.branch} is not the branch this run was given")
+        if item.repo_slug not in slugs or item.repo_slug in seen:
+            raise ValueError(f"{item.repo_slug} is not a repository of this run, or named twice")
+        seen.add(item.repo_slug)
+    return items
 
 
 def claim_and_apply(session, task, run) -> None:  # noqa: ANN001
@@ -966,6 +1182,9 @@ def apply_series(session, task, run, step: _Step) -> None:  # noqa: ANN001
 
 def _apply_series(session, task, run, step: _Step) -> None:  # noqa: ANN001
     pol = policies.for_workspace(session, task.workspace_id)
+    if _is_local(run):
+        _take_pushed(session, task, run, pol, step)
+        return
     try:
         found = _result_patches(run)
     except ValueError as exc:
@@ -1047,6 +1266,16 @@ def _apply_series(session, task, run, step: _Step) -> None:  # noqa: ANN001
     _evidence(session, run, "patches", "The series became bot commits on refs/celmis", "passed",
               "harness", {slug: {"ref": p["ref"], "head_sha": p["head_sha"],
                                  "commits": len(p["commits"])} for slug, p in pushed.items()})
+    _to_the_diff(session, task, run, pol, pushed, reason, step)
+
+
+def _to_the_diff(session, task, run, pol: policies.Policy, pushed: dict[str, dict[str, Any]],  # noqa: ANN001
+                 reason: str, step: _Step) -> None:
+    """The diff a person reviews, of commits that are on the remote (bot
+    commits on refs/celmis, or a local run's own branch), then the checks,
+    the wait for a person, or the PR."""
+    allowed = list((run.claim_spec or {}).get("allowed_paths") or [])
+    outside_any = {slug: p["outside_plan"] for slug, p in pushed.items() if p["outside_plan"]}
     _evidence(session, run, "file_boundary", "Files outside the approved plan",
               "failed" if outside_any else "passed", "harness",
               {"outside": outside_any, "allowed_paths": allowed})
@@ -1077,6 +1306,90 @@ def _apply_series(session, task, run, step: _Step) -> None:  # noqa: ANN001
     step.touch(session)
     _discard_series(run)
     publish(session, task, diff_row, step)
+
+
+# ─── a branch a local run pushed ─────────────────────────────────────
+
+
+def _take_pushed(session, task, run, pol: policies.Policy, step: _Step) -> None:  # noqa: ANN001
+    """In VERIFYING, holding ``step``: a local run pushed its branch itself,
+    with the developer's own git access. Nothing it says is believed: the
+    API's own git fetches that branch from the remote, and it must be at
+    exactly the commit reported, one commit whose only parent is the base.
+    Anything else is a failed attempt. Then the same diff, checks and gate as
+    a server run's. Its protected paths are on the remote already, so they
+    cannot wait before a push as a series does: the diff gate holds them,
+    whatever the policy, and names them; the PR opens only once a person
+    approved that diff."""
+    try:
+        found = _result_pushed(run)
+    except ValueError as exc:
+        _back_to_implementing(session, task, run,
+                              f"the reported branches are not valid: {exc}"[:500], step)
+        return
+    if isinstance(found, str):
+        _fail(session, task, found, expected=T.VERIFYING, step=step)
+        return
+    base = {r["slug"]: r["base_sha"] for r in (run.claim_spec or {}).get("repos", [])}
+    branches = _base(session, task)
+    allowed = list((run.claim_spec or {}).get("allowed_paths") or [])
+    hosting = get_hosting()
+    pushed: dict[str, dict[str, Any]] = {}
+    held: dict[str, list[dict[str, Any]]] = {}
+    for item in found:
+        slug = item.repo_slug
+        bare = clones.clone_dir(task.workspace_id, slug)
+        try:
+            remote = hosting.remote(task.workspace_id, slug)
+            step.touch(session)
+            head = clones.fetch_base(bare, remote.url, item.branch, clones.pushed_ref(task.id),
+                                     token=remote.token, username=remote.username,
+                                     schemes=remote.schemes)
+        except (HostingError, clones.CloneError, patches.RemoteRefused) as exc:
+            _back_to_implementing(session, task, run, f"{slug}: the branch {item.branch} could "
+                                  f"not be fetched from the remote: {exc}"[:500], step)
+            return
+        if head != item.head_sha:
+            _back_to_implementing(session, task, run, f"{slug}: {item.branch} on the remote is "
+                                  f"{head}, not the reported {item.head_sha}"[:500], step)
+            return
+        try:
+            changed, protected = patches.pushed_changes(bare, base[slug], head,
+                                                        policy_extra=pol.protected_paths)
+            step.touch(session)
+            view = clones.diff_view(bare, base[slug], head)
+        except (patches.PatchRefused, gitops.GitFailed, clones.CloneError, KeyError) as exc:
+            _back_to_implementing(session, task, run, f"{slug}: {exc}"[:500], step)
+            return
+        paths = {p for c in changed for p in (c.path, c.old_path) if p}
+        if protected:
+            held[slug] = [{"path": i.path, "reasons": list(i.reasons),
+                           "symlink_targets": [[n, t] for n, t in i.symlink_targets]}
+                          for i in protected]
+        pushed[slug] = {"base_sha": base[slug], "head_sha": head, "ref": item.branch,
+                        "commits": [head], "local": True,
+                        "outside_plan": sorted(p for p in paths
+                                               if not any(_matches(p, g) for g in allowed)),
+                        "protected": held.get(slug, []),
+                        "base_branch": (branches.get(slug) or {}).get("branch", ""),
+                        "files": [list(f) for f in view.files],
+                        "not_shown": list(view.not_shown), "diff": view.text}
+    _evidence(session, run, "patches", "The pushed branch is on the remote at the reported "
+              "commit, one commit on the base (checked by Celmis's own git)", "passed",
+              "harness", {slug: {"ref": p["ref"], "head_sha": p["head_sha"], "commits": 1}
+                          for slug, p in pushed.items()})
+    if held:
+        names = [f"{slug}: {i['path']}" for slug, items in sorted(held.items()) for i in items]
+        _evidence(session, run, "protected_paths", "Protected paths in the pushed branch: a "
+                  "person approves the diff before the PR", "failed", "harness", {"repos": held})
+        reason = ("the pushed branch changes protected paths, already on the remote; approving "
+                  "this diff approves them: " + ", ".join(names))
+    else:
+        outside_any = {slug: p["outside_plan"] for slug, p in pushed.items()
+                       if p["outside_plan"]}
+        reason = _gate_reason(session, task, run, pol, outside_any, protected_seen=False,
+                              step=step)
+    _to_the_diff(session, task, run, pol, pushed, reason, step)
 
 
 # ─── the checks on the applied commit ────────────────────────────────
@@ -1327,6 +1640,16 @@ def _diff_document(pushed: dict[str, dict[str, Any]]) -> str:
         parts.append("")
         if p["outside_plan"]:
             parts.append("Files outside the approved plan: " + ", ".join(p["outside_plan"]) + "\n")
+        if p.get("local"):
+            parts.append(f"Pushed from the developer's own machine to {p['ref']}, checked on "
+                         "the remote by Celmis.\n")
+        if p.get("protected"):
+            parts.append("Protected paths this branch changes (it is on the remote already; "
+                         "approving this diff approves them):")
+            for item in p["protected"]:
+                targets = "".join(f" (points at {t!r})" for _n, t in item["symlink_targets"])
+                parts.append(f"  {item['path']}: {', '.join(item['reasons'])}{targets}")
+            parts.append("")
         if p["not_shown"]:
             parts.append("Files whose diff is not shown here in full (an approval names them): "
                          + ", ".join(p["not_shown"]) + "\n")
@@ -1395,15 +1718,21 @@ def _fenced(text: str) -> str:
 
 def _pr_body(task, run, diff_row, gated: bool) -> str:  # noqa: ANN001
     summary = patches.clean_agent_text(str((run.result or {}).get("summary") or ""))
+    who = ("The commit was pushed from the developer's own machine, with their own git access; "
+           "an agent wrote the change there from a plan a person approved in Celmis, and Celmis "
+           "checked the pushed commit on the remote." if _is_local(run)
+           else "The commits are by the Celmis bot. An agent wrote the change from a plan a "
+                "person approved in Celmis.")
     lines = [
         f"Opened by the Celmis Software Factory for {task_key(task)}: {task.title}",
         "",
-        "The commits are by the Celmis bot. An agent wrote the change from a plan a person "
-        "approved in Celmis.",
+        who,
         "",
         f"- Agent run: `{run.id}`",
         f"- Plan: approved in Celmis (sha256 `{(run.claim_spec or {}).get('plan_sha256', '')}`)",
-        (f"- Diff: reviewed in Celmis before this branch existed (sha256 `{diff_row.sha256}`)"
+        (f"- Diff: reviewed in Celmis before this pull request (sha256 `{diff_row.sha256}`)"
+         if gated and _is_local(run) else
+         f"- Diff: reviewed in Celmis before this branch existed (sha256 `{diff_row.sha256}`)"
          if gated else "- Diff: the workspace's policy does not ask for a review before the PR, "
                        "and the repository passed the secrets check"),
         *_checks_line(diff_row),
@@ -1458,9 +1787,24 @@ def _publish(session, task, diff_row, step: _Step) -> None:  # noqa: ANN001
         for slug, info in sorted((structured.get("repos") or {}).items()):
             remote: RemoteRepo = hosting.remote(task.workspace_id, slug)
             step.touch(session)
-            patches.push_commits(clones.clone_dir(task.workspace_id, slug), remote.url, branch,
-                                 info["head_sha"], remote.token, username=remote.username,
-                                 as_branch=True, schemes=remote.schemes)
+            if info.get("local"):
+                # The developer pushed the branch: it is not pushed again,
+                # only read, and the PR opens only while it is still at the
+                # commit whose diff was reviewed.
+                branch = info["ref"]
+                now_at = clones.fetch_base(clones.clone_dir(task.workspace_id, slug), remote.url,
+                                           branch, clones.pushed_ref(task.id),
+                                           token=remote.token, username=remote.username,
+                                           schemes=remote.schemes)
+                if now_at != info["head_sha"]:
+                    raise patches.PushFailed(f"{branch} on the remote moved to {now_at} after "
+                                             f"its diff ({info['head_sha']}) was read; reject "
+                                             "this diff")
+            else:
+                patches.push_commits(clones.clone_dir(task.workspace_id, slug), remote.url,
+                                     branch, info["head_sha"], remote.token,
+                                     username=remote.username, as_branch=True,
+                                     schemes=remote.schemes)
             step.touch(session)
             pull = hosting.find_pull(remote, head=branch) or hosting.open_pull(
                 remote, head=branch, base=info["base_branch"], title=title, body=body)
@@ -1468,7 +1812,7 @@ def _publish(session, task, diff_row, step: _Step) -> None:  # noqa: ANN001
                             "number": pull.number, "url": pull.url, "branch": branch,
                             "head_sha": info["head_sha"]}
     except (HostingError, patches.PushFailed, patches.RemoteRefused, patches.InvalidRef,
-            KeyError) as exc:
+            clones.CloneError, KeyError) as exc:
         reason = f"the pull request could not be opened: {exc}; approve the diff to try again"
         if opened:
             _add_artifact(session, task, "pr", json.dumps(opened, sort_keys=True),
@@ -2032,8 +2376,8 @@ def stop_worker() -> None:
 __all__ = [
     "NO_GIT", "PLAN_FORMAT", "POLL_MINUTES", "PR_CLOSED", "TICK_SECONDS", "GateRefused",
     "advance", "apply_series", "approve_diff", "approve_plan", "approve_protected", "broad",
-    "check_path", "claim_and_apply", "kick", "on_run_finished", "plan_paths",
-    "poll_factory_prs", "publish", "register_hooks", "reject", "reject_plan", "start_task",
-    "start_worker",
+    "check_path", "claim_and_apply", "kick", "on_run_finished", "placement_of", "plan_paths",
+    "poll_factory_prs", "publish", "register_hooks", "reject", "reject_plan", "set_placement",
+    "start_task", "start_worker",
     "stop_worker", "task_key", "tick", "tidy_run_files",
 ]

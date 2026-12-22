@@ -2844,6 +2844,9 @@ class KnowledgePackToken(Base):
 FACTORY_RUN_LIVE_WHERE = "status IN ('pending', 'active', 'awaiting_input')"
 #: The statuses in which a runner holds a run (RUN_HELD): one per runner.
 FACTORY_RUN_HELD_WHERE = "status IN ('active', 'awaiting_input')"
+#: A run on somebody's own subscription that a runner holds: one per person.
+FACTORY_RUN_SUBSCRIPTION_HELD_WHERE = (
+    "model_source = 'subscription' AND status IN ('active', 'awaiting_input')")
 
 
 def _ts(*, nullable: bool = True, now: bool = False):
@@ -2988,7 +2991,12 @@ class FactoryRun(Base):
     `claimed_at`, when that claim took the run (a redelivery moves
     `started_at` and `heartbeat_at`, never `claimed_at`). At most one run of a task is live (pending,
     active, awaiting_input), and a runner holds at most one run (active,
-    awaiting_input): partial unique indexes, not conventions."""
+    awaiting_input): partial unique indexes, not conventions.
+
+    `started_by_user_id` is set on a LOCAL run only: the person who chose
+    "Start on my machine" for its task. Only that person's own runners take
+    it, and one person holds at most one run on their own subscription at a
+    time (a partial unique index too)."""
 
     __tablename__ = "factory_runs"
 
@@ -3011,6 +3019,7 @@ class FactoryRun(Base):
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
     status_reason: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     branch: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    started_by_user_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     pr_url: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     review_run_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     budget_usd: Mapped[float] = mapped_column(Float, nullable=False, server_default="0")
@@ -3035,6 +3044,9 @@ class FactoryRun(Base):
         Index("uq_factory_runs_one_held_per_runner", "runner_id", unique=True,
               postgresql_where=text(FACTORY_RUN_HELD_WHERE),
               sqlite_where=text(FACTORY_RUN_HELD_WHERE)),
+        Index("uq_factory_runs_one_subscription_run_per_person", "started_by_user_id",
+              unique=True, postgresql_where=text(FACTORY_RUN_SUBSCRIPTION_HELD_WHERE),
+              sqlite_where=text(FACTORY_RUN_SUBSCRIPTION_HELD_WHERE)),
         UniqueConstraint("task_id", "stage", "attempt", name="uq_factory_runs_attempt"),
         CheckConstraint("placement IN ('local', 'server')", name="placement"),
         CheckConstraint("model_source IN ('subscription', 'api_key', 'local_model')",

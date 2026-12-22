@@ -172,6 +172,11 @@ export const factoryWriteApi = {
   sendPlanComments: (token: string, taskId: string, sha256: string, comments: PlanComment[]) =>
     api<FactoryTask>(`/api/factory/tasks/${encodeURIComponent(taskId)}/plan/reject`,
       { method: "POST", token, json: { sha256, comments } }),
+  /** "Start on my machine" (`local`) or back to the server: where the task's
+   *  next runs work (src/ee/factory/pipeline.py set_placement). */
+  setPlacement: (token: string, taskId: string, placement: "local" | "server") =>
+    api<FactoryTask>(`/api/factory/tasks/${encodeURIComponent(taskId)}/placement`,
+      { method: "POST", token, json: { placement } }),
   /** A manual task's title and text; from the plan's gate on, the plan goes back. */
   editTask: (token: string, taskId: string, body: { title: string; description: string }) =>
     api<FactoryTask>(`/api/factory/tasks/${encodeURIComponent(taskId)}/edit`,
