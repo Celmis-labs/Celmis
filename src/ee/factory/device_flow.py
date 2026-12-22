@@ -218,7 +218,7 @@ def token(payload: DeviceCodeIn, request: Request,
         workspace_id, slugs = row.workspace_id or "", list(row.repo_slugs or [])
         asked = RegisterIn.model_validate(row.request or {})
         user = users.get_by_id(row.confirmed_by or "")
-        if user is None or not user_has_access(s, user, workspace_id):
+        if user is None or not user.is_active or not user_has_access(s, user, workspace_id):
             s.commit()  # the code is spent either way
             raise HTTPException(status_code=403, detail="you have no Software Factory access here")
         try:

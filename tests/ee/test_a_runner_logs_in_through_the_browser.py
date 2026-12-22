@@ -180,3 +180,25 @@ async def test_start_and_poll_need_the_protocol_header(fw) -> None:
     assert r.status_code == 426
     r = await fw.client.post(f"{BASE}/device/token", json={"device_code": "x"})
     assert r.status_code == 426
+
+
+async def test_a_person_disabled_before_the_poll_gets_no_runner(fw) -> None:
+    import src.users.store as users_mod
+    from src.db.models import FactoryRunner
+
+    grant(fw, "editor_a")
+    started = await _start(fw)
+    assert (await _confirm(fw, "editor_a", started["user_code"])).status_code == 200
+    users_mod._default_store.set_active(fw.uid("editor_a"), False)
+    assert (await _poll(fw, started["device_code"])).status_code == 403
+    assert (await _poll(fw, started["device_code"])).status_code == 410
+    with Session(fw.engine) as s:
+        assert s.scalar(sa.select(sa.func.count()).select_from(FactoryRunner)) == 0
+
+
+def test_start_and_confirm_draw_from_the_strict_bucket_and_the_poll_does_not() -> None:
+    from src.api.middleware import _classify
+
+    assert _classify(f"{BASE}/device/start", "POST") == "auth"
+    assert _classify(f"{BASE}/device/confirm", "POST") == "auth"
+    assert _classify(f"{BASE}/device/token", "POST") == "factory_runner"

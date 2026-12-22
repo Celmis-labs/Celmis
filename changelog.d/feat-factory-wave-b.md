@@ -44,6 +44,11 @@
 - **The navigation's note on the Factory grant says where it comes from** (the status document's
   `has_access`), no longer that the shell always passes false.
 
+- `runner login` hands no token to a person disabled between confirming and the poll, and its
+  start and confirm draw from the strict sign-in rate limit (`CELMIS_RL_AUTH`), so the short
+  user code cannot be guessed at the runner protocol's rate and one address cannot fill the
+  instance's live codes.
+
 ### Tests
 
 - The gate client posts each decision to its route with the artifact's sha256, and 409 and 422,
@@ -64,3 +69,5 @@
   repositories the person may read; the runner it registers takes its owner's run and leaves
   another person's; only hashes are stored. My runners lists only the caller's and Revoke takes
   one off. The migration matches the model and reverses.
+- A person disabled before the poll gets 403 and no runner; start and confirm are in the
+  strict rate-limit class and the poll is not.

@@ -46,7 +46,8 @@ The body is the runner protocol's `RegisterIn` (src/factory/protocol.py).
 `PUBLIC_BASE_URL`. The companion opens **its own pinned instance address**
 plus `verification_path_complete`, shows `user_code` in the terminal, and
 keeps `device_code` to itself. 429 means too many logins are in flight on
-the instance.
+the instance, or this address has started or confirmed more than
+`CELMIS_RL_AUTH` (10) logins and sign-ins in the last minute.
 
 ## 2. The person confirms (browser, signed in)
 
@@ -69,7 +70,7 @@ every `interval` seconds:
 | 202 | `{"status": "pending"}` | not confirmed yet; poll again |
 | 201 | `{"runner_id": "…", "token": "cfr_…", "protocol": 1}` | the runner is registered; **the token is in this answer only** |
 | 410 | `{"detail": "…"}` | expired, already handed out, or never issued; start again |
-| 403 | `{"detail": "…"}` | the person who confirmed has lost factory access; the code is spent |
+| 403 | `{"detail": "…"}` | the person who confirmed has lost factory access or was disabled; the code is spent |
 | 409 | `{"detail": "…"}` | the person already has 20 live runners here |
 
 The token goes straight into the OS key store. Afterwards it is sent as

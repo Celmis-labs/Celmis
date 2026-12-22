@@ -10,7 +10,9 @@ Rate limiting:
     Redis INCR+EXPIRE so multiple API replicas share state.
 
     Path classes + default limits (per minute, override via env):
-        auth      (/oauth/token, /api/auth/login)      CELMIS_RL_AUTH=10
+        auth      (/oauth/token, /api/auth/login, and `runner login`'s
+                  /api/factory/runner/device/start and /confirm: a user
+                  code is guessed, and live codes are capped)  CELMIS_RL_AUTH=10
         review    (/api/reviews/trigger)               CELMIS_RL_REVIEW=30
         llm_test  (/api/llm/test-agent: a real, paid call) CELMIS_RL_LLM_TEST=12
         mcp       (/mcp/*)                             CELMIS_RL_MCP=120
@@ -177,6 +179,12 @@ _PACK_PUBLISH = re.compile(r"^/api/codebase/publish$")
 #: A server run's data plane uploads (src/ee/factory/runner_api.py): only
 #: their PUT carries a file.
 _FACTORY_UPLOAD = re.compile(r"^/api/factory/runner/runs/[^/]+/(?:patches/[^/]+|transcript)$")
+#: `runner login` (src/ee/factory/device_flow.py): a start needs no session
+#: and the instance holds a bounded number of live codes, and a confirmation
+#: names a short user code, so both draw from the strict bucket; the
+#: companion's token poll stays in the runner's.
+_DEVICE_LOGIN = frozenset({"/api/factory/runner/device/start",
+                           "/api/factory/runner/device/confirm"})
 
 
 def _classify(path: str, method: str = "") -> str:
@@ -196,6 +204,8 @@ def _classify(path: str, method: str = "") -> str:
         return "llm_test"
     if path.startswith("/mcp"):
         return "mcp"
+    if path in _DEVICE_LOGIN:
+        return "auth"
     if path.startswith("/api/factory/runner/"):
         if method == "PUT" and _FACTORY_UPLOAD.match(path):
             return "factory_runner_upload"
