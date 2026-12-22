@@ -3,91 +3,124 @@
 import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { ArrowLeftIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { authApi } from "@/lib/api";
 import { useT } from "@/lib/i18n";
-import { PasswordStrength, passwordProblemKeys } from "@/components/password-strength";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { PasswordStrength, passwordProblemKeys, PASSWORD_MIN_LENGTH } from "@/components/password-strength";
+import { AuthCard, AuthHeading, AuthLayout, PasswordInput } from "@/components/auth-layout";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { isDeadResetToken, isRefusedPassword, publicErrorKey } from "./reset-logic";
 
 function ResetForm() {
   const t = useT();
   const router = useRouter();
   const params = useSearchParams();
-  const [token, setToken] = useState(params.get("token") ?? "");
+  const linkToken = params.get("token");
+  const [token, setToken] = useState(linkToken ?? "");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
+  const [tried, setTried] = useState(false);
+  const [dead, setDead] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
 
   const problems = passwordProblemKeys(password);
   const mismatch = confirm.length > 0 && confirm !== password;
-  const canSubmit = token.trim() && password && problems.length === 0 && !mismatch;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setTried(true);
+    setFailure(null);
+    // Nothing is disabled: a button that will not press says nothing about
+    // why. Each missing thing is named next to its field instead.
+    if (!token.trim() || !password || problems.length > 0 || confirm !== password) return;
     setBusy(true);
     try {
       await authApi.resetPassword(token.trim(), password);
       toast.success(t("auth.resetDone"));
       router.push("/login");
     } catch (err) {
-      toast.error((err as Error).message);
+      if (isDeadResetToken(err)) setDead(true);
+      else if (isRefusedPassword(err)) setFailure(t("auth.passwordTooWeak"));
+      else setFailure(t(publicErrorKey(err)));
     } finally {
       setBusy(false);
     }
   };
 
-  return (
-    <div className="min-h-screen flex items-center justify-center p-6">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <CardTitle>{t("auth.resetTitle")}</CardTitle>
-          <CardDescription>{t("auth.resetDesc")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form method="post" onSubmit={submit} className="space-y-3">
-            {!params.get("token") && (
-              <div>
-                <Label htmlFor="token">{t("auth.resetToken")}</Label>
-                <Input id="token" value={token} onChange={(e) => setToken(e.target.value)} required />
-              </div>
-            )}
-            <div>
-              <Label htmlFor="pw">{t("auth.newPassword")}</Label>
-              <Input id="pw" type="password" autoComplete="new-password" required
-                     value={password} onChange={(e) => setPassword(e.target.value)} />
-              <PasswordStrength value={password} />
-            </div>
-            <div>
-              <Label htmlFor="pw2">{t("auth.confirmPassword")}</Label>
-              <Input id="pw2" type="password" autoComplete="new-password" required
-                     value={confirm} onChange={(e) => setConfirm(e.target.value)} />
-              {mismatch && (
-                <p className="mt-1 text-2xs text-[var(--color-destructive)]">
-                  {t("auth.passwordsDiffer")}
-                </p>
-              )}
-            </div>
-            <Button type="submit" className="w-full" disabled={busy || !canSubmit}>
-              {busy ? t("common.saving") : t("auth.setNewPassword")}
-            </Button>
-          </form>
-          <Link href="/login" className="mt-3 block text-center text-xs text-[var(--color-muted-foreground)] underline">
+  if (dead) {
+    return (
+      <AuthCard>
+        <div className="flex flex-col gap-5" role="alert">
+          <AuthHeading title={t("auth.resetExpiredTitle")} description={t("auth.resetExpired")} />
+          <Link href="/forgot-password" className={buttonVariants({ variant: "default" }) + " w-full"}>
+            {t("auth.requestNewLink")}
+          </Link>
+          <Link href="/login" className={buttonVariants({ variant: "ghost" }) + " w-full"}>
+            <ArrowLeftIcon aria-hidden />
             {t("auth.backToLogin")}
           </Link>
-        </CardContent>
-      </Card>
-    </div>
+        </div>
+      </AuthCard>
+    );
+  }
+
+  return (
+    <AuthCard>
+      <form method="post" onSubmit={submit} noValidate className="flex flex-col gap-5">
+        <AuthHeading title={t("auth.resetTitle")} description={t("auth.resetDesc")} />
+        {failure && <Callout tone="danger" variant="soft">{failure}</Callout>}
+        {!linkToken && (
+          <Field
+            label={t("auth.resetCode")}
+            hint={t("auth.resetCodeHint")}
+            error={tried && !token.trim() ? t("auth.resetCodeRequired") : null}
+          >
+            <Input name="token" autoComplete="off" autoFocus value={token} onChange={(e) => setToken(e.target.value)} />
+          </Field>
+        )}
+        <div className="flex flex-col gap-2">
+          <Field
+            label={t("auth.newPassword")}
+            hint={t("login.passwordRules", { min: PASSWORD_MIN_LENGTH })}
+            error={tried && problems.length > 0 ? t("auth.passwordTooWeak") : null}
+          >
+            <PasswordInput
+              name="password" autoComplete="new-password" autoFocus={!!linkToken}
+              value={password} onChange={(e) => setPassword(e.target.value)}
+            />
+          </Field>
+          <PasswordStrength value={password} />
+        </div>
+        <Field label={t("auth.confirmPassword")} error={mismatch || (tried && confirm !== password) ? t("auth.passwordsDiffer") : null}>
+          <PasswordInput
+            name="confirm" autoComplete="new-password"
+            value={confirm} onChange={(e) => setConfirm(e.target.value)}
+          />
+        </Field>
+        <Button type="submit" className="w-full" loading={busy}>
+          {busy ? t("common.saving") : t("auth.setNewPassword")}
+        </Button>
+        <Link href="/login" className={buttonVariants({ variant: "ghost" }) + " w-full"}>
+          <ArrowLeftIcon aria-hidden />
+          {t("auth.backToLogin")}
+        </Link>
+      </form>
+    </AuthCard>
   );
 }
 
 export default function ResetPasswordPage() {
   return (
-    <Suspense fallback={null}>
-      <ResetForm />
-    </Suspense>
+    <AuthLayout>
+      <Suspense fallback={null}>
+        <ResetForm />
+      </Suspense>
+    </AuthLayout>
   );
 }

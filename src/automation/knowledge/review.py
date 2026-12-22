@@ -503,7 +503,7 @@ read them.
 scheduled for removal) and track who still calls it across indexed
 repositories. "Deprecate a symbol": "Symbol" (e.g. `module.function` or
 `GET /api/users/{id}`), "Repo slug" (the repository that owns it),
-"Reason", "Replacement (optional)", "Target removal (ISO date, optional)",
+"Reason", "Replacement", "Target removal (ISO date, optional)",
 "Add". "Scan" finds consumers from the code graph (unindexed repositories
 report none). MCP clients see the list through `list_deprecations`. Adding,
 deleting and scanning needs a global admin.

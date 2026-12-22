@@ -47,13 +47,20 @@ def _code(path) -> str:
 
 
 def test_upload_and_delete_are_drawn_only_for_a_maintainer():
+    """Upload is the page's one primary button and Delete sits in the overflow
+    menu, not beside it; both are built only when `maintainer` holds."""
     code = _code(PAGE)
     assert "const maintainer = data?.can_maintain === true" in code
-    for needle in ("codebase.upload.open", "<Trash2Icon />"):
+    for needle in ("codebase.upload.open", 'key: "delete"'):
         before = code[:code.index(needle)]
-        guard = before.rfind("{maintainer && (")
-        assert guard != -1 and "</Button>" not in before[guard:], (
-            f"{needle} is not directly inside a maintainer-only block")
+        guard = max(before.rfind("{maintainer && ("), before.rfind("maintainer ? ("), before.rfind("...(maintainer"))
+        assert guard != -1, f"{needle} is not directly inside a maintainer-only expression"
+    delete_at = code.index('key: "delete"')
+    assert code.rfind("...(maintainer", 0, delete_at) > code.rfind("overflow", 0, delete_at), (
+        "Delete must be an item of the overflow menu, behind the maintainer check")
+    assert re.search(r"\.\.\.\(maintainer\s*\?\s*\[\{\s*$", code[:delete_at]), (
+        "the delete item must open the `...(maintainer ? [{` slice itself, not follow it from afar")
+    assert "<Trash2Icon" not in code, "Delete is not drawn as a button beside the primary one"
 
 
 def test_sharing_and_usage_exist_only_for_a_maintainer():

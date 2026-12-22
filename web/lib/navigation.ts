@@ -55,6 +55,12 @@ export type NavEntry = {
   factoryOnly?: boolean;
   /** Listed under the "More" menu at the end of the tab row. */
   more?: boolean;
+  /** The href of the tab that stands for this page: a page that became a
+   *  view of another one. Where that tab is in the row it is the one lit, the
+   *  breadcrumb names it, and this entry leaves the row (the page switches
+   *  views itself). Where it is not (hidden from this person), this entry
+   *  stays and lights itself. */
+  shownAs?: string;
 };
 
 export type DestinationId = "home" | "code" | "ask" | "review" | "factory" | "operations";
@@ -136,9 +142,10 @@ export const DESTINATIONS: readonly Destination[] = [
       // The structure merges these four into the tabs above (Memories into
       // Rules, Productivity into Insights, Compliance and Deprecations into
       // filters of Findings). The pages are still separate, so each keeps a
-      // way in under "More" until its merge lands.
+      // way in under "More" until its merge lands. Productivity's has: it is
+      // the Delivery view of Insights, so the Insights tab stands for it.
       { href: "/memories", labelKey: "nav.memories", editorOnly: true, more: true },
-      { href: "/productivity", labelKey: "productivity.navLabel", workspaceAdminOnly: true, requiresFeature: "productivity", more: true },
+      { href: "/productivity", labelKey: "productivity.navLabel", workspaceAdminOnly: true, requiresFeature: "productivity", more: true, shownAs: "/analytics" },
       { href: "/admin/compliance", labelKey: "nav.compliance", more: true },
       { href: "/admin/deprecations", labelKey: "nav.deprecations", more: true },
     ],
@@ -189,6 +196,8 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
     labelKey: "nav2.personal",
     pages: [
       { href: "/settings", labelKey: "nav.account", exact: true },
+      { href: "/settings/appearance", labelKey: "settings.appearance.title" },
+      { href: "/settings/notifications", labelKey: "settings.notifications.title" },
       { href: "/settings/mcp", labelKey: "nav2.editorAccess" },
     ],
   },
@@ -320,9 +329,28 @@ export function breadcrumbFor(pathname: string): string[] {
   if (!at) return [];
   if (at.kind === "unlisted") return [at.entry.labelKey];
   if (at.kind === "settings") return [SETTINGS_LABEL_KEY, at.group.labelKey, at.entry.labelKey];
-  return at.entry.labelKey === at.destination.labelKey
-    ? [at.entry.labelKey]
-    : [at.destination.labelKey, at.entry.labelKey];
+  const entry = (at.entry.shownAs && at.destination.tabs.find((tab) => tab.href === at.entry.shownAs)) || at.entry;
+  return entry.labelKey === at.destination.labelKey
+    ? [entry.labelKey]
+    : [at.destination.labelKey, entry.labelKey];
+}
+
+export type RowTab = Pick<NavEntry, "href" | "exact" | "alsoUnder" | "more" | "shownAs">;
+
+/** A tab row as drawn: the tabs in the row, the ones under "More", and the
+ *  one lit for this route. One tab is lit at most, the first that matches,
+ *  or the tab a matching entry is `shownAs` when that tab is in the row; an
+ *  entry shown as a tab of the row is left out of both lists. */
+export function arrangeRow<T extends RowTab>(
+  pathname: string,
+  tabs: readonly T[],
+): { primary: T[]; more: T[]; active?: string } {
+  const inRow = new Set(tabs.filter((tab) => !tab.more).map((tab) => tab.href));
+  const standsIn = (tab: T) => Boolean(tab.shownAs && inRow.has(tab.shownAs));
+  const hit = tabs.find((tab) => matchesEntry(pathname, tab));
+  const active = hit && standsIn(hit) ? hit.shownAs : hit?.href;
+  const kept = tabs.filter((tab) => !standsIn(tab));
+  return { primary: kept.filter((tab) => !tab.more), more: kept.filter((tab) => tab.more), active };
 }
 
 /** Every entry of the model, in order: the list a test or a search index

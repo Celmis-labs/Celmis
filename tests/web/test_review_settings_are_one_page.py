@@ -122,7 +122,12 @@ def test_the_more_menu_is_drawn_and_reachable_by_keyboard():
     code = _code(TABS)
     assert "DropdownMenuTrigger" in code and "DropdownMenuItem" in code
     assert 't("nav.more")' in code
-    assert "!tab.more" in code, "the More entries are drawn as tabs as well"
+    # The row is split by arrangeRow (lib/navigation.ts), shared with the
+    # new navigation; the split itself lives there.
+    assert "arrangeRow(pathname, tabs)" in code
+    nav = _code(WEB / "lib" / "navigation.ts")
+    split = nav[nav.index("export function arrangeRow") :]
+    assert "!tab.more" in split, "the More entries are drawn as tabs as well"
 
 
 def test_every_section_has_a_view_and_a_label():

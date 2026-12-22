@@ -35,7 +35,7 @@ GUIDE = """\
 - Monitoring: [Alerts](/alerts) (Grafana or any webhook), [Notifications](/admin/notifications) (Slack, Discord, Google Chat or webhook channels), [Job queue](/admin/jobs), [Audit log](/admin/audit) (every LLM call).
 - [Usage & cost](/admin/usage): spend per workspace and the budget cap.
 - Team: [Workspaces & members](/admin/workspaces) (invite people, set roles), [Teams](/admin/teams), [Code access](/admin/access), [Repository sharing](/admin/sharing) (let another workspace read one of your repositories for a limited time; owners and admins only, enterprise licence).
-- Settings: [Account](/settings), [Models and providers](/settings/llm), [Model catalog](/settings/models), [Git connections](/connections), [MCP for your editor](/settings/mcp).
+- Settings: [Account](/settings), [Appearance and language](/settings/appearance) (theme and language), [Notifications to me](/settings/notifications) (browser push when a session or review you started finishes), [Models and providers](/settings/llm), [Model catalog](/settings/models), [Git connections](/connections), [MCP for your editor](/settings/mcp).
 
 ## Connecting GitHub, GitLab or Bitbucket
 
