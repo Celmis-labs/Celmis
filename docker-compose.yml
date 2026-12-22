@@ -209,11 +209,14 @@ services:
   # body fields and headers that would re-route or re-bill them, and answers
   # 404 to everything else (src/factory_forwarder/app.py, design §17.4).
   #
-  # Two networks and nothing else: factory_engine_net, where the per-run
-  # engine containers are, and factory_llm_net, where only LiteLLM is. Both
-  # are internal (no route out of the host); LiteLLM itself reaches the
-  # provider over `default`. No secret here: the forwarder holds no key of
-  # its own, it carries the run's. No port is published.
+  # One network of its own in compose: factory_llm_net, where only LiteLLM
+  # is, internal (no route out of the host); LiteLLM itself reaches the
+  # provider over `default`. Each run's engine container stands on a network
+  # engine-host makes for that run alone (internal), and engine-host connects
+  # this container (by its container_name) into it under the alias
+  # `factory-forwarder` for the run's lifetime, so no two runs share a
+  # network. No secret here: the forwarder holds no key of its own, it
+  # carries the run's. No port is published, and 4100 is fixed.
   #
   # The api finds it through CELMIS_FACTORY_FORWARDER_URL, the address as the
   # ENGINE containers see it: http://factory-forwarder:4100.
@@ -230,9 +233,7 @@ services:
       FACTORY_FORWARDER_READ_TIMEOUT: "${FACTORY_FORWARDER_READ_TIMEOUT:-600}"
     command: ["python", "-m", "src.factory_forwarder"]
     networks:
-      factory_engine_net:
-        aliases: [factory-forwarder]
-      factory_llm_net: {}
+      - factory_llm_net
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=16m
@@ -1038,15 +1039,17 @@ services:
   # ─── engine-host — one container per factory run (design §17.3) ─────────
   #
   # Off by default: only `--profile factory` (or COMPOSE_PROFILES=factory)
-  # creates it, and nothing else in this file depends on it. A box without the
-  # factory behaves exactly as before.
+  # creates it, and nothing outside that profile depends on it (the
+  # factory-runner starts after it is healthy). A box without the factory
+  # behaves exactly as before.
   #
   # THE ONLY SERVICE WITH THE DOCKER SOCKET, and the socket is root on the
   # host, so this service has one job and one network: on a request from the
   # factory runner (shared secret + the run's lease) it creates a run's
   # container from ONE image (CELMIS_ENGINE_IMAGE, built from
   # Dockerfile.engine), with the run's worktree as its only volume, uid 30000
-  # (not the runner's 1000, not the sandbox's 20000-20063), no capabilities, a
+  # (not the runner's 10010, not the api's 1000, not the sandbox's
+  # 20000-20063), no capabilities, a
   # read-only root and fixed limits, on an INTERNAL network of its own whose
   # only other member is the forwarder (connected by engine-host, by its
   # container name, under the alias `factory-forwarder`). Those per-run
@@ -1066,6 +1069,11 @@ services:
     logging: *default-logging
     restart: unless-stopped
     profiles: ["factory"]
+    # It joins the forwarder to each run's network, which needs the forwarder
+    # running; without it a run is refused with a 503 and the reason.
+    depends_on:
+      factory-forwarder:
+        condition: service_started
     command: ["python", "-m", "src.engine_host"]
     group_add:
       - "${CELMIS_DOCKER_GID:-0}"
@@ -1169,25 +1177,18 @@ networks:
   #
   # Referencing `default` from a service's `networks:` list without declaring
   # it here is valid and is what api does.
-  # The Software Factory's two (design §5.3, §17.3, §17.4), both internal:
-  # nothing on them has a route out of the host.
+  # The Software Factory's (design §5.3, §17.3, §17.4), all internal: nothing
+  # on them has a route out of the host.
   #
-  #   factory_engine_net  per-run engine containers and the model forwarder.
-  #                       Named, so the runner that starts those containers
-  #                       can attach them by name: <project>-factory-engines
-  #                       (celmis-factory-engines for a checkout in celmis/),
-  #                       never one name for every installation on a host.
-  #                       Compose only warns when the name is another
-  #                       project's network, and then joins it: two
-  #                       installations would share engines and forwarders.
-  #   factory_llm_net     the model forwarder and LiteLLM, nothing else.
+  #   factory_llm_net          the model forwarder and LiteLLM, nothing else.
+  #   factory_net              the factory-runner and the api (below).
+  #   factory_engine_host_net  the factory-runner and engine-host (below).
+  #
+  # The engine containers are on none of these: engine-host makes an
+  # internal network for each run and joins the forwarder to it.
   #
   # LiteLLM joins factory_llm_net whenever the `gateway` profile runs; with no
   # `factory` profile it is a network with LiteLLM alone on it.
-  factory_engine_net:
-    name: ${CELMIS_FACTORY_ENGINE_NETWORK:-${COMPOSE_PROJECT_NAME}-factory-engines}
-    driver: bridge
-    internal: true
   factory_llm_net:
     driver: bridge
     internal: true
@@ -1208,9 +1209,9 @@ networks:
     driver: bridge
     internal: true
   # The factory runner and engine-host, and nothing else: internal, so neither
-  # reaches the internet through it. The runner reaches the API and the
-  # forwarder on networks of their own (factory_net); engine containers are
-  # on per-run networks engine-host creates, never on this one.
+  # reaches the internet through it. The runner reaches the api on
+  # factory_net and never the forwarder; engine containers are on per-run
+  # networks engine-host creates, never on this one.
   factory_engine_host_net:
     driver: bridge
     internal: true

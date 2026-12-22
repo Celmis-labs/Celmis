@@ -1,9 +1,11 @@
 """Where the model forwarder stands in docker-compose.yml (design §5.3, §17.4).
 
-Its own networks and nothing else: the engines' network and LiteLLM's, both
-internal, no published port, no secret, off unless the ``factory`` profile
-runs. LiteLLM is the only other service on its network. A compose file is code nothing else tests before
-a deploy, so these read it.
+One network of its own in compose and nothing else: LiteLLM's, internal, no
+published port, no secret, off unless the ``factory`` profile runs. LiteLLM is
+the only other service on it. The engines reach it on networks engine-host
+makes for each run and joins it to, under the alias ``factory-forwarder``; no
+network is shared between runs. A compose file is code nothing else tests
+before a deploy, so these read it.
 """
 
 from __future__ import annotations
@@ -32,16 +34,48 @@ def test_nothing_new_starts_without_a_profile() -> None:
     unprofiled = {name for name, svc in SERVICES.items() if not svc.get("profiles")}
     assert "factory-forwarder" not in unprofiled
     for name in unprofiled:
-        assert not _networks(name) & {"factory_engine_net", "factory_llm_net"}, name
+        assert not _networks(name) & {"factory_llm_net"}, name
 
 
-def test_the_forwarder_is_on_the_engines_network_and_litellms_and_nothing_else() -> None:
+def test_the_forwarder_is_on_litellm_s_network_and_nothing_else() -> None:
     fwd = SERVICES["factory-forwarder"]
-    assert _networks("factory-forwarder") == {"factory_engine_net", "factory_llm_net"}
-    assert fwd["networks"]["factory_engine_net"]["aliases"] == ["factory-forwarder"]
-    for net in ("factory_engine_net", "factory_llm_net"):
-        assert NETWORKS[net]["internal"] is True, net
+    assert fwd["networks"] == ["factory_llm_net"]
+    assert NETWORKS["factory_llm_net"]["internal"] is True
     assert "ports" not in fwd and "volumes" not in fwd
+
+
+def test_no_network_is_shared_by_the_engines_of_two_runs() -> None:
+    """engine-host makes each run's network (src/engine_host/spec.py); compose
+    declares none for engines."""
+    assert "factory_engine_net" not in NETWORKS
+    for name, svc in SERVICES.items():
+        assert "factory_engine_net" not in _networks(name), name
+        assert "CELMIS_FACTORY_ENGINE_NETWORK" not in str(svc), name
+    assert "CELMIS_FACTORY_ENGINE_NETWORK" not in (ROOT / ".env.example").read_text()
+
+
+def test_engine_host_joins_this_forwarder_to_each_run_under_the_name_engines_use() -> None:
+    from urllib.parse import urlsplit
+
+    from src.engine_host.config import EngineHostConfig
+    from src.engine_host.spec import forwarder_connect_spec
+
+    env = SERVICES["engine-host"]["environment"]
+    container = SERVICES["factory-forwarder"]["container_name"]
+    assert env["CELMIS_ENGINE_FORWARDER_CONTAINER"] == (
+        "${CELMIS_ENGINE_FORWARDER_CONTAINER:-" + container + "}")
+    assert env["CELMIS_ENGINE_FORWARDER_ALIAS"] == "factory-forwarder"
+    cfg = EngineHostConfig(image="celmis-engine:local")
+    assert forwarder_connect_spec(cfg) == {
+        "Container": container, "EndpointConfig": {"Aliases": ["factory-forwarder"]}}
+    # The address the api hands each engine names that alias.
+    documented = "http://factory-forwarder:4100"
+    assert urlsplit(documented).hostname == cfg.forwarder_alias
+    assert f"CELMIS_FACTORY_FORWARDER_URL={documented}" in (ROOT / ".env.example").read_text()
+    assert SERVICES["factory-forwarder"]["environment"]["FACTORY_FORWARDER_PORT"] == "4100"
+    # engine-host starts after it: it cannot join a forwarder that is not running.
+    assert SERVICES["engine-host"]["depends_on"]["factory-forwarder"] == {
+        "condition": "service_started"}
 
 
 def test_litellm_is_the_forwarders_only_neighbour_on_its_network() -> None:
@@ -49,13 +83,6 @@ def test_litellm_is_the_forwarders_only_neighbour_on_its_network() -> None:
     assert on_llm_net == {"factory-forwarder", "litellm"}
     # LiteLLM keeps `default`: postgres, the api, and the provider's internet.
     assert _networks("litellm") == {"default", "factory_llm_net"}
-    # Nothing but the forwarder is on the engines' network in compose: the
-    # engine containers join it at run time, by its name.
-    assert {n for n in SERVICES if "factory_engine_net" in _networks(n)} == {"factory-forwarder"}
-    # One per installation: compose only warns when a named network is
-    # another project's, and joins it.
-    assert NETWORKS["factory_engine_net"]["name"] == (
-        "${CELMIS_FACTORY_ENGINE_NETWORK:-${COMPOSE_PROJECT_NAME}-factory-engines}")
 
 
 def test_the_forwarder_holds_no_secret_and_runs_locked_down() -> None:

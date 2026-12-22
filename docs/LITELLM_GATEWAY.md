@@ -295,8 +295,9 @@ proxy fetch something for the agent (server tools, MCP, Gemini search tools,
 media by URL or file id, xAI and OpenRouter search fields), and the proxy
 itself fetches no image URL (`MAX_IMAGE_URL_DOWNLOAD_SIZE_MB=0`). Engines it
 does not serve (Codex, Gemini CLI, Antigravity) are refused on the server.
-Run deployments a deletion missed are swept every ten minutes. It stands on two internal networks, the engines' and
-`factory_llm_net`, where the proxy is its only neighbour.
+Run deployments a deletion missed are swept every ten minutes. It stands on one internal network in compose,
+`factory_llm_net`, where the proxy is its only neighbour; engine-host joins it
+to each run's own network, under the name `factory-forwarder`, for that run.
 
 To turn it on:
 
