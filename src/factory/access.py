@@ -211,7 +211,7 @@ def delete_workspace_sync(session, workspace_id: str) -> int:
     # Children before parents: SQLite runs without enforced foreign keys.
     for model in (m.FactoryEvidence, m.FactoryRun, m.FactoryApproval, m.FactoryArtifact,
                   m.FactoryMeasurement, m.FactoryTask, m.FactoryRunner, m.FactoryAccess,
-                  m.FactoryPolicy, m.TrackerDelivery):
+                  m.FactoryPolicy, m.TrackerDelivery, m.TrackerAccountLink):
         session.execute(sa.delete(model).where(model.workspace_id == workspace_id))
     return live
 

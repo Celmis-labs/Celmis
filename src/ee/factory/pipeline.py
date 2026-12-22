@@ -1446,7 +1446,9 @@ def tick(session, *, now: datetime | None = None) -> None:
     for status in (T.NEW, T.PLANNING, T.IMPLEMENTING, T.VERIFYING):
         query = sa.select(FactoryTask).where(FactoryTask.status == status.value)
         if status is T.NEW:
-            query = query.where(FactoryTask.source == "manual",
+            from src.ee.factory.triggers import STARTABLE_SOURCES
+
+            query = query.where(FactoryTask.source.in_(STARTABLE_SOURCES),
                                 FactoryTask.accountable_user_id.is_not(None))
         for task in list(session.scalars(query.order_by(FactoryTask.updated_at).limit(BATCH))):
             try:

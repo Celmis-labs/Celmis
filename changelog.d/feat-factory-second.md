@@ -10,6 +10,16 @@
   yourself, reached through the proxy, the run's page and its task's page say plainly that such
   models are noticeably weaker on multi-step tasks over several files and suit small tasks best.
 
+- **The rules for tracker-started tasks are in place.** Connecting a tracker to a workspace is not
+  available yet; when it is, an issue in GitHub, GitLab or Jira becomes a factory task when the
+  bot is assigned to it, the trigger label is added, or the bot is mentioned, by a person whose
+  tracker account is linked to a member of the workspace who has factory access. People are
+  matched by an explicit link, never by e-mail. The issue is read again before anything is
+  decided, so a trigger that was already undone starts nothing; each webhook delivery is decided
+  once, also after a restart; and an issue has one task, which a new trigger starts again only
+  after it has finished. Only the linked members' text goes to the agent; an issue whose
+  description came from somebody else waits for a member.
+
 ### Changed
 
 - **Stopped work is kept, not thrown away.** When a person's factory access is taken away, when
@@ -38,3 +48,9 @@
   a runner told to stop by the instance hands back its series, and one that stops itself does not.
 - The local-model quality note is drawn for the server's local-model source on the run and the
   task page, in every language.
+- A GitHub or GitLab label and a Jira Cloud or Data Center assignment to the bot start one task
+  for the linked member; a label by somebody not linked, or by a linked person without access,
+  the bot's own comment, an assignment already undone, a redelivered or replayed delivery, a
+  second trigger on a running task, a switched-off workspace and a used-up trial start nothing;
+  comments from people who are not linked never reach the agent; the pipeline plans a tracker
+  task; the account links' table arrives and leaves with its migration.
