@@ -24,7 +24,7 @@ def _pr(title: str) -> PullRequest:
     return PullRequest(
         provider="github", repo="acme/api", number=31, title=title, description="",
         author="a", base_ref="main", base_sha="x", head_ref="feat", head_sha="y",
-        state="open",
+        state="open", repo_private=True,
         hunks=[Hunk(file_path="a.py", old_file_path="a.py", old_start=1, old_count=1,
                     new_start=1, new_count=2, content="@@ -1 +1,2 @@\n+x = 1\n")],
     )
