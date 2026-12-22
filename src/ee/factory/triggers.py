@@ -170,7 +170,16 @@ def handle(adapter: TrackerAdapter, delivery: Delivery, route: Route, *, lic: An
         if delivery.is_bot_itself:
             return _ignored(s, delivery, ws, OWN_EVENT, rec)
         if delivery.trigger not in STARTING:
-            return _ignored(s, delivery, ws, NOT_A_TRIGGER, rec)
+            # An edit or a removal: for the issue's unfinished task, if it has one.
+            from src.ee.factory import tracker_changes
+
+            task = tracker_changes.unfinished_task(s, ws, delivery.source.value, delivery.site,
+                                                   delivery.external_id)
+            if task is None:
+                return _ignored(s, delivery, ws, NOT_A_TRIGGER, rec)
+            task_id = task.id
+            s.rollback()
+            return _follow(adapter, delivery, ws, task_id, rec, now)
         if not entitlement.in_force(lic, now):
             return _ignored(s, delivery, ws, NOT_LICENSED, rec)
         stopped = winddown.refusal(s, ws)
@@ -222,6 +231,22 @@ def handle(adapter: TrackerAdapter, delivery: Delivery, route: Route, *, lic: An
     logger.info("factory_trigger ws=%s source=%s delivery=%s started=%s reason=%s", ws,
                 delivery.source.value, delivery.delivery_id, outcome.started, outcome.reason)
     return outcome
+
+
+def _follow(adapter: TrackerAdapter, delivery: Delivery, workspace_id: str, task_id: str,
+            record: bool, now: datetime) -> Outcome:
+    """An edit or a removal of an issue that has an unfinished task
+    (src/ee/factory/tracker_changes.py): the task follows a move, or stops."""
+    from src.ee.factory import tracker_changes
+    from src.factory.trackers import TrackerAPIError
+
+    try:
+        reason = tracker_changes.follow(adapter, task_id, now=now)
+    except TrackerAPIError as exc:
+        raise Undecided(str(exc)) from None
+    with _session() as s:
+        out = _ignored(s, delivery, workspace_id, reason, record)
+    return Outcome(False, task_id=task_id, reason=out.reason)
 
 
 def _seen(session, delivery: Delivery) -> bool:  # noqa: ANN001

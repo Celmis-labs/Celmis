@@ -72,6 +72,11 @@ def poll_one(connection: Any, *, lic: Any, now: datetime, http: Any = None) -> l
         except triggers.Undecided as exc:
             logger.info("factory_poll_undecided ws=%s source=%s issue=%s err=%s",
                         connection.workspace_id, connection.source, external_id, exc)
+    # The open tasks are read again too: a deletion sends no webhook on
+    # GitLab, and a missed one is not sent again.
+    from src.ee.factory import tracker_changes
+
+    tracker_changes.follow_open_tasks(adapter, connection, now=now)
     _LAST[key] = now
     return outcomes
 

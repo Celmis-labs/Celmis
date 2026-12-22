@@ -48,6 +48,14 @@
   refusal is in the audit log; the work goes on, and nothing more is written to that task until
   the connection is saved with a new token.
 
+- **A task follows its issue, or stops with it.** A task is tied to the issue's permanent id,
+  so an issue moved to another Jira project or Linear team keeps its task, which shows the new
+  key. An issue that is deleted, transferred or moved where the connection cannot read it, or
+  closed before its pull request was opened, stops its task: work nobody had started is
+  cancelled, an agent that is working hands back what it did first, and the task says what
+  happened in the tracker. After the pull request is open, closing the issue changes nothing.
+  Trackers that are read on a schedule are checked for this too.
+
 ### Changed
 
 - **Stopped work is kept, not thrown away.** When a person's factory access is taken away, when
@@ -95,3 +103,7 @@
   nobody has taken is not written to; a refused token marks the task, which its page shows,
   notifies the workspace once, is audited and leaves the work alone, and writing starts again
   after the connection is saved.
+- A Jira issue moved to another project keeps its task under the new key; a deleted Jira
+  issue, a GitHub issue transferred away and a trashed Linear issue seen by a poll stop their
+  task, a held run being asked to hand its work back first; a closed issue stops its task only
+  before the pull request; a tracker that cannot be asked leaves the delivery for its retry.
