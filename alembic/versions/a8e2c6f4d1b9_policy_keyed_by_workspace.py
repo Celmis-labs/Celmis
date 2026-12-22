@@ -17,7 +17,7 @@ downgrade restores the slug-only key and fails, loudly, if two workspaces have
 meanwhile written a policy for the same slug.
 
 Revision ID: a8e2c6f4d1b9
-Revises: b8e4f1a6c2d7
+Revises: e5c1a9d47b23
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "a8e2c6f4d1b9"
-down_revision = "b8e4f1a6c2d7"
+down_revision = "e5c1a9d47b23"
 branch_labels = None
 depends_on = None
 
