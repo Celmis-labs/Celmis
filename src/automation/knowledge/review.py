@@ -137,7 +137,9 @@ for a repository with overrides, "Reset all overrides" (deletes all of the
 repository's settings, its prompts and legacy folder rules included).
 A link opens one place: `/review-settings?repo=<repo>&section=<section>`
 with section `general`, `categories`, `filters`, `prompts`, `summary`,
-`rules`, `messages`, `commands`, `learning` or `advanced`. The sections:
+`rules`, `messages`, `commands`, `learning`, `advanced` or `delivery`.
+"Delivery" exists only at Global, "Advanced" only for a repository. The
+sections:
 
 1. "General" — "Review this repository" (off skips every PR) and
    "Department" (a grouping label); "Target branches" — names and globs,
@@ -193,6 +195,10 @@ with section `general`, `categories`, `filters`, `prompts`, `summary`,
    trigger regexes, allowed tools; queried for evidence, output treated as
    untrusted) and "Legacy folder rules" (read-only; recreate them in the
    rules library).
+11. "Delivery" (Global only; link: `/review-settings?section=delivery`) —
+   which repositories the delivery metrics of
+   [Productivity](/productivity) read, how far that has got, and what counts
+   as a deployment, a revert or a bot.
 
 Who: editor, admin or owner of the workspace (or a global admin) edits a
 repository; everyone can read.

@@ -112,10 +112,11 @@ class UiField:
 
 
 def _sections() -> tuple[Destination, ...]:
-    def s(section: str, title: str, what: str, **kw: Any) -> Destination:
+    def s(section: str, title: str, what: str, *, scoped: bool = True,
+          **kw: Any) -> Destination:
         return Destination(
             id=f"review_settings.{section}", route=SETTINGS_ROUTE,
-            section=section, title=title, what=what, scoped=True,
+            section=section, title=title, what=what, scoped=scoped,
             anchor=f"settings-section:{section}", **kw)
 
     return (
@@ -149,6 +150,10 @@ def _sections() -> tuple[Destination, ...]:
         s("advanced", "Review settings > Advanced",
           "Per repository only: external evidence sources (MCP) and legacy "
           "folder rules.", repo_only=True),
+        s("delivery", "Review settings > Delivery",
+          "Workspace-wide: which repositories the delivery metrics read, how "
+          "far the reading has got, and what counts as a deployment, a "
+          "revert or a bot.", scoped=False),
     )
 
 
