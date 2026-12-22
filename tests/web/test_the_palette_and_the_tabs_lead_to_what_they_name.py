@@ -100,12 +100,17 @@ def test_the_same_link_followed_again_narrows_the_list_again():
 
 
 def test_the_claude_tabs_have_panels():
+    # The Sessions redesign (#33) dropped the Sessions / Check a 1C file tabs:
+    # the 1C check is its own page, /claude/check. What stays true: a tab on
+    # /claude names a panel that exists, inside its Tabs.
     src = read("app/(app)/claude/page.tsx")
-    assert '<TabsContent value="sessions"' in src
-    assert '<TabsContent value="onec"' in src
-    # The panels are inside the Tabs, or they could not register with it.
-    tabs = src[src.index("<Tabs value={view}"):src.index("</Tabs>")]
-    assert '<TabsContent value="sessions"' in tabs and '<TabsContent value="onec"' in tabs
+    triggers = re.findall(r'<TabsTrigger value="([^"]+)"', src)
+    for value in triggers:
+        assert f'<TabsContent value="{value}"' in src, value
+    if triggers:
+        tabs = src[src.index("<Tabs "):src.rindex("</Tabs>")]
+        assert all(f'<TabsContent value="{v}"' in tabs for v in triggers)
+    assert (WEB / "app" / "(app)" / "claude" / "check" / "page.tsx").exists()
 
 
 def test_the_add_repository_tabs_name_their_panel():
