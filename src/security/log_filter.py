@@ -27,7 +27,8 @@ else lets you use to rewrite a traceback — able to reach one.
 
 WHAT IT DOES NOT COVER. A secret that is not shaped like one. The patterns
 here match strings that announce themselves (`ghp_`, `sk-ant-`, `AIza`,
-`Bearer `, a URL with a password in it); the entropy-based patterns are
+`Bearer `, a URL with a password in it, a URL on a chat-webhook host from
+`tenant_url.SECRET_URL_HOSTS`); the entropy-based patterns are
 deliberately left out because in a log they match every git SHA. This is a
 backstop, not a licence to log credentials on purpose.
 """
@@ -35,10 +36,13 @@ backstop, not a licence to log credentials on purpose.
 from __future__ import annotations
 
 import logging
+import re
 import traceback
+from collections.abc import Iterable
 from typing import Any
 
 from src.security.patterns import LOG_REDACTION_PATTERNS
+from src.security.tenant_url import SECRET_URL_HOSTS
 
 #: Marker left in place of anything that matched.
 PLACEHOLDER = "[REDACTED]"
@@ -46,8 +50,33 @@ PLACEHOLDER = "[REDACTED]"
 _INSTALLED_ATTR = "_celmis_redaction_installed"
 
 
+def _webhook_url_pattern(hosts: Iterable[str]) -> re.Pattern[str]:
+    """A URL on one of `hosts` (or a subdomain), with the host kept in
+    ``keep`` and everything after it matched.
+
+    A chat webhook's secret is its path (Slack ``/services/T../B../<secret>``,
+    Discord ``/api/webhooks/<id>/<token>``, Teams ``/webhookb2/...``) or its
+    query (Google Chat ``key=``/``token=``, Power Automate ``sig=``), so the
+    whole tail goes and the host stays, which is enough to tell which channel
+    failed. The tail may start with ``\\/`` (a URL inside JSON) or ``%2F`` (a
+    URL inside a query string), and so may the text before the host.
+    """
+    names = "|".join(re.escape(h) for h in sorted(set(hosts), key=len, reverse=True))
+    return re.compile(
+        r"(?P<keep>(?:https?://)?"
+        r"(?:(?<![A-Za-z0-9.-])|(?<=%2[Ff]))"
+        r"(?:[A-Za-z0-9-]+\.)*(?:" + names + r")\.?(?:(?::|%3[Aa])\d+)?)"
+        r"(?:[/?#\\]|%2[Ff])[^\s\"'<>]*",
+        re.IGNORECASE,
+    )
+
+
+_WEBHOOK_URL = _webhook_url_pattern(SECRET_URL_HOSTS)
+
+
 def redact_text(text: str) -> str:
     """Every known secret shape in `text`, replaced."""
+    text = _WEBHOOK_URL.sub(lambda m: f"{m['keep']}/{PLACEHOLDER}", text)
     for pattern in LOG_REDACTION_PATTERNS.values():
         text = pattern.sub(PLACEHOLDER, text)
     return text
