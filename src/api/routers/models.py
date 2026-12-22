@@ -43,6 +43,8 @@ _PROVIDER_MAP = {
     "deepseek": "deepseek",
     "mistral": "mistral",
     "together_ai": "together_ai",
+    "dashscope": "dashscope",
+    "moonshot": "moonshot",
 }
 
 # Recommended defaults per agent — shown as pre-selected options in the UI.

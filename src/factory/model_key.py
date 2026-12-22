@@ -16,9 +16,18 @@ A SERVER run on an API key never holds a provider key. With its claim it gets
 The deployment behind the key holds the WORKSPACE's own provider key for the
 workspace's agent model (Settings → LLM, the ``agent`` profile): its stored
 key, never the operator's environment key, which a multi-organisation
-installation shares between organisations (§17.4 item 7). A workspace without
-its own key gets no run key, and its server runs are cancelled with
-:data:`NO_OWN_KEY`. So are server runs on an instance without the LiteLLM
+installation shares between organisations (§17.4 item 7). Any provider LiteLLM
+speaks to is taken (Anthropic, OpenAI, Gemini, Mistral, Groq, Qwen through
+DashScope, Kimi through Moonshot, …), and so is a workspace's own LiteLLM
+proxy: then the deployment is ``litellm_proxy/<model>`` at the proxy's
+address (re-checked by :func:`src.llm.litellm_proxy.require_api_base` when the
+key is minted) with the workspace's virtual key behind it. Both engines take
+every one of them: Claude Code speaks Anthropic Messages to the forwarder,
+which LiteLLM serves for every provider by translating (its ``/v1/messages``),
+and OpenCode speaks OpenAI chat completions. A self-hosted server
+(``openai_compatible``) is not reached from the instance's LiteLLM on a
+server run (:data:`SELF_HOSTED`). A workspace without its own key gets no run
+key, and its server runs are cancelled with :data:`NO_OWN_KEY`. So are server runs on an instance without the LiteLLM
 gateway or without a forwarder, and a run with no budget: a definite "no"
 that configuration, not a retry, changes.
 
@@ -55,10 +64,11 @@ logger = logging.getLogger(__name__)
 ENV_FORWARDER = "CELMIS_FACTORY_FORWARDER_URL"
 #: The workspace's profile whose provider and model a server run uses.
 SURFACE = "agent"
-#: Providers whose key is not a vendor's: a workspace's own LiteLLM proxy (a
-#: virtual key already) and a self-hosted server (a local model, not an API key).
-NOT_A_VENDOR = frozenset({"litellm", "openai_compatible"})
-#: Claude Code on the server runs on Anthropic's API (design §16.1).
+#: A self-hosted OpenAI-compatible server: an address on the operator's own
+#: network, which the instance's LiteLLM is not sent to on a server run.
+SELF_HOSTED = frozenset({"openai_compatible"})
+#: A workspace's own LiteLLM proxy: its key and address are one credential.
+WORKSPACE_PROXY = "litellm"
 CLAUDE_CODE = "claude-code"
 
 NO_GATEWAY = ("the instance has no LiteLLM gateway (LITELLM_PROXY_URL, LITELLM_MASTER_KEY): "
@@ -69,10 +79,12 @@ NO_BUDGET = "the run has no budget, so its model key could spend nothing"
 NO_OWN_KEY = ("the workspace has no {provider} key of its own: a server run is never paid for "
               "with the instance's shared key. A workspace admin adds one on the Connections "
               "page")
-NOT_VENDOR_KEY = ("the workspace's agent model is on {provider}, which is not a vendor API key; "
-                  "a server run on an API key needs one")
-CLAUDE_NEEDS_ANTHROPIC = ("Claude Code on the server runs on the workspace's Anthropic key; the "
-                          "workspace's agent model is on {provider}")
+NOT_VENDOR_KEY = ("the workspace's agent model is on {provider}, a self-hosted server, which a "
+                  "server run does not reach; give the agent profile a provider's API key or "
+                  "the workspace's LiteLLM proxy")
+NO_PROXY_ADDRESS = ("the workspace's LiteLLM proxy has no address and key stored; a workspace "
+                    "admin connects it on the LLM settings page")
+BAD_PROXY_ADDRESS = "the workspace's LiteLLM proxy is not an address a server run may use: {why}"
 NO_MODEL = "the workspace's agent profile names no model"
 BAD_FORWARDER = (f"{ENV_FORWARDER} is not the model forwarder's root: http(s)://host[:port], no "
                  "path (no /v1), no credentials, query or fragment")
@@ -112,9 +124,12 @@ class KeyDenied(Exception):
 @dataclass(frozen=True)
 class Upstream:
     provider: str
-    #: Provider-qualified (``anthropic/claude-…``).
+    #: Provider-qualified (``anthropic/claude-…``, ``litellm_proxy/<alias>``).
     model: str
     key: str = field(repr=False)
+    #: The workspace's own LiteLLM proxy's root; None for a provider LiteLLM
+    #: knows the address of.
+    api_base: str | None = None
 
 
 @dataclass(frozen=True)
@@ -243,17 +258,47 @@ def upstream(run) -> Upstream:  # noqa: ANN001
                        type(exc).__name__)
         raise Unsure("the workspace's agent profile could not be read") from None
     provider = (profile.provider or "").lower()
-    if provider in NOT_A_VENDOR:
+    if provider in SELF_HOSTED:
         raise KeyDenied(NOT_VENDOR_KEY.format(provider=provider))
-    if run.engine == CLAUDE_CODE and provider != "anthropic":
-        raise KeyDenied(CLAUDE_NEEDS_ANTHROPIC.format(provider=provider or "no provider"))
     if not (profile.model or "").strip():
         raise KeyDenied(NO_MODEL)
+    if provider == WORKSPACE_PROXY:
+        endpoint = _workspace_proxy(run.workspace_id)
+        return Upstream(provider=provider, model=qualify_model(provider, profile.model),
+                        key=endpoint.api_key, api_base=endpoint.base_url)
     key = _stored_key(provider, run.workspace_id)
     if not key:
         raise KeyDenied(NO_OWN_KEY.format(provider=provider))
     return Upstream(provider=provider, model=qualify_model(provider, profile.model),
                     key=key)
+
+
+def _workspace_proxy(workspace_id: str):  # noqa: ANN202
+    """The workspace's own LiteLLM proxy (address and key), or KeyDenied."""
+    from src.llm.litellm_proxy import resolve_endpoint
+
+    try:
+        endpoint = resolve_endpoint(workspace_id)
+    except Exception as exc:  # noqa: BLE001 — the store could not be read just now
+        logger.warning("factory_model_proxy_unreadable ws=%s err=%s", workspace_id,
+                       type(exc).__name__)
+        raise Unsure("the workspace's LiteLLM proxy could not be read") from None
+    if endpoint is None or not endpoint.base_url or not endpoint.api_key:
+        raise KeyDenied(NO_PROXY_ADDRESS)
+    return endpoint
+
+
+def _check_proxy_address(api_base: str) -> str:
+    """The proxy's root, re-checked now (it is resolved again: an address
+    that turned private since it was saved is refused)."""
+    from src.llm.litellm_proxy import LiteLLMProxyError, require_api_base
+
+    try:
+        return require_api_base(api_base)
+    except LiteLLMProxyError as exc:
+        if isinstance(exc.__cause__, OSError):
+            raise Unsure("the workspace's LiteLLM proxy's host could not be resolved") from None
+        raise KeyDenied(BAD_PROXY_ADDRESS.format(why=exc)) from None
 
 
 def why_not(run) -> str | None:  # noqa: ANN001
@@ -273,10 +318,11 @@ def mint_run_key(run, *, lifetime_seconds: int, now: datetime | None = None) -> 
     from src.llm.run_keys import RunKeyError, mint
 
     up = upstream(run)
+    api_base = _check_proxy_address(up.api_base) if up.api_base is not None else None
     try:
         minted = mint(
             workspace_id=run.workspace_id, name=deployment(run.id, up.model),
-            alias=alias(run.id), model=up.model, upstream_key=up.key,
+            alias=alias(run.id), model=up.model, upstream_key=up.key, api_base=api_base,
             max_budget=float(run.budget_usd), seconds=int(lifetime_seconds),
             metadata={"celmis_run_id": str(run.id), "celmis_task_id": str(run.task_id),
                       "celmis_kind": "factory_run"},
@@ -377,8 +423,9 @@ def sweep_orphans(session, *, now: datetime | None = None) -> list[str]:  # noqa
     return orphans
 
 
-__all__ = ["BAD_FORWARDER", "CLAUDE_NEEDS_ANTHROPIC", "ENGINE_NOT_SERVED", "NO_LITELLM_ROLE",
-           "SERVED_ENGINES", "forwarder_problem", "litellm_role_problem", "sweep_orphans", "ENV_FORWARDER", "NO_BUDGET", "NO_FORWARDER", "NO_GATEWAY",
-           "NO_MODEL", "NO_OWN_KEY", "NOT_VENDOR_KEY", "KeyDenied", "RunKey", "Unsure",
+__all__ = ["BAD_FORWARDER", "BAD_PROXY_ADDRESS", "ENGINE_NOT_SERVED", "NO_LITELLM_ROLE",
+           "NO_PROXY_ADDRESS", "SELF_HOSTED", "SERVED_ENGINES", "forwarder_problem",
+           "litellm_role_problem", "sweep_orphans", "ENV_FORWARDER", "NO_BUDGET", "NO_FORWARDER",
+           "NO_GATEWAY", "NO_MODEL", "NO_OWN_KEY", "NOT_VENDOR_KEY", "KeyDenied", "RunKey", "Unsure",
            "Upstream", "alias", "configured", "deployment", "forget_run_keys", "forwarder_url",
            "mint_run_key", "needed", "upstream", "why_not"]

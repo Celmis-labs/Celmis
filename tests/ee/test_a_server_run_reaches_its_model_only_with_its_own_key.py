@@ -155,13 +155,11 @@ async def test_a_workspace_without_its_own_key_gets_no_run_key_not_the_operators
 @pytest.mark.parametrize("setup, reason", [
     (lambda fw, mp: mp.delenv("LITELLM_PROXY_URL"), model_key.NO_GATEWAY),
     (lambda fw, mp: mp.delenv("CELMIS_FACTORY_FORWARDER_URL"), model_key.NO_FORWARDER),
-    (lambda fw, mp: litellm_fake.give_workspace_a_key(WS_A, provider="google",
-                                                      model="gemini-3-flash-preview"),
-     model_key.CLAUDE_NEEDS_ANTHROPIC.format(provider="google")),
-    (lambda fw, mp: litellm_fake.give_workspace_a_key(WS_A, provider="litellm",
-                                                      model="x"),
-     model_key.NOT_VENDOR_KEY.format(provider="litellm")),
-], ids=["no-gateway", "no-forwarder", "claude-on-google", "a-proxy-key"])
+    (lambda fw, mp: litellm_fake.give_workspace_a_key(WS_A, provider="openai_compatible",
+                                                      model="qwen3-coder", key="local-no-key"),
+     model_key.NOT_VENDOR_KEY.format(provider="openai_compatible")),
+    (lambda fw, mp: _profile(WS_A, "litellm", "team-coder"), model_key.NO_PROXY_ADDRESS),
+], ids=["no-gateway", "no-forwarder", "a-self-hosted-server", "a-proxy-not-connected"])
 async def test_a_server_run_that_can_get_no_key_is_cancelled_with_why(
         fw, monkeypatch, setup, reason) -> None:
     setup(fw, monkeypatch)
@@ -176,6 +174,82 @@ async def test_a_run_without_a_budget_gets_no_key(fw) -> None:
     run_id, token = _server_run(fw, budget_usd=0.0)
     assert (await claim(fw, token)).status_code == 204
     assert run_row(fw, run_id).status_reason == model_key.NO_BUDGET
+
+
+def _profile(workspace_id: str, provider: str, model: str) -> None:
+    from src.llm.profiles import set_profile
+
+    set_profile("agent", provider=provider, model=model, workspace_id=workspace_id)
+
+
+@pytest.mark.parametrize("engine", ["claude-code", "opencode"])
+@pytest.mark.parametrize("provider, model, qualified", [
+    ("google", "gemini-3-flash-preview", "gemini/gemini-3-flash-preview"),
+    ("openai", "gpt-5.2", "openai/gpt-5.2"),
+    ("mistral", "devstral-medium", "mistral/devstral-medium"),
+    ("groq", "kimi-k2-instruct", "groq/kimi-k2-instruct"),
+    ("dashscope", "qwen3-coder-plus", "dashscope/qwen3-coder-plus"),
+    ("moonshot", "kimi-k2.5", "moonshot/kimi-k2.5"),
+], ids=["gemini", "openai", "mistral", "groq", "qwen", "kimi"])
+async def test_both_server_engines_take_the_workspace_s_model_on_any_provider(
+        fw, engine, provider, model, qualified) -> None:
+    """Claude Code included: the forwarder passes its Anthropic Messages to
+    LiteLLM, which serves that route for every provider it translates to."""
+    own = f"sk-the-workspaces-{provider}-key-0000"
+    litellm_fake.give_workspace_a_key(WS_A, provider=provider, model=model, key=own)
+    run_id, token = _server_run(fw, engine=engine)
+    r = await claim(fw, token, engines=(engine,))
+    assert r.status_code == 200, r.text
+    [deployment] = fw.litellm.calls("/model/new")
+    assert deployment.body["litellm_params"] == {"model": qualified, "api_key": own}
+    assert r.json()["model"] == f"{model}--celmis-run-{run_id}"
+
+
+async def test_a_workspace_s_own_litellm_proxy_stands_behind_the_run_s_key(
+        fw, monkeypatch) -> None:
+    """The deployment is the proxy's alias at the proxy's address (checked
+    again when the key is minted), with the workspace's virtual key."""
+    from src.llm import litellm_proxy
+
+    checked: list[str] = []
+
+    def check(api_base):  # noqa: ANN001, ANN202
+        checked.append(api_base)
+        return api_base
+
+    monkeypatch.setattr(litellm_proxy, "require_api_base", check)
+    proxy_key = "sk-the-workspaces-own-proxy-key-0000"
+    litellm_proxy.save_endpoint(WS_A, litellm_proxy.Endpoint(
+        base_url="https://llm.customer.example", api_key=proxy_key))
+    _profile(WS_A, "litellm", "team-coder")
+    run_id, token = _server_run(fw)
+    r = await claim(fw, token)
+    assert r.status_code == 200, r.text
+    [deployment] = fw.litellm.calls("/model/new")
+    assert deployment.body["litellm_params"] == {
+        "model": "litellm_proxy/team-coder", "api_key": proxy_key,
+        "api_base": "https://llm.customer.example"}
+    assert checked == ["https://llm.customer.example"]
+    assert r.json()["model"] == f"team-coder--celmis-run-{run_id}"
+
+
+async def test_a_workspace_proxy_whose_address_turned_private_gets_no_key(fw, monkeypatch):
+    from src.llm import litellm_proxy
+
+    def refuse(_api_base):  # noqa: ANN001, ANN202
+        raise litellm_proxy.UnsafeProxyURL("the LiteLLM proxy host 'llm.customer.example' "
+                                           "resolves to a non-public address (10.0.0.5)")
+
+    monkeypatch.setattr(litellm_proxy, "require_api_base", refuse)
+    litellm_proxy.save_endpoint(WS_A, litellm_proxy.Endpoint(
+        base_url="https://llm.customer.example", api_key="sk-the-workspaces-own-proxy-0000"))
+    _profile(WS_A, "litellm", "team-coder")
+    run_id, token = _server_run(fw)
+    assert (await claim(fw, token)).status_code == 204
+    row = run_row(fw, run_id)
+    assert row.status == "cancelled"
+    assert row.status_reason.startswith("the workspace's LiteLLM proxy is not an address")
+    assert fw.litellm.calls("/model/new") == []
 
 
 async def test_another_engine_takes_the_workspaces_agent_model_on_any_vendor(fw) -> None:

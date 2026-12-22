@@ -276,6 +276,16 @@ spends at most the run's budget, expires at the run's deadline and is aliased
 ends. A workspace without its own key gets no run key: its server runs are
 cancelled with the reason (design §17.4 item 7).
 
+The workspace's agent model may be on any provider LiteLLM speaks to
+(Anthropic, OpenAI, Gemini, Mistral, Groq, Qwen through DashScope, Kimi through
+Moonshot, …), or on the workspace's **own** LiteLLM proxy: then the deployment
+is `litellm_proxy/<model>` at that proxy's address, checked again when the key
+is made, with the workspace's virtual key behind it. A self-hosted server
+(`openai_compatible`) is not used for server runs. Both server engines take
+every one of them: Claude Code (the default) speaks Anthropic Messages, which
+the proxy translates for every provider, and OpenCode speaks OpenAI chat
+completions.
+
 The engine reaches the proxy only through the model forwarder
 (`src/factory_forwarder/`, compose service `factory-forwarder`, profile
 `factory`): `POST /v1/messages`, `/v1/messages/count_tokens` and

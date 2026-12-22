@@ -128,6 +128,11 @@ ALLOWED_SRC: dict[str, Allowed] = {
     "src.llm.keys": Allowed(
         frozenset({"LLMCredentialError", "resolve_api_key"}),
         "an exception class and the credential store read of a provider key"),
+    "src.llm.litellm_proxy": Allowed(
+        frozenset({"resolve_endpoint", "require_api_base", "LiteLLMProxyError"}),
+        "reads a workspace's own LiteLLM proxy (address and key) from the credential store "
+        "and re-checks that address (a DNS lookup and an IP classifier); an exception "
+        "class; starts no program"),
     "src.llm.run_keys": Allowed(
         frozenset({"RunKeyError", "mint", "delete", "job_deployments"}),
         "makes, lists and deletes runs' LiteLLM deployments and virtual keys over HTTP "

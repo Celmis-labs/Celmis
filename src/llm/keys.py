@@ -77,6 +77,9 @@ _ENV_FALLBACK: Final[dict[str, str]] = {
     "deepseek": "DEEPSEEK_API_KEY",
     "mistral": "MISTRAL_API_KEY",
     "together_ai": "TOGETHER_API_KEY",
+    # Qwen (Alibaba Cloud Model Studio) and Kimi, by LiteLLM's names for them.
+    "dashscope": "DASHSCOPE_API_KEY",
+    "moonshot": "MOONSHOT_API_KEY",
     # Self-hosted OpenAI-compatible server (vLLM, llama.cpp, LM Studio, …).
     # Same slug the embeddings side uses in src/config.py. The env var is for
     # servers started WITH auth (vLLM --api-key); a keyless server resolves to

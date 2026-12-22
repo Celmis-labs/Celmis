@@ -170,35 +170,42 @@ def _delete(alias: str) -> bool:
 
 def mint(*, workspace_id: str, name: str, alias: str, model: str, upstream_key: str,
          max_budget: float, seconds: int, metadata: dict[str, str],
-         now: datetime | None = None) -> MintedKey:
+         now: datetime | None = None, api_base: str | None = None) -> MintedKey:
     """Make the job's deployment and key. Whatever the proxy holds under
     ``name`` or ``alias`` already (an earlier delivery of the same job) is
     deleted first, so the job has one key at a time. All of it within
     :data:`MINT_SECONDS`. Raises :class:`RunKeyError`; on failure nothing of
     this attempt is left behind, as far as the proxy answers within
     :data:`CLEANUP_SECONDS` (what is left, a sweep finds: the deployment
-    carries ``celmis_minted_at``)."""
+    carries ``celmis_minted_at``). ``api_base`` is the upstream's address when
+    LiteLLM does not know it (a workspace's own LiteLLM proxy, checked by the
+    caller); it goes into the deployment and nowhere else."""
     key = new_key_value()
+    redact = (upstream_key, key, *((api_base,) if api_base else ()))
     try:
-        with gateway.admin_scope(seconds=MINT_SECONDS, redact=(upstream_key, key)):
+        with gateway.admin_scope(seconds=MINT_SECONDS, redact=redact):
             return _mint(workspace_id=workspace_id, name=name, alias=alias, model=model,
                          upstream_key=upstream_key, max_budget=max_budget, seconds=seconds,
-                         metadata=metadata, now=now, key=key)
+                         metadata=metadata, now=now, key=key, api_base=api_base)
     except RunKeyError:
-        with gateway.admin_scope(seconds=CLEANUP_SECONDS, redact=(upstream_key, key)):
+        with gateway.admin_scope(seconds=CLEANUP_SECONDS, redact=redact):
             delete(alias=alias)
         raise
 
 
 def _mint(*, workspace_id: str, name: str, alias: str, model: str, upstream_key: str,
           max_budget: float, seconds: int, metadata: dict[str, str], now: datetime | None,
-          key: str) -> MintedKey:
+          key: str, api_base: str | None = None) -> MintedKey:
     if not gateway.is_enabled():
         raise RunKeyError("the LiteLLM gateway is not configured", definite=True)
     if not name.endswith(deployment_suffix(alias)):
         raise RunKeyError("a job's deployment is named after its alias", definite=True)
     if not model or "/" not in model:
         raise RunKeyError("a job key needs a provider-qualified model", definite=True)
+    if model.startswith("litellm_proxy/") and not api_base:
+        # Without it LiteLLM reads LITELLM_PROXY_API_BASE: itself.
+        raise RunKeyError("a key on a workspace's LiteLLM proxy needs the proxy's address",
+                          definite=True)
     if not (upstream_key or "").strip():
         raise RunKeyError("a job key needs the provider key behind it", definite=True)
     if not max_budget > 0:
@@ -221,9 +228,12 @@ def _mint(*, workspace_id: str, name: str, alias: str, model: str, upstream_key:
     if not gateway._ensure_team(workspace_id):
         raise RunKeyError("LiteLLM did not make the workspace's team", definite=False)
 
+    params = {"model": model, "api_key": upstream_key}
+    if api_base:
+        params["api_base"] = api_base
     resp = gateway._call("POST", "/model/new", {
         "model_name": name,
-        "litellm_params": {"model": model, "api_key": upstream_key},
+        "litellm_params": params,
         "model_info": metadata,
     })
     if not resp.ok:
