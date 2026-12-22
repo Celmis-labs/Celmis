@@ -1935,6 +1935,79 @@ def access_bootstrap_cmd(
                   f"at {visibility}.")
 
 
+# ─── Software Factory: server runners ───────────────────────────────
+
+factory_app = typer.Typer(
+    name="factory",
+    help="Software Factory (enterprise): provision the server's own runners.",
+    no_args_is_help=True,
+)
+app.add_typer(factory_app, name="factory")
+
+
+@factory_app.command("add-server-runner")
+def factory_add_server_runner_cmd(
+    workspace: str = typer.Option(..., "--workspace", "-w", help="Workspace id or slug it serves."),
+    repos: str = typer.Option(
+        "*", "--repos", "-r",
+        help="Comma-separated repository slugs and/or globs it may work on ('*': all of them)."),
+    name: str = typer.Option("server", "--name", help="Shown in the runner list."),
+    verbose: bool = typer.Option(False, "--verbose", "-v"),
+) -> None:
+    """Create a SERVER runner for one workspace and print its token once.
+
+    A server runner is never registered over HTTP: only here, by whoever holds
+    the host and its database, with the superadmin's standing. It serves one
+    workspace; a second workspace needs a second runner. Needs a licence that
+    grants `factory`. The token goes to stdout and is never stored (only its
+    hash); the details go to stderr.
+    """
+    _setup_logging(verbose)
+    import sys
+
+    from sqlalchemy import or_, select
+    from sqlalchemy.orm import Session
+
+    from src.access.resolver import _sync_engine
+    from src.db.models import Workspace
+
+    try:
+        from src.ee import load_configured
+        from src.ee.factory.runner_service import OPERATOR, provision_server_runner
+    except ImportError:
+        console.print("[red]✗[/red] this build has no Software Factory (enterprise) code")
+        raise typer.Exit(1) from None
+    lic = load_configured().license
+    if lic is None or not lic.grants("factory"):
+        console.print("[red]✗[/red] the configured licence does not grant `factory`")
+        raise typer.Exit(1)
+    with Session(_sync_engine()) as s:
+        ws = s.execute(select(Workspace).where(
+            or_(Workspace.id == workspace.strip(), Workspace.slug == workspace.strip())
+        )).scalars().first()
+        if ws is None:
+            console.print(f"[red]✗[/red] no such workspace: {workspace}")
+            raise typer.Exit(1)
+        try:
+            out = provision_server_runner(
+                s, by=OPERATOR, workspace_id=ws.id, name=name,
+                repo_slugs=[r.strip() for r in repos.split(",") if r.strip()])
+        except ValueError as exc:
+            console.print(f"[red]✗[/red] {exc}")
+            raise typer.Exit(1) from None
+        s.commit()
+    try:
+        from src.security.audit import record_action
+
+        record_action(action="factory.runner_registered", actor="cli", workspace_id=ws.id,
+                      target=f"runner:{out.runner_id}",
+                      detail={"placement": "server", "name": name, "via": "cli"})
+    except Exception:  # noqa: BLE001 — never block the operation it records
+        pass
+    print(out.token)
+    sys.stderr.write(f"# runner={out.runner_id} workspace={ws.id} placement=server\n")
+
+
 # ─── Group commands ─────────────────────────────────────────────────
 
 
