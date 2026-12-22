@@ -28,6 +28,11 @@ describe("factoryMode", () => {
     expect(factoryMode(s)).toBe("ended");
     expect(canCreateTask(s)).toBe(false);
   });
+  it("is read-only, not unlicensed, while a trial is paused by the clock", () => {
+    const s = doc({ licensed: false, trial: true, suspended: "the clock is more than a day behind the latest time seen" });
+    expect(factoryMode(s)).toBe("ended");
+    expect(canCreateTask(s)).toBe(false);
+  });
   it("asks for access before showing history", () => {
     expect(factoryMode(doc({ licensed: true, has_access: false }))).toBe("no_access");
     expect(factoryMode(doc({ ended: true, has_access: false }))).toBe("no_access");

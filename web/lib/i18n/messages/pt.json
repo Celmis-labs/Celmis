@@ -6488,6 +6488,8 @@
   "factory.ended.body": "Terminou em {date}. O histórico é só de leitura e não começa trabalho novo.",
   "factory.exhausted.title": "Limite do teste atingido.",
   "factory.exhausted.body": "{used, plural, one {# tarefa usada} many {# de tarefas usadas} other {# tarefas usadas}}; o teste termina em {date}. Novas tarefas exigem uma licença completa.",
+  "factory.suspended.title": "A avaliação está pausada.",
+  "factory.suspended.body": "O relógio deste servidor está mais de um dia atrás de uma hora que ele já viu, ou o registo de avaliações não pode ser lido. O histórico fica só de leitura e nenhum trabalho novo começa até o relógio estar certo; nada da avaliação é gasto.",
   "factory.trial.label": "Avaliação",
   "factory.trial.tasks": "{used} de {limit, plural, one {# tarefa usada} many {# de tarefas usadas} other {# tarefas usadas}}",
   "factory.trial.repos": "{used} de {limit, plural, one {# repositório em uso} many {# de repositórios em uso} other {# repositórios em uso}}",

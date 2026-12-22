@@ -6488,6 +6488,8 @@
   "factory.ended.body": "{date} tarihinde sona erdi. Geçmiş salt okunurdur ve yeni iş başlamaz.",
   "factory.exhausted.title": "Deneme sınırına ulaşıldı.",
   "factory.exhausted.body": "{used, plural, one {# görev} other {# görev}} kullanıldı; deneme {date} tarihinde bitiyor. Yeni görevler tam lisans gerektirir.",
+  "factory.suspended.title": "Deneme duraklatıldı.",
+  "factory.suspended.body": "Bu sunucunun saati daha önce gördüğü bir zamanın bir günden fazla gerisinde ya da deneme kaydı okunamıyor. Saat düzelene kadar geçmiş salt okunurdur ve yeni iş başlamaz; denemeden hiçbir şey harcanmaz.",
   "factory.trial.label": "Deneme",
   "factory.trial.tasks": "{limit, plural, one {# görevden} other {# görevden}} {used} tanesi kullanıldı",
   "factory.trial.repos": "{limit, plural, one {# depodan} other {# depodan}} {used} tanesi kullanımda",

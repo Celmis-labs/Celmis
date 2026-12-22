@@ -6488,6 +6488,8 @@
   "factory.ended.body": "A expirat la {date}. Istoricul este doar pentru citire și nu începe lucru nou.",
   "factory.exhausted.title": "Limita perioadei de probă a fost atinsă.",
   "factory.exhausted.body": "{used, plural, one {# sarcină folosită} few {# sarcini folosite} other {# de sarcini folosite}}; perioada de probă se încheie la {date}. Sarcinile noi necesită o licență completă.",
+  "factory.suspended.title": "Perioada de probă este suspendată.",
+  "factory.suspended.body": "Ceasul acestui server este cu peste o zi în urma unei ore pe care a văzut-o deja sau evidența perioadelor de probă nu poate fi citită. Istoricul este doar pentru citire și nicio lucrare nouă nu pornește până când ceasul nu este corect; din perioada de probă nu se consumă nimic.",
   "factory.trial.label": "Perioadă de probă",
   "factory.trial.tasks": "{used} din {limit, plural, one {# sarcină folosită} few {# sarcini folosite} other {# de sarcini folosite}}",
   "factory.trial.repos": "{used} din {limit, plural, one {# depozit folosit} few {# depozite folosite} other {# de depozite folosite}}",

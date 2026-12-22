@@ -6488,6 +6488,8 @@
   "factory.ended.body": "Terminó el {date}. El historial es de solo lectura y no empieza trabajo nuevo.",
   "factory.exhausted.title": "Límite de la prueba alcanzado.",
   "factory.exhausted.body": "{used, plural, one {# tarea usada} many {# de tareas usadas} other {# tareas usadas}}; la prueba termina el {date}. Las tareas nuevas requieren una licencia completa.",
+  "factory.suspended.title": "La prueba está en pausa.",
+  "factory.suspended.body": "El reloj de este servidor va más de un día por detrás de una hora que ya ha visto, o no se puede leer el registro de pruebas. El historial es de solo lectura y no empieza ningún trabajo nuevo hasta que el reloj vuelva a estar bien; no se consume nada de la prueba.",
   "factory.trial.label": "Prueba",
   "factory.trial.tasks": "{used} de {limit, plural, one {# tarea usada} many {# de tareas usadas} other {# tareas usadas}}",
   "factory.trial.repos": "{used} de {limit, plural, one {# repositorio en uso} many {# de repositorios en uso} other {# repositorios en uso}}",

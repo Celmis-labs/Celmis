@@ -28,6 +28,10 @@ export type FactoryStatusDoc = {
   expires_at: string | null;
   /** A key granting the factory is in the set but none is in force now. */
   ended: boolean;
+  /** Why a trial in force is paused (the server's clock was set back more
+   *  than a day, or its record of trials cannot be read); `licensed` is
+   *  then false and nothing of the trial is used up. */
+  suspended?: string | null;
   /** null = unlimited. */
   limits: { tasks?: number | null; repos?: number | null } | null;
   tasks_used: number;
@@ -189,7 +193,7 @@ export function useFactoryStatus({ enabled = true }: { enabled?: boolean } = {})
 export type FactoryMode = "no_licence" | "no_access" | "ended" | "active";
 
 export function factoryMode(s: FactoryStatusDoc): FactoryMode {
-  if (!s.licensed && !s.ended) return "no_licence";
+  if (!s.licensed && !s.ended && !s.suspended) return "no_licence";
   if (!s.has_access) return "no_access";
   if (!s.licensed) return "ended";
   return "active";

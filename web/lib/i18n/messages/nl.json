@@ -6488,6 +6488,8 @@
   "factory.ended.body": "Ze liep af op {date}. De geschiedenis is alleen-lezen en er start geen nieuw werk.",
   "factory.exhausted.title": "Proeflimiet bereikt.",
   "factory.exhausted.body": "{used, plural, one {# taak} other {# taken}} gebruikt; de proefperiode eindigt op {date}. Nieuwe taken vereisen een volledige licentie.",
+  "factory.suspended.title": "De proefperiode is gepauzeerd.",
+  "factory.suspended.body": "De klok van deze server loopt meer dan een dag achter op een tijd die hij al heeft gezien, of het overzicht van proefperiodes kan niet worden gelezen. De geschiedenis is alleen-lezen en er start geen nieuw werk tot de klok weer klopt; van de proefperiode wordt niets verbruikt.",
   "factory.trial.label": "Proefversie",
   "factory.trial.tasks": "{used} van {limit, plural, one {# taak} other {# taken}} gebruikt",
   "factory.trial.repos": "{used} van {limit, plural, one {# repository} other {# repository’s}} in gebruik",

@@ -6488,6 +6488,8 @@
   "factory.ended.body": "已于 {date} 结束。历史记录为只读，不会再开始新工作。",
   "factory.exhausted.title": "已达到试用上限。",
   "factory.exhausted.body": "已使用 {used, plural, other {# 个任务}}；试用将于 {date} 结束。新任务需要完整许可证。",
+  "factory.suspended.title": "试用已暂停。",
+  "factory.suspended.body": "此服务器的时钟比它已记录的时间慢了一天以上，或无法读取试用记录。在时钟恢复正确之前，历史记录为只读，不会开始新的工作；试用额度不会被消耗。",
   "factory.trial.label": "试用",
   "factory.trial.tasks": "已使用 {used}/{limit, plural, other {# 个任务}}",
   "factory.trial.repos": "已使用 {used}/{limit, plural, other {# 个仓库}}",

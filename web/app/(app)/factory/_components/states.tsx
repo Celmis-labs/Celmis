@@ -103,6 +103,14 @@ export function Shell({
 /** The banner above a page whose licence is over or whose trial is used up. */
 export function LicenceBanner({ status }: { status: FactoryStatusDoc }) {
   const t = useT();
+  if (factoryMode(status) === "ended" && status.suspended) {
+    return (
+      <Callout tone="warning">
+        <span className="font-medium">{t("factory.suspended.title")}</span>{" "}
+        {t("factory.suspended.body")}
+      </Callout>
+    );
+  }
   if (factoryMode(status) === "ended") {
     return (
       <Callout tone="warning">

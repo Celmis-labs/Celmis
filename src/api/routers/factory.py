@@ -139,7 +139,7 @@ def entitlement(request: Request) -> dict[str, Any]:
         except Exception:  # noqa: BLE001 - a status page must not 500 on a licence problem
             pass
     return {"licensed": False, "trial": False, "expires_at": None, "ended": False,
-            "limits": None, "tasks_used": 0, "installation_id": None}
+            "suspended": None, "limits": None, "tasks_used": 0, "installation_id": None}
 
 
 class Visible:
@@ -319,6 +319,7 @@ def factory_status(
     return {
         "licensed": bool(ent.get("licensed")), "trial": bool(ent.get("trial")),
         "expires_at": ent.get("expires_at"), "ended": bool(ent.get("ended")),
+        "suspended": ent.get("suspended") or None,
         "limits": limits, "repos_used": repos_used, "trial_repos": trial_repos,
         "tasks_used": int(ent.get("tasks_used") or 0),
         "installation_id": ent.get("installation_id"),

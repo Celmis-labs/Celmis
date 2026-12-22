@@ -6488,6 +6488,8 @@
   "factory.ended.body": "È terminata il {date}. La cronologia è di sola lettura e non parte nuovo lavoro.",
   "factory.exhausted.title": "Limite della prova raggiunto.",
   "factory.exhausted.body": "{used, plural, one {# attività usata} many {# di attività usate} other {# attività usate}}; la prova termina il {date}. Le nuove attività richiedono una licenza completa.",
+  "factory.suspended.title": "La prova è in pausa.",
+  "factory.suspended.body": "L’orologio di questo server è indietro di più di un giorno rispetto a un orario già visto, oppure il registro delle prove non si può leggere. La cronologia è in sola lettura e nessun nuovo lavoro parte finché l’orologio non è di nuovo corretto; della prova non si consuma nulla.",
   "factory.trial.label": "Prova",
   "factory.trial.tasks": "{used} di {limit, plural, one {# attività usata} many {# di attività usate} other {# attività usate}}",
   "factory.trial.repos": "{used} di {limit, plural, one {# repository in uso} many {# di repository in uso} other {# repository in uso}}",

@@ -6488,6 +6488,8 @@
   "factory.ended.body": "Elle a pris fin le {date}. L'historique est en lecture seule et aucun nouveau travail ne démarre.",
   "factory.exhausted.title": "Limite de l'essai atteinte.",
   "factory.exhausted.body": "{used, plural, one {# tâche utilisée} many {# de tâches utilisées} other {# tâches utilisées}} ; l'essai se termine le {date}. De nouvelles tâches nécessitent une licence complète.",
+  "factory.suspended.title": "L’essai est suspendu.",
+  "factory.suspended.body": "L’horloge de ce serveur a plus d’un jour de retard sur une heure qu’il a déjà vue, ou le registre des essais est illisible. L’historique est en lecture seule et aucun nouveau travail ne démarre tant que l’horloge n’est pas corrigée ; rien de l’essai n’est consommé.",
   "factory.trial.label": "Essai",
   "factory.trial.tasks": "{used, plural, one {# tâche utilisée} many {# de tâches utilisées} other {# tâches utilisées}} sur {limit}",
   "factory.trial.repos": "{used, plural, one {# dépôt utilisé} many {# de dépôts utilisés} other {# dépôts utilisés}} sur {limit}",

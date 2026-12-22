@@ -6488,6 +6488,8 @@
   "factory.ended.body": "It ended on {date}. History is read-only and no new work starts.",
   "factory.exhausted.title": "Trial limit reached.",
   "factory.exhausted.body": "{used, plural, one {# task} other {# tasks}} used; the trial ends on {date}. New tasks need a full licence.",
+  "factory.suspended.title": "The trial is paused.",
+  "factory.suspended.body": "This server's clock is more than a day behind a time it has already seen, or its record of trials cannot be read. History is read-only and no new work starts until the clock is right again; nothing of the trial is used up.",
   "factory.trial.label": "Trial",
   "factory.trial.tasks": "{used} of {limit, plural, one {# task} other {# tasks}} used",
   "factory.trial.repos": "{used} of {limit, plural, one {# repository} other {# repositories}} in use",

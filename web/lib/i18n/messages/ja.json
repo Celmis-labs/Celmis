@@ -6488,6 +6488,8 @@
   "factory.ended.body": "{date} に終了しました。履歴は読み取り専用で、新しい作業は開始されません。",
   "factory.exhausted.title": "トライアルの上限に達しました。",
   "factory.exhausted.body": "使用済みタスク: {used, plural, other {# 件}}。トライアルは {date} に終了します。新しいタスクにはフルライセンスが必要です。",
+  "factory.suspended.title": "トライアルは一時停止中です。",
+  "factory.suspended.body": "このサーバーの時計が既に記録された時刻より1日以上遅れているか、トライアルの記録を読み取れません。時計が正しくなるまで履歴は読み取り専用で、新しい作業は始まりません。トライアルは消費されません。",
   "factory.trial.label": "トライアル",
   "factory.trial.tasks": "タスク {limit, plural, other {# 件}}中 {used} 件使用済み",
   "factory.trial.repos": "リポジトリ {limit, plural, other {# 件}}中 {used} 件使用中",

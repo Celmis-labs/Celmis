@@ -196,6 +196,18 @@ def _still_licensed(feature: str) -> Callable[..., None]:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="The Celmis Enterprise licence for this feature has expired",
             )
+        if feature == "factory":
+            # A trial is paused while the clock is set back (design §17.6
+            # item 8): the same check on every request, not only at a change.
+            from src.ee.factory import entitlement
+
+            problem = entitlement.trial_problem(lic, now)
+            if problem is not None:
+                logger.warning("license_trial_paused feature=%s reason=%s", feature, problem)
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"The Software Factory trial is paused: {problem}",
+                )
 
     return dependency
 

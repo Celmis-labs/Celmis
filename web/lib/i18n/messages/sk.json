@@ -6488,6 +6488,8 @@
   "factory.ended.body": "Skončila {date}. História je iba na čítanie a nová práca sa nezačína.",
   "factory.exhausted.title": "Dosiahnutý limit skúšobnej verzie.",
   "factory.exhausted.body": "{used, plural, one {Využitá # úloha} few {Využité # úlohy} many {Využité # úlohy} other {Využitých # úloh}}; skúšobná verzia končí {date}. Nové úlohy vyžadujú plnú licenciu.",
+  "factory.suspended.title": "Skúšobná verzia je pozastavená.",
+  "factory.suspended.body": "Hodiny tohto servera meškajú o viac ako deň za časom, ktorý už videl, alebo nemožno prečítať záznam o skúšobných verziách. História je len na čítanie a žiadna nová práca sa nezačne, kým hodiny nebudú správne; zo skúšobnej verzie sa nič nespotrebuje.",
   "factory.trial.label": "Skúšobná verzia",
   "factory.trial.tasks": "využité {used} z {limit, plural, one {# úlohy} few {# úloh} many {# úlohy} other {# úloh}}",
   "factory.trial.repos": "používa sa {used} z {limit, plural, one {# repozitára} few {# repozitárov} many {# repozitára} other {# repozitárov}}",

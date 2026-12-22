@@ -6488,6 +6488,8 @@
   "factory.ended.body": "Sie endete am {date}. Der Verlauf ist schreibgeschützt, neue Arbeit beginnt nicht.",
   "factory.exhausted.title": "Testlimit erreicht.",
   "factory.exhausted.body": "{used, plural, one {# Aufgabe} other {# Aufgaben}} verbraucht; die Testphase endet am {date}. Neue Aufgaben erfordern eine vollständige Lizenz.",
+  "factory.suspended.title": "Die Testphase ist pausiert.",
+  "factory.suspended.body": "Die Uhr dieses Servers liegt mehr als einen Tag hinter einer Zeit, die er schon gesehen hat, oder der Eintrag der Testphasen kann nicht gelesen werden. Der Verlauf ist schreibgeschützt und keine neue Arbeit beginnt, bis die Uhr wieder stimmt; von der Testphase wird nichts verbraucht.",
   "factory.trial.label": "Testversion",
   "factory.trial.tasks": "{used} von {limit, plural, one {# Aufgabe} other {# Aufgaben}} verbraucht",
   "factory.trial.repos": "{used} von {limit, plural, one {# Repository} other {# Repositories}} belegt",

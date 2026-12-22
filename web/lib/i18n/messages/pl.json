@@ -6488,6 +6488,8 @@
   "factory.ended.body": "Wygasła {date}. Historia jest tylko do odczytu i nowa praca się nie rozpoczyna.",
   "factory.exhausted.title": "Osiągnięto limit wersji próbnej.",
   "factory.exhausted.body": "Wykorzystano {used, plural, one {# zadanie} few {# zadania} many {# zadań} other {# zadania}}; wersja próbna kończy się {date}. Nowe zadania wymagają pełnej licencji.",
+  "factory.suspended.title": "Okres próbny jest wstrzymany.",
+  "factory.suspended.body": "Zegar tego serwera spóźnia się o ponad dobę względem czasu, który już widział, albo nie da się odczytać zapisu okresów próbnych. Historia jest tylko do odczytu i żadna nowa praca nie rusza, dopóki zegar nie będzie poprawny; nic z okresu próbnego nie jest zużywane.",
   "factory.trial.label": "Wersja próbna",
   "factory.trial.tasks": "wykorzystano {used} z {limit, plural, one {# zadania} few {# zadań} many {# zadań} other {# zadania}}",
   "factory.trial.repos": "w użyciu {used} z {limit, plural, one {# repozytorium} few {# repozytoriów} many {# repozytoriów} other {# repozytorium}}",
