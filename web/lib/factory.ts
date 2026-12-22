@@ -140,11 +140,27 @@ export type FactoryApproval = {
   comments: unknown[];
 };
 
+/** The Celmis review of one PR a run opened, read back from its review run
+ *  (an `evidence` row of kind "review", `detail.reviews[repo]`). Advice from
+ *  an LLM: findings and a link, never a passed check. `id` is null while
+ *  no review run can be read. */
+export type FactoryReviewAdvice = {
+  id: string | null;
+  finished: boolean;
+  status?: string;
+  findings?: number;
+  cost_usd?: number | null;
+  url?: string;
+};
+
 export type FactoryTaskDetail = FactoryTask & {
   artifacts: FactoryArtifact[];
   approvals: FactoryApproval[];
-  /** Oldest first. */
-  runs: FactoryRun[];
+  /** Oldest first, each with its evidence. */
+  runs: (FactoryRun & { evidence?: FactoryEvidence[] })[];
+  /** What the task spent since its latest start, against the limit the
+   *  pipeline holds it to (null before its first run was made). */
+  budget?: { spent_usd: number; limit_usd: number | null };
   /** The caller holds review (or admin) on every repository of the task, so
    *  the server takes their decision at its gates. */
   can_review?: boolean;

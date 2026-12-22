@@ -3,6 +3,7 @@
 /** Small pieces the three factory pages share: the task and run pills and the
  *  evidence list, with the agent's own claims kept apart from checks. */
 
+import Link from "next/link";
 import { BotIcon } from "lucide-react";
 
 import { Callout } from "@/components/ui/callout";
@@ -10,9 +11,9 @@ import { OriginTag, StatusPill, type RunStatus } from "@/components/ui/status";
 import { RunStatePill } from "@/components/ui/run-state";
 import { formatDateTime } from "@/lib/format";
 import {
-  TASK_STATUSES, attentionStatus, runStatus,
-  type EvidenceOutcome, type FactoryArtifact, type FactoryEvidence, type FactoryRun,
-  type FactoryTask,
+  TASK_STATUSES, attentionStatus, runStatus, usd,
+  type EvidenceOutcome, type FactoryArtifact, type FactoryEvidence, type FactoryReviewAdvice,
+  type FactoryRun, type FactoryTask,
 } from "@/lib/factory";
 import { useT } from "@/lib/i18n";
 
@@ -95,6 +96,42 @@ function detailText(e: FactoryEvidence): string | null {
   return null;
 }
 
+/** The Celmis review of each PR, read back: its findings and a link, as
+ *  advice. Nothing here is drawn as passed. */
+function ReviewAdvice({ e }: { e: FactoryEvidence }) {
+  const t = useT();
+  const reviews = Object.entries(
+    (e.detail?.reviews ?? {}) as Record<string, FactoryReviewAdvice>,
+  );
+  if (reviews.length === 0) return null;
+  return (
+    <ul className="mt-1.5 space-y-1 text-xs">
+      {reviews.map(([repo, r]) => (
+        <li key={repo} className="flex flex-wrap items-center gap-x-2">
+          {reviews.length > 1 && <span className="font-mono">{repo}</span>}
+          {r.finished && r.url ? (
+            <>
+              <span>{t("factory.evidence.reviewFindings", { count: r.findings ?? 0 })}</span>
+              {typeof r.cost_usd === "number" && (
+                <span className="text-[var(--color-muted-foreground)]">
+                  {t("factory.evidence.reviewCost", { cost: usd(r.cost_usd) })}
+                </span>
+              )}
+              <Link href={r.url} className="underline underline-offset-2">
+                {t("factory.evidence.reviewOpen")}
+              </Link>
+            </>
+          ) : (
+            <span className="text-[var(--color-muted-foreground)]">
+              {t("factory.evidence.reviewPending")}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /**
  * Evidence of one run (design §4.3).
  *
@@ -129,9 +166,15 @@ export function EvidenceList({ evidence }: { evidence: readonly FactoryEvidence[
             {results.map((e) => {
               const o = outcomeOf(e.outcome);
               const text = detailText(e);
+              // A review is advice from an LLM: never a pass or a failure.
+              const advice = e.source === "review";
               return (
                 <li key={e.id} className="flex flex-wrap items-start gap-3 px-3 py-2.5">
-                  <StatusPill status={OUTCOME_STATUS[o]} label={t(OUTCOME_KEY[o])} icon />
+                  {advice ? (
+                    <StatusPill status="skipped" label={t("factory.evidence.advice")} />
+                  ) : (
+                    <StatusPill status={OUTCOME_STATUS[o]} label={t(OUTCOME_KEY[o])} icon />
+                  )}
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-medium">{e.title}</div>
                     <div className="text-xs text-[var(--color-muted-foreground)]">
@@ -141,6 +184,7 @@ export function EvidenceList({ evidence }: { evidence: readonly FactoryEvidence[
                       {" · "}
                       {formatDateTime(e.created_at)}
                     </div>
+                    {advice && <ReviewAdvice e={e} />}
                     {text && (
                       <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-[var(--color-muted)] p-2 text-xs">
                         {text}

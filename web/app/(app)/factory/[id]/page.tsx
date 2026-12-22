@@ -7,8 +7,8 @@
  * Plan shows the newest plan artifact and the brief it answers; Changes the
  * protected paths or the diff. Their decisions are in _components/gates.tsx.
  * Log says it is not there yet rather than drawing an empty frame. Evidence
- * is the newest run's, with the agent's own claims kept apart from checks
- * (see EvidenceList).
+ * is a section per run, newest first, with the agent's own claims kept apart
+ * from checks and the Celmis review shown as advice (see EvidenceList).
  */
 
 import { use, useState } from "react";
@@ -256,54 +256,45 @@ function PlanTab({ task, status }: { task: FactoryTaskDetail; status: FactorySta
   );
 }
 
+/** One section per run that left evidence, newest first: the implementation's
+ *  rows stay in sight once its checks run. */
 function EvidenceTab({ task }: { task: FactoryTaskDetail }) {
   const t = useT();
-  const token = useToken();
-  const latest = task.runs.length > 0 ? task.runs[task.runs.length - 1] : undefined;
-  const run = useQuery({
-    queryKey: ["factory-run", latest?.id],
-    queryFn: () => factoryApi.run(token!, latest!.id),
-    enabled: !!token && !!latest,
-  });
+  const runs = [...task.runs].reverse().filter((r) => (r.evidence ?? []).length > 0);
 
-  if (!latest) {
+  if (runs.length === 0) {
     return (
       <Card>
         <CardContent>
           <EmptyState
-            title={t("factory.evidence.noRunTitle")}
-            description={t("factory.evidence.noRunBody")}
+            title={t(task.runs.length > 0 ? "factory.evidence.none" : "factory.evidence.noRunTitle")}
+            description={task.runs.length > 0 ? undefined : t("factory.evidence.noRunBody")}
           />
         </CardContent>
       </Card>
     );
   }
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex flex-wrap items-baseline gap-x-3">
-          {t("factory.evidence.of", {
-            stage: t(stageLabelKey(latest.stage)),
-            attempt: latest.attempt,
-          })}
-          <Link
-            href={`/factory/runs/${latest.id}`}
-            className="text-xs font-normal underline underline-offset-2"
-          >
-            {t("factory.run.open")}
-          </Link>
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        {run.isPending ? (
-          <SkeletonRows rows={3} />
-        ) : run.isError ? (
-          <Callout tone="danger">{run.error.message || t("factory.loadFailed")}</Callout>
-        ) : (
-          <EvidenceList evidence={run.data.evidence} />
-        )}
-      </CardContent>
-    </Card>
+    <div className="space-y-4">
+      {runs.map((r) => (
+        <Card key={r.id}>
+          <CardHeader>
+            <CardTitle className="flex flex-wrap items-baseline gap-x-3">
+              {t("factory.evidence.of", { stage: t(stageLabelKey(r.stage)), attempt: r.attempt })}
+              <Link
+                href={`/factory/runs/${r.id}`}
+                className="text-xs font-normal underline underline-offset-2"
+              >
+                {t("factory.run.open")}
+              </Link>
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <EvidenceList evidence={r.evidence ?? []} />
+          </CardContent>
+        </Card>
+      ))}
+    </div>
   );
 }
 
@@ -313,8 +304,9 @@ function SidePanel({ task }: { task: FactoryTaskDetail }) {
   const latest = runs.length > 0 ? runs[runs.length - 1] : undefined;
   const branch = [...runs].reverse().find((r) => r.branch)?.branch;
   const pr = [...runs].reverse().find((r) => safeHref(r.pr_url))?.pr_url;
-  const spent = runs.reduce((sum, r) => sum + (r.spent_usd || 0), 0);
-  const limit = latest?.budget_usd ?? 0;
+  // The task's spending since its latest start, against the limit it is held to.
+  const spent = task.budget?.spent_usd ?? runs.reduce((sum, r) => sum + (r.spent_usd || 0), 0);
+  const limit = task.budget?.limit_usd ?? 0;
   const tracker = safeHref(task.external_url);
 
   return (

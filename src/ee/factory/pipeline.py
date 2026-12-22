@@ -128,6 +128,7 @@ from typing import Any
 
 import sqlalchemy as sa
 
+from src.ee.factory import evidence as run_evidence
 from src.ee.factory import policy as policies
 from src.ee.factory import runner_service
 from src.ee.factory.hosting import HostingError, RemoteRepo, get_hosting
@@ -602,6 +603,12 @@ def _next_run(session, task, stage: Stage, extra: dict[str, Any]) -> None:  # no
         _fail(session, task, f"{len(failed)} of {pol.max_attempts} attempts failed; the last "
                              f"({last.stage} attempt {last.attempt}): {why}", expected=expected)
         return
+    base_row = _base_row(session, task)
+    if base_row is not None and (base_row.structured or {}).get(
+            "task_cost_limit_usd") != pol.task_cost_limit_usd:
+        # The limit this start's spending is held to, for the task's page.
+        base_row.structured = {**(base_row.structured or {}),
+                               "task_cost_limit_usd": pol.task_cost_limit_usd}
     spent = _spent(session, task)
     if spent + pol.run_budget_usd > pol.task_cost_limit_usd + 1e-9:
         _fail(session, task, f"the task has spent ${spent:.2f} of its ${pol.task_cost_limit_usd:.2f}"
@@ -1050,6 +1057,8 @@ def _apply_series(session, task, run, step: _Step) -> None:  # noqa: ANN001
     _evidence(session, run, "file_boundary", "Files outside the approved plan",
               "failed" if outside_any else "passed", "harness",
               {"outside": outside_any, "allowed_paths": allowed})
+    for row in run_evidence.rows(pushed, summary):
+        _evidence(session, run, *row)
     gated = pol.diff_gate or bool(reason)
     content = _diff_document(pushed)
     structured = {"run_id": run.id, "gated": gated, "gate_reason": reason,
@@ -1406,6 +1415,7 @@ def _pr_body(task, run, diff_row, gated: bool) -> str:  # noqa: ANN001
          if gated else "- Diff: the workspace's policy does not ask for a review before the PR, "
                        "and the repository passed the secrets check"),
         *_checks_line(diff_row),
+        *run_evidence.pr_lines((diff_row.structured or {}).get("repos") or {}, _fenced),
         "",
         "The Celmis review on this pull request is advice from an LLM, not a passed check.",
         "",

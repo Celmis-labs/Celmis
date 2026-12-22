@@ -3,7 +3,8 @@
     GET /api/factory/status          what the licence allows, whether the workspace's factory
                                      is switched off, and what the caller may do here
     GET /api/factory/tasks           the workspace's tasks, newest change first
-    GET /api/factory/tasks/{id}      one task with its artifacts, approvals and runs, and
+    GET /api/factory/tasks/{id}      one task with its artifacts, approvals, runs (each with
+                                     its evidence), its spending against its limit and
                                      whether the caller may decide at its gates
     GET /api/factory/runs/{id}       one run with its evidence
 
@@ -28,6 +29,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import logging
 import re
 import uuid
 from dataclasses import dataclass
@@ -44,6 +46,7 @@ from src.factory import access
 from src.factory.states import Attention, RunStatus, TaskStatus, attention
 from src.users import User, UserStore
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/factory", tags=["factory"])
 
 #: Where the Enterprise package leaves what the licence allows (a zero-argument
@@ -217,6 +220,49 @@ def run_out(run: Any) -> dict[str, Any]:
         "created_at": iso(run.created_at), "started_at": iso(run.started_at),
         "finished_at": iso(run.finished_at), "heartbeat_at": iso(run.heartbeat_at),
     }
+
+
+def _reviews(detail: dict[str, Any], workspace_id: str) -> dict[str, dict[str, Any]]:
+    """The Celmis review of each PR a run opened, read back from its review
+    run: how many findings, what it cost, and where to read it. Advice from an
+    LLM, never a passed check: there is no outcome here, only what it found.
+    A review run of another workspace, or one that is gone, says nothing."""
+    from src.api.review_runs import get_review_run_store
+
+    store = get_review_run_store()
+    out: dict[str, dict[str, Any]] = {}
+    for slug, review_id in sorted((detail.get("review_run_ids") or {}).items()):
+        try:
+            row = store.get(str(review_id)) if review_id else None
+        except Exception:  # noqa: BLE001 — the task stays readable; the review says nothing
+            logger.warning("factory_review_unread review=%s", review_id)
+            row = None
+        if row is None or (row.workspace_id or "default") != workspace_id:
+            out[slug] = {"id": None, "finished": False}
+            continue
+        out[slug] = {"id": row.id, "finished": row.finished_at is not None,
+                     "status": row.status, "findings": row.findings_count,
+                     "cost_usd": row.cost_usd, "url": f"/reviews/{row.id}"}
+    return out
+
+
+def evidence_out(e: Any) -> dict[str, Any]:
+    detail = dict(e.detail or {})
+    if e.kind == "review":
+        detail["reviews"] = _reviews(detail, e.workspace_id)
+    return {"id": e.id, "kind": e.kind, "title": e.title, "outcome": e.outcome,
+            "source": e.source, "detail": detail, "created_at": iso(e.created_at)}
+
+
+def task_budget(runs: list[Any], base: Any | None) -> dict[str, Any]:
+    """What the task spent since its latest start (a task started again has its
+    budget again) against the limit the pipeline holds it to, as recorded on
+    that start (None before its first run was made)."""
+    structured = (base.structured or {}) if base is not None else {}
+    first = structured.get("first_attempt") or {}
+    spent = sum(float(r.spent_usd or 0) for r in runs if r.attempt >= int(first.get(r.stage, 1)))
+    limit = structured.get("task_cost_limit_usd")
+    return {"spent_usd": spent, "limit_usd": float(limit) if limit is not None else None}
 
 
 def _newest(runs: list[Any]) -> Any | None:
@@ -466,7 +512,7 @@ def get_task(
     caller: Caller = Depends(require_factory_access),
     users: UserStore = Depends(get_users),
 ) -> dict[str, Any]:
-    from src.db.models import FactoryApproval, FactoryArtifact, FactoryRun
+    from src.db.models import FactoryApproval, FactoryArtifact, FactoryEvidence, FactoryRun
 
     task_id = uuid_or_404(task_id, "No such task")
     ws = caller.workspace_id
@@ -491,7 +537,17 @@ def get_task(
              "artifact_sha256": a.artifact_sha256, "decided_by": people.get(a.decided_by),
              "decided_at": iso(a.decided_at), "comments": list(a.comments or [])}
             for a in approvals]
-        body["runs"] = [run_out(r) for r in runs]
+        evidence: dict[str, list[dict[str, Any]]] = {}
+        if runs:
+            rows = list(s.scalars(sa.select(FactoryEvidence).where(
+                FactoryEvidence.workspace_id == ws,
+                FactoryEvidence.run_id.in_([r.id for r in runs]))))
+            rows.sort(key=lambda e: _utc(e.created_at))
+            for e in rows:
+                evidence.setdefault(e.run_id, []).append(evidence_out(e))
+        body["runs"] = [{**run_out(r), "evidence": evidence.get(r.id, [])} for r in runs]
+        bases = [a for a in artifacts if a.kind == "base"]
+        body["budget"] = task_budget(runs, max(bases, key=lambda a: a.version, default=None))
     body["can_review"] = may_review(caller, task.repo_slugs)
     return body
 
@@ -516,13 +572,11 @@ def get_run(
             FactoryEvidence.workspace_id == ws, FactoryEvidence.run_id == run.id)))
         evidence.sort(key=lambda e: _utc(e.created_at))
         body = run_out(run)
-        body["evidence"] = [
-            {"id": e.id, "kind": e.kind, "title": e.title, "outcome": e.outcome,
-             "source": e.source, "detail": dict(e.detail or {}), "created_at": iso(e.created_at)}
-            for e in evidence]
+        body["evidence"] = [evidence_out(e) for e in evidence]
         return body
 
 
 __all__ = ["Caller", "ENTITLEMENT_ATTR", "Visible", "artifact_out", "attention_word", "caller_of",
+           "evidence_out", "task_budget",
            "installation_repos", "iso", "latest_runs", "require_factory_access", "router", "task_out", "user_id_or_404",
            "uuid_or_404"]

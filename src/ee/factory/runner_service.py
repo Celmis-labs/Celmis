@@ -1301,9 +1301,18 @@ def store_result(session, runner: RunnerRef, run_id: str,
         # request stays with the result for the wind-down to read.
         target, reason = RunStatus.CANCELLED, stop[:MAX_SHORT]
         stored[stops.STOP_KEY] = (run.result or {}).get(stops.STOP_KEY)
+    # What the run's model key spent, as LiteLLM counted it, read before the
+    # key is deleted: an engine that reports no cost still counts. A run that
+    # ended in error with its budget spent, or on LiteLLM's budget refusal,
+    # ended because of its budget, and says so.
+    spent = max(result.usage.cost_usd, model_key.spent(run) or 0.0)
+    budget = float(run.budget_usd or 0)
+    if target is RunStatus.ERROR and budget > 0 and (
+            spent >= budget - 1e-9 or model_key.budget_refused(result.summary)):
+        reason = model_key.budget_reason(budget)
     values = {
         "tokens_in": result.usage.tokens_in, "tokens_out": result.usage.tokens_out,
-        "spent_usd": result.usage.cost_usd, "heartbeat_at": now,
+        "spent_usd": spent, "heartbeat_at": now,
         "result": stored, "status_reason": reason,
     }
     current = run.status
