@@ -22,8 +22,11 @@ SERVICES = COMPOSE["services"]
 
 
 def test_the_runner_s_network_reaches_nothing_outside():
-    assert SERVICES["factory-runner"]["networks"] == ["factory_net"]
-    assert COMPOSE["networks"]["factory_net"].get("internal") is True
+    # factory_net to the api, factory_engine_host_net to engine-host: both
+    # internal, so neither is a way out.
+    assert SERVICES["factory-runner"]["networks"] == ["factory_net", "factory_engine_host_net"]
+    for net in ("factory_net", "factory_engine_host_net"):
+        assert COMPOSE["networks"][net].get("internal") is True, net
     others = [name for name, svc in SERVICES.items() if name not in ("api", "factory-runner")
               and "factory_net" in (svc.get("networks") or [])]
     assert others == []
