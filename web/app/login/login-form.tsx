@@ -185,8 +185,11 @@ function LoginInner({ passwordLogin, ssoName }: { passwordLogin: boolean; ssoNam
             <Callout tone="danger" variant="soft" role="note">{t("auth.sso.failed")}</Callout>
           )}
           {returning && <Callout tone="info" variant="soft">{t("login.signedOut")}</Callout>}
+          {/* Both paths here (the redirect and the sign-up answer) also raise a
+              toast, which is what assistive technology hears: the notice that
+              stays is a note, so the refusal is announced once, not twice. */}
           {seatLimit && (
-            <div role="alert">
+            <div role="note">
               <Callout tone="warning">{t(SEAT_LIMIT_MESSAGE_KEY[seatLimit])}</Callout>
             </div>
           )}

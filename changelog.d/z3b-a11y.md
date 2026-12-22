@@ -9,7 +9,7 @@
   that finishes streaming keeps focus inside it.
 - **Screen readers hear what changed, once.** The assistant says when an answer is ready, failed, stopped or
   started; background jobs in Review rules, process runs, upload phases, chart and page loading are announced;
-  a chat error is announced once instead of twice.
+  a chat error and a refused sign-in are announced once instead of twice.
 - **Fields and buttons say what they are for.** Selects on Docs, Architecture, packs, sharing, versions, Review
   rules and MCP tokens have labels; copy, revoke, sync and remove buttons name their target; the theme toggle
   keeps its visible word in its name.
