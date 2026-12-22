@@ -20,7 +20,8 @@ import pytest
 from src.mcp_server.dev_profile import git_io, safe_regex
 
 #: Several seconds of backtracking on each line, against a two-second budget.
-EVIL = r"Xk9vQ2|(\w+\w+)+!"
+#: Written so Python and git read it alike: only then is it re-checked at all.
+EVIL = r"Xk9vQ2|([A-Za-z0-9_]+[A-Za-z0-9_]+)+!"
 SECRET = "Xk9vQ2mLp8Rt4wZy7nB3"
 LINES = 200
 
@@ -70,7 +71,8 @@ def test_a_backtracking_regex_over_many_masked_lines_ends_within_one_budget(
     took = time.monotonic() - t0
     assert hits == [], "a line whose check never finished must not count as a match"
     assert len(children) == 1, f"{len(children)} child interpreters for one grep"
-    assert children[0] <= 60, "lines the re-check drops count toward max_hits"
+    # each line is re-checked as its two visible pieces, around the placeholder
+    assert children[0] <= 2 * 60, "lines the re-check drops count toward max_hits"
     assert took < git_io.RECHECK_SECONDS + 4, f"the grep took {took:.1f}s"
     assert timed_out == ["acme"], "the caller is told that hits may be missing"
 
