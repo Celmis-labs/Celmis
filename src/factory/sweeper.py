@@ -7,7 +7,7 @@ live. Every :data:`SWEEP_EVERY_SECONDS` this marks such runs STALE: no
 heartbeat for :func:`stale_after_seconds` (``CELMIS_FACTORY_LEASE_SECONDS``,
 120 by default: four missed heartbeats at the runner's 30 s). A STALE run is
 finished: its lease is void, a runner that comes back is refused, its MCP
-token is revoked, and the task decides on a new attempt (§17.7 item 6).
+token is revoked and its model key deleted, and the task decides on a new attempt (§17.7 item 6).
 
 Each run moves through :func:`src.factory.transitions.transition` with the
 cutoff in the UPDATE itself, so a heartbeat that lands between the read and
@@ -59,7 +59,7 @@ def sweep_stale_runs(session, *, now: datetime | None = None,
     """Mark every held run without a heartbeat since the cutoff STALE, revoke
     its MCP token, commit. Returns the ids of the runs it marked."""
     from src.db.models import FactoryRun
-    from src.factory import run_token
+    from src.factory import model_key, run_token
     from src.factory.transitions import transition
 
     now = now or datetime.now(UTC)
@@ -77,7 +77,15 @@ def sweep_stale_runs(session, *, now: datetime | None = None,
     revoked = run_token.revoke_run_tokens(session, marked, by="factory:lease-sweeper", now=now)
     session.commit()
     run_token.forget(revoked)
+    model_key.forget_run_keys(marked)
     return marked
+
+
+#: Every this many sweeps, also the run keys LiteLLM still holds for runs
+#: that ended or are gone (src/factory/model_key.py: sweep_orphans): one
+#: /model/info call, every ten minutes.
+ORPHAN_SWEEP_EVERY = 20
+_sweeps = 0
 
 
 def _sweep_once() -> list[str]:
@@ -85,8 +93,15 @@ def _sweep_once() -> list[str]:
 
     from src.access.resolver import _sync_engine
 
+    global _sweeps
+    _sweeps += 1
     with Session(_sync_engine()) as s:
-        return sweep_stale_runs(s)
+        marked = sweep_stale_runs(s)
+        if _sweeps % ORPHAN_SWEEP_EVERY == 1:
+            from src.factory import model_key
+
+            model_key.sweep_orphans(s)
+        return marked
 
 
 async def _run_forever() -> None:

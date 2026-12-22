@@ -261,3 +261,47 @@ calls `src/llm/gateway.py` makes (`/team/new`, `/team/info`, `/model/info`,
 against that exact version. Before bumping the tag, re-run
 `tests/llm/test_gateway_contract.py` against the new version's request models
 and then `./scripts/verify_gateway.sh` on the box.
+
+---
+
+## 9. Software Factory server runs: a key per run, the forwarder, the proxy's own role
+
+A Software Factory run on the server never holds a provider key. When a server
+runner claims a run on an API key, the API makes, on this proxy, a deployment
+named `<model>--celmis-run-<run id>` holding the **workspace's own** stored key
+for its agent model (Settings → LLM; the operator's environment key is never
+used), and a virtual key `sk-celmis-run-…` that allows only that deployment,
+spends at most the run's budget, expires at the run's deadline and is aliased
+`celmis-run-<run id>` in the workspace's team. The key is deleted when the run
+ends. A workspace without its own key gets no run key: its server runs are
+cancelled with the reason (design §17.4 item 7).
+
+The engine reaches the proxy only through the model forwarder
+(`src/factory_forwarder/`, compose service `factory-forwarder`, profile
+`factory`): `POST /v1/messages`, `/v1/messages/count_tokens` and
+`/v1/chat/completions`, run keys only, routing and logging fields stripped,
+everything else 404. It refuses anything that would have the provider or the
+proxy fetch something for the agent (server tools, MCP, Gemini search tools,
+media by URL or file id, xAI and OpenRouter search fields), and the proxy
+itself fetches no image URL (`MAX_IMAGE_URL_DOWNLOAD_SIZE_MB=0`). Engines it
+does not serve (Codex, Gemini CLI, Antigravity) are refused on the server.
+Run deployments a deletion missed are swept every ten minutes. It stands on two internal networks, the engines' and
+`factory_llm_net`, where the proxy is its only neighbour.
+
+To turn it on:
+
+1. `COMPOSE_PROFILES=gateway,factory`.
+2. `CELMIS_FACTORY_FORWARDER_URL=http://factory-forwarder:4100` (the address as
+   the engine containers see it).
+3. The proxy signs in to Postgres as its own role, `litellm`, which
+   `litellm-init` creates and which owns the proxy's database and nothing
+   else. Its password is `LITELLM_DB_PASSWORD`, which compose gives the api
+   too: server runs are refused while it is unset, shorter than 16
+   characters, or the same as `POSTGRES_PASSWORD`, because the proxy parses
+   what their agents write and must not be able to sign in as the main role.
+4. `docker compose up -d`.
+
+The calls this makes were checked against the pinned image on a stand: a custom
+`key` is kept, `key_alias` is unique, `/key/delete` takes `key_aliases`,
+`duration` sets the expiry, an exhausted budget answers 429 and another model
+403, and the proxy migrates and serves under its own role.

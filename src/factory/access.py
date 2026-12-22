@@ -263,14 +263,22 @@ def _end(session, *, workspace_id: str, user_id: str, by: str, action: str,
 
 def record_access_changes(changes: Iterable[AccessChange | None], *, actor: str | None = None,
                           ip: str | None = None, via: str | None = None) -> None:
-    """Audit committed changes, and stop trusting the run MCP tokens they
-    revoked in this process's cache. Call AFTER the commit. Never raises."""
+    """Audit committed changes, stop trusting the run MCP tokens they revoked
+    in this process's cache, and delete the model keys of the runs they
+    cancelled. Call AFTER the commit. Never raises."""
     changes = [c for c in changes if c is not None]
     try:
         from src.factory import run_token
 
         run_token.forget([t for c in changes for t in c.token_ids])
     except Exception:  # noqa: BLE001 - the rows are revoked; the cache expires on its own
+        pass
+    try:
+        from src.factory import model_key
+
+        # On a thread: this runs on the event loop, and the keys expire anyway.
+        model_key.forget_run_keys([r for c in changes for r in c.run_ids], background=True)
+    except Exception:  # noqa: BLE001 - the keys expire at the runs' deadlines
         pass
     try:
         from src.security.audit import record_action

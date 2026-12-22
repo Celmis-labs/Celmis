@@ -13,6 +13,12 @@ does in production.
 ``owner_a`` owns workspace A and so has factory access without a grant;
 ``member_a`` has none until :func:`grant` gives it. ``A_REPO`` is A's
 repository, ``B_REPO`` B's.
+
+The instance is set up for server runs on an API key: a LiteLLM proxy
+(``w.litellm``, the in-memory fake of tests/llm/litellm_fake.py), a model
+forwarder (:data:`FORWARDER`), a LiteLLM that signs in to Postgres with a password
+of its own (``LITELLM_DB_PASSWORD``), and each workspace has an Anthropic agent
+model with its own stored key (``w.store``). A run is made with a budget.
 """
 
 from __future__ import annotations
@@ -29,11 +35,14 @@ from src.ee import mount_enterprise
 from src.factory.protocol import PROTOCOL_HEADER, PROTOCOL_VERSION
 from tests.api.rbac_world import A_REPO, _sqlite_booleans, world
 from tests.ee.licensing import mint_test_license, trust_test_key
+from tests.llm import litellm_fake
 
 WS_A, WS_B = "wsid-a", "wsid-b"
 SECRET = "test-secret-long-enough-for-hs256-aaaaaaaaaaaa"
 BASE = "/api/factory/runner"
 SHA = "a" * 40
+FORWARDER = "http://factory-forwarder:4100"
+BUDGET = 5.0
 
 
 @contextlib.asynccontextmanager
@@ -49,6 +58,13 @@ async def runner_world(tmp_path, monkeypatch, features=("factory",)):
     monkeypatch.setenv("MCP_JWT_SECRET", SECRET)
     # What one process remembers between claims starts empty in every world.
     monkeypatch.setattr(runner_service, "_RETIRED_AT", {})
+    fake_litellm, store = litellm_fake.install(monkeypatch)
+    monkeypatch.setenv("CELMIS_FACTORY_FORWARDER_URL", FORWARDER)
+    # LiteLLM signs in to Postgres with its own role's password (litellm-init).
+    monkeypatch.setenv("LITELLM_DB_PASSWORD", "l" * 48)
+    monkeypatch.setenv("POSTGRES_PASSWORD", "p" * 48)
+    for ws in (WS_A, WS_B):
+        litellm_fake.give_workspace_a_key(ws)
     async with world(tmp_path, monkeypatch) as w:
         engine = create_engine(f"sqlite:///{tmp_path / 'celmis.db'}")
         event.listen(engine, "connect", _sqlite_booleans)
@@ -59,6 +75,7 @@ async def runner_world(tmp_path, monkeypatch, features=("factory",)):
         mount_enterprise(w.app, env={lic.ENV_KEY: mint_test_license(names)} if names else {})
         _install_validation_redaction(w.app)
         w.engine = engine
+        w.litellm, w.store = fake_litellm, store
         try:
             yield w
         finally:
@@ -119,7 +136,8 @@ def spec(placement: str, repos=(A_REPO,), **over) -> dict:
 def add_run(w, *, ws: str = WS_A, placement: str = "local", accountable: str | None = "owner_a",
             repos=(A_REPO,), engine: str = "claude-code", model_source: str = "api_key",
             stage: str = "plan", status: str = "pending", claim_spec: dict | None = None,
-            task_id: str | None = None, created_at: datetime | None = None) -> str:
+            task_id: str | None = None, created_at: datetime | None = None,
+            budget_usd: float = BUDGET) -> str:
     """A task (unless ``task_id`` names one) and a run of it; returns the run id.
     ``created_at`` orders runs exactly (the column's default counts seconds)."""
     from src.db.models import FactoryRun, FactoryTask
@@ -135,7 +153,7 @@ def add_run(w, *, ws: str = WS_A, placement: str = "local", accountable: str | N
             task_id = task.id
         run = FactoryRun(id=str(uuid.uuid4()), workspace_id=ws, task_id=task_id, stage=stage,
                          placement=placement, engine=engine, model_source=model_source,
-                         status=status, repo_slugs=list(repos),
+                         status=status, repo_slugs=list(repos), budget_usd=budget_usd,
                          claim_spec=claim_spec if claim_spec is not None else spec(placement, repos))
         if created_at is not None:
             run.created_at = created_at

@@ -117,6 +117,20 @@ ALLOWED_SRC: dict[str, Allowed] = {
                           "beside"),
     "src.access.resolver": Allowed(frozenset({"_sync_engine"}),
                                    "the SQLAlchemy engine the access reads use"),
+    "src.llm.gateway": Allowed(
+        frozenset({"is_enabled", "qualify_model"}),
+        "an environment test and a string join; the module talks to LiteLLM's admin API "
+        "through src.http.build_client and starts no program"),
+    "src.llm.profiles": Allowed(
+        frozenset({"resolve_profile"}),
+        "reads a workspace's model profile and its stored key; starts no program"),
+    "src.llm.keys": Allowed(
+        frozenset({"LLMCredentialError", "resolve_api_key"}),
+        "an exception class and the credential store read of a provider key"),
+    "src.llm.run_keys": Allowed(
+        frozenset({"RunKeyError", "mint", "delete", "job_deployments"}),
+        "makes, lists and deletes runs' LiteLLM deployments and virtual keys over HTTP "
+        "(src.llm.gateway's client); starts no program"),
     "src.review.webhook": Allowed(
         frozenset({"_verify_github_signature", "_verify_gitlab_token"}),
         "two constant-time comparisons of a webhook's signature or token"),
@@ -132,6 +146,10 @@ OWN_STDLIB: dict[str, tuple[frozenset[str], str]] = {
                       "policy allows it, in the run's workspace, and stops its process group"),
     "engine_registry.py": (frozenset({"os", "posixpath"}),
                            "reads the environment an engine keeps and writes its 0600 file"),
+    "model_key.py": (frozenset({"os", "threading"}),
+                     "reads the forwarder's URL from the environment, and deletes the model "
+                     "keys of ended runs on a thread for a caller on the event loop; starts "
+                     "no program"),
     "run_token.py": (frozenset({"uuid"}),
                      "uuid4 for a token row's id; never uuid1 or getnode, which can start a "
                      "program to find the machine's address"),

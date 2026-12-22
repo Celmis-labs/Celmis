@@ -56,7 +56,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from src.api.deps import client_ip, code_readable_repo_slugs, current_workspace_id, get_current_user
 from src.ee.factory import runner_service as svc
-from src.factory import run_token
+from src.factory import model_key, run_token
 from src.factory.protocol import (
     CLAIM_WAIT_SECONDS,
     LEASE_HEADER,
@@ -203,6 +203,7 @@ def revoke_runner(runner_id: str, request: Request,
             raise HTTPException(status_code=404, detail="no such runner")
         s.commit()
     run_token.forget(done.token_ids)
+    model_key.forget_run_keys(done.run_ids)
     if not done.already or done.run_ids:
         _audit(action="factory.runner_revoked", actor=user.email, actor_id=user.id,
                workspace_id=done.workspace_id, target=f"runner:{done.runner_id}",

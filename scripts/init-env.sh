@@ -104,6 +104,8 @@ NOT_OURS = {
     "GITLAB_TOKEN": "as above",
     "BITBUCKET_TOKEN": "as above",
     "SMTP_PASSWORD": "your mail server's — optional, only for digests/invites",
+    "LITELLM_DB_PASSWORD": "the gateway's own Postgres role's — optional, only for "
+                           "Software Factory server runs, `openssl rand -hex 24`",
     "CELMIS_LICENSE_KEY": "a Celmis Enterprise licence — optional; without it "
                           "the community edition runs (no SSO, no analytics)",
     # Empty except while a signing secret is being rotated (docs/KEY_ROTATION.md).

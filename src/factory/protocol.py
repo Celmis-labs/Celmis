@@ -47,8 +47,16 @@ header on every one; a per-run call is believed only with the run's lease too:
     GET  /api/factory/runner/runs/{id}/transcript
 
 Every secret in these shapes (the runner token, the lease, the run's MCP
-token) is left out of ``repr``, so a model that reaches a log line or a
-traceback does not carry it there.
+token, the run's model key) is left out of ``repr``, so a model that reaches a
+log line or a traceback does not carry it there.
+
+A SERVER run on an API key reaches its model only through the model
+forwarder (src/factory_forwarder), with a LiteLLM virtual key minted for that
+one run (src/factory/model_key.py): ``model_base_url``, ``model_key`` and
+``model`` come together in its claim, and in no other claim. The key allows
+the one model, spends at most the run's budget and expires with the run's
+deadline; the provider key behind it is the workspace's own and never leaves
+LiteLLM.
 """
 
 from __future__ import annotations
@@ -213,6 +221,17 @@ def _remote_without_credentials(url: str) -> None:
         raise ValueError("a remote URL carries no credentials")
 
 
+def _forwarder_url(url: str) -> None:
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError("model_base_url is http(s)://host[:port]")
+    if parts.username is not None or parts.password is not None or parts.query or parts.fragment:
+        raise ValueError("model_base_url carries no credentials, query or fragment")
+    if parts.path not in ("", "/"):
+        # The engine adds /v1/...; the forwarder answers at its root only.
+        raise ValueError("model_base_url is the forwarder's root, no path")
+
+
 class RepoCheckout(_Strict):
     slug: Short
     base_sha: Sha
@@ -235,6 +254,9 @@ class TaskFragment(_Strict):
 
 #: A signed MCP bearer token is a JWT of a few hundred characters.
 MAX_TOKEN = 4096
+#: A run's model key: ``sk-celmis-run-`` and 43 url-safe characters
+#: (src/llm/run_keys.py makes it; the forwarder accepts nothing else).
+ModelKey = Annotated[str, Field(pattern=r"^sk-celmis-run-[A-Za-z0-9_-]{43}$")]
 
 
 class Claim(_Strict):
@@ -274,6 +296,16 @@ class Claim(_Strict):
     #: ``read:code`` and ``read:graph`` on this run's repositories only, for
     #: as long as the run lives. Never the developer's personal token.
     mcp_token: str | None = Field(default=None, max_length=MAX_TOKEN, repr=False)
+    #: SERVER runs on an API key only, all three together: where the engine
+    #: sends its model requests (the model forwarder's root, no ``/v1``), the
+    #: run's own LiteLLM virtual key (one model, the run's budget, the run's
+    #: deadline, the workspace's own provider key behind it), and the model
+    #: name the engine must ask for — every model slot of the engine (Claude
+    #: Code's main and background models alike), since the key allows no
+    #: other. A runner hands them to the engine and to nothing else.
+    model_base_url: Short | None = None
+    model_key: ModelKey | None = Field(default=None, repr=False)
+    model: Short | None = None
 
     @property
     def read_only(self) -> bool:
@@ -304,6 +336,13 @@ class Claim(_Strict):
                 _remote_without_credentials(repo.remote_url)
         if server and self.setting_sources:
             raise ValueError("a server runner loads no settings files")
+        endpoint = (self.model_base_url, self.model_key, self.model)
+        if any(v is not None for v in endpoint):
+            if not (server and self.model_source is ModelSource.API_KEY):
+                raise ValueError("only a server run on an API key gets a model key")
+            if any(v is None for v in endpoint):
+                raise ValueError("model_base_url, model_key and model come together")
+            _forwarder_url(self.model_base_url or "")
         if not server and set(self.setting_sources or ()) - {"user"}:
             raise ValueError("project and local settings are the developer's choice on the "
                              "laptop, never the instance's")

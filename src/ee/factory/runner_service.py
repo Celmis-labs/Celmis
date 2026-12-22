@@ -61,7 +61,7 @@ from typing import Any
 import sqlalchemy as sa
 from pydantic import ValidationError
 
-from src.factory import engines, run_files, run_token
+from src.factory import engines, model_key, run_files, run_token
 from src.factory.leases import SeqGap, StaleLease, check_report, lease_hash, new_events, new_lease
 from src.factory.patches import MAX_SERIES_BYTES
 from src.factory.protocol import (
@@ -257,7 +257,8 @@ def revoke_runner(session, *, user, runner_id: str,
     whoever gives factory access in its workspace (the owner of the
     workspace, the superadmin). None for anybody else and for a runner that
     does not exist: the route answers both alike. The caller commits, then
-    forgets ``token_ids`` (src.factory.run_token.forget)."""
+    forgets ``token_ids`` (src.factory.run_token.forget) and the model keys
+    of ``run_ids`` (src.factory.model_key.forget_run_keys)."""
     from src.db.models import FactoryRun, FactoryRunner
     from src.factory.access import actor_for, can_grant
 
@@ -451,6 +452,13 @@ def untakeable(people: People, run, task) -> str | None:
         return NO_ACCESS
     if not people.reads_all(task.accountable_user_id, run.repo_slugs):
         return NO_READ
+    if model_key.needed(run):
+        try:
+            reason = model_key.why_not(run)
+        except model_key.Unsure as exc:
+            raise Unsure(str(exc)) from None
+        if reason is not None:
+            return reason[:MAX_SHORT]
     try:
         build_claim(run, task, "x" * 32)
     except (ValidationError, ValueError, TypeError) as exc:
@@ -636,8 +644,11 @@ def _same_claim(run, nonce: str) -> bool:
 
 
 def _deliver(session, runner: RunnerRef, run, task, lease: str, now: datetime) -> Claim:
-    """Mint the run's MCP token into the open transaction, commit, and return
-    the Claim to send. Refused(503) when the token cannot be signed."""
+    """Mint the run's MCP token into the open transaction and, for a server
+    run on an API key, its model key on LiteLLM (src/factory/model_key.py);
+    commit, and return the Claim to send. Refused(503) when either cannot be
+    made just now; :class:`model_key.KeyDenied` when the run can definitely
+    get no model key (rolled back: the caller ends the run with the reason)."""
     claim = build_claim(run, task, lease)
     try:
         mcp, _expires = run_token.mint_run_token(
@@ -647,9 +658,42 @@ def _deliver(session, runner: RunnerRef, run, task, lease: str, now: datetime) -
         session.rollback()
         logger.warning("factory_run_token_failed run=%s err=%s", run.id, type(exc).__name__)
         raise Refused(503, "the instance cannot issue the run's MCP token") from None
+    endpoint: dict[str, str] = {}
+    if model_key.needed(run):
+        try:
+            endpoint = model_key.mint_run_key(
+                run, lifetime_seconds=claim.deadline_seconds, now=now).claim_fields()
+        except model_key.KeyDenied:
+            session.rollback()
+            raise
+        except Exception as exc:
+            session.rollback()
+            logger.warning("factory_model_key_failed run=%s err=%s", run.id,
+                           type(exc).__name__)
+            raise Refused(503, "the instance cannot issue the run's model key just now") from None
+    if endpoint:
+        # Validated with the key in it, BEFORE the commit: the contract
+        # decides who may hold one, and a claim that breaks it is never a
+        # run left active with a live key and no answer.
+        try:
+            delivered = Claim.model_validate({**claim.model_dump(), "mcp_token": mcp,
+                                              **endpoint})
+        except (ValidationError, ValueError, TypeError) as exc:
+            session.rollback()
+            model_key.forget_run_keys([run.id])
+            raise model_key.KeyDenied(
+                f"the run's model endpoint breaks the claim contract: "
+                f"{_what_is_wrong(exc)}") from None
+    else:
+        delivered = claim.model_copy(update={"mcp_token": mcp})
     runner_seen(session, runner, now)
-    session.commit()
-    return claim.model_copy(update={"mcp_token": mcp})
+    try:
+        session.commit()
+    except Exception:
+        if endpoint:
+            model_key.forget_run_keys([run.id])
+        raise
+    return delivered
 
 
 def _end_held(session, runner: RunnerRef, run, reason: str, now: datetime,
@@ -663,6 +707,7 @@ def _end_held(session, runner: RunnerRef, run, reason: str, now: datetime,
         tokens = run_token.revoke_run_tokens(session, [run.id], by="factory", now=now)
         session.commit()
         run_token.forget(tokens)
+        model_key.forget_run_keys([run.id])
         logger.warning("factory_run_cancelled run=%s reason=%s", run.id, reason)
         audit_cancelled(run.workspace_id, [run.id], reason, f"runner:{runner.id}")
     else:
@@ -729,7 +774,13 @@ def redeliver(session, runner: RunnerRef, run, nonce: str, now: datetime) -> Cla
         session.rollback()
         return None
     old = run_token.revoke_run_tokens(session, [run.id], by=f"runner:{runner.id}", now=now)
-    claim = _deliver(session, runner, run, task, lease, now)
+    try:
+        claim = _deliver(session, runner, run, task, lease, now)
+    except model_key.KeyDenied as exc:
+        _end_held(session, runner, run, exc.reason[:MAX_SHORT], now,
+                  where=[FactoryRun.runner_id == runner.id,
+                         FactoryRun.lease_hash == run.lease_hash])
+        return None
     run_token.forget(old)
     logger.info("factory_run_redelivered run=%s runner=%s", run.id, runner.id)
     return claim
@@ -835,7 +886,17 @@ def try_claim(session, runner: RunnerRef, engines_ready: list[str], *, nonce: st
             if not taken:
                 session.rollback()
                 continue
-            claim = _deliver(session, runner, run, task, lease, now)
+            try:
+                claim = _deliver(session, runner, run, task, lease, now)
+            except model_key.KeyDenied as exc:
+                reason = exc.reason[:MAX_SHORT]
+                if _cancel_pending(session, run.id, reason, now):
+                    session.commit()
+                    audit_cancelled(runner.workspace_id, [run.id], reason,
+                                    f"runner:{runner.id}")
+                else:
+                    session.rollback()
+                continue
             logger.info("factory_run_claimed run=%s runner=%s placement=%s",
                         run.id, runner.id, runner.placement)
             return claim
@@ -1122,6 +1183,7 @@ def store_result(session, runner: RunnerRef, run_id: str,
     tokens = run_token.revoke_run_tokens(session, [run.id], by=f"runner:{runner.id}", now=now)
     session.commit()
     run_token.forget(tokens)
+    model_key.forget_run_keys([run.id])
     logger.info("factory_run_finished run=%s runner=%s status=%s", run.id, runner.id, target.value)
     return target
 

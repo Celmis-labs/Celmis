@@ -148,6 +148,10 @@ services:
       # Separate database on the SAME Postgres instance (Prisma URL — no +asyncpg).
       DATABASE_URL: "postgresql://${POSTGRES_USER:-analyzer}:${POSTGRES_PASSWORD}@postgres:5432/${LITELLM_DB:-litellm}"
       STORE_MODEL_IN_DB: "True"   # /model/new + /key/generate persist across restarts
+      # Never fetch an image URL found in a request (it would be fetched from
+      # here, next to postgres and the api): media comes inline or not at
+      # all. The model forwarder refuses such requests first (design §17.4).
+      MAX_IMAGE_URL_DOWNLOAD_SIZE_MB: "0"
       LITELLM_MODE: "PRODUCTION"
       LITELLM_LOG: "ERROR"
       NO_DOCS: "True"
@@ -170,6 +174,12 @@ services:
     volumes:
       - ./deploy/litellm/config.yaml:/app/config.yaml:ro
     command: ["--config", "/app/config.yaml", "--port", "4000", "--num_workers", "1"]
+    networks:
+      # `default` as before, for postgres, the api and the internet. And
+      # factory_llm_net, where the model forwarder is its only neighbour: the
+      # one way a server engine's request reaches the proxy.
+      - default
+      - factory_llm_net
     healthcheck:
       # `python3` is what the image installs (apk add … python3); a bare
       # `python` is not guaranteed to be on PATH. No curl/wget either, which is
@@ -184,6 +194,58 @@ services:
       start_period: 120s
     security_opt:
       - no-new-privileges:true
+
+  # ─── Model forwarder — the one door from a server engine to a model ───
+  #
+  # Off unless the `factory` profile is active, and useless without the
+  # `gateway` one: COMPOSE_PROFILES=gateway,factory. A Software Factory run on
+  # the server sends its model requests here with a LiteLLM key minted for
+  # that run alone (src/factory/model_key.py); this passes POST /v1/messages
+  # (+ /count_tokens) and /v1/chat/completions on to LiteLLM, without the
+  # body fields and headers that would re-route or re-bill them, and answers
+  # 404 to everything else (src/factory_forwarder/app.py, design §17.4).
+  #
+  # Two networks and nothing else: factory_engine_net, where the per-run
+  # engine containers are, and factory_llm_net, where only LiteLLM is. Both
+  # are internal (no route out of the host); LiteLLM itself reaches the
+  # provider over `default`. No secret here: the forwarder holds no key of
+  # its own, it carries the run's. No port is published.
+  #
+  # The api finds it through CELMIS_FACTORY_FORWARDER_URL, the address as the
+  # ENGINE containers see it: http://factory-forwarder:4100.
+  factory-forwarder:
+    image: ${CELMIS_REGISTRY:-ghcr.io/celmis-labs}/celmis-api:${CELMIS_TAG:-latest}
+    container_name: celmis-factory-forwarder
+    logging: *default-logging
+    restart: unless-stopped
+    profiles: ["factory"]
+    environment:
+      FACTORY_FORWARDER_UPSTREAM: "http://litellm:4000"
+      FACTORY_FORWARDER_PORT: "4100"
+      FACTORY_FORWARDER_MAX_BODY_BYTES: "${FACTORY_FORWARDER_MAX_BODY_BYTES:-33554432}"
+      FACTORY_FORWARDER_READ_TIMEOUT: "${FACTORY_FORWARDER_READ_TIMEOUT:-600}"
+    command: ["python", "-m", "src.factory_forwarder"]
+    networks:
+      factory_engine_net:
+        aliases: [factory-forwarder]
+      factory_llm_net: {}
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 512m
+    healthcheck:
+      # A TCP connect: the forwarder has no health route on purpose (every
+      # path but its three answers 404).
+      test: ["CMD", "python", "-c",
+             "import socket;socket.create_connection(('127.0.0.1',4100),timeout=3).close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
   # ─── FastAPI — Q&A API + PR review + auth ─────────────────────────────
   qdrant:
@@ -282,6 +344,15 @@ services:
       # Same value — LiteLLM's SDK reads this one for `litellm_proxy/…` chat
       # completions issued outside src/llm/completion.py (e.g. the deps report).
       LITELLM_PROXY_API_BASE: "${LITELLM_PROXY_URL:-}"
+      # The model forwarder as a server engine's container reaches it
+      # (http://factory-forwarder:4100 with the `factory` profile). Unset: a
+      # Software Factory run on the server is refused with that reason.
+      CELMIS_FACTORY_FORWARDER_URL: "${CELMIS_FACTORY_FORWARDER_URL:-}"
+      # The password of the proxy's own Postgres role (litellm-init makes the
+      # role). Read only to know that the proxy has a password of its own:
+      # without one, or with POSTGRES_PASSWORD, server runs are refused, since
+      # LiteLLM parses what their agents write (src/factory/model_key.py).
+      LITELLM_DB_PASSWORD: "${LITELLM_DB_PASSWORD:-}"
       # Optional outbound email (password reset + invites). Unset SMTP_HOST →
       # mailer-less behaviour: links are returned/logged for manual delivery.
       SMTP_HOST: "${SMTP_HOST:-}"
@@ -985,6 +1056,28 @@ networks:
   #
   # Referencing `default` from a service's `networks:` list without declaring
   # it here is valid and is what api does.
+  # The Software Factory's two (design §5.3, §17.3, §17.4), both internal:
+  # nothing on them has a route out of the host.
+  #
+  #   factory_engine_net  per-run engine containers and the model forwarder.
+  #                       Named, so the runner that starts those containers
+  #                       can attach them by name: <project>-factory-engines
+  #                       (celmis-factory-engines for a checkout in celmis/),
+  #                       never one name for every installation on a host.
+  #                       Compose only warns when the name is another
+  #                       project's network, and then joins it: two
+  #                       installations would share engines and forwarders.
+  #   factory_llm_net     the model forwarder and LiteLLM, nothing else.
+  #
+  # LiteLLM joins factory_llm_net whenever the `gateway` profile runs; with no
+  # `factory` profile it is a network with LiteLLM alone on it.
+  factory_engine_net:
+    name: ${CELMIS_FACTORY_ENGINE_NETWORK:-${COMPOSE_PROJECT_NAME}-factory-engines}
+    driver: bridge
+    internal: true
+  factory_llm_net:
+    driver: bridge
+    internal: true
   sandbox_net:
     driver: bridge
     # Pinned so the api can be told which addresses are the sandbox's.
