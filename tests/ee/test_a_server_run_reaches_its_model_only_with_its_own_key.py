@@ -429,16 +429,29 @@ async def test_an_engine_the_forwarder_does_not_serve_gets_no_key(fw, engine) ->
     assert fw.litellm.sent == []
 
 
+def _litellm_url(user: str, password: str) -> str:
+    return f"postgresql://{user}:{password}@postgres:5432/litellm"
+
+
 @pytest.mark.parametrize("setup", [
-    lambda mp: mp.delenv("LITELLM_DB_PASSWORD"),
-    lambda mp: mp.setenv("LITELLM_DB_PASSWORD", ""),
-    lambda mp: mp.setenv("LITELLM_DB_PASSWORD", "short"),
-    lambda mp: mp.setenv("LITELLM_DB_PASSWORD", "p" * 48),
-    lambda mp: (mp.delenv("POSTGRES_PASSWORD"), mp.setenv("LITELLM_DB_PASSWORD", "m" * 32),
+    lambda mp: mp.delenv("LITELLM_DATABASE_URL"),
+    lambda mp: mp.setenv("LITELLM_DATABASE_URL", ""),
+    lambda mp: mp.setenv("LITELLM_DATABASE_URL", "postgresql://postgres:5432/litellm"),
+    lambda mp: (mp.setenv("POSTGRES_USER", "analyzer"),
+                mp.setenv("LITELLM_DATABASE_URL", _litellm_url("analyzer", "l" * 48))),
+    lambda mp: mp.setenv("LITELLM_DATABASE_URL", _litellm_url("postgres", "l" * 48)),
+    lambda mp: mp.setenv("LITELLM_DATABASE_URL", _litellm_url("litellm", "short")),
+    lambda mp: mp.setenv("LITELLM_DATABASE_URL", _litellm_url("litellm", "p" * 48)),
+    lambda mp: (mp.delenv("POSTGRES_PASSWORD"),
                 mp.setenv("DATABASE_URL", "postgresql+asyncpg://main_role:" + "m" * 32
-                          + "@postgres/db")),
-], ids=["no-password", "empty", "too-short", "the-main-password",
-        "the-main-password-by-url"])
+                          + "@postgres/db"),
+                mp.setenv("LITELLM_DATABASE_URL", _litellm_url("main_role", "l" * 48))),
+    lambda mp: (mp.delenv("POSTGRES_PASSWORD"),
+                mp.setenv("DATABASE_URL", "postgresql+asyncpg://main_role:" + "m" * 32
+                          + "@postgres/db"),
+                mp.setenv("LITELLM_DATABASE_URL", _litellm_url("litellm", "m" * 32))),
+], ids=["no-url", "empty", "no-user", "the-main-role", "the-superuser", "too-short",
+        "the-main-password", "the-main-role-by-url", "the-main-password-by-url"])
 async def test_a_litellm_without_a_postgres_role_of_its_own_gets_no_run_keys(
         fw, monkeypatch, setup) -> None:
     setup(monkeypatch)

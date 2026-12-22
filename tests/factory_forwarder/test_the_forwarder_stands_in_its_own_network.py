@@ -72,15 +72,41 @@ def test_the_forwarder_holds_no_secret_and_runs_locked_down() -> None:
 def test_the_api_is_told_where_the_forwarder_is_and_nothing_more() -> None:
     env = SERVICES["api"]["environment"]
     assert env["CELMIS_FACTORY_FORWARDER_URL"] == "${CELMIS_FACTORY_FORWARDER_URL:-}"
-    assert "factory_engine_net" not in _networks("api")
+    assert "factory_llm_net" not in _networks("api")
 
 
-def test_the_api_is_told_the_password_litellm_signs_in_with() -> None:
-    """The api refuses server runs unless LiteLLM signs in with a password of
-    its own (src/factory/model_key.py): the role and its creation belong to
-    the gateway (litellm-init); the api is told the same variable."""
-    assert SERVICES["api"]["environment"]["LITELLM_DB_PASSWORD"] == "${LITELLM_DB_PASSWORD:-}"
-    assert "LITELLM_DB_USER" not in SERVICES["api"]["environment"]
+def test_the_api_is_told_the_url_litellm_itself_signs_in_with() -> None:
+    """The api refuses server runs unless LiteLLM signs in to Postgres as a
+    role of its own (src/factory/model_key.py). It reads that from the very
+    URL the proxy is given, not from a variable that could be set while the
+    proxy still signs in as the main role."""
+    api = SERVICES["api"]["environment"]
+    assert api["LITELLM_DATABASE_URL"] == SERVICES["litellm"]["environment"]["DATABASE_URL"]
+    text = (ROOT / "docker-compose.yml").read_text()
+    assert "DATABASE_URL: &litellm_database_url " in text
+    assert "LITELLM_DATABASE_URL: *litellm_database_url" in text
+    assert "LITELLM_DB_PASSWORD" not in api and "LITELLM_DB_USER" not in api
+
+
+def test_while_litellm_signs_in_as_the_main_role_server_runs_are_refused(monkeypatch) -> None:
+    """On this compose file as it stands, the proxy's URL names POSTGRES_USER,
+    so the api's check refuses; it passes once that URL names a role of the
+    proxy's own with a password of its own."""
+    from src.factory import model_key
+
+    def expand(value: str) -> str:
+        return (value.replace("${POSTGRES_USER:-analyzer}", "analyzer")
+                .replace("${POSTGRES_PASSWORD}", "p" * 48)
+                .replace("${LITELLM_DB:-litellm}", "litellm"))
+
+    monkeypatch.setenv("POSTGRES_USER", "analyzer")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "p" * 48)
+    url = expand(SERVICES["litellm"]["environment"]["DATABASE_URL"])
+    monkeypatch.setenv("LITELLM_DATABASE_URL", url)
+    assert model_key.litellm_role_problem() == model_key.NO_LITELLM_ROLE
+    monkeypatch.setenv("LITELLM_DATABASE_URL",
+                       f"postgresql://litellm:{'l' * 48}@postgres:5432/litellm")
+    assert model_key.litellm_role_problem() is None
 
 
 def test_litellm_fetches_no_image_url() -> None:

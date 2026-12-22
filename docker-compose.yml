@@ -146,7 +146,11 @@ services:
       # SET ONCE — rotating it makes every stored key unreadable.
       LITELLM_SALT_KEY: "${LITELLM_SALT_KEY:-}"
       # Separate database on the SAME Postgres instance (Prisma URL — no +asyncpg).
-      DATABASE_URL: "postgresql://${POSTGRES_USER:-analyzer}:${POSTGRES_PASSWORD}@postgres:5432/${LITELLM_DB:-litellm}"
+      # Still the main role here: LiteLLM's own role (`litellm`, password
+      # LITELLM_DB_PASSWORD) is made by litellm-init where that lands, and this
+      # URL names it then. The api is given this very value (the anchor) and
+      # refuses Software Factory server runs while it names the main role.
+      DATABASE_URL: &litellm_database_url "postgresql://${POSTGRES_USER:-analyzer}:${POSTGRES_PASSWORD}@postgres:5432/${LITELLM_DB:-litellm}"
       STORE_MODEL_IN_DB: "True"   # /model/new + /key/generate persist across restarts
       # Never fetch an image URL found in a request (it would be fetched from
       # here, next to postgres and the api): media comes inline or not at
@@ -348,11 +352,12 @@ services:
       # (http://factory-forwarder:4100 with the `factory` profile). Unset: a
       # Software Factory run on the server is refused with that reason.
       CELMIS_FACTORY_FORWARDER_URL: "${CELMIS_FACTORY_FORWARDER_URL:-}"
-      # The password of the proxy's own Postgres role (litellm-init makes the
-      # role). Read only to know that the proxy has a password of its own:
-      # without one, or with POSTGRES_PASSWORD, server runs are refused, since
+      # The URL LiteLLM signs in to Postgres with: the litellm service's own
+      # DATABASE_URL, the same value by its anchor. Read only to know which
+      # role the proxy really uses: while it is the main role (or postgres, or
+      # its password is POSTGRES_PASSWORD) server runs are refused, since
       # LiteLLM parses what their agents write (src/factory/model_key.py).
-      LITELLM_DB_PASSWORD: "${LITELLM_DB_PASSWORD:-}"
+      LITELLM_DATABASE_URL: *litellm_database_url
       # Optional outbound email (password reset + invites). Unset SMTP_HOST →
       # mailer-less behaviour: links are returned/logged for manual delivery.
       SMTP_HOST: "${SMTP_HOST:-}"

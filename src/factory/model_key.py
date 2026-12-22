@@ -35,7 +35,7 @@ Also refused, as definite: a forwarder address that is not
 ``http(s)://host[:port]`` (:data:`BAD_FORWARDER`), an engine the forwarder
 does not serve (:data:`ENGINE_NOT_SERVED`: it passes Anthropic Messages and
 OpenAI chat completions, nothing else), and a LiteLLM that is not known to
-sign in to Postgres with a password of its own (:data:`NO_LITELLM_ROLE`): the proxy
+sign in to Postgres as a role of its own (:data:`NO_LITELLM_ROLE`): the proxy
 parses what the agent writes, and as the main role a flaw in it would be the
 whole database (design §17.4 item 5).
 
@@ -94,14 +94,18 @@ SERVED_ENGINES = frozenset({"claude-code", "opencode", "grok-build"})
 ENGINE_NOT_SERVED = ("{engine} on the server needs an API the model forwarder does not pass (it "
                      "passes Anthropic Messages and OpenAI chat completions): run it on a laptop, "
                      "or pick Claude Code, OpenCode or Grok Build")
-#: The password of the proxy's own Postgres role, ``litellm`` (litellm-init
-#: makes the role and hands it the proxy's database), as compose gives it to
-#: the proxy and to the api.
-ENV_LITELLM_DB_PASSWORD = "LITELLM_DB_PASSWORD"
-NO_LITELLM_ROLE = ("LiteLLM does not sign in to Postgres with a password of its own "
-                   "(LITELLM_DB_PASSWORD, its role's, set and not POSTGRES_PASSWORD): server runs "
-                   "hand it what the agent writes, so it may not be able to sign in as the main "
-                   "role")
+#: The Postgres URL LiteLLM itself signs in with, as compose gives it to the
+#: proxy (its DATABASE_URL) and, by the same YAML anchor, to the api: what the
+#: api can see of the role the proxy really uses. The proxy's own role is
+#: ``litellm`` with the password LITELLM_DB_PASSWORD (litellm-init makes it).
+ENV_LITELLM_DATABASE_URL = "LITELLM_DATABASE_URL"
+#: Role names that are never the proxy's own: the bootstrap superuser.
+_NOT_OWN_ROLES = frozenset({"postgres"})
+NO_LITELLM_ROLE = ("LiteLLM does not sign in to Postgres as a role of its own (LITELLM_DATABASE_URL, "
+                   "the proxy's DATABASE_URL, names neither POSTGRES_USER nor postgres and has a "
+                   "password of its own, LITELLM_DB_PASSWORD, not POSTGRES_PASSWORD): server "
+                   "runs hand it what the agent writes, so it may not be able to sign in as the "
+                   "main role")
 #: Shorter than this is not a generated password (init-env.sh makes 48 hex).
 _MIN_PASSWORD = 16
 #: A run deployment of a run that is still pending is left alone this long
@@ -175,26 +179,39 @@ def forwarder_problem(url: str) -> str | None:
     return None
 
 
-def _main_db_password() -> str:
-    explicit = os.environ.get("POSTGRES_PASSWORD") or ""
-    if explicit:
-        return explicit
+def _url(value: str):  # noqa: ANN202
     try:
         from sqlalchemy.engine import make_url
 
-        return make_url(os.environ.get("DATABASE_URL") or "").password or ""
+        return make_url(value) if value else None
     except Exception:  # noqa: BLE001 — no URL: nothing to compare with
-        return ""
+        return None
+
+
+def _main_db_role() -> tuple[str, str]:
+    """The main role's name and password: POSTGRES_USER / POSTGRES_PASSWORD,
+    else the api's own DATABASE_URL's."""
+    url = _url(os.environ.get("DATABASE_URL") or "")
+    user = os.environ.get("POSTGRES_USER") or (url.username if url is not None else "") or ""
+    password = (os.environ.get("POSTGRES_PASSWORD")
+                or (url.password if url is not None else "") or "")
+    return str(user), str(password)
 
 
 def litellm_role_problem() -> str | None:
-    """Why LiteLLM is not known to sign in to Postgres with a password of its
-    own, or None. The proxy's role is ``litellm``; empty LITELLM_DB_PASSWORD
-    falls back to POSTGRES_PASSWORD (docker-compose.yml), which would let a
-    flaw in the proxy sign in as the main role. What compose gives the proxy
-    it gives the api too, to know that."""
-    password = os.environ.get(ENV_LITELLM_DB_PASSWORD) or ""
-    if len(password) < _MIN_PASSWORD or password == _main_db_password():
+    """Why LiteLLM is not known to sign in to Postgres as a role of its own,
+    or None. Read from the URL the proxy itself is given
+    (:data:`ENV_LITELLM_DATABASE_URL`), not from a variable that could be set
+    while the proxy still signs in as the main role: its user must be neither
+    the main role nor ``postgres``, and its password a generated one that is
+    not the main role's."""
+    url = _url(os.environ.get(ENV_LITELLM_DATABASE_URL) or "")
+    if url is None or not url.username:
+        return NO_LITELLM_ROLE
+    main_user, main_password = _main_db_role()
+    password = str(url.password or "")
+    if (url.username in _NOT_OWN_ROLES or url.username == main_user
+            or len(password) < _MIN_PASSWORD or password == main_password):
         return NO_LITELLM_ROLE
     return None
 

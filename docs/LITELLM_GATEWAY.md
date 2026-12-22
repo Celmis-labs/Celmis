@@ -305,11 +305,16 @@ To turn it on:
    the engine containers see it).
 3. The proxy signs in to Postgres as its own role, `litellm`, which
    `litellm-init` creates and which owns the proxy's database and nothing
-   else. Its password is `LITELLM_DB_PASSWORD`, which compose gives the api
-   too: server runs are refused while it is unset, shorter than 16
-   characters, or the same as `POSTGRES_PASSWORD`, because the proxy parses
-   what their agents write and must not be able to sign in as the main role.
-4. `docker compose up -d`.
+   else; its password is `LITELLM_DB_PASSWORD`. Compose gives the api the
+   proxy's own `DATABASE_URL` as `LITELLM_DATABASE_URL`, and server runs are
+   refused while that URL names `POSTGRES_USER` or `postgres`, or has a
+   password shorter than 16 characters or equal to `POSTGRES_PASSWORD`,
+   because the proxy parses what their agents write and must not be able to
+   sign in as the main role. Until `litellm-init` makes that role, the
+   proxy signs in as the main role and server runs are refused with that
+   reason.
+4. `CELMIS_FACTORY_ENABLED=true` and a licence that grants `factory`.
+5. `docker compose up -d`.
 
 The calls this makes were checked against the pinned image on a stand: a custom
 `key` is kept, `key_alias` is unique, `/key/delete` takes `key_aliases`,
