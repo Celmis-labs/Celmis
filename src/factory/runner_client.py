@@ -77,7 +77,6 @@ from src.factory.protocol import (
     LocalResult,
     ServerResult,
 )
-from src.http import build_async_client
 
 logger = logging.getLogger(__name__)
 
@@ -198,6 +197,10 @@ class RunnerClient:
         self._own = http is None
         if http is None:
             # The egress-checked client, allowed this one host: the instance.
+            # Imported here, not at the top: a client outside this repository
+            # (the desktop companion) passes its own `http` and needs nothing
+            # beyond this module, src.factory.protocol and httpx.
+            from src.http import build_async_client
             http = build_async_client(
                 base_url=base_url, follow_redirects=False,
                 extra_allowed_hosts=[urlsplit(base_url).hostname or ""],

@@ -607,3 +607,17 @@ async def test_an_engine_host_that_does_not_answer_stops_the_start():
         await check_engine_host(ok)
     finally:
         await ok.aclose()
+
+
+def test_the_client_needs_only_the_protocol_and_httpx_to_import():
+    """The desktop companion vendors this module with src.factory.protocol and
+    passes its own httpx client; nothing else of the server may be imported
+    at module level."""
+    import ast
+
+    import src.factory.runner_client as module
+
+    tree = ast.parse(Path(module.__file__).read_text())
+    top = {n.module for n in tree.body if isinstance(n, ast.ImportFrom) and n.module}
+    top |= {a.name for n in tree.body if isinstance(n, ast.Import) for a in n.names}
+    assert {m for m in top if m.startswith("src")} == {"src.factory.protocol"}

@@ -536,7 +536,7 @@ async def test_the_process_entry_reaches_a_claim_through_the_installed_git(
 
     import httpx
 
-    from src.factory import runner, runner_client
+    from src.factory import runner
     from src.factory.engine_container import EngineHostClient
     from tests.factory._run_launcher_for_tests import CopyingLauncher
     from tests.factory._safe_git_for_tests import HardenedSafeGit
@@ -561,7 +561,8 @@ async def test_the_process_entry_reaches_a_claim_through_the_installed_git(
         WorkConfig, engine=_engine("plan"), heartbeat_seconds=0.2))
     monkeypatch.setattr(runner, "PROJECT_ENV_FILE", tmp_path / "no.env")
     monkeypatch.setattr(runner, "serve", functools.partial(runner.serve, once=True))
-    monkeypatch.setattr(runner_client, "build_async_client",
+    # runner_client imports it from src.http when it builds its client.
+    monkeypatch.setattr("src.http.build_async_client",
                         lambda **kw: AsyncClient(transport=ASGITransport(app=fw.app),
                                                  base_url=kw["base_url"]))
     try:
