@@ -142,3 +142,19 @@ def test_the_api_installs_the_api_role():
         assert gitops.get_safe_git().role == "api"
     finally:
         gitops.set_safe_git(previous)
+
+
+def test_the_role_is_handed_to_a_gitops_that_records_it(monkeypatch):
+    seen = {}
+    state = {"git": gitops._NotWired()}  # noqa: SLF001
+
+    def set_safe_git(git, *, role=None):
+        seen["role"] = role
+        state["git"] = git
+        return git
+
+    monkeypatch.setattr(gitops, "get_safe_git", lambda: state["git"])
+    monkeypatch.setattr(gitops, "set_safe_git", set_safe_git)
+    install_factory_git(role="runner")
+    assert seen["role"] == "runner"
+    assert state["git"].role == "runner"

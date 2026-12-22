@@ -187,10 +187,15 @@ def install_factory_git(role: str = "runner") -> None:
     the API, ``"runner"`` in the factory runner, the narrower list when none is
     given) as the factory's SafeGit, unless something (a test) already
     installed one."""
+    import inspect
+
     from src.factory import gitops
 
     if isinstance(gitops.get_safe_git(), gitops._NotWired):  # noqa: SLF001 - the refusing default
-        gitops.set_safe_git(FactoryGit(role))
+        if "role" in inspect.signature(gitops.set_safe_git).parameters:
+            gitops.set_safe_git(FactoryGit(role), role=role)
+        else:
+            gitops.set_safe_git(FactoryGit(role))
 
 
 __all__ = ["FactoryGit", "git_allowed", "git_env", "install_factory_git", "run_git", "tracked_files"]
