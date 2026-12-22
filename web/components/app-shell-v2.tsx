@@ -20,10 +20,10 @@ import { useEffect } from "react";
 import { AnimatePresence, useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
 import {
-  ActivityIcon, AppWindowIcon, ArrowLeftIcon, BellIcon, Building2Icon, CableIcon,
+  ActivityIcon, AppWindowIcon, ArrowLeftIcon, BellIcon, BellRingIcon, Building2Icon, CableIcon,
   ChevronRightIcon, CircleIcon, CodeXmlIcon, CoinsIcon, CpuIcon, FactoryIcon, FileUserIcon,
   GitPullRequestIcon, HeartPulseIcon, HouseIcon, KeyRoundIcon, LockKeyholeIcon,
-  MessagesSquareIcon, PanelLeftIcon, PlugIcon, ScrollTextIcon, SearchIcon, SettingsIcon,
+  MessagesSquareIcon, PaletteIcon, PanelLeftIcon, PlugIcon, ScrollTextIcon, SearchIcon, SettingsIcon,
   Share2Icon, SlidersHorizontalIcon, UserCogIcon, UserIcon, UserPlusIcon, UsersIcon,
 } from "lucide-react";
 
@@ -67,6 +67,8 @@ const DESTINATION_TOUR: Partial<Record<DestinationId, string>> = {
  *  its own. A page added to the model without one gets the plain dot. */
 const SETTINGS_ICON: Record<string, Icon> = {
   "/settings": UserIcon,
+  "/settings/appearance": PaletteIcon,
+  "/settings/notifications": BellRingIcon,
   "/settings/mcp": PlugIcon,
   "/admin/workspaces": Building2Icon,
   "/admin/teams": UsersIcon,

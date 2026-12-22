@@ -89,7 +89,7 @@ export function SyncPanel({ sync }: { sync: SyncOverview | undefined }) {
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-start justify-between gap-3">
+      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <CardTitle>{t("productivity.sync.title")}</CardTitle>
           <CardDescription>{t("productivity.sync.desc")}</CardDescription>
@@ -152,8 +152,10 @@ export function SyncPanel({ sync }: { sync: SyncOverview | undefined }) {
                     </div>
                   )}
                 </div>
+                {/* Wraps: the two buttons side by side are wider than a
+                    390px phone, and a row that does not wrap scrolls the page. */}
                 {r.enabled && (
-                  <div className="flex gap-2">
+                  <div className="flex min-w-0 flex-wrap gap-2">
                     <Button size="sm" variant="outline" loading={run.isPending && run.variables?.repo === r.repo && !run.variables?.full}
                       onClick={() => run.mutate({ provider: r.provider, repo: r.repo, full: false })}>
                       <RefreshCwIcon />

@@ -57,6 +57,9 @@ from tests.web.test_a_configured_reasoning_setting_survives_the_save import (
 WEB = CONTROLS.parent.parent
 ADJUSTMENTS = WEB / "components" / "parameter-adjustments.tsx"
 SETTINGS_PAGE = WEB / "app" / "(app)" / "settings" / "llm" / "page.tsx"
+#: Where the controls those links name live now: the Models section of Review
+#: settings. /settings/llm forwards the two anchors there (see the test below).
+MODELS_SECTION = WEB / "components" / "review-settings" / "section-models.tsx"
 MESSAGES = WEB / "lib" / "i18n" / "messages"
 
 #: Everything the reviews page's decision reaches for, in compile order.
@@ -253,12 +256,19 @@ def test_an_unknown_knob_falls_back_to_the_action(decisions) -> None:
 
 
 def test_every_remedy_link_lands_on_a_control_that_exists(decisions) -> None:
-    """The links are anchors on /settings/llm so they land on the control, not
-    at the top of a long page. An anchor renamed on the page with the link left
-    behind would scroll to nothing — silently, which is how this whole class of
-    bug ships. So the ids are read off the page the links point at."""
+    """The links are anchors so they land on the control, not at the top of a
+    long page. The controls moved from /settings/llm to the Models section of
+    Review settings; the old address is kept in the links (pages that were not
+    touched still carry it) and the old page forwards both anchors. An anchor
+    renamed on the section with the link left behind would scroll to nothing —
+    silently, which is how this whole class of bug ships. So the ids are read
+    off the section the links end up on, and the forwarding is checked."""
+    section = MODELS_SECTION.read_text(encoding="utf-8")
+    ids = set(re.findall(r'\bid="([^"]+)"', section))
     page = SETTINGS_PAGE.read_text(encoding="utf-8")
-    ids = set(re.findall(r'\bid="([^"]+)"', page))
+    routes = (WEB / "lib" / "review-settings-routes.ts").read_text(encoding="utf-8")
+    assert "modelsAnchorHref(window.location.hash)" in page, (
+        "/settings/llm no longer forwards the anchors the remedy links use")
     seen: set[str] = set()
     for name in ("clamped_ceiling", "dropped_reasoning", "swapped_model",
                  "nothing_recognisable"):
@@ -266,9 +276,10 @@ def test_every_remedy_link_lands_on_a_control_that_exists(decisions) -> None:
             path, _, fragment = link["href"].partition("#")
             assert path == "/settings/llm", link
             assert fragment in ids, (
-                f"{link['href']} points at an id /settings/llm does not render; "
-                f"the page has {sorted(ids)}"
+                f"{link['href']} points at an id the Models section does not "
+                f"render; it has {sorted(ids)}"
             )
+            assert f'"{fragment}"' in routes, f"{fragment} is not forwarded"
             seen.add(fragment)
     assert seen == {"review-agents", "review-fallback"}, seen
 

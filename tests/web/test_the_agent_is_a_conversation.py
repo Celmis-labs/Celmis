@@ -428,7 +428,10 @@ def test_the_examples_are_locale_strings_too():
 def test_the_message_opens_an_empty_thread():
     """An empty transcript with a composer under it asks a question — "what am
     I allowed to type" — and answers it nowhere."""
-    assert "{thread.length === 0 && <Capabilities" in PAGE_BODY
+    # The full view hands the thread its empty state (the opening sentence,
+    # three starters, and the capabilities behind "What else can you do?").
+    assert "empty={empty}" in PAGE_BODY
+    assert "<Capabilities onPick={pick} />" in PAGE_BODY
 
 
 def test_the_message_comes_back_when_a_reply_recognised_nothing():
@@ -592,7 +595,7 @@ def test_stop_is_offered_only_while_something_is_being_read():
     gets an error toast for pressing what they were shown."""
     reading_branch = REPLY_BODY[REPLY_BODY.index(
         'if (run.status === "reading") {'):]
-    reading_branch = reading_branch[:reading_branch.index("} return (")]
+    reading_branch = reading_branch[:reading_branch.index("const isPlan")]
     assert 't("automation.stop")' in reading_branch
     assert REPLY_BODY.count('t("automation.stop")') == 1, (
         "Stop is rendered outside the reading branch"
@@ -650,17 +653,29 @@ def test_the_run_button_is_only_on_a_plan_that_is_waiting():
             "&& (" in REPLY_BODY)
     at = REPLY_BODY.index('{run.status === "planned" && !run.blocked')
     gate = REPLY_BODY[at:at + 700]
-    assert 't("automation.confirm")' in gate
+    assert 't("automation.plan.run")' in gate
     assert REPLY_BODY.count("onClick={onConfirm}") == 1
 
 
 def test_the_plan_shows_the_repositories_before_the_press():
     """The count is not the point, the list is: "all of them" meaning forty
     instead of four is obvious in a list and invisible in a sentence. This is
-    the only screen where a misreading is visible before it costs anything."""
-    assert '{run.status === "planned" && run.steps.map((s, i) => (' in REPLY_BODY
-    assert "{s.resolved_repos.map((r) => (" in REPLY_BODY
-    assert "{s.blocked && (" in REPLY_BODY, (
+    the only screen where a misreading is visible before it costs anything.
+
+    A started run keeps the same list on screen, each step with its state, so
+    the condition names both statuses. What is pinned is that "planned" is one
+    of them, that the repositories and a step's refusal are drawn inside that
+    one list, and that the list comes before the Run button."""
+    steps_at = REPLY_BODY.index(
+        '{(run.status === "planned" || run.status === "started") '
+        "&& run.steps.map((s, i) => {")
+    run_at = REPLY_BODY.index('{run.status === "planned" && !run.blocked')
+    assert steps_at < run_at, "the steps are drawn after the Run button"
+    steps = REPLY_BODY[steps_at:run_at]
+    assert "{s.resolved_repos.map((r) => (" in steps, (
+        "the repositories are not listed inside a planned step"
+    )
+    assert "{s.blocked && (" in steps, (
         "a step's refusal is not shown next to the step"
     )
 
