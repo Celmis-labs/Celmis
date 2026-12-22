@@ -91,7 +91,9 @@ export function EmptyState({
           className,
         )}
       >
-        <span>{title}</span>
+        {/* What a filter or a search found is news to a screen reader user,
+            who cannot see the table empty. */}
+        <span role="status">{title}</span>
         {onClearFilters && (
           <Button type="button" variant="ghost" size="xs" onClick={onClearFilters}>
             {t("ui.frame.empty.clearFilters")}

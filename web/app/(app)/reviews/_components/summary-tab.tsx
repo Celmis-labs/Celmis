@@ -84,6 +84,7 @@ export function SummaryTab({
               title={hiddenHint(run, t)}
             >
               {t("reviews.hiddenCount", { count: hidden })}
+              <span className="sr-only">: {hiddenHint(run, t)}</span>
             </span>
           )}
         </div>

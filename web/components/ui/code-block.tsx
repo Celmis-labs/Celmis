@@ -58,19 +58,22 @@ export function CodeBlock({
         <pre
           tabIndex={0}
           role="group"
-          aria-label={label}
+          // Focusable (to scroll by keyboard), so it needs a name even when
+          // the caller gave no label.
+          aria-label={label ?? t("ui.forms.code.block")}
           className="overflow-x-auto whitespace-pre rounded-lg bg-[var(--color-muted)] py-3 pl-3 pr-12 font-mono text-dense leading-relaxed text-[var(--color-foreground)] ring-1 ring-inset ring-[var(--color-border)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
         >
           <code>{code}</code>
         </pre>
         <div className="absolute right-1 top-1 flex items-center gap-1 rounded-md bg-[var(--color-muted)]">
+          {/* The words are spoken by the live region below, once. */}
           {failed && !copied && (
-            <span className="pl-1 text-xs font-medium text-[var(--color-destructive)]">
+            <span aria-hidden className="pl-1 text-xs font-medium text-[var(--color-destructive)]">
               {t("ui.forms.code.failed")}
             </span>
           )}
           {copied && (
-            <span className="pl-1 text-xs font-medium text-[var(--color-success)]">
+            <span aria-hidden className="pl-1 text-xs font-medium text-[var(--color-success)]">
               {t("ui.forms.code.copied")}
             </span>
           )}
@@ -82,7 +85,7 @@ export function CodeBlock({
             title={button}
             onClick={copy}
           >
-            {copied ? <CheckIcon className="text-[var(--color-success)]" /> : <CopyIcon />}
+            {copied ? <CheckIcon aria-hidden className="text-[var(--color-success)]" /> : <CopyIcon aria-hidden />}
           </Button>
         </div>
         {/* A live region that is always on the page, so its change is spoken. */}

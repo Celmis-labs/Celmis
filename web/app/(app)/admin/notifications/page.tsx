@@ -9,7 +9,7 @@
  * so its row says so.
  */
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -91,6 +91,20 @@ export default function NotificationsPage() {
 
   const routesOf = (id: string) => (bindings.data ?? []).filter((b) => b.channel_id === id);
 
+  // A deleted channel takes its row, and the menu that had focus, with it:
+  // once the list has come back, focus goes to New channel (the header's, or
+  // the empty state's when that was the last channel).
+  const focusAfterDelete = useRef(false);
+  const channelCount = channels.data?.length;
+  useEffect(() => {
+    if (!focusAfterDelete.current) return;
+    focusAfterDelete.current = false;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    (newChannelRef.current
+      ?? document.querySelector<HTMLElement>('[data-tour="notifications-channel"]'))?.focus();
+  }, [channelCount]);
+
   return (
     <PageShell width="wide">
       <PageHeader
@@ -155,6 +169,7 @@ export default function NotificationsPage() {
                       setDialog({ kind: "route", channel: c });
                     }}
                     onChanged={refresh}
+                    onDeleted={() => { focusAfterDelete.current = true; refresh(); }}
                   />
                 ))}
               </TBody>
@@ -183,6 +198,7 @@ function ChannelRow({
   onRetryRoutes,
   onAddRoute,
   onChanged,
+  onDeleted,
 }: {
   c: NotificationChannel;
   routes: ChannelBinding[];
@@ -193,13 +209,14 @@ function ChannelRow({
   /** `trigger` is the element focus should return to, when it is not the one clicked. */
   onAddRoute: (trigger: HTMLElement | null) => void;
   onChanged: () => void;
+  onDeleted: () => void;
 }) {
   const t = useT();
   const token = useToken();
   const { confirm, dialog } = useConfirm();
   const del = useMutation({
     mutationFn: () => notificationsApi.deleteChannel(token!, c.id),
-    onSuccess: () => { toast.success(t("admin.notifications.removed")); onChanged(); },
+    onSuccess: () => { toast.success(t("admin.notifications.removed")); onDeleted(); },
     onError: (e: Error) => toast.error(e.message),
   });
   const test = useMutation({
@@ -209,7 +226,7 @@ function ChannelRow({
   });
   const delRoute = useMutation({
     mutationFn: (id: string) => notificationsApi.deleteBinding(token!, id),
-    onSuccess: () => { toast.success(t("admin.notifications.removed")); onChanged(); },
+    onSuccess: () => { focusAfterRoute.current = true; toast.success(t("admin.notifications.removed")); onChanged(); },
     onError: (e: Error) => toast.error(e.message),
   });
 
@@ -220,6 +237,23 @@ function ChannelRow({
   };
   const eventLabel = (e: string) =>
     e === "*" ? t("admin.notifications.anyEvent") : t(`admin.notifications.event.${e}`);
+  const routeLine = (b: ChannelBinding) => t("admin.notifications.routeLine", {
+    event: eventLabel(b.event),
+    severity: severityLabel(b.min_severity),
+    repo: b.repo_slug ?? t("admin.notifications.allRepositories"),
+  });
+
+  // A removed route takes its button with it: focus goes to the row's menu
+  // once the routes have come back without it.
+  const menuCell = useRef<HTMLDivElement>(null);
+  const focusAfterRoute = useRef(false);
+  useEffect(() => {
+    if (!focusAfterRoute.current) return;
+    focusAfterRoute.current = false;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    menuCell.current?.querySelector<HTMLElement>("button")?.focus();
+  }, [routes.length]);
 
   return (
     <TR className="max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-start max-md:gap-x-2 max-md:gap-y-1 max-md:px-4 max-md:py-3">
@@ -243,7 +277,12 @@ function ChannelRow({
         ) : !routesReady ? null : routes.length === 0 ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <StatusPill status="partial" label={t("admin.notifications.nothingYet")} icon />
-            <Button variant="link" size="xs" onClick={() => onAddRoute(null)}>
+            <Button
+              variant="link"
+              size="xs"
+              aria-label={`${t("admin.notifications.addRoute")}: ${c.name}`}
+              onClick={() => onAddRoute(null)}
+            >
               {t("admin.notifications.addRoute")} ›
             </Button>
           </div>
@@ -252,11 +291,7 @@ function ChannelRow({
             {routes.map((b) => (
               <li key={b.id} className="flex items-center gap-1 text-sm">
                 <span className="min-w-0 break-words">
-                  {t("admin.notifications.routeLine", {
-                    event: eventLabel(b.event),
-                    severity: severityLabel(b.min_severity),
-                    repo: b.repo_slug ?? t("admin.notifications.allRepositories"),
-                  })}
+                  {routeLine(b)}
                   {!b.enabled && (
                     <span className="text-[var(--color-muted-foreground)]">
                       {" "}({t("admin.notifications.routePaused")})
@@ -267,7 +302,8 @@ function ChannelRow({
                   variant="ghost"
                   size="icon-sm"
                   className="shrink-0"
-                  aria-label={t("admin.notifications.removeRoute")}
+                  // Several routes per row: the name says which one goes.
+                  aria-label={`${t("admin.notifications.removeRoute")}: ${routeLine(b)}`}
                   title={t("admin.notifications.removeRoute")}
                   onClick={async () => {
                     const ok = await confirm({
@@ -287,6 +323,7 @@ function ChannelRow({
         )}
       </TD>
       <TD className="py-2 pr-3 text-right max-md:col-start-2 max-md:row-start-1 max-md:p-0">
+        <div ref={menuCell} className="contents">
         <RowMenu
           label={t("admin.notifications.menuLabel", { name: c.name })}
           items={[
@@ -312,6 +349,7 @@ function ChannelRow({
             },
           ]}
         />
+        </div>
         {dialog}
       </TD>
     </TR>

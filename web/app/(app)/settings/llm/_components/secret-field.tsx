@@ -32,11 +32,15 @@ export function SecretField({
   const t = useT();
   const id = useId();
   const [shown, setShown] = useState(false);
+  // The saved tail and the hint are what the field is described by, while
+  // they are on the page.
+  const describedBy = [savedTail ? `${id}-saved` : null, hint ? `${id}-hint` : null]
+    .filter(Boolean).join(" ") || undefined;
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
       {savedTail ? (
-        <p className="text-xs text-[var(--color-muted-foreground)]">
+        <p id={`${id}-saved`} className="text-xs text-[var(--color-muted-foreground)]">
           {t("settings.llm.hub.keyEnds", { tail: savedTail })}
         </p>
       ) : null}
@@ -49,6 +53,7 @@ export function SecretField({
           spellCheck={false}
           disabled={disabled}
           placeholder={placeholder}
+          aria-describedby={describedBy}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && onSubmit) { e.preventDefault(); onSubmit(); }
@@ -57,14 +62,18 @@ export function SecretField({
         />
         <Button
           type="button" variant="ghost" size="icon"
-          aria-label={shown ? t("settings.llm.hub.hideKey") : t("settings.llm.hub.showKey")}
+          // One name and a pressed state, not a name that flips: "Show the
+          // key, pressed" says what is on screen; "Hide the key, pressed"
+          // contradicts itself.
+          aria-label={t("settings.llm.hub.showKey")}
           aria-pressed={shown}
+          aria-controls={id}
           onClick={() => setShown((s) => !s)}
         >
           {shown ? <EyeOffIcon /> : <EyeIcon />}
         </Button>
       </div>
-      {hint ? <p className="text-2xs text-[var(--color-muted-foreground)]">{hint}</p> : null}
+      {hint ? <p id={`${id}-hint`} className="text-2xs text-[var(--color-muted-foreground)]">{hint}</p> : null}
     </div>
   );
 }
