@@ -20,6 +20,7 @@ export function NotFoundState({
   object,
   backHref = "/dashboard",
   backLabel,
+  titleAs: Title = "h2",
   className,
 }: {
   /** The thing that was not found, as a translated noun. */
@@ -27,6 +28,9 @@ export function NotFoundState({
   backHref?: string;
   /** Label of the link back to the list. Default: "Go to Overview". */
   backLabel?: string;
+  /** "h1" when this is the whole page (an unknown address), not a region
+   *  under a page header that already has the h1. */
+  titleAs?: "h1" | "h2";
   className?: string;
 }) {
   const t = useT();
@@ -41,9 +45,9 @@ export function NotFoundState({
         <SearchXIcon aria-hidden className="size-5" />
       </span>
       <div className="space-y-1.5">
-        <h2 id={titleId} className="text-base font-semibold tracking-tight text-[var(--color-foreground)]">
+        <Title id={titleId} className="text-base font-semibold tracking-tight text-[var(--color-foreground)]">
           {t("ui.frame.notFound.title")}
-        </h2>
+        </Title>
         <p className="text-sm leading-relaxed text-[var(--color-muted-foreground)]">
           {object ? t("ui.frame.notFound.body", { object }) : t("ui.frame.notFound.bodyGeneric")}
         </p>

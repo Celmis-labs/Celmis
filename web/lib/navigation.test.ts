@@ -446,8 +446,10 @@ describe("where a route is", () => {
 
   it("draws the tab row of the destination, filtered, and none inside Settings", () => {
     expect(tabsFor("/chats", ROLES.member).map((tab) => tab.href)).toEqual(["/projects", "/chats"]);
-    expect(tabsFor("/alerts", ROLES.member).map((tab) => tab.href)).toEqual(["/alerts", "/admin/jobs", "/admin/audit"]);
-    expect(tabsFor("/alerts", ROLES["workspace admin"]).map((tab) => tab.href)).toContain("/admin/usage");
+    // Audit log and Usage are both locked for a member, so neither is offered.
+    expect(tabsFor("/alerts", ROLES.member).map((tab) => tab.href)).toEqual(["/alerts", "/admin/jobs"]);
+    expect(tabsFor("/alerts", ROLES["workspace admin"]).map((tab) => tab.href)).toEqual(
+      expect.arrayContaining(["/admin/audit", "/admin/usage"]));
     expect(tabsFor("/settings/llm", ROLES.superadmin)).toEqual([]);
     expect(tabsFor("/automation", ROLES.superadmin)).toEqual([]);
   });
