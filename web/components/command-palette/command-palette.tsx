@@ -16,9 +16,13 @@
  *   repositories  GET /api/repos — the query the pickers already cache
  *   pull requests GET /api/pull-requests?q=…, searched by the server
  * Nothing is fetched until the palette is first opened.
+ *
+ * Each row opens the thing it names: a page, the repository's own page, or
+ * the pull-request list narrowed to that one pull request (there is no page
+ * per pull request; its reviews open from its row there).
  */
 
-import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
@@ -28,6 +32,7 @@ import {
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { api, pullRequestsApi, type RepoOut } from "@/lib/api";
+import { pullRequestListHref } from "@/lib/pr-list-link";
 import { useT } from "@/lib/i18n";
 import { useUiVersion } from "@/components/ui-version";
 import { useCanEditPrompts, useCanViewAnalytics } from "@/lib/use-analytics-access";
@@ -38,8 +43,8 @@ import { cn } from "@/lib/utils";
 
 import { pageEntries, pageEntriesV2, paletteHint, type PaletteAccess } from "./pages";
 import {
-  buildGroups, flattenGroups, GROUP_LIMIT, isComposingKey, paletteShortcutAction, paletteStep, repoHref,
-  type PaletteGroupId, type PaletteItem,
+  activeIndex, buildGroups, enterAction, flattenGroups, GROUP_LIMIT, isComposingKey,
+  paletteShortcutAction, paletteStep, repoHref, type PaletteGroupId, type PaletteItem,
 } from "./search";
 import {
   closeCommandPalette, isCommandPaletteOpen, subscribeCommandPalette, takeCommandPaletteOpener,
@@ -194,7 +199,7 @@ function usePaletteSources(query: string) {
       group: "prs",
       label: `#${pr.number} ${pr.title}`,
       hint: pr.repo,
-      href: "/pull-requests",
+      href: pullRequestListHref(pr),
     })),
     [prs.data],
   );
@@ -219,7 +224,11 @@ function PaletteBody() {
   const listId = `${baseId}-list`;
   const [query, setQuery] = useState("");
   const [searched, setSearched] = useState("");
-  const [active, setActive] = useState(0);
+  // The highlighted row, by id (activeIndex): null is the first row.
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  // Enter was pressed before the rows were the answer to what was typed
+  // (enterAction): open the highlighted row once they are.
+  const pickWhenSettled = useRef(false);
 
   // The server is asked once typing pauses, not on every key.
   useEffect(() => {
@@ -238,13 +247,15 @@ function PaletteBody() {
     query,
   );
   const options = flattenGroups(groups);
-  const current = Math.min(active, Math.max(options.length - 1, 0));
+  const current = activeIndex(options, activeKey);
   const optionId = (item: PaletteItem) => `${baseId}-opt-${options.indexOf(item)}`;
   const activeId = options.length > 0 ? `${baseId}-opt-${current}` : undefined;
 
   // A pull-request search still under way counts: "nothing found" must not
   // be said before the answer is in.
-  const pending = source.repos.loading || source.prs.loading || searched !== query.trim();
+  const prsSettled = !source.prs.loading && searched === query.trim();
+  const reposSettled = !source.repos.loading;
+  const pending = !prsSettled || !reposSettled;
   const failed = [
     source.repos.failed ? t(GROUP_LABEL_KEY.repos) : null,
     source.prs.failed ? t(GROUP_LABEL_KEY.prs) : null,
@@ -261,6 +272,20 @@ function PaletteBody() {
     router.push(item.href);
   };
 
+  const highlight = (index: number) => {
+    pickWhenSettled.current = false;
+    setActiveKey(options[index]?.id ?? null);
+  };
+
+  // A waiting Enter, once the answer is in: the highlighted row then is the
+  // one drawn under the highlight, so that is the one opened. Every render,
+  // not on a dependency list: it does nothing unless Enter is waiting.
+  useEffect(() => {
+    if (!pickWhenSettled.current || pending) return;
+    pickWhenSettled.current = false;
+    if (options[current]) go(options[current]);
+  });
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     // An IME composing a word uses Enter and the arrows for itself, including
     // the Enter that Safari sends after the composition has ended.
@@ -273,8 +298,13 @@ function PaletteBody() {
     const step = paletteStep(e.key, current, options.length);
     if (!step.handled) return;
     e.preventDefault();
-    setActive(step.active);
-    if (step.pick && options[step.active]) go(options[step.active]);
+    if (!step.pick) {
+      highlight(step.active);
+      return;
+    }
+    const action = enterAction(options[step.active], { prsSettled, reposSettled });
+    if (action === "go") go(options[step.active]);
+    pickWhenSettled.current = action === "wait";
   };
 
   const status = pending
@@ -299,7 +329,7 @@ function PaletteBody() {
           aria-label={t("palette.title")}
           placeholder={t("palette.placeholder")}
           value={query}
-          onChange={(e) => { setQuery(e.target.value); setActive(0); }}
+          onChange={(e) => { setQuery(e.target.value); pickWhenSettled.current = false; setActiveKey(null); }}
           onKeyDown={onKeyDown}
           autoComplete="off"
           autoCorrect="off"
@@ -341,7 +371,7 @@ function PaletteBody() {
                     aria-selected={selected}
                     // Movement, not entry: a list scrolling under a resting
                     // pointer must not steal the highlight from the keyboard.
-                    onMouseMove={() => { if (!selected) setActive(options.indexOf(item)); }}
+                    onMouseMove={() => { if (!selected) highlight(options.indexOf(item)); }}
                     // The field keeps focus; a press on a row must not take it.
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => go(item)}

@@ -1,6 +1,7 @@
 "use client";
 import * as React from "react";
 import { cn } from "@/lib/utils";
+import { tabDomId } from "@/components/ui/tabs-keys";
 
 export type Segment<V extends string> = {
   value: V;
@@ -18,6 +19,11 @@ export type Segment<V extends string> = {
  * the roving one — Tab lands on the chosen segment, arrows / Home / End
  * move and choose.
  *
+ * With "tabs" and a `panelId`, the row is wired to the one panel below it
+ * that its choice swaps: every tab names that panel (`aria-controls`), and the
+ * panel is labelled by the chosen tab. The page draws the panel with
+ * `segmentedPanelProps`, so the ids always agree.
+ *
  * The thumb is positioned by writing to its style in a layout effect, not
  * through state, so a choice costs one render and the thumb glides with a
  * CSS transform (no layout animation, no Motion feature bundle).
@@ -28,6 +34,7 @@ export function SegmentedControl<V extends string>({
   segments,
   label,
   semantics = "radio",
+  panelId,
   size = "default",
   tone = "default",
   className,
@@ -37,6 +44,9 @@ export function SegmentedControl<V extends string>({
   segments: Segment<V>[];
   label: string;
   semantics?: "radio" | "tabs";
+  /** With "tabs": the id of the panel the choice swaps, which every tab then
+   *  names. Draw that panel with `segmentedPanelProps(panelId, value)`. */
+  panelId?: string;
   size?: "sm" | "default";
   /** "neutral" is the look for list filters: counts are mono digits in
    *  neutral colours (never the accent), and a row wider than its box
@@ -115,6 +125,8 @@ export function SegmentedControl<V extends string>({
             key={s.value}
             type="button"
             role={isTabs ? "tab" : "radio"}
+            id={isTabs && panelId ? tabDomId(panelId, "tab", s.value) : undefined}
+            aria-controls={isTabs && panelId ? panelId : undefined}
             aria-selected={isTabs ? active : undefined}
             aria-checked={isTabs ? undefined : active}
             tabIndex={active ? 0 : -1}
@@ -162,4 +174,14 @@ export function SegmentedControl<V extends string>({
       })}
     </div>
   );
+}
+
+/** The attributes of the panel a "tabs" SegmentedControl with `panelId`
+ *  swaps: a `tabpanel` under that id, labelled by the tab now chosen. */
+export function segmentedPanelProps(panelId: string, value: string) {
+  return {
+    role: "tabpanel" as const,
+    id: panelId,
+    "aria-labelledby": tabDomId(panelId, "tab", value),
+  };
 }

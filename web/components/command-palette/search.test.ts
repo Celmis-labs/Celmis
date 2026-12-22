@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  buildGroups, flattenGroups, GROUP_LIMIT, isComposingKey, isPaletteShortcut, paletteShortcutAction,
-  paletteStep, rankItems, repoHref, scoreItem, type PaletteItem,
+  activeIndex, buildGroups, enterAction, flattenGroups, GROUP_LIMIT, isComposingKey, isPaletteShortcut,
+  paletteShortcutAction, paletteStep, rankItems, repoHref, scoreItem, type PaletteItem,
 } from "./search";
 
 const page = (label: string, hint?: string, href = `/${label.toLowerCase().replace(/\W+/g, "-")}`): PaletteItem =>
@@ -249,5 +249,50 @@ describe("repoHref", () => {
   it("opens the repository's own page, with the slug encoded", () => {
     expect(repoHref("demo-shop")).toBe("/repositories/demo-shop");
     expect(repoHref("a b/c")).toBe("/repositories/a%20b%2Fc");
+  });
+});
+
+describe("activeIndex", () => {
+  const before = [page("Audit log"), pr(1, "old answer"), pr(2, "old answer")];
+
+  it("starts on the first row", () => {
+    expect(activeIndex(before, null)).toBe(0);
+  });
+
+  it("follows the highlighted row when rows arrive above or around it", () => {
+    // The pull-request answer replaced the rows: #2 is now the first PR row,
+    // not the third row. A position would open whatever moved into it.
+    const after = [page("Audit log"), pr(9, "new"), pr(2, "old answer"), pr(3, "new")];
+    expect(activeIndex(after, "pr:2")).toBe(2);
+  });
+
+  it("goes back to the first row when the highlighted row is gone", () => {
+    expect(activeIndex([page("Audit log"), pr(9, "new")], "pr:2")).toBe(0);
+    expect(activeIndex([], "pr:2")).toBe(0);
+  });
+});
+
+describe("enterAction", () => {
+  const settled = { prsSettled: true, reposSettled: true };
+  const searching = { prsSettled: false, reposSettled: true };
+
+  it("opens a page or a repository at once: they are matched against the field as it is", () => {
+    expect(enterAction(page("Audit log"), searching)).toBe("go");
+    expect(enterAction(repo("acme/shop"), searching)).toBe("go");
+    expect(enterAction(page("Audit log"), settled)).toBe("go");
+  });
+
+  it("waits on a pull-request row from the previous answer", () => {
+    expect(enterAction(pr(1, "old"), searching)).toBe("wait");
+    expect(enterAction(pr(1, "new"), settled)).toBe("go");
+  });
+
+  it("waits when nothing is shown yet but an answer is on its way", () => {
+    expect(enterAction(undefined, searching)).toBe("wait");
+    expect(enterAction(undefined, { prsSettled: true, reposSettled: false })).toBe("wait");
+  });
+
+  it("does nothing when nothing is shown and nothing is coming", () => {
+    expect(enterAction(undefined, settled)).toBe("none");
   });
 });

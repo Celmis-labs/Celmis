@@ -163,6 +163,43 @@ export function paletteStep(key: string, active: number, count: number): Palette
 }
 
 /**
+ * Which row is highlighted. The highlight is kept as the row's id, not as a
+ * position: the pull-request answer arrives after the pages and repositories
+ * are drawn, and a position would then name whatever row moved into it. A row
+ * that is gone (the answer replaced it) hands the highlight back to the first
+ * row, which is also where typing puts it (`key` null).
+ */
+export function activeIndex(options: readonly PaletteItem[], key: string | null): number {
+  if (key === null) return 0;
+  const at = options.findIndex((o) => o.id === key);
+  return at < 0 ? 0 : at;
+}
+
+/**
+ * What Enter does now.
+ *
+ *   go    open the highlighted row
+ *   wait  the rows are not the answer to what was typed yet: open the row
+ *         highlighted once they are
+ *   none  nothing to open
+ *
+ * Pages and repositories are matched here, against the field as it is, so
+ * their rows are always the answer. Pull requests are searched by the server
+ * once typing pauses, and until that answer is in, the rows shown are the
+ * previous one: Enter on such a row, or Enter while nothing is shown yet,
+ * would open a pull request that does not match, or nothing at all.
+ */
+export function enterAction(
+  item: PaletteItem | undefined,
+  state: { prsSettled: boolean; reposSettled: boolean },
+): "go" | "wait" | "none" {
+  const settled = state.prsSettled && state.reposSettled;
+  if (!item) return settled ? "none" : "wait";
+  if (item.group === "prs" && !state.prsSettled) return "wait";
+  return "go";
+}
+
+/**
  * Is this key press the palette's shortcut? Cmd+K or Ctrl+K, nothing else
  * held.
  *

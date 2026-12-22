@@ -43,7 +43,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { QueryState } from "@/components/ui/query-state";
 import { Select, type SelectOption } from "@/components/ui/select";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { OnecCheckTab } from "@/components/onec-check/onec-check-tab";
 import { WorkspaceBadge } from "@/components/workspace-badge";
@@ -89,13 +89,17 @@ export default function ClaudePage() {
   // "Fix from here" hand-off: /claude?prompt=…&repo=…&alert=… pre-fills the
   // new-session form with the alert context (client-only, no SSR concerns).
   const [prefill, setPrefill] = useState<{ prompt: string; repo: string; alert: string } | null>(null);
+  // Deferred a tick so the state update happens outside the effect body (the
+  // search page reads its ?q= the same way).
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     const prompt = q.get("prompt");
-    if (prompt) {
+    if (!prompt) return;
+    const id = setTimeout(() => {
       setPrefill({ prompt, repo: q.get("repo") ?? "", alert: q.get("alert") ?? "" });
       window.history.replaceState(null, "", "/claude");
-    }
+    }, 0);
+    return () => clearTimeout(id);
   }, []);
 
   return (
@@ -108,55 +112,59 @@ export default function ClaudePage() {
         tabs={<SectionTabs set="agent" />}
       />
 
-      <Tabs value={view} onValueChange={setView}>
+      {/* Each tab names its panel and each panel is labelled by its tab; the
+          panel not shown is in the document, hidden and empty. */}
+      <Tabs value={view} onValueChange={setView} className="gap-6">
         <TabsList>
           <TabsTrigger value="sessions">{t("nav.sessions")}</TabsTrigger>
           <TabsTrigger value="onec">{t("onecCheck.tab")}</TabsTrigger>
         </TabsList>
+
+        <TabsContent value="onec" className="mt-0">
+          <OnecCheckTab />
+        </TabsContent>
+
+        <TabsContent value="sessions" className="mt-0 space-y-6">
+          {prefill && conn.data && !connected && (
+            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
+              <p className="font-medium">{t("claude.prefillNeedsConnection")}</p>
+              <p className="mt-1 break-words opacity-80">
+                {prefill.prompt.length > 240 ? `${prefill.prompt.slice(0, 240)}…` : prefill.prompt}
+              </p>
+            </div>
+          )}
+
+          {connected && (
+            <NewSessionCard
+              repos={(repos.data ?? []).map((r) => ({
+                value: r.slug, label: r.slug, readOnly: r.provider === "upload",
+              }))}
+              projects={projects.data ?? []}
+              prefill={prefill}
+              onCreated={() => qc.invalidateQueries({ queryKey: ["agent-sessions"] })}
+            />
+          )}
+
+          <ConnectionCard status={conn.data} onChanged={() => qc.invalidateQueries({ queryKey: ["claude-connection"] })} />
+
+          <Card>
+            <CardHeader>
+              <CardTitle>{t("claude.sessionsTitle")}</CardTitle>
+              <CardDescription>{t("claude.sessionsDesc")}</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              <QueryState
+                query={sessions}
+                empty={{ icon: BotIcon, title: t("claude.noSessions") }}
+              >
+                {(data) => data.map((s) => (
+                  <SessionRow key={s.id} session={s} />
+                ))}
+              </QueryState>
+            </CardContent>
+          </Card>
+        </TabsContent>
       </Tabs>
-
-      {view === "onec" && <OnecCheckTab />}
-
-      {view === "sessions" && (<>
-      {prefill && conn.data && !connected && (
-        <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
-          <p className="font-medium">{t("claude.prefillNeedsConnection")}</p>
-          <p className="mt-1 break-words opacity-80">
-            {prefill.prompt.length > 240 ? `${prefill.prompt.slice(0, 240)}…` : prefill.prompt}
-          </p>
-        </div>
-      )}
-
-      {connected && (
-        <NewSessionCard
-          repos={(repos.data ?? []).map((r) => ({
-            value: r.slug, label: r.slug, readOnly: r.provider === "upload",
-          }))}
-          projects={projects.data ?? []}
-          prefill={prefill}
-          onCreated={() => qc.invalidateQueries({ queryKey: ["agent-sessions"] })}
-        />
-      )}
-
-      <ConnectionCard status={conn.data} onChanged={() => qc.invalidateQueries({ queryKey: ["claude-connection"] })} />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("claude.sessionsTitle")}</CardTitle>
-          <CardDescription>{t("claude.sessionsDesc")}</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          <QueryState
-            query={sessions}
-            empty={{ icon: BotIcon, title: t("claude.noSessions") }}
-          >
-            {(data) => data.map((s) => (
-              <SessionRow key={s.id} session={s} />
-            ))}
-          </QueryState>
-        </CardContent>
-      </Card>
-      </>)}
     </PageShell>
   );
 }
@@ -400,8 +408,13 @@ function NewSessionCard({
     el.style.height = `${Math.min(el.scrollHeight, window.innerHeight * 0.4)}px`;
   }, [prompt]);
 
-  useEffect(() => {
-    if (!prefill) return;
+  // A hand-off fills the form, again when the repositories arrive (the hint is
+  // matched against them). Adjusted during render, not in an effect, keyed on
+  // what the effect used to depend on.
+  const prefillKey = prefill ? `${prefill.prompt}\u0000${prefill.repo}\u0000${repos.length}` : null;
+  const [appliedPrefill, setAppliedPrefill] = useState<string | null>(null);
+  if (prefill && prefillKey !== appliedPrefill) {
+    setAppliedPrefill(prefillKey);
     setPrompt(prefill.prompt);
     // Match the alert's repo hint against registered slugs (exact or substring).
     if (prefill.repo) {
@@ -410,8 +423,7 @@ function NewSessionCard({
       );
       if (hit) setRepo(hit.value);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefill, repos.length]);
+  }
 
   const pickedProject = repo.startsWith(PROJECT_PREFIX)
     ? projects.find((p) => p.id === repo.slice(PROJECT_PREFIX.length)) ?? null
