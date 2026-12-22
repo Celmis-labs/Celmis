@@ -257,12 +257,17 @@ def evidence_out(e: Any) -> dict[str, Any]:
 def task_budget(runs: list[Any], base: Any | None) -> dict[str, Any]:
     """What the task spent since its latest start (a task started again has its
     budget again) against the limit the pipeline holds it to, as recorded on
-    that start (None before its first run was made)."""
+    that start (None before its first run was made). Runs on a person's own
+    subscription spend no money the limit holds: their CLI's estimate is
+    ``subscription_usd``, apart."""
     structured = (base.structured or {}) if base is not None else {}
     first = structured.get("first_attempt") or {}
-    spent = sum(float(r.spent_usd or 0) for r in runs if r.attempt >= int(first.get(r.stage, 1)))
+    this_start = [r for r in runs if r.attempt >= int(first.get(r.stage, 1))]
+    spent = sum(float(r.spent_usd or 0) for r in this_start if r.model_source != "subscription")
+    on_plan = sum(float(r.spent_usd or 0) for r in this_start if r.model_source == "subscription")
     limit = structured.get("task_cost_limit_usd")
-    return {"spent_usd": spent, "limit_usd": float(limit) if limit is not None else None}
+    return {"spent_usd": spent, "limit_usd": float(limit) if limit is not None else None,
+            "subscription_usd": on_plan}
 
 
 def _newest(runs: list[Any]) -> Any | None:

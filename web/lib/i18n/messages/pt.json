@@ -6931,6 +6931,7 @@
   "factory.side.budget": "Orçamento",
   "factory.side.budgetOf": "{spent} de {limit}",
   "factory.side.budgetNoLimit": "{spent} (sem limite definido)",
+  "factory.side.budgetSubscription": "+ {spent} na assinatura (estimativa da CLI, fora do limite)",
   "factory.side.timeline": "Etapas",
   "factory.side.noRuns": "Ainda não há execuções.",
   "factory.side.runLine": "{stage}, tentativa {attempt}",

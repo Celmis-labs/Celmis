@@ -84,6 +84,9 @@
   makes the next one.
 - **A plan run's prompt asks for the `## Files` section** the pipeline reads the approved
   change's file boundary from, so a plan written on the server names the files it may touch.
+- **Runs on a developer's own subscription spend none of a task's cost limit.** The task's page shows their CLI's estimate on its own line.
+- **A task offers only the placement it is not in.** On someone's machine it shows a "Your machine" badge and "Run on the server"; on the server, "Start on my machine".
+- **A pull request says the checks ran on the Celmis server**, on its commit, offline.
 
 ### Tests
 

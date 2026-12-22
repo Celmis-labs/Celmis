@@ -392,7 +392,10 @@ def _failed_runs(session, task) -> list:  # noqa: ANN001
 
 
 def _spent(session, task) -> float:  # noqa: ANN001
-    return float(sum(float(r.spent_usd or 0) for r in _this_start(session, task)))
+    """What this start spent of money the task's limit holds: a run on a
+    person's own subscription spends none (its CLI's figure is an estimate)."""
+    return float(sum(float(r.spent_usd or 0) for r in _this_start(session, task)
+                     if r.model_source != "subscription"))
 
 
 def _move(session, task, expected, target, reason: str = "", *,  # noqa: ANN001
@@ -1597,7 +1600,7 @@ def _checks_line(diff_row) -> list[str]:  # noqa: ANN001
                 "change."]
     shown = [c["command"] for c in checks if c["source"] != "hidden"]
     hidden = len(checks) - len(shown)
-    lines = ["- Checks run by Celmis on the applied commit, offline; each passed:"]
+    lines = ["- Checks run by Celmis on its own server, on this commit, offline; each passed:"]
     if shown:
         lines += ["", _fenced("\n".join(shown))]
     if hidden:

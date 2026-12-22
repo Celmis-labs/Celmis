@@ -664,6 +664,7 @@ services:
       CELMIS_RL_UPLOAD: "${CELMIS_RL_UPLOAD:-10}"
       CELMIS_RL_UPLOAD_PART: "${CELMIS_RL_UPLOAD_PART:-600}"
       CELMIS_RL_LLM_TEST: "${CELMIS_RL_LLM_TEST:-12}"
+      CELMIS_RL_AUTH: "${CELMIS_RL_AUTH:-10}"
       CELMIS_UPLOAD_CHUNK_BYTES: "${CELMIS_UPLOAD_CHUNK_BYTES:-33554432}"
       # Uploads that follow a GitLab project: minutes between checks of the branch head (0 = off).
       CELMIS_UPLOAD_FOLLOW_MINUTES: "${CELMIS_UPLOAD_FOLLOW_MINUTES:-60}"

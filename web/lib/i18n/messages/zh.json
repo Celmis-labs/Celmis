@@ -6931,6 +6931,7 @@
   "factory.side.budget": "预算",
   "factory.side.budgetOf": "{spent} / {limit}",
   "factory.side.budgetNoLimit": "{spent}（未设上限）",
+  "factory.side.budgetSubscription": "+ {spent} 订阅用量（CLI 估算，不计入上限）",
   "factory.side.timeline": "阶段",
   "factory.side.noRuns": "还没有运行记录。",
   "factory.side.runLine": "{stage}，第 {attempt} 次尝试",

@@ -142,7 +142,7 @@ async def test_the_evidence_tab_keeps_each_run_s_rows(tmp_path, monkeypatch, rev
         claim = by_stage["implement"]["evidence"][4]
         assert claim["source"] == "agent_claim"
         # Every run's report counted 0.25; the limit is the policy's 5 x $5.
-        assert body["budget"] == {"spent_usd": 0.5, "limit_usd": 25.0}
+        assert body["budget"] == {"spent_usd": 0.5, "limit_usd": 25.0, "subscription_usd": 0.0}
 
 
 async def test_an_engine_reporting_no_cost_still_counts_its_spend(tmp_path, monkeypatch):

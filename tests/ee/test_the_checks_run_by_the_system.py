@@ -165,7 +165,7 @@ async def test_the_pr_body_lists_passed_checks(tmp_path, monkeypatch):
         assert r.status_code == 200, r.text
         [pull] = w.hosting.pulls
         body = pull["body"]
-        assert "Checks run by Celmis on the applied commit, offline; each passed:" in body
+        assert "Checks run by Celmis on its own server, on this commit, offline; each passed:" in body
         for command in ("python -m pytest -q", "make lint", "ruff check ."):
             assert command in body
         assert "1 hidden check(s)" in body and HIDDEN not in body

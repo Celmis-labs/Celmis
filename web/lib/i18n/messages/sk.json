@@ -6931,6 +6931,7 @@
   "factory.side.budget": "Rozpočet",
   "factory.side.budgetOf": "{spent} z {limit}",
   "factory.side.budgetNoLimit": "{spent} (limit nie je nastavený)",
+  "factory.side.budgetSubscription": "+ {spent} na predplatnom (odhad CLI, mimo limitu)",
   "factory.side.timeline": "Fázy",
   "factory.side.noRuns": "Zatiaľ žiadne behy.",
   "factory.side.runLine": "{stage}, pokus {attempt}",

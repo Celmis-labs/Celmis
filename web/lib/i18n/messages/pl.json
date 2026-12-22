@@ -6931,6 +6931,7 @@
   "factory.side.budget": "Budżet",
   "factory.side.budgetOf": "{spent} z {limit}",
   "factory.side.budgetNoLimit": "{spent} (bez ustawionego limitu)",
+  "factory.side.budgetSubscription": "+ {spent} w subskrypcji (szacunek CLI, poza limitem)",
   "factory.side.timeline": "Etapy",
   "factory.side.noRuns": "Brak uruchomień.",
   "factory.side.runLine": "{stage}, próba {attempt}",

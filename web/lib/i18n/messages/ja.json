@@ -6931,6 +6931,7 @@
   "factory.side.budget": "予算",
   "factory.side.budgetOf": "{limit} 中 {spent}",
   "factory.side.budgetNoLimit": "{spent}(上限なし)",
+  "factory.side.budgetSubscription": "+ {spent} サブスクリプション分(CLIの見積もり、上限の対象外)",
   "factory.side.timeline": "ステージ",
   "factory.side.noRuns": "実行はまだありません。",
   "factory.side.runLine": "{stage}、試行 {attempt}",

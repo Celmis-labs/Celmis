@@ -37,6 +37,14 @@ token. **(integration)** A server runner uploads a patch series, and the API
 turns it into bot commits on `refs/celmis/<task-key>-a<N>`. Nothing is pushed
 to a branch a person did not approve.
 
+**(integration)** A local runner pushes the branch `celmis/<task-key>-a<N>`
+itself, with the developer's own git. The pushed commit is authored by the
+developer's git identity, not the Celmis bot. It must be one commit on the
+run's base; Celmis checks it on the remote, runs the checks on its own server
+against it, and holds it at the diff gate as for a server run. Runs on the
+developer's subscription do not count against the task's cost limit: the
+task's page shows the CLI's estimate for them apart.
+
 **What reaches the git host, and when.** `refs/celmis/<task-key>-a<N>` is
 pushed as soon as an attempt's commits are built, before the diff gate (after
 the protected-path gate, when there is one). It is not a branch: no CI runs

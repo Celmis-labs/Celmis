@@ -22,6 +22,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LaptopIcon, ServerIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { endedWith, factoryWriteApi, type MyRunner } from "@/ee/factory/factory-api";
 import { latestArtifact, type FactoryStatusDoc, type FactoryTaskDetail } from "@/lib/factory";
@@ -46,6 +47,14 @@ export function runsLocally(task: Pick<FactoryTaskDetail, "artifacts">): boolean
 export function coversTask(runners: readonly MyRunner[], repos: readonly string[]): boolean {
   return repos.length > 0 && runners.some(
     (r) => r.placement === "local" && repos.every((slug) => r.repo_slugs.includes(slug)));
+}
+
+/** The one choice the page offers: to move the task to where it is not. A task
+ *  on a person's machine offers the server; one on the server offers "my
+ *  machine" only to someone whose runner covers its repositories. */
+export function placementChoice(local: boolean, mine: boolean): "local" | "server" | null {
+  if (local) return "server";
+  return mine ? "local" : null;
 }
 
 export function StartOnMyMachine({ task, status }: { task: FactoryTaskDetail; status: FactoryStatusDoc }) {
@@ -73,19 +82,22 @@ export function StartOnMyMachine({ task, status }: { task: FactoryTaskDetail; st
   if (!placeable) return null;
   const local = runsLocally(task);
   const mine = coversTask(runners.data?.runners ?? [], task.repo_slugs);
-  if (!local && !mine) return null;
+  const choice = placementChoice(local, mine);
+  if (choice === null) return null;
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
       {local && (
-        <span className="text-[var(--color-muted-foreground)]">{t("factory.runner.local.note")}</span>
+        <Badge variant="info" title={t("factory.runner.local.note")}>
+          <LaptopIcon aria-hidden className="size-3.5" />
+          {t("factory.placement.local")}
+        </Badge>
       )}
-      {mine && (
+      {choice === "local" ? (
         <Button size="sm" variant="outline" disabled={choose.isPending} onClick={() => choose.mutate("local")}>
           <LaptopIcon aria-hidden className="size-4" />
           {t("factory.runner.local.start")}
         </Button>
-      )}
-      {local && (
+      ) : (
         <Button size="sm" variant="ghost" disabled={choose.isPending} onClick={() => choose.mutate("server")}>
           <ServerIcon aria-hidden className="size-4" />
           {t("factory.runner.local.toServer")}

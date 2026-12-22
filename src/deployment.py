@@ -261,6 +261,24 @@ _EGRESS_ALIASES: dict[str, EgressMode] = {
 #: src/security/egress.py, which are where the guarded client comes from.
 UNGUARDED_HTTP_SITES: dict[str, str] = {}
 
+#: The httpx clients of processes other than the API, each with its one
+#: destination. Strict egress is the API's boot check (:func:`run_startup_checks`)
+#: and does not cover them; each is fenced instead by where it can reach: a unix
+#: socket, or one Celmis container named by the operator's configuration on a
+#: compose network of its own. The API never imports these modules (the
+#: guard test checks that too), so listing them here leaves the API's strict
+#: mode exactly as strict.
+OTHER_PROCESS_HTTP_SITES: dict[str, str] = {
+    "src/engine_host/docker.py":
+        "engine-host's Docker API client: the Docker unix socket only, no host at all",
+    "src/factory/engine_container.py":
+        "the server runner's client of engine-host: the one CELMIS_ENGINE_HOST_URL on the "
+        "runner's internal network, authenticated by the shared secret",
+    "src/factory_forwarder/app.py":
+        "the model forwarder's client of its one upstream, the LiteLLM proxy it was "
+        "started with (http(s)://host[:port], no path); no redirects, no proxy from env",
+}
+
 #: What strict mode does NOT promise. Verified against the pinned versions in
 #: this venv (google-genai 1.75.0, aiohttp installed), not assumed:
 #:
@@ -515,6 +533,7 @@ __all__ = [
     "ENV_VAR",
     "FALL_OPEN_SITES",
     "STRICT_EGRESS_CAVEAT",
+    "OTHER_PROCESS_HTTP_SITES",
     "UNGUARDED_HTTP_SITES",
     "warn_if_sandbox_is_unusable",
     "DeploymentMode",

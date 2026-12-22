@@ -278,4 +278,35 @@ async def test_the_checks_run_by_the_system_run_on_the_pushed_head_on_the_server
          "output": ""}], usage={"tokens_in": 0, "tokens_out": 0, "cost_usd": 0})
     tick(fw)
     assert task(fw, task_id).status == "awaiting_diff_review"
-    assert artifact(fw, task_id, "diff").structured["checks_passed"] is True
+    diff = artifact(fw, task_id, "diff")
+    assert diff.structured["checks_passed"] is True
+    r = await decide(fw, task_id, "diff", "approve", sha256=diff.sha256)
+    assert r.status_code == 200, r.text
+    [pull] = fw.hosting.pulls
+    assert "Checks run by Celmis on its own server, on this commit, offline; each passed:" \
+        in pull["body"] and "ruff check ." in pull["body"]
+
+
+async def test_a_run_on_my_subscription_spends_none_of_the_task_s_limit(fw, tmp_path):
+    # One run's budget is the whole limit: a subscription run's CLI estimate,
+    # counted, would leave no room for the next run.
+    set_policy(fw, run_budget_usd=1.0, task_cost_multiple=1)
+    laptop = await _laptop(fw)
+    task_id = await new_task(fw)
+    assert (await _on_my_machine(fw, task_id)).status_code == 200
+    tick(fw)
+    planned = await _take(fw, laptop)
+    await _report(fw, laptop, planned, summary=PLAN, pushed=[],
+                  usage={"tokens_in": 1, "tokens_out": 1, "cost_usd": 0.4})
+    r = await decide(fw, task_id, "plan", "approve", sha256=artifact(fw, task_id, "plan").sha256)
+    assert r.status_code == 200, r.text
+    claimed = await _take(fw, laptop)
+    assert claimed["stage"] == "implement" and task(fw, task_id).status == "implementing"
+
+    from src.api.routers import factory as reads
+
+    if not any(getattr(x, "path", "") == f"{API}/tasks/{{task_id}}" for x in fw.app.routes):
+        fw.app.include_router(reads.router)
+    r = await fw.client.get(f"{API}/tasks/{task_id}", headers=fw.h("owner_a", "ws-a"))
+    assert r.status_code == 200, r.text
+    assert r.json()["budget"] == {"spent_usd": 0.0, "limit_usd": 1.0, "subscription_usd": 0.4}

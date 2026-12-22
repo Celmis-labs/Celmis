@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { FactoryArtifact } from "@/lib/factory";
 
 import type { MyRunner } from "./factory-api";
-import { coversTask, runsLocally } from "./start-on-my-machine";
+import { coversTask, placementChoice, runsLocally } from "./start-on-my-machine";
 
 const placement = (content: string, version = 1): FactoryArtifact => ({
   id: `p${version}`, kind: "placement", version, author: "user:u1", sha256: "x",
@@ -33,5 +33,14 @@ describe("coversTask", () => {
     expect(coversTask([runner(["a"]), runner(["b"])], ["a", "b"])).toBe(false);
     expect(coversTask([runner(["a"], "server")], ["a"])).toBe(false);
     expect(coversTask([runner(["a"])], [])).toBe(false);
+  });
+});
+
+describe("placementChoice", () => {
+  it("offers only the placement the task is not in", () => {
+    expect(placementChoice(true, true)).toBe("server");
+    expect(placementChoice(true, false)).toBe("server");
+    expect(placementChoice(false, true)).toBe("local");
+    expect(placementChoice(false, false)).toBeNull();
   });
 });

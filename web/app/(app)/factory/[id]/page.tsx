@@ -309,6 +309,8 @@ function SidePanel({ task }: { task: FactoryTaskDetail }) {
   // The task's spending since its latest start, against the limit it is held to.
   const spent = task.budget?.spent_usd ?? runs.reduce((sum, r) => sum + (r.spent_usd || 0), 0);
   const limit = task.budget?.limit_usd ?? 0;
+  // Runs on a person's own subscription: their CLI's estimate, outside the limit.
+  const onSubscription = task.budget?.subscription_usd ?? 0;
   const tracker = safeHref(task.external_url);
 
   return (
@@ -372,6 +374,11 @@ function SidePanel({ task }: { task: FactoryTaskDetail }) {
                 : limit > 0
                   ? t("factory.side.budgetOf", { spent: usd(spent), limit: usd(limit) })
                   : t("factory.side.budgetNoLimit", { spent: usd(spent) })}
+              {onSubscription > 0 && (
+                <div className="text-xs text-[var(--color-muted-foreground)]">
+                  {t("factory.side.budgetSubscription", { spent: usd(onSubscription) })}
+                </div>
+              )}
             </Row>
           </dl>
 

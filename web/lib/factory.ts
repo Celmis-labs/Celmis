@@ -160,7 +160,9 @@ export type FactoryTaskDetail = FactoryTask & {
   runs: (FactoryRun & { evidence?: FactoryEvidence[] })[];
   /** What the task spent since its latest start, against the limit the
    *  pipeline holds it to (null before its first run was made). */
-  budget?: { spent_usd: number; limit_usd: number | null };
+  /** Spending since the latest start against its limit; `subscription_usd` is
+   *  runs on a person's own subscription (CLI estimate), never in the limit. */
+  budget?: { spent_usd: number; limit_usd: number | null; subscription_usd?: number };
   /** The caller holds review (or admin) on every repository of the task, so
    *  the server takes their decision at its gates. */
   can_review?: boolean;

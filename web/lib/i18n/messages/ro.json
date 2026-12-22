@@ -6931,6 +6931,7 @@
   "factory.side.budget": "Buget",
   "factory.side.budgetOf": "{spent} din {limit}",
   "factory.side.budgetNoLimit": "{spent} (fără limită setată)",
+  "factory.side.budgetSubscription": "+ {spent} pe abonament (estimare CLI, în afara limitei)",
   "factory.side.timeline": "Etape",
   "factory.side.noRuns": "Încă nu există rulări.",
   "factory.side.runLine": "{stage}, încercarea {attempt}",

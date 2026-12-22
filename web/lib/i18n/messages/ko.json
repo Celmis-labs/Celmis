@@ -6931,6 +6931,7 @@
   "factory.side.budget": "예산",
   "factory.side.budgetOf": "{limit} 중 {spent}",
   "factory.side.budgetNoLimit": "{spent} (한도 미설정)",
+  "factory.side.budgetSubscription": "+ {spent} 구독 사용분 (CLI 추정치, 한도에 포함되지 않음)",
   "factory.side.timeline": "단계",
   "factory.side.noRuns": "아직 실행이 없습니다.",
   "factory.side.runLine": "{stage}, 시도 {attempt}",

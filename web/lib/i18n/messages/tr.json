@@ -6931,6 +6931,7 @@
   "factory.side.budget": "Bütçe",
   "factory.side.budgetOf": "{spent} / {limit}",
   "factory.side.budgetNoLimit": "{spent} (sınır belirlenmedi)",
+  "factory.side.budgetSubscription": "+ {spent} abonelikte (CLI tahmini, sınıra dahil değil)",
   "factory.side.timeline": "Aşamalar",
   "factory.side.noRuns": "Henüz çalıştırma yok.",
   "factory.side.runLine": "{stage}, deneme {attempt}",

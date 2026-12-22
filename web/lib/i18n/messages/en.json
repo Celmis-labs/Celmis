@@ -6931,6 +6931,7 @@
   "factory.side.budget": "Budget",
   "factory.side.budgetOf": "{spent} of {limit}",
   "factory.side.budgetNoLimit": "{spent} (no limit set)",
+  "factory.side.budgetSubscription": "+ {spent} on the subscription (CLI estimate, not in the limit)",
   "factory.side.timeline": "Stages",
   "factory.side.noRuns": "No runs yet.",
   "factory.side.runLine": "{stage}, attempt {attempt}",
