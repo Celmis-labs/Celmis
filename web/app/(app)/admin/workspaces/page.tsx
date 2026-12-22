@@ -65,6 +65,7 @@ function WorkspacesView() {
           wsId={ws.id}
           wsSlug={ws.slug}
           grantable={grantable}
+          personal={active.personal}
         />
       )}
     </MembersFrame>

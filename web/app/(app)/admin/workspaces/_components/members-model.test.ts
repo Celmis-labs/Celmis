@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  canSendAgain, filterMembers, formatDay, inviteState, memberTitle, neverExpires, openInvites,
+  canSendAgain, filterMembers, formatDay, inviteState, isOwnPersonalWorkspace, memberTitle, neverExpires, openInvites,
   pendingInvites, rejectedEmail, type InviteLike,
 } from "./members-model";
 
@@ -104,5 +104,17 @@ describe("rejectedEmail", () => {
     expect(rejectedEmail({ ...refusal(["body", "email"]), status: 500 })).toBe(false);
     expect(rejectedEmail(new Error("Failed to fetch"))).toBe(false);
     expect(rejectedEmail(null)).toBe(false);
+  });
+});
+
+describe("isOwnPersonalWorkspace", () => {
+  it("is the workspace named after the person's own id", () => {
+    expect(isOwnPersonalWorkspace("u-abc123", "abc123")).toBe(true);
+  });
+  it("is not a team workspace, somebody else's, or anything before the session loads", () => {
+    expect(isOwnPersonalWorkspace("acme", "abc123")).toBe(false);
+    expect(isOwnPersonalWorkspace("u-other", "abc123")).toBe(false);
+    expect(isOwnPersonalWorkspace("u-", "")).toBe(false);
+    expect(isOwnPersonalWorkspace(undefined, "abc123")).toBe(false);
   });
 });

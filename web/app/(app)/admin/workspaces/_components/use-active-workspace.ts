@@ -8,6 +8,7 @@ import { useSession } from "next-auth/react";
 import { workspacesApi, type WorkspaceSummary } from "@/lib/api";
 import { grantableRoles } from "@/lib/roles";
 import { useToken } from "@/lib/use-token";
+import { isOwnPersonalWorkspace } from "./members-model";
 
 /**
  * The current workspace (the one in the switcher), the person's role in it and
@@ -28,11 +29,14 @@ export function useActiveWorkspace() {
   const ws: WorkspaceSummary | undefined =
     list.find((w) => w.id === me.data?.active_id) ?? list[0];
   const grantable = grantableRoles(isSuperadmin, ws?.role);
+  const myId = session?.user?.id ?? "";
   return {
     me,
     ws,
     isSuperadmin,
-    myId: session?.user?.id ?? "",
+    myId,
+    /** The person's own personal workspace: nobody else has a seat to take here. */
+    personal: isOwnPersonalWorkspace(ws?.slug, myId),
     grantable,
     /** May invite, change roles and remove (an owner or admin, or the superadmin). */
     canManage: grantable.length > 0,
