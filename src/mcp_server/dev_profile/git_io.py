@@ -28,6 +28,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -596,39 +597,83 @@ class GrepHit:
 _HIT_LINE = re.compile(r"^(?P<path>.+?):(?P<line>\d+):(?P<text>.*)$")
 
 
-def _match_survives_redaction(
-    hit: GrepHit, pattern: str, regex: bool, ignore_case: bool, word: bool,
-) -> bool:
-    """Is the match still there once the line is redacted?
+#: Seconds the redaction re-check of one grep call may take, all its lines
+#: together. It starts when git's own time ends, whatever git left over.
+RECHECK_SECONDS = 2.0
 
-    The line a caller is shown is redacted, but WHETHER a line matched is not
-    redactable: a pattern that is a guess at a masked secret (``password = "Q``)
-    answers yes or no for each guess, and a client can walk a literal out one
-    character at a time. So a hit counts only when the text that matched is
-    still visible after redaction; a hit that exists only inside a masked
-    value is dropped, as if the line did not match. Fails closed.
-    """
+
+def _redacted(text: str) -> str | None:
+    """``text`` as the caller is shown it, or None when redaction fails."""
     try:
         from src.mcp_server.dev_profile import emit
 
         # The same chain the caller's output goes through (central + literal
         # floor): a line only the floor masks must not keep a hit either.
-        shown = emit.redact_text(hit.text)
-    except Exception:  # noqa: BLE001
-        return False
-    if shown == hit.text:
-        return True
-    flags = re.IGNORECASE if ignore_case else 0
-    from src.mcp_server.dev_profile.safe_regex import RegexTimeout, matching_indexes
+        return emit.redact_text(text)
+    except Exception:  # noqa: BLE001 — fail closed: the line is dropped
+        return None
 
-    # The caller's pattern, so never in this process: see safe_regex.
-    try:
+
+def _visible_hits(
+    entries: list[tuple[GrepHit, str | None]], pattern: str, regex: bool,
+    ignore_case: bool, word: bool, *, finish: float,
+    slug: str = "", timed_out: list | None = None,
+) -> list[GrepHit]:
+    """The hits whose match is still there once their line is redacted.
+
+    ``entries`` pairs each hit with its redacted line (None: redaction failed).
+    The line a caller is shown is redacted, but WHETHER a line matched is not
+    redactable: a pattern that is a guess at a masked secret (``password = "Q``)
+    answers yes or no for each guess, and a client can walk a literal out one
+    character at a time. So a hit counts only when the text that matched is
+    still visible after redaction; a hit that exists only inside a masked
+    value is dropped, as if the line did not match.
+
+    A fixed string is checked here: escaped, it cannot backtrack. A caller's
+    regex runs in ONE child interpreter for all the redacted lines at once (see
+    safe_regex), given what is left until ``finish`` and never more than
+    :data:`RECHECK_SECONDS`. One child per line let a repository with many
+    masked values keep a worker and a CPU busy for minutes. Fails closed: when
+    the check does not finish (the repository is then reported in
+    ``timed_out``) or the pattern is not a Python regex, every redacted line is
+    dropped.
+    """
+    pending = [i for i, (hit, shown) in enumerate(entries)
+               if shown is not None and shown != hit.text]
+    kept: set[int] = set()
+    if pending:
+        flags = re.IGNORECASE if ignore_case else 0
         rx = pattern if regex else re.escape(pattern)
         if word:
             rx = rf"\b(?:{rx})\b"
-        return bool(matching_indexes(rx, flags, [shown]))
-    except (re.error, RegexTimeout):
-        return False
+        texts = [entries[i][1] or "" for i in pending]
+        from src.mcp_server.dev_profile.safe_regex import RegexTimeout, matching_indexes
+
+        try:
+            if not regex:
+                compiled = re.compile(rx, flags)
+                found = {k for k, t in enumerate(texts) if compiled.search(t)}
+            else:  # the caller's pattern, so never in this process
+                left = min(RECHECK_SECONDS, finish - time.monotonic())
+                if left <= 0:
+                    raise RegexTimeout("no time left for the re-check")
+                found = matching_indexes(rx, flags, texts, timeout=left)
+            kept = {pending[k] for k in found}
+        except re.error:
+            pass  # git's regex dialect, not Python's: the redacted lines are dropped
+        except RegexTimeout:
+            if timed_out is not None and slug:
+                timed_out.append(slug)  # the redacted lines are dropped: hits may be missing
+    return [hit for i, (hit, shown) in enumerate(entries)
+            if shown is not None and (shown == hit.text or i in kept)]
+
+
+def _match_survives_redaction(
+    hit: GrepHit, pattern: str, regex: bool, ignore_case: bool, word: bool,
+) -> bool:
+    """One hit through :func:`_visible_hits`."""
+    return bool(_visible_hits([(hit, _redacted(hit.text))], pattern, regex, ignore_case, word,
+                              finish=time.monotonic() + RECHECK_SECONDS))
 
 
 def grep(
@@ -663,8 +708,6 @@ def grep(
     spec.extend(git_excludes())
     gitdir = upload_index(slug, tree, sha) if tree is not None else None
     if deadline is not None:
-        import time
-
         timeout = min(MAX_GREP_SECONDS, max(MIN_GREP_SECONDS, deadline - time.monotonic()))
     # An index makes the archive an ordinary work tree for git; the archive's
     # symlinks (extraction refuses them) would be skipped there, not followed.
@@ -678,17 +721,39 @@ def grep(
         args.append("-w")
     flags = [a for a in args[1:] if a not in ("--no-index", "--exclude-standard")]
     args += ["-e", pattern, *([] if tree else [sha]), "--", *spec]
+    prefix = "" if tree else f"{sha}:"
+    entries = _stream_hits(
+        ["git", "-c", "core.quotepath=off", *base, "-C", str(path), *args],
+        prefix, slug, max_hits, timeout, timed_out)
+    if len(entries) < max_hits and not (timed_out and slug in timed_out):
+        members = form_modules(slug, sha)
+        if members is not None:
+            if deadline is not None:
+                timeout = min(MAX_GREP_SECONDS, max(MIN_GREP_SECONDS, deadline - time.monotonic()))
+            entries += _stream_hits(
+                ["git", "-c", "core.quotepath=off", "-C", str(members), "grep", "--no-index",
+                 *flags, "-e", pattern, "--", *spec],
+                "", slug, max_hits - len(entries), timeout, timed_out)
+    return _visible_hits(entries, pattern, regex, ignore_case, word,
+                         finish=time.monotonic() + RECHECK_SECONDS, slug=slug,
+                         timed_out=timed_out)
+
+
+def _stream_hits(cmd: list[str], prefix: str, slug: str, room: int, timeout: float,
+                 timed_out: list | None) -> list[tuple[GrepHit, str | None]]:
+    """Run a `git grep` and read at most ``room`` hits off its output, each with
+    its redacted line (see :func:`_visible_hits`).
+
+    Every line read counts toward ``room``, the ones the re-check will drop as
+    well: otherwise a repository full of masked values is read to its end (git
+    is stopped by the timer, but what is already in the pipe is not), and each
+    of those lines is one more for the re-check."""
     try:
         proc = subprocess.Popen(  # noqa: S603
-            ["git", "-c", "core.quotepath=off", *base, "-C", str(path), *args],
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            env={**os.environ, **_ENV},
-        )
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env={**os.environ, **_ENV})
     except OSError:
         return []
-    hits: list[GrepHit] = []
-    prefix = "" if tree else f"{sha}:"
-    import threading
+    entries: list[tuple[GrepHit, str | None]] = []
 
     def _expire() -> None:
         if timed_out is not None:
@@ -700,57 +765,8 @@ def grep(
     try:
         assert proc.stdout is not None  # noqa: S101
         for raw in proc.stdout:
-            line = raw.decode("utf-8", errors="replace").rstrip("\n")
-            if line.startswith(prefix):
-                line = line[len(prefix):]
-            m = _HIT_LINE.match(line)
-            if m is None:
-                continue
-            hit = GrepHit(m["path"], int(m["line"]), m["text"])
-            if not _match_survives_redaction(hit, pattern, regex, ignore_case, word):
-                continue
-            hits.append(hit)
-            if len(hits) >= max_hits:
+            if len(entries) >= room:
                 break
-    finally:
-        timer.cancel()
-        if proc.poll() is None:
-            proc.kill()
-        proc.wait()
-    if len(hits) < max_hits and not (timed_out and slug in timed_out):
-        members = form_modules(slug, sha)
-        if members is not None:
-            if deadline is not None:
-                timeout = min(MAX_GREP_SECONDS, max(MIN_GREP_SECONDS, deadline - time.monotonic()))
-            hits += _stream_hits(
-                ["git", "-c", "core.quotepath=off", "-C", str(members), "grep", "--no-index",
-                 *flags, "-e", pattern, "--", *spec],
-                "", slug, pattern, regex, ignore_case, word, max_hits - len(hits),
-                timeout, timed_out)
-    return hits
-
-
-def _stream_hits(cmd: list[str], prefix: str, slug: str, pattern: str, regex: bool,
-                 ignore_case: bool, word: bool, room: int, timeout: float,
-                 timed_out: list | None) -> list[GrepHit]:
-    """Run a `git grep` and read at most ``room`` hits off its output."""
-    try:
-        proc = subprocess.Popen(  # noqa: S603
-            cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env={**os.environ, **_ENV})
-    except OSError:
-        return []
-    hits: list[GrepHit] = []
-
-    def _expire() -> None:
-        if timed_out is not None:
-            timed_out.append(slug)
-        proc.kill()
-
-    timer = threading.Timer(timeout, _expire)
-    timer.start()
-    try:
-        assert proc.stdout is not None  # noqa: S101
-        for raw in proc.stdout:
             line = raw.decode("utf-8", errors="replace").rstrip("\n")
             if prefix and line.startswith(prefix):
                 line = line[len(prefix):]
@@ -758,14 +774,10 @@ def _stream_hits(cmd: list[str], prefix: str, slug: str, pattern: str, regex: bo
             if m is None:
                 continue
             hit = GrepHit(m["path"], int(m["line"]), m["text"])
-            if not _match_survives_redaction(hit, pattern, regex, ignore_case, word):
-                continue
-            hits.append(hit)
-            if len(hits) >= room:
-                break
+            entries.append((hit, _redacted(hit.text)))
     finally:
         timer.cancel()
         if proc.poll() is None:
             proc.kill()
         proc.wait()
-    return hits
+    return entries
