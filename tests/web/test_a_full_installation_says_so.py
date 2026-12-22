@@ -216,7 +216,10 @@ def test_the_users_page_switches_an_account_off_and_on_after_asking() -> None:
 
 
 def test_the_invite_form_warns_when_no_seat_is_free() -> None:
-    page = _code(WEB / "app" / "(app)" / "admin" / "workspaces" / "page.tsx")
+    # The invite form is the "Invite people" dialog of the Members tab.
+    page = _code(
+        WEB / "app" / "(app)" / "admin" / "workspaces" / "_components" / "invite-dialog.tsx"
+    )
     assert "invitesApi.freeSeat(" in page
     assert re.search(r"has_free_seat === false", page)
     assert re.search(r'<Callout tone="warning">\{t\("invite\.noFreeSeat"\)\}</Callout>', page)

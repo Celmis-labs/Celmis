@@ -64,6 +64,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api import oauth_rules as rules
 from src.api.deps import current_workspace_id, get_current_user, require_workspace_admin
+from src.api.web_session import WEB_CLIENT_ID
 from src.db.models import (
     OAuthAuthCode,
     OAuthClient,
@@ -1387,11 +1388,16 @@ async def list_connections(
     """The apps signed in through the browser flow: one row per live session.
 
     A person sees their own. An owner or admin of a workspace also sees the
-    ones made in THAT workspace, by anybody; a platform admin sees all."""
+    ones made in THAT workspace, by anybody; a platform admin sees all.
+
+    The web app's own sign-ins (client ``celmis-web``) share the table but are
+    not connected editors: every browser sign-in would be listed as one, and
+    a platform admin would see everybody's browser sessions."""
     now = _aware(datetime.now(UTC))
     live = (await session.scalars(
         select(OAuthRefreshToken).where(
-            OAuthRefreshToken.revoked.is_(False), OAuthRefreshToken.rotated_to.is_(None))
+            OAuthRefreshToken.revoked.is_(False), OAuthRefreshToken.rotated_to.is_(None),
+            OAuthRefreshToken.client_id != WEB_CLIENT_ID)
     )).all()
     live = [r for r in live if _aware(r.expires_at) > now]
     admin_of = await _administered_workspaces(session, user)
@@ -1448,9 +1454,14 @@ async def revoke_connection(
     user: User = Depends(get_current_user),
 ) -> Response:
     """Revoke one connected app: its refresh tokens, and the grant row its access
-    token runs under, so it stops working now and cannot be refreshed."""
+    token runs under, so it stops working now and cannot be refreshed.
+
+    A browser sign-in of the web app is not a connection: it is not listed, and
+    it cannot be ended from here (sign-out and the account pages do that)."""
     rows = (await session.scalars(
-        select(OAuthRefreshToken).where(OAuthRefreshToken.family_id == connection_id)
+        select(OAuthRefreshToken).where(
+            OAuthRefreshToken.family_id == connection_id,
+            OAuthRefreshToken.client_id != WEB_CLIENT_ID)
     )).all()
     if not rows:
         raise HTTPException(status_code=404, detail="no such connection")

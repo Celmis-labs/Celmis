@@ -150,9 +150,15 @@ def test_query_side_also_embeds_with_nothing_allowed(local_server, audit):
     assert vector == [0.125] * DIMS
 
 
+@pytest.mark.usefixtures("internet_names_resolve_publicly")
 def test_no_outbound_host_is_reachable_under_that_config(local_server):
     """The same client, asked for the internet, refuses — including the vendor
-    this product used to be nailed to."""
+    this product used to be nailed to.
+
+    The three names resolve to their public addresses through the fixture
+    (tests/conftest.py): a CI runner that resolves api.github.com to a private
+    address would otherwise let it through under the switch, correctly, and
+    fail this test for its resolver's sake."""
     settings = _settings(local_server)
     from src.security.egress import build_http_client
 
@@ -213,6 +219,7 @@ def test_a_refusal_is_not_retried(local_server, audit):
 # ─── 3. the switch opens the LAN, not the internet ──────────────────
 
 
+@pytest.mark.usefixtures("internet_names_resolve_publicly")
 def test_public_base_url_is_blocked_even_with_private_network_on(audit, local_server):
     """Someone pointing `embedding_base_url` at a hosted endpoint does not get
     a quiet exemption because the local backend is selected."""

@@ -33,6 +33,7 @@ export function LockedState({
   backHref = "/dashboard",
   backLabel,
   action,
+  reason: reasonOverride,
   className,
 }: {
   variant?: "role" | "module";
@@ -50,6 +51,10 @@ export function LockedState({
   /** Something to do about it instead of, or beside, the way back
    *  (e.g. a link to the licence page). */
   action?: React.ReactNode;
+  /** Replaces the generic line that says whom to ask: a page's own words for
+   *  it, or what to do for the person who is the one to ask (the
+   *  installation's administrator, told where to add a licence). */
+  reason?: React.ReactNode;
   className?: string;
 }) {
   const t = useT();
@@ -59,11 +64,11 @@ export function LockedState({
   const heading = isModule
     ? t("ui.frame.locked.moduleTitle", { module: moduleName ?? title ?? "" })
     : (title ?? t("ui.frame.locked.defaultTitle"));
-  const reason = isModule
+  const reason = reasonOverride ?? (isModule
     ? t("ui.frame.locked.moduleReason")
     : role
       ? t("ui.frame.locked.roleOnly", { role })
-      : t("ui.frame.locked.askAdmin");
+      : t("ui.frame.locked.askAdmin"));
 
   return (
     <section

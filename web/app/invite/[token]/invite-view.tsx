@@ -26,6 +26,7 @@ import { CheckIcon, LogInIcon } from "lucide-react";
 
 import { invitesApi } from "@/lib/api";
 import { forgetAgentSession } from "@/lib/agent-session";
+import { keepFlash } from "@/lib/flash-toast";
 import { useToken } from "@/lib/use-token";
 import { useT } from "@/lib/i18n";
 import { roleLabel } from "@/lib/roles";
@@ -98,7 +99,11 @@ export function InviteView({
       // so neither the stored session id nor any in-memory cache carries over.
       document.cookie = `x-workspace=${r.workspace_slug}; path=/; max-age=31536000; SameSite=Lax`;
       forgetAgentSession();
-      toast.success(t("invite.joined", { workspace: r.workspace_slug, role: roleLabel(t, r.role) }));
+      // The full load below would throw a toast away: the dashboard shows it.
+      keepFlash(window.sessionStorage, t("invite.joined", {
+        workspace: preview.data?.workspace_name || r.workspace_slug,
+        role: roleLabel(t, r.role),
+      }));
       // A full load is the point (see above), not a client-side route change.
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       window.location.assign("/dashboard");

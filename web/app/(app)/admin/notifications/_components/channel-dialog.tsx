@@ -22,6 +22,8 @@ import {
   Disclosure, Field, FULL_SCREEN_ON_PHONE,
 } from "@/app/(app)/connections/_components/field";
 
+import { actionFailure, saveFailure } from "./save-failure";
+
 type Kind = NotificationChannel["kind"];
 
 const SEVERITY_OPTIONS = ["info", "warn", "error", "critical"];
@@ -159,6 +161,8 @@ function ChannelStep({
   const [kind, setKind] = useState<Kind>("slack");
   const [url, setUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // A refusal that is not about the URL (the role): above the buttons.
+  const [refused, setRefused] = useState<string | null>(null);
 
   const create = useMutation({
     mutationFn: () => notificationsApi.createChannel(token!, {
@@ -168,7 +172,11 @@ function ChannelStep({
       toast.success(t("admin.notifications.channelCreated"));
       onSaved(c);
     },
-    onError: (e: Error) => setError(t("admin.notifications.createFailed", { message: e.message })),
+    onError: (e: Error) => {
+      const failure = saveFailure(e, t);
+      setError(failure.field);
+      setRefused(failure.form);
+    },
   });
 
   const steps = INSTRUCTIONS[kind];
@@ -182,6 +190,7 @@ function ChannelStep({
           e.preventDefault();
           if (!valid) return;
           setError(null);
+          setRefused(null);
           create.mutate();
         }}
       >
@@ -245,6 +254,12 @@ function ChannelStep({
         </p>
       )}
 
+      {refused && (
+        <div role="alert">
+          <Callout tone="danger">{refused}</Callout>
+        </div>
+      )}
+
       <DialogFooter>
         <Button type="button" variant="ghost" onClick={onCancel}>
           {t("common.cancel")}
@@ -276,6 +291,7 @@ function RouteStep({
   const [minSev, setMinSev] = useState("info");
   const [repo, setRepo] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [refused, setRefused] = useState<string | null>(null);
   // Shown in the dialog, where it can be read: a toast is gone before the
   // response to a failed test has been.
   const [test, setTest] = useState<{ ok: boolean; detail: string } | null>(null);
@@ -289,7 +305,7 @@ function RouteStep({
   const sendTest = useMutation({
     mutationFn: () => notificationsApi.testChannel(token!, channel.id),
     onSuccess: (r) => setTest(r),
-    onError: (e: Error) => setTest({ ok: false, detail: e.message }),
+    onError: (e: Error) => setTest({ ok: false, detail: actionFailure(e, t) }),
   });
 
   const addRoute = useMutation({
@@ -305,7 +321,11 @@ function RouteStep({
       onChanged();
       onClose();
     },
-    onError: (e: Error) => setError(t("admin.notifications.createFailed", { message: e.message })),
+    onError: (e: Error) => {
+      const failure = saveFailure(e, t);
+      setError(failure.field);
+      setRefused(failure.form);
+    },
   });
 
   return (
@@ -352,6 +372,7 @@ function RouteStep({
         onSubmit={(e) => {
           e.preventDefault();
           setError(null);
+          setRefused(null);
           addRoute.mutate();
         }}
       >
@@ -389,6 +410,12 @@ function RouteStep({
           />
         </Field>
       </form>
+
+      {refused && (
+        <div role="alert">
+          <Callout tone="danger">{refused}</Callout>
+        </div>
+      )}
 
       <DialogFooter>
         <Button type="button" variant="ghost" onClick={onClose}>

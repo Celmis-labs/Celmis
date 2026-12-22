@@ -842,6 +842,63 @@ def test_an_administrator_of_another_workspace_sees_nothing_of_it(world):
     assert world.http.get("/oauth/connections", headers=world.headers("ann")).json() == []
 
 
+def _web_sign_in(world, user_id: str) -> str:
+    """A browser sign-in of the web app, as `web_session.issue` writes it: the
+    same table, client `celmis-web`. Returns its family id."""
+    from datetime import UTC, datetime, timedelta
+
+    from src.api.web_session import WEB_CLIENT_ID
+    from src.db.models import OAuthRefreshToken
+
+    row_id = secrets.token_hex(16)
+    now = datetime.now(UTC)
+    with Session(world.engine) as s:
+        s.add(OAuthRefreshToken(
+            id=row_id, token_hash=secrets.token_hex(32), client_id=WEB_CLIENT_ID,
+            user_id=user_id, scope="web", family_id=row_id, issued_at=now,
+            expires_at=now + timedelta(hours=12)))
+        s.commit()
+    return row_id
+
+
+def _revoked(world, family_id: str) -> bool:
+    from src.db.models import OAuthRefreshToken
+
+    with Session(world.engine) as s:
+        return all(r.revoked for r in s.query(OAuthRefreshToken).filter_by(family_id=family_id))
+
+
+def test_a_browser_sign_in_is_not_a_connected_editor(world):
+    _web_sign_in(world, "u-bob")
+    _web_sign_in(world, "u-bob")
+    connect(world, who="bob")
+    mine = world.http.get("/oauth/connections", headers=world.headers("bob")).json()
+    assert [c["client_name"] for c in mine] == ["Acme Agent"], "browser sign-ins are not editors"
+    assert all(c["client_id"] != "celmis-web" for c in mine)
+
+
+def test_a_browser_sign_in_cannot_be_ended_from_the_connections_route(world):
+    own = _web_sign_in(world, "u-bob")
+    assert world.http.delete(f"/oauth/connections/{own}",
+                             headers=world.headers("bob")).status_code == 404
+    assert not _revoked(world, own), "the person's own browser session stays signed in"
+    other = _web_sign_in(world, "u-eve")
+    assert world.http.delete(f"/oauth/connections/{other}",
+                             headers=world.headers("root")).status_code == 404
+    assert not _revoked(world, other), "a platform admin cannot end someone's browser session here"
+
+
+def test_a_platform_admin_sees_editor_connections_but_no_browser_sessions(world):
+    """The route lists every editor connection for the platform admin (the one
+    place they can cut one off); browser sign-ins, theirs or anybody's, are not
+    among them."""
+    _web_sign_in(world, "u-root")
+    _web_sign_in(world, "u-eve")
+    connect(world, who="bob", workspace="ws-a")
+    seen = world.http.get("/oauth/connections", headers=world.headers("root")).json()
+    assert [(c["client_name"], c["person"]) for c in seen] == [("Acme Agent", "bob@acme.io")]
+
+
 def test_revoking_requires_a_login(world):
     assert world.http.get("/oauth/connections").status_code == 401
     assert world.http.delete("/oauth/connections/x").status_code == 401

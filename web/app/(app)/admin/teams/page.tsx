@@ -1,45 +1,45 @@
 "use client";
 
 /**
- * /admin/teams — RBAC management.
+ * /admin/teams — the Teams tab of Members and teams (RBAC management).
  *
  * A team groups users. Repos are granted to teams with a permission level
  * (read | review | admin). A user's effective permission on a repo is the
- * highest across every team they're in. `is_admin=True` on the user always
- * wins (see /api/teams/me).
+ * highest across every team they're in. A workspace owner or admin always
+ * sees every repository (see /api/teams/me). Everybody may look; creating,
+ * deleting and changing a team is for workspace administrators.
  */
 
-import { useEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import {
-  PlusIcon, Trash2Icon, UsersIcon, XIcon,
-} from "lucide-react";
+import { PlusIcon, Trash2Icon, UsersIcon } from "lucide-react";
 
 import {
   api, sharingApi, teamsApi, type ReceivedShare, type RepoOut, type Team, type TeamCandidate,
 } from "@/lib/api";
 import { useToken } from "@/lib/use-token";
 import { useT } from "@/lib/i18n";
-import { selectAllState, toggleAllVisible } from "@/lib/pickers";
-import { TEAM_ROLES } from "@/lib/roles";
-import { PageHeader, PageShell } from "@/components/page-shell";
+import { roleLabel, TEAM_ROLES } from "@/lib/roles";
+import { useCanManageWorkspace } from "@/lib/use-workspace-role";
 import { CheckList } from "@/components/check-list";
-import { SectionTabs } from "@/components/section-tabs";
-import { UnruledBanner } from "@/components/unruled-banner";
-import {
-  Card, CardContent, CardDescription, CardHeader, CardTitle,
-} from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Tag } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { DataTable, type DataTableColumn, type RowMenuItem } from "@/components/ui/data-table";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
+import { FilterBar } from "@/components/ui/filter-bar";
 import { Select } from "@/components/ui/select";
-
-/** How long typing pauses before the member list is asked again. */
-const MEMBER_SEARCH_DEBOUNCE_MS = 250;
+import { SidePanel } from "@/components/ui/side-panel";
+import { Skeleton } from "@/components/ui/skeleton";
+import { MembersFrame } from "../workspaces/_components/members-frame";
+import { UnruledNotice, useUnruled } from "../access/_components/unruled-notice";
+import { MemberPicker } from "./_components/member-picker";
+import { NewTeamDialog } from "./_components/new-team-dialog";
+import { forgetDeletedTeam } from "./_components/teams-cache";
 
 // One list for the API and the UI: TEAM_ROLES in src/users/roles.py.
 const MEMBER_ROLE_OPTIONS = TEAM_ROLES.map((r) => ({ value: r, label: r }));
@@ -49,72 +49,155 @@ export default function TeamsPage() {
   const t = useT();
   const token = useToken();
   const qc = useQueryClient();
-  const [newName, setNewName] = useState("");
-  const [newDesc, setNewDesc] = useState("");
+  const { confirm, dialog } = useConfirm();
+  const manage = useCanManageWorkspace();
+  const canManage = manage === true;
+  const [q, setQ] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
 
   const list = useQuery({
     queryKey: ["teams"],
     queryFn: () => teamsApi.list(token!),
     enabled: !!token,
   });
-
-  const create = useMutation({
-    mutationFn: () => teamsApi.create(token!, newName.trim(), newDesc.trim()),
-    onSuccess: () => {
-      setNewName("");
-      setNewDesc("");
-      qc.invalidateQueries({ queryKey: ["teams"] });
-      toast.success(t("admin.teams.teamCreated"));
-    },
-    onError: (e) => toast.error(t("admin.teams.createFailed", { message: (e as Error).message })),
+  const teams = list.data ?? [];
+  // How many repositories each team holds: the same request the panel makes.
+  const grants = useQueries({
+    queries: teams.map((team) => ({
+      queryKey: ["teams", team.id, "repos"],
+      queryFn: () => teamsApi.repos(token!, team.id),
+      enabled: !!token,
+      retry: false,
+    })),
   });
+  const grantCount = (id: string): number | undefined => {
+    const i = teams.findIndex((x) => x.id === id);
+    return grants[i]?.data?.length;
+  };
+  const unruled = useUnruled();
+
+  const remove = useMutation({
+    mutationFn: (id: string) => teamsApi.remove(token!, id),
+    onSuccess: (_r, id) => {
+      if (openId === id) setOpenId(null);
+      forgetDeletedTeam(qc, id);
+      toast.success(t("admin.teams.teamRemoved"));
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const askRemove = async (team: Team) => {
+    const ok = await confirm({
+      title: t("admin.teams.deleteConfirm", { name: team.name }),
+      confirmLabel: t("common.delete"),
+      danger: true,
+    });
+    if (ok) remove.mutate(team.id);
+  };
+
+  const needle = q.trim().toLowerCase();
+  const rows = needle
+    ? teams.filter((x) => `${x.name} ${x.description}`.toLowerCase().includes(needle))
+    : teams;
+  const open = teams.find((x) => x.id === openId) ?? null;
+
+  const columns: DataTableColumn<Team>[] = [
+    {
+      id: "team", header: t("admin.teams.colTeam"), priority: 1,
+      cell: (x) => (
+        <div className="min-w-0">
+          <div className="truncate font-medium text-[var(--color-foreground)]">{x.name}</div>
+          {x.description && (
+            <div className="truncate text-xs text-[var(--color-muted-foreground)]">{x.description}</div>
+          )}
+        </div>
+      ),
+    },
+    {
+      id: "members", header: t("admin.teams.colMembers"), priority: 2, numeric: true,
+      cell: (x) => t("admin.teams.membersCount", { count: x.member_count }),
+    },
+    {
+      id: "repos", header: t("admin.teams.colRepos"), priority: 3, numeric: true,
+      cell: (x) => {
+        const n = grantCount(x.id);
+        return n === undefined
+          ? <span className="text-[var(--color-subtle-foreground)]">—</span>
+          : t("admin.teams.reposCount", { count: n });
+      },
+    },
+  ];
+  const menu = (x: Team): RowMenuItem[] => [
+    { id: "open", label: t("admin.teams.openTeam"), icon: <UsersIcon aria-hidden />, onSelect: () => setOpenId(x.id) },
+    ...(canManage
+      ? [{
+          id: "delete", label: t("admin.teams.deleteTeam"), icon: <Trash2Icon aria-hidden />,
+          destructive: true, separatorBefore: true, onSelect: () => void askRemove(x),
+        }]
+      : []),
+  ];
+
+  const newTeamButton = (
+    <Button onClick={() => setCreating(true)}>
+      <PlusIcon aria-hidden />{t("admin.teams.newTeam")}
+    </Button>
+  );
 
   return (
-    <PageShell width="wide">
-      <PageHeader
-        icon={<UsersIcon className="h-6 w-6" />}
-        title={t("admin.teams.title")}
-        description={
-          <>
-            {t("admin.teams.description")} <code>is_admin</code>{" "}
-            {t("admin.teams.descriptionSuffix")}
-          </>
-        }
-        tabs={<SectionTabs set="team" />}
-      />
-      <UnruledBanner />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("admin.teams.createTeamTitle")}</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] items-end">
-          <div>
-            <Label>{t("admin.teams.nameLabel")}</Label>
-            <Input value={newName} onChange={(e) => setNewName(e.target.value)}
-                   placeholder={t("admin.teams.namePlaceholder")} />
-          </div>
-          <div>
-            <Label>{t("admin.teams.descriptionLabel")}</Label>
-            <Input value={newDesc} onChange={(e) => setNewDesc(e.target.value)}
-                   placeholder={t("admin.teams.descriptionPlaceholder")} />
-          </div>
-          <Button onClick={() => create.mutate()}
-                  disabled={create.isPending || !newName.trim()}>
-            <PlusIcon className="h-4 w-4 mr-1" />
-            {create.isPending ? "…" : t("admin.teams.add")}
-          </Button>
-        </CardContent>
-      </Card>
-
-      {list.isLoading && (
-        <div className="text-sm text-[var(--color-muted-foreground)]">{t("admin.teams.loading")}</div>
+    <MembersFrame active="teams">
+      {manage === false && (
+        <Callout tone="info" variant="soft">{t("admin.workspaces.adminsCanChange")}</Callout>
       )}
-
-      {(list.data ?? []).map((team) => (
-        <TeamCard key={team.id} team={team} />
-      ))}
-    </PageShell>
+      {canManage && unruled.data && (
+        <UnruledNotice count={unruled.data.count} />
+      )}
+      <DataTable
+        label={t("admin.teams.tableLabel")}
+        columns={columns}
+        rows={rows}
+        rowId={(x) => x.id}
+        rowLabel={(x) => x.name}
+        onOpen={(x) => setOpenId(x.id)}
+        openId={openId}
+        rowMenu={menu}
+        loading={list.isLoading}
+        filtered={needle !== ""}
+        error={list.isError ? <ErrorState error={list.error} onRetry={() => list.refetch()} /> : undefined}
+        empty={(
+          <EmptyState
+            variant="first-use"
+            title={t("admin.teams.emptyTitle")}
+            description={t("admin.teams.emptyDescription")}
+            action={canManage ? newTeamButton : undefined}
+          />
+        )}
+        filteredEmpty={<EmptyState variant="compact" title={t("admin.teams.noMatches")} onClearFilters={() => setQ("")} />}
+        toolbar={teams.length > 0 || list.isLoading ? (
+          <FilterBar
+            className="w-full"
+            search={{
+              value: q, onChange: setQ, label: t("admin.teams.searchLabel"),
+              placeholder: t("admin.teams.searchPlaceholder"),
+            }}
+            onClearAll={() => setQ("")}
+            actions={canManage && teams.length > 0 ? newTeamButton : undefined}
+          />
+        ) : undefined}
+      />
+      {open && (
+        <TeamPanel
+          key={open.id}
+          team={open}
+          canManage={canManage}
+          onClose={() => setOpenId(null)}
+          onDelete={() => void askRemove(open)}
+        />
+      )}
+      {canManage && (
+        <NewTeamDialog open={creating} onOpenChange={setCreating} onCreated={setOpenId} />
+      )}
+      {dialog}
+    </MembersFrame>
   );
 }
 
@@ -123,12 +206,13 @@ export default function TeamsPage() {
  *  one that another workspace shares (shown, never granted: see `shared`). */
 type RepoRow = { value: string; label: string; shared?: ReceivedShare };
 
-function TeamCard({ team }: { team: Team }) {
+function TeamPanel({
+  team, canManage, onClose, onDelete,
+}: { team: Team; canManage: boolean; onClose: () => void; onDelete: () => void }) {
   const t = useT();
   const token = useToken();
   const qc = useQueryClient();
   const { confirm, dialog } = useConfirm();
-  const [expanded, setExpanded] = useState(false);
   const [pickedPeople, setPickedPeople] = useState<TeamCandidate[]>([]);
   const [newUserRole, setNewUserRole] = useState("reviewer");
   const [pickedRepos, setPickedRepos] = useState<string[]>([]);
@@ -137,12 +221,12 @@ function TeamCard({ team }: { team: Team }) {
   const members = useQuery({
     queryKey: ["teams", team.id, "members"],
     queryFn: () => teamsApi.members(token!, team.id),
-    enabled: !!token && expanded,
+    enabled: !!token,
   });
   const repos = useQuery({
     queryKey: ["teams", team.id, "repos"],
     queryFn: () => teamsApi.repos(token!, team.id),
-    enabled: !!token && expanded,
+    enabled: !!token,
   });
   // A GRANT IS ADDRESSED, NOT DESCRIBED. This was a free-text box whose
   // placeholder read "owner/repo", while the sibling Access page next door
@@ -153,7 +237,7 @@ function TeamCard({ team }: { team: Team }) {
   const workspaceRepos = useQuery({
     queryKey: ["repos"],
     queryFn: () => api<RepoOut[]>("/api/repos", { token }),
-    enabled: !!token && expanded,
+    enabled: !!token && canManage,
   });
   // What other workspaces share with this one. Shown in the picker so the admin
   // sees the whole list, but never granted: membership already opens a share to
@@ -161,17 +245,8 @@ function TeamCard({ team }: { team: Team }) {
   const received = useQuery({
     queryKey: ["sharing", "received"],
     queryFn: () => sharingApi.received(token!),
-    enabled: !!token && expanded,
+    enabled: !!token && canManage,
     retry: false,
-  });
-
-  const remove = useMutation({
-    mutationFn: () => teamsApi.remove(token!, team.id),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["teams"] });
-      toast.success(t("admin.teams.teamRemoved"));
-    },
-    onError: (e) => toast.error((e as Error).message),
   });
 
   const addMembers = useMutation({
@@ -207,8 +282,6 @@ function TeamCard({ team }: { team: Team }) {
   }));
   const repoRows = [...ownRows, ...sharedRows];
   const toGrant = pickedRepos.filter((id) => ownIds.has(id));
-  const toggleRepo = (slug: string) => setPickedRepos((cur) =>
-    cur.includes(slug) ? cur.filter((x) => x !== slug) : [...cur, slug]);
 
   const grantRepos = useMutation({
     mutationFn: () => teamsApi.grantRepos(token!, team.id, toGrant, newRepoPerm),
@@ -221,156 +294,156 @@ function TeamCard({ team }: { team: Team }) {
   });
 
   const renderRepoRow = (o: RepoRow) => (o.shared ? (
-      <div className="flex items-start gap-2 text-sm">
-        <Checkbox className="mt-0.5" checked disabled
-                  aria-label={t("admin.teams.sharedOpen")} />
-        <span className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1">
-          <code className="text-xs">{o.label}</code>
-          <span className="text-xs text-[var(--color-muted-foreground)]">
-            {t("repositories.sharedWithUs.from", { name: o.shared.owner_name })}
-          </span>
-          <Badge variant="info">{t("admin.teams.sharedOpen")}</Badge>
-        </span>
-      </div>
-    ) : (
-      <label className="flex cursor-pointer items-center gap-2 text-sm">
-        <Checkbox checked={pickedRepos.includes(o.value)}
-                  onChange={() => toggleRepo(o.value)} />
+    <div className="flex items-start gap-2 text-sm">
+      <Checkbox className="mt-0.5" checked disabled aria-label={t("admin.teams.sharedOpen")} />
+      <span className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1">
         <code className="text-xs">{o.label}</code>
-      </label>
-    ));
+        <span className="text-xs text-[var(--color-muted-foreground)]">
+          {t("repositories.sharedWithUs.from", { name: o.shared.owner_name })}
+        </span>
+        <Tag>{t("admin.teams.sharedOpen")}</Tag>
+      </span>
+    </div>
+  ) : (
+    <label className="flex cursor-pointer items-center gap-2 py-1 text-sm">
+      <Checkbox
+        checked={pickedRepos.includes(o.value)}
+        onChange={() => setPickedRepos((cur) =>
+          cur.includes(o.value) ? cur.filter((x) => x !== o.value) : [...cur, o.value])}
+      />
+      <code className="text-xs">{o.label}</code>
+    </label>
+  ));
 
   const revokeRepo = useMutation({
     mutationFn: (slug: string) => teamsApi.revokeRepo(token!, team.id, slug),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["teams", team.id, "repos"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["teams", team.id, "repos"] });
+    },
     onError: (e) => toast.error((e as Error).message),
   });
 
+  const heading = "text-sm font-semibold";
+  const rowLine = "flex items-center justify-between gap-2 border-b border-[var(--color-border)] py-2 text-sm last:border-0";
+
   return (
-    <Card>
-      <CardHeader
-        className="cursor-pointer"
-        onClick={() => setExpanded((v) => !v)}
-      >
-        <div className="flex justify-between items-center gap-3">
-          <div>
-            <CardTitle>{team.name}</CardTitle>
-            {team.description && (
-              <CardDescription className="mt-1">{team.description}</CardDescription>
-            )}
-          </div>
-          <div className="flex gap-2 items-center">
-            <Badge variant="outline">{t("admin.teams.membersCount", { count: team.member_count })}</Badge>
-            <Button
-              variant="ghost" size="icon"
-              onClick={async (e) => {
-                e.stopPropagation();
-                const ok = await confirm({
-                  title: t("admin.teams.deleteConfirm", { name: team.name }),
-                  confirmLabel: t("common.delete"),
-                  danger: true,
-                });
-                if (ok) remove.mutate();
-              }}
-              aria-label={t("admin.teams.deleteAriaLabel")}
-            >
-              <Trash2Icon className="h-4 w-4 text-[var(--color-destructive)]" />
-            </Button>
-          </div>
-        </div>
-      </CardHeader>
-      {expanded && (
-        <CardContent className="space-y-6">
-          {/* Members */}
-          <div>
-            <h3 className="text-sm font-medium mb-2">{t("admin.teams.membersHeading")}</h3>
-            <div className="space-y-1">
-              {(members.data ?? []).map((m) => (
-                <div key={m.user_id} className="flex justify-between items-center gap-2 text-sm">
-                  <span className="min-w-0 truncate" title={m.user_id}>
-                    {m.name || m.email || <code>{m.user_id}</code>}
-                    {m.name && m.email && (
-                      <span className="ml-1.5 text-xs text-[var(--color-muted-foreground)]">
-                        {m.email}
-                      </span>
-                    )}
-                    {" · "}<Badge variant="outline">{m.role}</Badge>
-                  </span>
-                  <Button
-                    variant="ghost" size="icon"
-                    onClick={async () => {
-                      const ok = await confirm({
-                        title: t("admin.teams.removeMemberConfirm"),
-                        description: m.name || m.email || m.user_id,
-                        confirmLabel: t("common.remove"),
-                        danger: true,
-                      });
-                      if (ok) removeMember.mutate(m.user_id);
-                    }}
-                  >
-                    <Trash2Icon className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              ))}
-              {members.data?.length === 0 && (
-                <p className="text-xs text-[var(--color-muted-foreground)]">
-                  {t("admin.teams.noMembers")}
-                </p>
-              )}
-            </div>
-            <div className="mt-3 space-y-2">
+    <SidePanel
+      open
+      onClose={onClose}
+      title={team.name}
+      footer={canManage ? (
+        <Button variant="outline" onClick={onDelete}>
+          <Trash2Icon aria-hidden />{t("admin.teams.deleteTeam")}
+        </Button>
+      ) : undefined}
+    >
+      <div className="space-y-8">
+        {team.description && (
+          <p className="text-sm text-[var(--color-muted-foreground)]">{team.description}</p>
+        )}
+
+        {/* Members */}
+        <section className="space-y-3" aria-labelledby={`team-${team.id}-members`}>
+          <h3 id={`team-${team.id}-members`} className={heading}>{t("admin.teams.membersHeading")}</h3>
+          {members.isLoading && <Skeleton className="h-16 w-full" />}
+          {members.isError && <ErrorState error={members.error} onRetry={() => members.refetch()} />}
+          <ul>
+            {(members.data ?? []).map((m) => (
+              <li key={m.user_id} className={rowLine}>
+                <span className="min-w-0 truncate" title={m.user_id}>
+                  {m.name || m.email || <code>{m.user_id}</code>}
+                  {m.name && m.email && (
+                    <span className="ml-1.5 text-xs text-[var(--color-muted-foreground)]">{m.email}</span>
+                  )}
+                </span>
+                <span className="flex shrink-0 items-center gap-1">
+                  <Tag>{roleLabel(t, m.role)}</Tag>
+                  {canManage && (
+                    <Button
+                      variant="ghost" size="icon-sm"
+                      aria-label={t("admin.teams.removeMemberAria", { name: m.name || m.email || m.user_id })}
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: t("admin.teams.removeMemberConfirm"),
+                          description: m.name || m.email || m.user_id,
+                          confirmLabel: t("common.remove"),
+                          danger: true,
+                        });
+                        if (ok) removeMember.mutate(m.user_id);
+                      }}
+                    >
+                      <Trash2Icon aria-hidden />
+                    </Button>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {members.data?.length === 0 && (
+            <p className="text-sm text-[var(--color-muted-foreground)]">{t("admin.teams.noMembers")}</p>
+          )}
+          {canManage && (
+            <div className="space-y-2 rounded-lg border border-[var(--color-border)] p-3">
               <MemberPicker teamId={team.id} picked={pickedPeople} onChange={setPickedPeople} />
               <div className="flex flex-wrap items-center justify-end gap-2">
                 <Select
-                  className="h-11 sm:h-8 w-40"
+                  className="w-40"
                   value={newUserRole} onChange={(v) => setNewUserRole(v)}
                   options={MEMBER_ROLE_OPTIONS}
                 />
-                <Button onClick={() => addMembers.mutate()}
-                        disabled={pickedPeople.length === 0 || addMembers.isPending}>
-                  <PlusIcon className="h-4 w-4 mr-1" />
+                <Button
+                  onClick={() => addMembers.mutate()}
+                  loading={addMembers.isPending}
+                  disabled={pickedPeople.length === 0}
+                >
                   {t("admin.teams.addPicked", { count: String(pickedPeople.length) })}
                 </Button>
               </div>
             </div>
-          </div>
+          )}
+        </section>
 
-          {/* Repo grants */}
-          <div>
-            <h3 className="text-sm font-medium mb-2">{t("admin.teams.repoAccessHeading")}</h3>
-            <div className="space-y-1">
-              {(repos.data ?? []).map((r) => (
-                <div key={r.repo_slug} className="flex justify-between items-center text-sm">
-                  <span><code>{r.repo_slug}</code> · <Badge variant="outline">{r.permission}</Badge></span>
-                  <Button
-                    variant="ghost" size="icon"
-                    onClick={async () => {
-                      const ok = await confirm({
-                        title: t("admin.teams.revokeRepoConfirm", { slug: r.repo_slug }),
-                        confirmLabel: t("common.remove"),
-                        danger: true,
-                      });
-                      if (ok) revokeRepo.mutate(r.repo_slug);
-                    }}
-                  >
-                    <Trash2Icon className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              ))}
-              {repos.data?.length === 0 && (
-                <p className="text-xs text-[var(--color-muted-foreground)]">
-                  {t("admin.teams.noRepos")}
-                </p>
-              )}
-            </div>
-            <div className="mt-3 space-y-2">
+        {/* Repo grants */}
+        <section className="space-y-3" aria-labelledby={`team-${team.id}-repos`}>
+          <h3 id={`team-${team.id}-repos`} className={heading}>{t("admin.teams.repoAccessHeading")}</h3>
+          {repos.isLoading && <Skeleton className="h-16 w-full" />}
+          {repos.isError && <ErrorState error={repos.error} onRetry={() => repos.refetch()} />}
+          <ul>
+            {(repos.data ?? []).map((r) => (
+              <li key={r.repo_slug} className={rowLine}>
+                <code className="min-w-0 truncate text-xs">{r.repo_slug}</code>
+                <span className="flex shrink-0 items-center gap-1">
+                  <Tag>{r.permission}</Tag>
+                  {canManage && (
+                    <Button
+                      variant="ghost" size="icon-sm"
+                      aria-label={t("admin.teams.revokeRepoAria", { slug: r.repo_slug })}
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: t("admin.teams.revokeRepoConfirm", { slug: r.repo_slug }),
+                          confirmLabel: t("common.remove"),
+                          danger: true,
+                        });
+                        if (ok) revokeRepo.mutate(r.repo_slug);
+                      }}
+                    >
+                      <Trash2Icon aria-hidden />
+                    </Button>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {repos.data?.length === 0 && (
+            <p className="text-sm text-[var(--color-muted-foreground)]">{t("admin.teams.noRepos")}</p>
+          )}
+          {canManage && (
+            <div className="space-y-2 rounded-lg border border-[var(--color-border)] p-3">
               {workspaceRepos.isLoading && (
                 <p className="text-xs text-[var(--color-muted-foreground)]">{t("admin.teams.loading")}</p>
               )}
               {workspaceRepos.isSuccess && ownRows.length === 0 && granted.size > 0 && (
-                <p className="text-xs text-[var(--color-muted-foreground)]">
-                  {t("admin.teams.allReposGranted")}
-                </p>
+                <p className="text-xs text-[var(--color-muted-foreground)]">{t("admin.teams.allReposGranted")}</p>
               )}
               {ownRows.length > 0 ? (
                 <CheckList
@@ -395,160 +468,29 @@ function TeamCard({ team }: { team: Team }) {
                 </div>
               )}
               {sharedRows.length > 0 && (
-                <p className="text-xs text-[var(--color-muted-foreground)]">
-                  {t("admin.teams.sharedHint")}
-                </p>
+                <p className="text-xs text-[var(--color-muted-foreground)]">{t("admin.teams.sharedHint")}</p>
               )}
               {ownRows.length > 0 && (
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   <Select
-                    className="h-11 sm:h-8 w-40"
+                    className="w-40"
                     value={newRepoPerm} onChange={(v) => setNewRepoPerm(v)}
                     options={REPO_PERM_OPTIONS}
                   />
-                  <Button onClick={() => grantRepos.mutate()}
-                          disabled={toGrant.length === 0 || grantRepos.isPending}>
+                  <Button
+                    onClick={() => grantRepos.mutate()}
+                    loading={grantRepos.isPending}
+                    disabled={toGrant.length === 0}
+                  >
                     {t("admin.teams.grantPicked", { count: String(toGrant.length) })}
                   </Button>
                 </div>
               )}
             </div>
-          </div>
-        </CardContent>
-      )}
-      {dialog}
-    </Card>
-  );
-}
-
-
-/**
- * Who to add: members of THIS workspace, found by name or email, several at once.
- *
- * One field: what is typed is searched on the server (GET /api/teams/{id}/candidates:
- * the workspace's members not yet in the team), and the matches are ticked in the
- * list right under it. A large workspace is never shown as a silent first slice:
- * the list says how many more match. A tick survives a new search: the people
- * ticked so far stay above the field, each with a button that takes them off.
- *
- * This was first a free-text box for "email or internal id" (internal ids are shown
- * nowhere), then a search box beside a second dropdown, which took one person per
- * click.
- */
-function MemberPicker({
-  teamId,
-  picked,
-  onChange,
-}: {
-  teamId: string;
-  picked: TeamCandidate[];
-  onChange: (people: TeamCandidate[]) => void;
-}) {
-  const t = useT();
-  const token = useToken();
-  const [term, setTerm] = useState("");
-  const [debounced, setDebounced] = useState("");
-  const allRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    const handle = window.setTimeout(() => setDebounced(term.trim()), MEMBER_SEARCH_DEBOUNCE_MS);
-    return () => window.clearTimeout(handle);
-  }, [term]);
-
-  const candidates = useQuery({
-    queryKey: ["teams", teamId, "candidates", debounced],
-    queryFn: () => teamsApi.candidates(token!, teamId, debounced),
-    enabled: !!token,
-    placeholderData: (prev) => prev,
-  });
-
-  const rows = candidates.data?.members ?? [];
-  const more = Math.max(0, (candidates.data?.total ?? 0) - rows.length);
-  const pickedIds = picked.map((c) => c.user_id);
-  const visible = rows.map((c) => c.user_id);
-  const all = selectAllState(visible, pickedIds);
-
-  useEffect(() => {
-    if (allRef.current) allRef.current.indeterminate = all.state === "some";
-  }, [all.state]);
-
-  const known = new Map([...picked, ...rows].map((c) => [c.user_id, c]));
-  const setIds = (ids: string[]) =>
-    onChange(ids.flatMap((id) => { const c = known.get(id); return c ? [c] : []; }));
-  const toggle = (id: string) =>
-    setIds(pickedIds.includes(id) ? pickedIds.filter((x) => x !== id) : [...pickedIds, id]);
-  const nameOf = (c: TeamCandidate) => c.name || c.email || c.user_id;
-
-  return (
-    <div className="space-y-2">
-      <Label htmlFor={`team-${teamId}-people`}>{t("admin.teams.addMembersHeading")}</Label>
-      {picked.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {picked.map((c) => (
-            <Badge key={c.user_id} variant="outline" className="gap-1 pr-1">
-              <span className="max-w-48 truncate">{nameOf(c)}</span>
-              <button
-                type="button"
-                className="rounded p-0.5 hover:bg-[var(--color-muted)]"
-                onClick={() => toggle(c.user_id)}
-                aria-label={t("admin.teams.unpick", { name: nameOf(c) })}
-              >
-                <XIcon className="h-3 w-3" />
-              </button>
-            </Badge>
-          ))}
-        </div>
-      )}
-      <Input
-        id={`team-${teamId}-people`}
-        type="search"
-        value={term}
-        onChange={(e) => setTerm(e.target.value)}
-        placeholder={t("admin.teams.memberSearchPlaceholder")}
-        aria-label={t("admin.teams.memberSearchLabel")}
-        autoComplete="off"
-        spellCheck={false}
-      />
-      {rows.length > 0 && (
-        <div className="space-y-1 rounded-md border border-[var(--color-border)] p-2">
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-[var(--color-border)] pb-1.5">
-            <label className="flex cursor-pointer items-center gap-2 text-sm">
-              <Checkbox
-                ref={allRef}
-                checked={all.state === "all"}
-                aria-checked={all.state === "some" ? "mixed" : all.state === "all"}
-                onChange={() => setIds(toggleAllVisible(visible, pickedIds))}
-              />
-              <span>{t("mcpTokens.selectAll")}</span>
-            </label>
-            <span className="text-xs text-[var(--color-muted-foreground)]" aria-live="polite">
-              {t("mcpTokens.selectedOf", { count: String(all.ticked), total: String(all.total) })}
-            </span>
-          </div>
-          <div className="max-h-56 space-y-1 overflow-y-auto">
-            {rows.map((c) => (
-              <label key={c.user_id} className="flex cursor-pointer items-center gap-2 text-sm">
-                <Checkbox checked={pickedIds.includes(c.user_id)} onChange={() => toggle(c.user_id)} />
-                <span className="min-w-0 truncate">{nameOf(c)}</span>
-                {c.name && c.email && (
-                  <span className="min-w-0 truncate text-xs text-[var(--color-muted-foreground)]">
-                    {c.email}
-                  </span>
-                )}
-                {c.workspace_role && (
-                  <Badge variant="outline" className="ml-auto shrink-0">{c.workspace_role}</Badge>
-                )}
-              </label>
-            ))}
-          </div>
-        </div>
-      )}
-      <div className="text-xs text-[var(--color-muted-foreground)]" aria-live="polite">
-        {candidates.data && rows.length === 0 && (debounced
-          ? <p>{t("admin.teams.noCandidateMatches", { q: debounced })}</p>
-          : <p>{t("admin.teams.noCandidates")}</p>)}
-        {more > 0 && <p>{t("admin.teams.moreCandidates", { count: more })}</p>}
+          )}
+        </section>
       </div>
-    </div>
+      {dialog}
+    </SidePanel>
   );
 }

@@ -148,7 +148,7 @@ export const DESTINATIONS: readonly Destination[] = [
       // the Delivery view of Insights, so the Insights tab stands for it.
       { href: "/memories", labelKey: "nav.memories", editorOnly: true, more: true },
       { href: "/productivity", labelKey: "productivity.navLabel", workspaceAdminOnly: true, requiresFeature: "productivity", more: true, shownAs: "/analytics" },
-      { href: "/admin/compliance", labelKey: "nav.compliance", more: true },
+      { href: "/admin/compliance", labelKey: "admin.reviewRules.kind.checks", more: true },
       { href: "/admin/deprecations", labelKey: "nav.deprecations", more: true },
     ],
   },

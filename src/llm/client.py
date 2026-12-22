@@ -1094,7 +1094,7 @@ def build_llm_client(
     and a six-minute wall clock: the only agent that finished was the one
     running ast-grep, which never calls a model at all.
     """
-    from src.llm.keys import LLMCredentialError, resolve_api_key
+    from src.llm.keys import LLMCredentialError, LLMCredentialUnreadable, resolve_api_key
 
     def _route():
         try:
@@ -1169,7 +1169,10 @@ def build_llm_client(
             try:
                 return resolve_api_key(prov, user_id=user_id, workspace_id=workspace_id)
             except LLMCredentialError as exc:
-                last = exc
+                # A stored key that cannot be read says more than the other
+                # alias having none: keep that one to raise.
+                if not isinstance(last, LLMCredentialUnreadable):
+                    last = exc
         raise last  # type: ignore[misc]
 
     def _base(provider: str) -> str | None:

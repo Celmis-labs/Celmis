@@ -16,7 +16,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { XIcon } from "lucide-react";
 
 import {
   ApiError, sharingApi, type ShareActivity, type ShareDetail, type SharePerson, type ShareStatus,
@@ -28,18 +27,23 @@ import { NarrowDialog } from "@/components/sharing/narrow-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { ErrorState } from "@/components/ui/error-state";
+import { SidePanel } from "@/components/ui/side-panel";
 import { Skeleton } from "@/components/ui/skeleton";
+import { StatusPill } from "@/components/ui/status";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 
-/** The one place a share's status is given a colour. */
+/** The one place a share's status is given a colour. An expired share is a
+ *  failed one (it stopped working on its own); a revoked one was ended on
+ *  purpose, so it is neutral. The word is always there beside the colour. */
 export function ShareStatusBadge({ status }: { status: ShareStatus }) {
   const t = useT();
-  const variant = status === "active" ? "success" : status === "revoked" ? "destructive" : "outline";
-  const label = status === "active" ? t("sharing.status.active")
-    : status === "revoked" ? t("sharing.status.revoked") : t("sharing.status.expired");
-  return <Badge variant={variant}>{label}</Badge>;
+  return status === "active"
+    ? <StatusPill status="success" label={t("sharing.status.active")} />
+    : status === "revoked"
+      ? <StatusPill status="skipped" label={t("sharing.status.revoked")} />
+      : <StatusPill status="failed" label={t("sharing.status.expired")} />;
 }
 
 /** The person's name, or their email when there is no name, with the other as
@@ -130,32 +134,19 @@ export function ShareDetailPanel({
   const workspace = share ? (share.grantee_name || share.grantee_workspace_id) : "";
 
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <div className="flex flex-wrap items-start gap-2">
-          <CardTitle className="min-w-0 flex-1 break-words">
-            {share ? t("sharing.detail.heading", { repo, workspace }) : t("common.loading")}
-          </CardTitle>
-          <Button size="sm" variant="ghost" onClick={onClose} aria-label={t("sharing.detail.close")}>
-            <XIcon className="h-4 w-4" />
-          </Button>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-5">
-        {detail.isLoading && <Skeleton className="h-32 w-full" />}
-        {detail.isError && (
-          <Callout tone="danger">
-            {t("common.loadError")}
-            <Button size="sm" variant="ghost" className="ml-2" onClick={() => detail.refetch()}>
-              {t("common.retry")}
-            </Button>
-          </Callout>
-        )}
-
+    <SidePanel
+      open
+      onClose={onClose}
+      title={share ? t("sharing.detail.heading", { repo, workspace }) : t("common.loading")}
+      status={share ? <ShareStatusBadge status={share.status} /> : undefined}
+      state={detail.isLoading ? "loading" : detail.isError ? "error" : "ready"}
+      errorContent={<ErrorState error={detail.error} onRetry={() => detail.refetch()} />}
+      footer={<Button variant="outline" onClick={onClose}>{t("sharing.detail.close")}</Button>}
+    >
+      <div className="space-y-6">
         {share && (
           <>
             <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-muted-foreground)]">
-              <ShareStatusBadge status={share.status} />
               <span>{t("sharing.detail.ends", { date: share.expires_at.slice(0, 10) })}</span>
               {live && <span>{t("sharing.detail.daysLeft", { count: daysLeft(share.expires_at) })}</span>}
               {share.status === "revoked" && revokeReasonKey(share.revoke_reason) && (
@@ -190,7 +181,7 @@ export function ShareDetailPanel({
 
             <Callout tone="warning">{t("sharing.detail.otherWorkspace", { workspace })}</Callout>
 
-            <section className="space-y-2">
+            <section className="@container space-y-2">
               <h3 className="text-sm font-semibold">{t("sharing.detail.holders")}</h3>
               {share.people.length === 0 ? (
                 <p className="text-sm text-[var(--color-muted-foreground)]">
@@ -198,7 +189,7 @@ export function ShareDetailPanel({
                 </p>
               ) : (
                 <>
-                  <div className="hidden md:block">
+                  <div className="hidden @[36rem]:block">
                     <Table>
                       <THead>
                         <TR>
@@ -223,7 +214,7 @@ export function ShareDetailPanel({
                     </Table>
                   </div>
                   {/* On a phone each person is a card: four columns do not fit. */}
-                  <ul className="space-y-2 md:hidden">
+                  <ul className="space-y-2 @[36rem]:hidden">
                     {share.people.map((p) => (
                       <li key={p.user_id}
                           className="space-y-2 rounded-md border border-[var(--color-border)] p-3 text-sm">
@@ -294,8 +285,8 @@ export function ShareDetailPanel({
           </>
         )}
         {dialog}
-      </CardContent>
-    </Card>
+      </div>
+    </SidePanel>
   );
 }
 
@@ -311,8 +302,8 @@ function ActivityTable({ rows, loading }: { rows: ShareActivity[] | undefined; l
     </Badge>
   );
   return (
-    <div className="max-h-80 overflow-y-auto rounded-md border border-[var(--color-border)]">
-      <div className="hidden md:block">
+    <div className="@container max-h-80 overflow-y-auto rounded-md border border-[var(--color-border)]">
+      <div className="hidden @[36rem]:block">
         <Table>
           <THead>
             <TR>
@@ -334,7 +325,7 @@ function ActivityTable({ rows, loading }: { rows: ShareActivity[] | undefined; l
           </TBody>
         </Table>
       </div>
-      <ul className="divide-y divide-[var(--color-border)] md:hidden">
+      <ul className="divide-y divide-[var(--color-border)] @[36rem]:hidden">
         {rows.map((r, i) => (
           <li key={`${r.ts}-${i}`} className="space-y-1 p-3 text-sm">
             <div className="flex items-center justify-between gap-2">

@@ -163,6 +163,70 @@ export function paletteStep(key: string, active: number, count: number): Palette
 }
 
 /**
+ * Which row is highlighted. The highlight is kept as the row's id, not as a
+ * position: the pull-request answer arrives after the pages and repositories
+ * are drawn, and a position would then name whatever row moved into it. A row
+ * that is gone (the answer replaced it) hands the highlight back to the first
+ * row, which is also where typing puts it (`key` null).
+ */
+export function activeIndex(options: readonly PaletteItem[], key: string | null): number {
+  if (key === null) return 0;
+  const at = options.findIndex((o) => o.id === key);
+  return at < 0 ? 0 : at;
+}
+
+/**
+ * What Enter does now.
+ *
+ *   go    open the highlighted row
+ *   wait  the rows are not the answer to what was typed yet: open the row
+ *         highlighted once they are
+ *   none  nothing to open
+ *
+ * Pages and repositories are matched here, against the field as it is, so
+ * their rows are always the answer. Pull requests are searched by the server
+ * once typing pauses, and until that answer is in, the rows shown are the
+ * previous one: Enter on such a row, or Enter while nothing is shown yet,
+ * would open a pull request that does not match, or nothing at all.
+ */
+export function enterAction(
+  item: PaletteItem | undefined,
+  state: { prsSettled: boolean; reposSettled: boolean },
+): "go" | "wait" | "none" {
+  const settled = state.prsSettled && state.reposSettled;
+  if (!item) return settled ? "none" : "wait";
+  if (item.group === "prs" && !state.prsSettled) return "wait";
+  return "go";
+}
+
+/**
+ * What a waiting Enter (enterAction "wait") was pressed on: the row the
+ * reader chose with the arrows or the pointer (`key`), or null when they
+ * chose none and the highlight was only the first row, where typing puts it.
+ * A chosen row that is no longer drawn is not a choice either: the highlight
+ * shown then was the first row (activeIndex).
+ */
+export type WaitingEnter = { key: string | null };
+
+export function waitingEnter(options: readonly PaletteItem[], key: string | null): WaitingEnter {
+  return { key: key !== null && options.some((o) => o.id === key) ? key : null };
+}
+
+/**
+ * The row a waiting Enter opens once the answer is in, or undefined for none.
+ * With no row chosen it is the first row of the answer, the one Enter opens
+ * after typing. A chosen row has to be in the answer: if the answer dropped
+ * it, Enter is cancelled rather than turned into a press on some other row
+ * the reader never picked.
+ */
+export function settledEnter(
+  options: readonly PaletteItem[], waiting: WaitingEnter,
+): PaletteItem | undefined {
+  if (waiting.key === null) return options[0];
+  return options.find((o) => o.id === waiting.key);
+}
+
+/**
  * Is this key press the palette's shortcut? Cmd+K or Ctrl+K, nothing else
  * held.
  *

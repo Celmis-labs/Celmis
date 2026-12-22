@@ -48,14 +48,15 @@ export function countPanel(
   return next;
 }
 
-/** The tab's `aria-controls`: its panel's id, only when the tab is selected
- *  and a panel for it is mounted. A tab row used as a plain switch, with no
- *  panels, points at nothing; a reference to an id that is not in the
- *  document is an error, not a hint. */
+/** The tab's `aria-controls`: its panel's id, whenever a panel for it is
+ *  mounted, selected or not (a panel that is not shown is in the document,
+ *  hidden). A tab row used as a plain switch, with no panels, points at
+ *  nothing; a reference to an id that is not in the document is an error,
+ *  not a hint. */
 export function tabControls(
-  base: string, value: string, selected: string, panels: ReadonlyMap<string, number>,
+  base: string, value: string, panels: ReadonlyMap<string, number>,
 ): string | undefined {
-  if (value !== selected || !panels.has(value)) return undefined;
+  if (!panels.has(value)) return undefined;
   return tabDomId(base, "panel", value);
 }
 
