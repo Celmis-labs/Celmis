@@ -6,7 +6,9 @@
  *
  * An MCP client given only the address signs in through the browser. Everyone
  * sees their own connections; an owner or admin of a workspace also sees the
- * ones made in it. Revoking takes effect at once and asks first.
+ * ones made in it, and a platform admin sees all of them. The web app's own
+ * browser sign-ins are not connections and are never listed (the server
+ * leaves them out). Revoking takes effect at once and asks first.
  */
 
 import { useState, useSyncExternalStore } from "react";

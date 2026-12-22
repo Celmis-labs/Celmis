@@ -35,6 +35,7 @@ import { isInAppHref } from "@/lib/in-app-href";
 import { AGENT_SESSION_KEY } from "@/lib/agent-session";
 import { cn } from "@/lib/utils";
 import { useToken } from "@/lib/use-token";
+import { useCanManageWorkspace } from "@/lib/use-workspace-role";
 import { sanitizeSteps } from "@/lib/guide-tour";
 import { useDictFor, useT } from "@/lib/i18n";
 import { LocalSetupGuideBody } from "@/components/local-setup-guide";
@@ -43,7 +44,9 @@ import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { PlanCard } from "@/components/automation/plan-card";
 import { RunStatePill } from "@/components/ui/run-state";
-import { looksLikeNoProvider, planState, stepState } from "@/components/automation/plan-card-logic";
+import {
+  planState, providerCallout, providerProblem, saysItItself, stepState,
+} from "@/components/automation/plan-card-logic";
 import { ShowMe } from "@/components/automation/show-me";
 import { ShowInUi } from "@/components/automation/show-in-ui";
 import { sanitizeUiAction } from "@/lib/ui-action";
@@ -94,6 +97,9 @@ type RunResult = {
   tour?: unknown;
   /** The page the agent opened for the person (`show_in_ui`; lib/ui-action). */
   ui?: unknown;
+  /** Why a reading failed, as a code (src.llm.errors.classify): "no_api_key"
+   *  when the workspace has no key for its model. Absent otherwise. */
+  error_code?: string;
 };
 
 export type Run = {
@@ -624,6 +630,8 @@ export function Reply({
   onPick: (text: string) => void;
 }) {
   const t = useT();
+  // Who may save a model key decides what the no-key callout tells them to do.
+  const canManage = useCanManageWorkspace();
   // Two dictionaries, and the split is the point. `t` is the interface: the
   // buttons this person presses. `said` is the reply: everything written down
   // that is an ANSWER to what they typed, in the language they typed it in.
@@ -721,7 +729,11 @@ export function Reply({
   const planTitle = run.steps.length === 1
     ? said(`automation.action.${run.steps[0].action}`)
     : said("automation.steps", { count: String(run.steps.length) });
-  const noProvider = bad && looksLikeNoProvider(run.error);
+  const problem = bad ? providerProblem(run) : null;
+  const callout = problem ? providerCallout(problem, canManage) : null;
+  // A missing or unreadable key is said in the person's language below; the
+  // server's English sentence is not repeated above it.
+  const errorText = saysItItself(problem) ? run.blocked : run.error || run.blocked;
 
   return (
     <PlanCard
@@ -761,27 +773,28 @@ export function Reply({
           same slot: this is the element it turns into. */}
       {run.note && <NoteText text={run.note} markdown={isMarkdownNote(run.note, run.steps)} />}
 
-      {(run.blocked || run.error) && (
+      {errorText && (
         <p className="wrap-anywhere text-sm text-[var(--color-destructive)]">
-          {run.error || run.blocked}
+          {errorText}
         </p>
       )}
 
-      {/* No model to read the sentence with: say where to set one up. */}
-      {noProvider && (
+      {/* No model to read the sentence with: say where to set one up — or,
+          to somebody who cannot set it up, whom to ask. */}
+      {callout && (
         <Callout
           tone="warning"
           variant="soft"
-          action={
+          action={callout.link ? (
             <Link
               href="/settings/llm"
               className="rounded-md px-1 text-sm font-medium underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
             >
               {t("nav2.models")}
             </Link>
-          }
+          ) : undefined}
         >
-          {t("automation.assistant.noProvider")}
+          {callout.messages.map((key) => t(key)).join(" ")}
         </Callout>
       )}
 
