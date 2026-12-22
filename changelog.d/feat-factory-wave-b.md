@@ -32,9 +32,30 @@
   desktop repository is in `docs/factory-device-flow.md`; one new table, `factory_device_codes`.
 - **My runners.** `/factory/runners` (linked from the Factory page) lists the person's own live
   runners in the workspace (`GET /api/factory/runner/runners`), each with Revoke.
+- **The workspace's owner picks the engine of its server runs.** The Factory page shows the
+  owner and the superadmin a choice (`GET`/`PUT /api/factory/engine`, audited as
+  `factory.engine_set`): Claude Code or OpenCode on the workspace's API key, or OpenCode on a
+  local model, with the quality note for local models beside that choice. The next run takes it.
+- **A server run reaches any OpenAI-compatible server.** An agent profile with a base URL is the
+  run's LiteLLM deployment `openai/<model>` at that address (a model name with a slash of its
+  own included), on the workspace's stored key or none. A public https server is taken as it is;
+  one on a private address or over plain http only when the operator lists its host in
+  `CELMIS_FACTORY_MODEL_HOSTS` (new, compose passes it to the api), and never a link-local one.
+  This is how OpenCode runs on a local model (Ollama, vLLM, LM Studio) on the server; such a run
+  gets a per-run key like every server run.
+- **DeepSeek and xAI keys** can be saved and checked on the LLM settings page and stand behind
+  every surface, a factory run included (`deepseek/…`, `xai/…`).
 
 ### Changed
 
+- **A model provider that refuses the run's key says so.** When the engine reports an
+  authentication failure ("Authentication required", "Invalid API key · Please run /login", a 401),
+  the run ends with "the model provider refused the key behind this run …; a workspace admin checks
+  the agent model's key on the LLM settings page" instead of only the engine's own words, which
+  ask for a sign-in the server has none of.
+- **A local-model run on a provider's key is refused with what to change**: the agent profile is
+  not an OpenAI-compatible server. An OpenAI-compatible profile without its base URL is refused
+  with that reason rather than as "a self-hosted server".
 - **A trial key is a closed format.** A claim outside those a trial carries (`seats`, say) refuses
   the key with the claim's name, and each trial issuer key id signs trials only up to its built-in
   last day, that whole day included (`trial-2027-1`: 22 December 2027).
@@ -71,3 +92,10 @@
   one off. The migration matches the model and reverses.
 - A person disabled before the poll gets 403 and no runner; start and confirm are in the
   strict rate-limit class and the poll is not.
+- OpenCode on a local model gets a key to a listed private endpoint only; an unlisted private
+  endpoint, plain http to a public host and a listed host on a link-local address are each a
+  reason; a public OpenAI-compatible server takes the workspace's own key for both engines;
+  Claude Code is refused on a local model; DeepSeek, xAI and OpenRouter keys stand behind a run;
+  the engine choice is the owner's and the superadmin's only (403 for an admin and an editor
+  with the grant), refuses a pair the server does not run, and the pipeline's policy takes it; a
+  refused key from the fake ACP agent ends the turn with the honest sentence.

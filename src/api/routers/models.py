@@ -45,6 +45,7 @@ _PROVIDER_MAP = {
     "together_ai": "together_ai",
     "dashscope": "dashscope",
     "moonshot": "moonshot",
+    "xai": "xai",
 }
 
 # Recommended defaults per agent — shown as pre-selected options in the UI.

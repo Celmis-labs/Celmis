@@ -24,10 +24,21 @@ address (re-checked by :func:`src.llm.litellm_proxy.require_api_base` when the
 key is minted) with the workspace's virtual key behind it. Both engines take
 every one of them: Claude Code speaks Anthropic Messages to the forwarder,
 which LiteLLM serves for every provider by translating (its ``/v1/messages``),
-and OpenCode speaks OpenAI chat completions. A self-hosted server
-(``openai_compatible``) is not reached from the instance's LiteLLM on a
-server run (:data:`SELF_HOSTED`). A workspace without its own key gets no run
-key, and its server runs are cancelled with :data:`NO_OWN_KEY`. So are server runs on an instance without the LiteLLM
+and OpenCode speaks OpenAI chat completions.
+
+Any OpenAI-compatible server (``openai_compatible``: the profile's base URL,
+a hosted one or Ollama, vLLM, LM Studio on the operator's network) is the
+deployment ``openai/<model>`` at that address (design §17.5, D17). The address
+is resolved when the key is minted: a public https one is taken as it is; one
+that resolves to a private address, or is plain http, only when the operator
+lists its host in :data:`ENV_MODEL_HOSTS` (never link-local, multicast or
+unspecified). Its key is the workspace's stored one, else the keyless
+sentinel a local server ignores. A run whose model source is ``local_model``
+(OpenCode on a local model, shown with the quality note) needs exactly such a
+profile (:data:`NOT_LOCAL`).
+
+A workspace without its own key gets no run key, and its server runs are
+cancelled with :data:`NO_OWN_KEY`. So are server runs on an instance without the LiteLLM
 gateway or without a forwarder, and a run with no budget: a definite "no"
 that configuration, not a retry, changes.
 
@@ -64,9 +75,12 @@ logger = logging.getLogger(__name__)
 ENV_FORWARDER = "CELMIS_FACTORY_FORWARDER_URL"
 #: The workspace's profile whose provider and model a server run uses.
 SURFACE = "agent"
-#: A self-hosted OpenAI-compatible server: an address on the operator's own
-#: network, which the instance's LiteLLM is not sent to on a server run.
-SELF_HOSTED = frozenset({"openai_compatible"})
+#: Any OpenAI-compatible server, at the agent profile's base URL.
+OPENAI_COMPATIBLE = "openai_compatible"
+#: The operator's list of model hosts (comma-separated, exact host or a
+#: subdomain of one) that a server run may reach on a private address or over
+#: plain http: Ollama, vLLM, LM Studio on the operator's network.
+ENV_MODEL_HOSTS = "CELMIS_FACTORY_MODEL_HOSTS"
 #: A workspace's own LiteLLM proxy: its key and address are one credential.
 WORKSPACE_PROXY = "litellm"
 CLAUDE_CODE = "claude-code"
@@ -79,9 +93,13 @@ NO_BUDGET = "the run has no budget, so its model key could spend nothing"
 NO_OWN_KEY = ("the workspace has no {provider} key of its own: a server run is never paid for "
               "with the instance's shared key. A workspace admin adds one on the Connections "
               "page")
-NOT_VENDOR_KEY = ("the workspace's agent model is on {provider}, a self-hosted server, which a "
-                  "server run does not reach; give the agent profile a provider's API key or "
-                  "the workspace's LiteLLM proxy")
+NOT_LOCAL = ("the run is set to a local model, but the workspace's agent profile is on "
+             "{provider}; give the agent profile an OpenAI-compatible server (its base URL) on "
+             "the LLM settings page, or set the factory's engine to an API key")
+NO_BASE_URL = ("the workspace's agent profile is an OpenAI-compatible server with no base URL; "
+               "a workspace admin sets it on the LLM settings page")
+BAD_MODEL_HOST = ("the agent profile's server {host} is not one a server run may reach: {why}. "
+                  f"The operator lists a private or plain-http model host in {ENV_MODEL_HOSTS}")
 NO_PROXY_ADDRESS = ("the workspace's LiteLLM proxy has no address and key stored; a workspace "
                     "admin connects it on the LLM settings page")
 BAD_PROXY_ADDRESS = "the workspace's LiteLLM proxy is not an address a server run may use: {why}"
@@ -148,9 +166,11 @@ class RunKey:
 
 
 def needed(run) -> bool:  # noqa: ANN001
-    """Whether ``run`` gets a model key with its claim: a VERIFY run starts
-    no agent, so it gets none."""
-    return run.placement == "server" and run.model_source == "api_key" and run.stage != "verify"
+    """Whether ``run`` gets a model key with its claim: a server run on an API
+    key or on a local model through the proxy; a VERIFY run starts no agent,
+    so it gets none."""
+    return (run.placement == "server" and run.model_source in ("api_key", "local_model")
+            and run.stage != "verify")
 
 
 def forwarder_url() -> str:
@@ -276,10 +296,20 @@ def upstream(run) -> Upstream:  # noqa: ANN001
                        type(exc).__name__)
         raise Unsure("the workspace's agent profile could not be read") from None
     provider = (profile.provider or "").lower()
-    if provider in SELF_HOSTED:
-        raise KeyDenied(NOT_VENDOR_KEY.format(provider=provider))
+    if run.model_source == "local_model" and provider != OPENAI_COMPATIBLE:
+        raise KeyDenied(NOT_LOCAL.format(provider=provider))
     if not (profile.model or "").strip():
         raise KeyDenied(NO_MODEL)
+    if provider == OPENAI_COMPATIBLE:
+        if not profile.api_base:
+            raise KeyDenied(NO_BASE_URL)
+        from src.llm.keys import LOCAL_NO_KEY
+
+        # Always prefixed, as the chat path does (Profile.litellm_model): a
+        # served model's own name often has a slash in it (Qwen/Qwen3-Coder).
+        return Upstream(provider=provider, model=f"openai/{profile.model.strip()}",
+                        key=_stored_key(provider, run.workspace_id) or LOCAL_NO_KEY,
+                        api_base=profile.api_base)
     if provider == WORKSPACE_PROXY:
         endpoint = _workspace_proxy(run.workspace_id)
         return Upstream(provider=provider, model=qualify_model(provider, profile.model),
@@ -319,6 +349,43 @@ def _check_proxy_address(api_base: str) -> str:
         raise KeyDenied(BAD_PROXY_ADDRESS.format(why=exc)) from None
 
 
+def _model_hosts() -> list[str]:
+    return [h.strip().lower() for h in (os.environ.get(ENV_MODEL_HOSTS) or "").split(",")
+            if h.strip()]
+
+
+def _check_model_server(api_base: str) -> str:
+    """An OpenAI-compatible server's address, resolved now: https to public
+    addresses, or a host the operator listed (which may be private or plain
+    http, never link-local, multicast or unspecified)."""
+    from src.llm.litellm_proxy import _resolve, address_is_blocked
+    from src.security.egress import host_is_allowed
+
+    try:
+        parts = urlsplit(api_base)
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError:
+        raise KeyDenied(BAD_MODEL_HOST.format(host="?", why="not a URL")) from None
+    host = (parts.hostname or "").lower()
+    if (parts.scheme not in ("http", "https") or not host or parts.username is not None
+            or parts.password is not None or parts.query or parts.fragment):
+        raise KeyDenied(BAD_MODEL_HOST.format(
+            host=host or "?", why="not http(s)://host[:port][/path] without credentials"))
+    listed = host_is_allowed(host, _model_hosts(), allow_private_network=False)
+    if parts.scheme != "https" and not listed:
+        raise KeyDenied(BAD_MODEL_HOST.format(host=host, why="plain http and not listed"))
+    try:
+        addresses = _resolve(host, port)
+    except (OSError, UnicodeError):
+        raise Unsure(f"the agent profile's server {host} could not be resolved") from None
+    blocked = [a for a in addresses if address_is_blocked(a, allowlisted=listed)]
+    if blocked or not addresses:
+        why = (f"it resolves to {', '.join(blocked[:3]) or 'nothing'}"
+               + ("" if listed else ", a private address, and is not listed"))
+        raise KeyDenied(BAD_MODEL_HOST.format(host=host, why=why))
+    return api_base
+
+
 def why_not(run) -> str | None:  # noqa: ANN001
     """Why ``run`` can get no model key (a definite reason), or None. Raises
     :class:`Unsure`. Asks nothing of LiteLLM."""
@@ -336,7 +403,10 @@ def mint_run_key(run, *, lifetime_seconds: int, now: datetime | None = None) -> 
     from src.llm.run_keys import RunKeyError, mint
 
     up = upstream(run)
-    api_base = _check_proxy_address(up.api_base) if up.api_base is not None else None
+    if up.provider == OPENAI_COMPATIBLE:
+        api_base = _check_model_server(up.api_base or "")
+    else:
+        api_base = _check_proxy_address(up.api_base) if up.api_base is not None else None
     try:
         minted = mint(
             workspace_id=run.workspace_id, name=deployment(run.id, up.model),
@@ -473,10 +543,11 @@ def sweep_orphans(session, *, now: datetime | None = None) -> list[str]:  # noqa
     return orphans
 
 
-__all__ = ["BAD_FORWARDER", "BAD_PROXY_ADDRESS", "ENGINE_NOT_SERVED", "NO_LITELLM_ROLE",
-           "NO_PROXY_ADDRESS", "SELF_HOSTED", "SERVED_ENGINES", "forwarder_problem",
+__all__ = ["BAD_FORWARDER", "BAD_MODEL_HOST", "BAD_PROXY_ADDRESS", "ENGINE_NOT_SERVED",
+           "ENV_MODEL_HOSTS", "NO_BASE_URL", "NO_LITELLM_ROLE", "NOT_LOCAL", "NO_PROXY_ADDRESS",
+           "OPENAI_COMPATIBLE", "SERVED_ENGINES", "forwarder_problem",
            "litellm_role_problem", "sweep_orphans", "ENV_FORWARDER", "NO_BUDGET", "NO_FORWARDER",
-           "NO_GATEWAY", "NO_MODEL", "NO_OWN_KEY", "NOT_VENDOR_KEY", "KeyDenied", "RunKey", "Unsure",
+           "NO_GATEWAY", "NO_MODEL", "NO_OWN_KEY", "KeyDenied", "RunKey", "Unsure",
            "Upstream", "alias", "configured", "deployment", "forget_run_keys", "forwarder_url",
            "mint_run_key", "needed", "upstream", "why_not", "SPEND_SECONDS", "budget_reason",
            "budget_refused", "spent"]

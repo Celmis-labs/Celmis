@@ -157,9 +157,9 @@ async def test_a_workspace_without_its_own_key_gets_no_run_key_not_the_operators
     (lambda fw, mp: mp.delenv("CELMIS_FACTORY_FORWARDER_URL"), model_key.NO_FORWARDER),
     (lambda fw, mp: litellm_fake.give_workspace_a_key(WS_A, provider="openai_compatible",
                                                       model="qwen3-coder", key="local-no-key"),
-     model_key.NOT_VENDOR_KEY.format(provider="openai_compatible")),
+     model_key.NO_BASE_URL),
     (lambda fw, mp: _profile(WS_A, "litellm", "team-coder"), model_key.NO_PROXY_ADDRESS),
-], ids=["no-gateway", "no-forwarder", "a-self-hosted-server", "a-proxy-not-connected"])
+], ids=["no-gateway", "no-forwarder", "a-server-without-its-address", "a-proxy-not-connected"])
 async def test_a_server_run_that_can_get_no_key_is_cancelled_with_why(
         fw, monkeypatch, setup, reason) -> None:
     setup(fw, monkeypatch)

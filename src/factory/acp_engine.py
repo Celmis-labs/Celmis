@@ -48,6 +48,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import re
 import signal
 from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -93,6 +94,15 @@ Decision = Literal["allow", "deny"]
 WRITE_KINDS: frozenset[str] = frozenset({"edit", "delete", "move"})
 #: Output kept per terminal, whatever the agent asks for.
 MAX_TERMINAL_OUTPUT = 1024 * 1024
+#: An engine's words for a model provider that refused the key (Claude Code's
+#: "Invalid API key · Please run /login", ACP's "Authentication required", a
+#: provider's 401 passed on by LiteLLM): on the server there is no sign-in to
+#: run, so the run says what is wrong and who fixes it.
+_KEY_REFUSED = re.compile(r"\b401\b|authenticat|invalid.{0,3}(?:x-)?api.?key|incorrect api key"
+                          r"|/login|auth_required", re.IGNORECASE)
+KEY_REFUSED = ("the model provider refused the key behind this run (wrong, revoked or out of "
+               "credit); a workspace admin checks the agent model's key on the LLM settings "
+               "page")
 #: Terminals open at once.
 MAX_TERMINALS = 8
 #: How long ``stop()`` waits for the agent to end its turn after ``session/cancel``.
@@ -477,8 +487,10 @@ class AcpSession:
         except AcpTimeout:
             self._emit(EventType.ERROR, "the run passed its deadline", kind="deadline")
         except RemoteError as exc:
-            self._emit(EventType.ERROR, f"the engine failed the turn: {exc.message}",
-                       kind="engine_error", code=exc.code)
+            text = f"the engine failed the turn: {exc.message}"
+            if _KEY_REFUSED.search(exc.message or ""):
+                text = f"{KEY_REFUSED} ({text})"
+            self._emit(EventType.ERROR, text, kind="engine_error", code=exc.code)
         except AcpClosed:
             if not self._stopping:
                 self._emit(EventType.ERROR, "the engine exited during the turn\n"

@@ -36,6 +36,12 @@ export type FactorySwitchOut = {
   stopping_run_ids: string[];
 };
 
+/** The engine and model source of the workspace's server runs
+ *  (`/api/factory/engine`, owner or superadmin only). */
+export type FactoryEngine = { engine: string; model_source: string };
+/** Each choice carries the engine's own name (`title`), from the server. */
+export type FactoryEngineDoc = FactoryEngine & { choices: (FactoryEngine & { title: string })[] };
+
 /** A tracker connection as the server shows it: never a secret, only
  *  whether one is stored (src/ee/factory/tracker_connections.py). */
 export type TrackerConnection = {
@@ -121,6 +127,10 @@ export const factoryWriteApi = {
   /** The workspace's switch: off stops every run there; owner or superadmin only. */
   setSwitch: (token: string, on: boolean) =>
     api<FactorySwitchOut>("/api/factory/switch", { method: "PUT", token, json: { on } }),
+  /** The engine of the workspace's server runs: owner or superadmin only. */
+  engine: (token: string) => api<FactoryEngineDoc>("/api/factory/engine", { token }),
+  setEngine: (token: string, body: FactoryEngine) =>
+    api<FactoryEngine>("/api/factory/engine", { method: "PUT", token, json: body }),
   /** Tracker connections and links: owner or superadmin only. */
   trackers: (token: string) => api<TrackersDoc>("/api/factory/trackers", { token }),
   saveTracker: (token: string, source: string, body: TrackerIn) =>
