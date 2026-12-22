@@ -147,6 +147,8 @@ export const SECTION_TABS = {
   ],
   settings: [
     { href: "/settings", labelKey: "nav.account", exact: true },
+    { href: "/settings/appearance", labelKey: "settings.appearance.title" },
+    { href: "/settings/notifications", labelKey: "settings.notifications.title" },
     { href: "/settings/llm", labelKey: "nav.llm" },
     { href: "/connections", labelKey: "nav.connections", workspaceAdminOnly: true },
     { href: "/settings/mcp", labelKey: "nav.mcp" },

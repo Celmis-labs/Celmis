@@ -292,6 +292,19 @@ describe("the shape of the model", () => {
     expect(SETTINGS_GROUPS.map((g) => g.id)).toEqual(["personal", "workspace", "instance"]);
   });
 
+  it("lists the personal pages in the order Account, Appearance, Notifications, Editor access", () => {
+    const personal = SETTINGS_GROUPS.find((g) => g.id === "personal");
+    expect(personal?.pages.map((page) => page.href)).toEqual([
+      "/settings", "/settings/appearance", "/settings/notifications", "/settings/mcp",
+    ]);
+  });
+
+  it.each(Object.entries(ROLES))("shows a %s every personal page", (_name, who) => {
+    const personal = visibleSettingsGroups(who).find(({ group }) => group.id === "personal");
+    expect(personal?.pages.map((page) => page.href)).toEqual(
+      expect.arrayContaining(["/settings/appearance", "/settings/notifications"]));
+  });
+
   it("has no destination with a single tab, except the documented one", () => {
     for (const destination of DESTINATIONS) {
       if (destination.tabs.length === 1) {
@@ -338,6 +351,8 @@ describe("the shape of the model", () => {
     expect(DESTINATIONS.map((d) => en[d.labelKey])).toEqual(["Home", "Code", "Ask", "Review", "Factory", "Operations"]);
     expect(label("/issues")).toBe("Findings");
     expect(label("/settings/mcp")).toBe("Editor access");
+    expect(label("/settings/appearance")).toBe("Appearance and language");
+    expect(label("/settings/notifications")).toBe("Notifications to me");
     expect(label("/settings/llm")).toBe("Models and providers");
     expect(label("/connections")).toBe("Connections");
   });
@@ -399,7 +414,10 @@ describe("where a route is", () => {
   });
 
   it("knows the settings context", () => {
-    for (const route of ["/settings", "/settings/llm", "/connections", "/review-settings", "/admin/workspaces", "/admin/health"]) {
+    for (const route of [
+      "/settings", "/settings/appearance", "/settings/notifications", "/settings/llm", "/connections",
+      "/review-settings", "/admin/workspaces", "/admin/health",
+    ]) {
       expect(inSettings(route), route).toBe(true);
     }
     for (const route of ["/dashboard", "/admin/usage", "/admin/jobs", "/admin/intel", "/codebase/join/abc", "/nowhere"]) {
@@ -419,6 +437,8 @@ describe("where a route is", () => {
     expect(breadcrumbFor("/issues")).toEqual(["nav2.review", "nav2.findings"]);
     expect(breadcrumbFor("/projects/7/chats/9")).toEqual(["nav2.ask", "nav.projects"]);
     expect(breadcrumbFor("/settings/mcp")).toEqual(["nav.settings", "nav2.personal", "nav2.editorAccess"]);
+    expect(breadcrumbFor("/settings/appearance")).toEqual(["nav.settings", "nav2.personal", "settings.appearance.title"]);
+    expect(breadcrumbFor("/settings/notifications")).toEqual(["nav.settings", "nav2.personal", "settings.notifications.title"]);
     expect(breadcrumbFor("/admin/logs")).toEqual(["nav.settings", "nav2.instance", "nav.logs"]);
     expect(breadcrumbFor("/automation")).toEqual(["nav.automation"]);
     expect(breadcrumbFor("/nowhere")).toEqual([]);
