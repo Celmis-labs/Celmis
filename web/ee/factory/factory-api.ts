@@ -115,7 +115,40 @@ export const factoryWriteApi = {
   acceptTask: (token: string, taskId: string, sha256: string) =>
     api<unknown>(`/api/factory/tasks/${encodeURIComponent(taskId)}/accept`,
       { method: "POST", token, json: { sha256 } }),
+  /** Answers to the clarify run's questions, one per question, in order. */
+  answer: (token: string, taskId: string, sha256: string, answers: string[]) =>
+    api<FactoryTask>(`/api/factory/tasks/${encodeURIComponent(taskId)}/answers`,
+      { method: "POST", token, json: { sha256, answers } }),
+  /** Every comment on the plan in one batch: one new plan answers them all. */
+  sendPlanComments: (token: string, taskId: string, sha256: string, comments: PlanComment[]) =>
+    api<FactoryTask>(`/api/factory/tasks/${encodeURIComponent(taskId)}/plan/reject`,
+      { method: "POST", token, json: { sha256, comments } }),
+  /** A manual task's title and text; from the plan's gate on, the plan goes back. */
+  editTask: (token: string, taskId: string, body: { title: string; description: string }) =>
+    api<FactoryTask>(`/api/factory/tasks/${encodeURIComponent(taskId)}/edit`,
+      { method: "POST", token, json: body }),
 };
+
+/** A comment on one line of the plan, as the server takes it. */
+export type PlanComment = { quote: string; line: number; text: string };
+
+/** The server's ceiling on comments in one batch (MAX_PLAN_COMMENTS). */
+export const PLAN_COMMENTS_MAX = 50;
+
+/**
+ * The batch to send: one comment per plan line with something written on it,
+ * in line order, quoting that line. `drafts` maps a line number (from 1) to
+ * what the person wrote there.
+ */
+export function planCommentBatch(plan: string, drafts: Record<number, string>): PlanComment[] {
+  const lines = plan.split("\n");
+  return Object.entries(drafts)
+    .map(([n, text]) => ({ line: Number(n), text: text.trim() }))
+    .filter((c) => c.text && Number.isInteger(c.line) && c.line >= 1 && c.line <= lines.length)
+    .sort((a, b) => a.line - b.line)
+    .slice(0, PLAN_COMMENTS_MAX)
+    .map((c) => ({ quote: lines[c.line - 1].slice(0, 4000), line: c.line, text: c.text }));
+}
 
 
 /**

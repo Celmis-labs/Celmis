@@ -181,3 +181,6 @@ def test_a_run_waiting_for_an_answer_needs_a_person_whatever_the_stage() -> None
     assert attention(TaskStatus.IMPLEMENTING, RunStatus.AWAITING_INPUT) is Attention.WAITING_ON_ME
     assert attention(TaskStatus.PLANNING, RunStatus.STALE) is Attention.FAILED
     assert attention(TaskStatus.MERGED, RunStatus.ERROR) is Attention.DONE
+    # A clarify run that is over while its task still clarifies asked questions.
+    assert attention(TaskStatus.CLARIFYING, RunStatus.COMPLETE) is Attention.WAITING_ON_ME
+    assert attention(TaskStatus.CLARIFYING, RunStatus.ACTIVE) is Attention.WORKING

@@ -27,6 +27,9 @@ changes a value, not code:
                                      on top of what src/factory/patches.py always
                                      protects
     verify_commands          []      commands the runner itself runs after the agent
+    clarify                  auto    D7: "auto" makes one read-only clarify run
+                                     before the plan (its questions wait for a
+                                     person); "off" goes straight to the plan
 
 A value of the wrong type or out of range is replaced by its default, and the
 log says so: a mistyped policy must not stop the factory or widen it. The
@@ -59,6 +62,7 @@ DEFAULTS: dict[str, Any] = {
     "deadline_seconds": 3600,
     "protected_paths": [],
     "verify_commands": [],
+    "clarify": "auto",
 }
 
 
@@ -73,6 +77,7 @@ class Policy:
     deadline_seconds: int = DEFAULTS["deadline_seconds"]
     protected_paths: tuple[str, ...] = field(default_factory=tuple)
     verify_commands: tuple[str, ...] = field(default_factory=tuple)
+    clarify: str = DEFAULTS["clarify"]
 
     @property
     def diff_gate(self) -> bool:
@@ -102,6 +107,8 @@ def _ok(key: str, value: Any) -> bool:
     if key == "verify_commands":
         return (isinstance(value, list) and len(value) <= MAX_VERIFY_COMMANDS
                 and all(isinstance(v, str) and 0 < len(v) <= MAX_SHORT for v in value))
+    if key == "clarify":
+        return value in ("auto", "off")
     return False
 
 

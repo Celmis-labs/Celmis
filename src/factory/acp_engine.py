@@ -76,7 +76,16 @@ from src.factory.engine_launch import (
     LocalTree,
 )
 from src.factory.engines import EngineSpec, EngineStart
-from src.factory.protocol import MAX_SHORT, MAX_TEXT, PLAN_FORMAT, Claim, Event, EventType, Stage
+from src.factory.protocol import (
+    CLARIFY_FORMAT,
+    MAX_SHORT,
+    MAX_TEXT,
+    PLAN_FORMAT,
+    Claim,
+    Event,
+    EventType,
+    Stage,
+)
 
 Decision = Literal["allow", "deny"]
 
@@ -175,9 +184,11 @@ def allow_commands(prefixes: Iterable[Sequence[str]], *,
 
 def default_prompt(claim: Claim) -> str:
     """The stage's prompt: the task title, the trusted tracker text as data,
-    the approved plan; for PLAN, the shape the plan must end with
-    (:data:`~src.factory.protocol.PLAN_FORMAT`). Untrusted fragments are left
-    out (design §15.3)."""
+    the approved plan; for PLAN, the plan a person sent back with all their
+    comments on it, and the shape the plan must end with
+    (:data:`~src.factory.protocol.PLAN_FORMAT`); for CLARIFY, how to ask
+    (:data:`~src.factory.protocol.CLARIFY_FORMAT`). Untrusted fragments are
+    left out (design §15.3)."""
     lines = [f"Task: {claim.title}", f"Stage: {claim.stage}"]
     if claim.read_only:
         lines.append("This stage is read-only: read the code, change nothing.")
@@ -195,6 +206,17 @@ def default_prompt(claim: Claim) -> str:
         lines += ["", "The approved plan:", "", claim.plan]
     if claim.allowed_paths:
         lines += ["", "Change only files matching: " + ", ".join(claim.allowed_paths)]
+    if claim.previous_plan:
+        lines += ["", "Your previous plan, which a person sent back:", "", "<previous_plan>",
+                  claim.previous_plan, "</previous_plan>"]
+    if claim.plan_comments:
+        lines += ["", "Their comments on it, all to be answered by the new plan:"]
+        for c in claim.plan_comments:
+            where = f"line {c.line}" if c.line else "the plan"
+            quoted = f" (`{c.quote.strip()}`)" if c.quote.strip() else ""
+            lines += ["", f"<comment on {where}{quoted}>", c.text, "</comment>"]
+    if claim.stage is Stage.CLARIFY:
+        lines += ["", CLARIFY_FORMAT]
     if claim.stage is Stage.PLAN:
         lines += ["", "Write a plan for the change, and only the plan. " + PLAN_FORMAT]
     return "\n".join(lines)

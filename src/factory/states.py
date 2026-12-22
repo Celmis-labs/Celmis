@@ -70,9 +70,9 @@ R = RunStatus
 #: Where a task may go from each status. FAILED and CANCELLED are reachable from
 #: every status that is not finished (added below), so they are not repeated.
 _TASK_MOVES: dict[TaskStatus, frozenset[TaskStatus]] = {
-    # A task a member typed in goes straight to its plan: clarification is
-    # not a stage of its own in this version, and the plan's approval is the
-    # gate that is always there (design §4.1).
+    # A started task is clarified first (policy ``clarify: auto``), or goes
+    # straight to its plan; the plan's approval is the gate that is always
+    # there (design §4.1).
     T.NEW: frozenset({T.NEEDS_TRIAGE, T.AWAITING_TASK_APPROVAL, T.CLARIFYING, T.PLANNING}),
     # A member takes the task (POST /api/factory/tasks/{id}/accept): back to
     # NEW, where the pipeline starts it like any other.
@@ -200,11 +200,14 @@ _TASK_ATTENTION: dict[TaskStatus, Attention] = {
 
 def attention(task: TaskStatus | str, run: RunStatus | str | None = None) -> Attention:
     """The group a task is shown in. Its latest run can raise it: a run waiting
-    for an answer, or one whose runner vanished, needs a person whatever stage
-    the task is at."""
+    for an answer, a clarify run whose questions wait, or one whose runner
+    vanished, needs a person whatever stage the task is at."""
     if run is not None:
         r = RunStatus(run)
         if r is R.AWAITING_INPUT:
+            return Attention.WAITING_ON_ME
+        if r is R.COMPLETE and TaskStatus(task) is T.CLARIFYING:
+            # Its clarify run asked questions: they wait for a person's answers.
             return Attention.WAITING_ON_ME
         if r in (R.ERROR, R.STALE) and TaskStatus(task) not in TASK_FINISHED:
             return Attention.FAILED

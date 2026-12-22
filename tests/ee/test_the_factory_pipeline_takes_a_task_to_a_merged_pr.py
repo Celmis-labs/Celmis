@@ -182,8 +182,12 @@ async def test_a_rejected_plan_goes_back_to_the_agent_with_the_reason(tmp_path, 
         assert r.status_code == 200 and r.json()["status"] == "planning"
         claimed = await take(w)
         assert claimed["stage"] == "plan"
-        assert {"kind": "answer", "text": "Keep the old name.", "trusted": True} in claimed[
-            "fragments"]
+        # The reason is a comment on the whole plan, with the plan it is on;
+        # it is not the task's text.
+        assert claimed["previous_plan"] == PLAN
+        assert claimed["plan_comments"] == [{"quote": "", "line": None,
+                                             "text": "Keep the old name."}]
+        assert [f["kind"] for f in claimed["fragments"]] == ["description"]
         assert [r.attempt for r in runs(w, task_id)] == [1, 2]
 
 

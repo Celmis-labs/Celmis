@@ -2,9 +2,19 @@
 # see LICENSING.md and ee/README.md in the repository root.
 """The Software Factory's working path for server runs (design §4, §17.7-§17.9).
 
-    task ─► PLAN run ─► plan gate ─► IMPLEMENT run ─► patches applied and
-    pushed to refs/celmis/<key>-a<N> ─► diff gate ─► branch celmis/<key>-a<N>
-    and PR ─► the Celmis review (advice from an LLM) ─► poll ─► merged
+    task ─► CLARIFY run (questions wait for a person's answers) ─► PLAN run ─►
+    plan gate (comments in one batch ─► the next PLAN run) ─► IMPLEMENT run ─►
+    patches applied and pushed to refs/celmis/<key>-a<N> ─► diff gate ─► branch
+    celmis/<key>-a<N> and PR ─► the Celmis review (advice from an LLM) ─► poll ─►
+    merged
+
+The clarify stage is the policy's ``clarify: auto`` (src/ee/factory/clarify.py).
+A change of the task's text (a manual edit, :func:`edit_task`, or a member's
+edit of its issue, src/ee/factory/tracker_changes.py) while its plan waits or
+after the plan was approved sends the plan back (:func:`replan`): a live
+implementation is cancelled with nothing pushed, and a new plan waits for
+approval. A clarify or plan run made from text that changed since is not used
+(:func:`_stale`); another run is made.
 
 WHAT MOVES A TASK
 -----------------
@@ -111,7 +121,14 @@ from src.ee.factory import policy as policies
 from src.ee.factory import runner_service
 from src.ee.factory.hosting import HostingError, RemoteRepo, get_hosting
 from src.factory import clones, gitops, patches, run_files
-from src.factory.protocol import MAX_TEXT, PLAN_FORMAT, Placement, Stage, plan_sha256
+from src.factory.protocol import (
+    MAX_PLAN_COMMENTS,
+    MAX_TEXT,
+    PLAN_FORMAT,
+    Placement,
+    Stage,
+    plan_sha256,
+)
 from src.factory.states import RUN_LIVE, RunStatus, TaskStatus
 from src.factory.transitions import transition
 
@@ -422,21 +439,18 @@ def _older_than(at: datetime | None, seconds: float, now: datetime | None = None
 
 
 def _fragments(session, task) -> list[dict]:  # noqa: ANN001
-    """The task's text as the claim carries it: the brief a member typed, and
-    each reason a person gave for rejecting a plan. All of it from members."""
-    from src.db.models import FactoryApproval
-
+    """The task's text as the claim carries it: the brief a member typed (or
+    the members' text of its issue), and each set of answers a person posted
+    to the clarify run's questions (src/ee/factory/clarify.py). Nothing the
+    agent wrote is among them. A person's comments on a plan go with the next
+    plan run only (:func:`_plan_extra`)."""
     out: list[dict] = []
     brief = _latest_artifact(session, task.id, "brief")
     if brief is not None and brief.content.strip():
         out.append({"kind": "description", "text": brief.content[:MAX_TEXT], "trusted": True})
-    for row in session.scalars(sa.select(FactoryApproval).where(
-            FactoryApproval.task_id == task.id, FactoryApproval.gate == "plan",
-            FactoryApproval.decision == "changes_requested").order_by(FactoryApproval.decided_at)):
-        for comment in row.comments or []:
-            text = str((comment or {}).get("reason", "")).strip() if isinstance(comment, dict) else ""
-            if text:
-                out.append({"kind": "answer", "text": text[:MAX_TEXT], "trusted": True})
+    for row in _artifacts(session, task.id, "answers"):
+        if row.author.startswith("user:") and row.content.strip():
+            out.append({"kind": "answer", "text": row.content[:MAX_TEXT], "trusted": True})
     return out[:200]
 
 
@@ -573,6 +587,96 @@ def _implement_extra(session, task) -> dict[str, Any]:  # noqa: ANN001
             "snapshot_hash": approval.snapshot_hash}
 
 
+def _plan_extra(session, task) -> dict[str, Any]:  # noqa: ANN001
+    """What a plan run carries besides the task's text: the snapshot of that
+    text it was made on, and when a plan came before, that plan and every
+    comment a person sent back on it, so the new plan answers them together."""
+    from src.db.models import FactoryApproval
+
+    extra: dict[str, Any] = {"snapshot_hash": _snapshot(task, _fragments(session, task))}
+    plan = _latest_artifact(session, task.id, "plan")
+    if plan is None or (plan.structured or {}).get("run_id") not in {
+            r.id for r in _this_start(session, task)}:
+        return extra        # no plan since the task's latest start
+    extra["previous_plan"] = plan.content[:MAX_TEXT]
+    sent_back = session.scalars(sa.select(FactoryApproval).where(
+        FactoryApproval.task_id == task.id, FactoryApproval.artifact_id == plan.id,
+        FactoryApproval.gate == "plan", FactoryApproval.decision == "changes_requested")
+        .order_by(FactoryApproval.decided_at)).all()
+    comments = []
+    for row in sent_back:
+        for c in row.comments or []:
+            if isinstance(c, dict) and str(c.get("text") or "").strip():
+                line = c.get("line")
+                comments.append({"quote": str(c.get("quote") or "")[:MAX_TEXT],
+                                 "line": line if isinstance(line, int) and line > 0 else None,
+                                 "text": str(c["text"])[:MAX_TEXT]})
+    if comments:
+        extra["plan_comments"] = comments[:MAX_PLAN_COMMENTS]
+    return extra
+
+
+def _stale(session, task, run) -> bool:  # noqa: ANN001
+    """The task's text changed after ``run`` was made from it: its result
+    answers text that is no longer the task's."""
+    made_on = (run.claim_spec or {}).get("snapshot_hash")
+    return bool(made_on) and made_on != _snapshot(task, _fragments(session, task))
+
+
+def _cancel_live_runs(session, task, reason: str) -> list[str]:  # noqa: ANN001
+    """Cancel every live run of ``task`` at once, without asking it to hand
+    its work back: nothing it did is pushed. The caller commits, then calls
+    ``stops.forget(stops.Stopped(cancelled=...))`` with what this returned."""
+    from src.db.models import FactoryRun
+    from src.factory import run_token, stops
+
+    cancelled = []
+    for run_id in stops.live_runs(session, workspace_id=task.workspace_id,
+                                  where=[FactoryRun.task_id == task.id]):
+        run = session.get(FactoryRun, run_id, populate_existing=True)
+        if run is not None and transition(session, FactoryRun, run_id, expected=run.status,
+                                          target=R.CANCELLED,
+                                          values={"status_reason": reason[:500]}):
+            cancelled.append(run_id)
+    run_token.revoke_run_tokens(session, cancelled, by="factory")
+    return cancelled
+
+
+#: Where a change of the task's text sends the plan back: once a plan waits
+#: for a person or was approved, until Celmis's own step takes the series.
+REPLAN_FROM = (T.AWAITING_PLAN_APPROVAL, T.IMPLEMENTING)
+TEXT_CHANGED = "the task's text changed; a new plan is made and waits for approval"
+
+
+def replan(session, task, reason: str = TEXT_CHANGED) -> bool:  # noqa: ANN001
+    """The task's text changed while its plan waited for a person or after it
+    was approved: a live implementation is cancelled (nothing it wrote is
+    pushed), the task goes back to PLANNING and a new plan run is made, whose
+    plan waits for approval again. The old approval is of the old plan and
+    builds nothing. False when the task is in no such status. Commits."""
+    from src.factory import stops
+
+    current = TaskStatus(task.status)
+    if current not in REPLAN_FROM:
+        return False
+    cancelled = _cancel_live_runs(session, task, reason)
+    if not _move(session, task, current, T.PLANNING, reason):
+        session.rollback()
+        return False
+    session.commit()
+    stops.forget(stops.Stopped(cancelled=tuple(cancelled)))
+    logger.info("factory_replan task=%s from=%s cancelled=%d", task.id, current.value,
+                len(cancelled))
+    extra = _plan_extra(session, task)
+    if "previous_plan" in extra:
+        extra["plan_comments"] = [*extra.get("plan_comments", []), {
+            "quote": "", "line": None,
+            "text": "The task's text changed after this plan was written. Plan again for "
+                    "the task as it reads now."}][:MAX_PLAN_COMMENTS]
+    _next_run(session, task, Stage.PLAN, extra)
+    return True
+
+
 # ─── starting a task ─────────────────────────────────────────────────
 
 
@@ -599,8 +703,9 @@ def _fetch(task) -> dict[str, dict[str, str]]:  # noqa: ANN001
 
 
 def start_task(session, task) -> None:  # noqa: ANN001
-    """NEW → PLANNING: fetch each repository's branch into the factory's
-    clone, record the base, and make the first plan run. Commits.
+    """NEW → CLARIFYING (policy ``clarify: auto``) or PLANNING: fetch each
+    repository's branch into the factory's clone, record the base, and make
+    the first clarify or plan run. Commits.
 
     The move is made with a ``base`` artifact that says the code is being
     fetched, in one transaction, so a task started again never runs on its
@@ -613,46 +718,54 @@ def start_task(session, task) -> None:  # noqa: ANN001
         else:
             session.rollback()
         return
-    if not _move(session, task, T.NEW, T.PLANNING):
+    clarify = policies.for_workspace(session, task.workspace_id).clarify == "auto"
+    status, stage = (T.CLARIFYING, Stage.CLARIFY) if clarify else (T.PLANNING, Stage.PLAN)
+    if not _move(session, task, T.NEW, status):
         session.rollback()
         return
-    first = {stage.value: max((r.attempt for r in _runs(session, task.id, stage.value)),
-                              default=0) + 1 for stage in (Stage.PLAN, Stage.IMPLEMENT)}
+    first = {s.value: max((r.attempt for r in _runs(session, task.id, s.value)),
+                          default=0) + 1 for s in (Stage.CLARIFY, Stage.PLAN, Stage.IMPLEMENT)}
     _add_artifact(session, task, "base", json.dumps({"fetching": True}),
                   {"fetching": True, "repos": {}, "first_attempt": first}, author="celmis")
     session.commit()
     try:
         base = _fetch(task)
     except (HostingError, clones.CloneError, patches.RemoteRefused) as exc:
-        _fail(session, task, f"the code could not be fetched: {exc}"[:500], expected=T.PLANNING)
+        _fail(session, task, f"the code could not be fetched: {exc}"[:500], expected=status)
         return
     except Exception as exc:  # noqa: BLE001 — a task must never be left fetching forever
         session.rollback()
         logger.warning("factory_fetch_failed task=%s", task.id, exc_info=True)
         _fail(session, task, f"the code could not be fetched: {type(exc).__name__}",
-              expected=T.PLANNING)
+              expected=status)
         return
     content = json.dumps({"repos": base}, sort_keys=True)
-    if not _still(session, task, T.PLANNING):
+    if not _still(session, task, status):
         session.rollback()
         return
     _add_artifact(session, task, "base", content,
                   {"repos": base, "first_attempt": first}, author="celmis")
     session.commit()
-    _next_run(session, task, Stage.PLAN, {})
+    _next_run(session, task, stage, _plan_extra(session, task) if stage is Stage.PLAN
+              else {"snapshot_hash": _snapshot(task, _fragments(session, task))})
 
 
 # ─── what a finished run leads to ────────────────────────────────────
 
 
 def _on_plan(session, task, run) -> None:  # noqa: ANN001
-    """The plan a run reported becomes the plan artifact; the task waits for a person."""
+    """The plan a run reported becomes the plan artifact; the task waits for a
+    person, with the reason it was planned again, if it was. A plan made from
+    text that has changed since is not shown: another plan run is made."""
+    if _stale(session, task, run):
+        _next_run(session, task, Stage.PLAN, _plan_extra(session, task))
+        return
     text = str((run.result or {}).get("summary") or "")
     base = {slug: info["base_sha"] for slug, info in _base(session, task).items()}
     _add_artifact(session, task, "plan", text,
                   {"run_id": run.id, "allowed_paths": plan_paths(text), "base": base},
                   author=f"agent:{run.id}", sha256=plan_sha256(text))
-    if not _move(session, task, T.PLANNING, T.AWAITING_PLAN_APPROVAL):
+    if not _move(session, task, T.PLANNING, T.AWAITING_PLAN_APPROVAL, task.status_reason or ""):
         session.rollback()
         return
     session.commit()
@@ -663,20 +776,20 @@ def advance(session, task, *, heavy: bool = True, now: datetime | None = None) -
     """Look at ``task`` and take the step its latest run asks for. ``heavy``
     lets it apply an implementation (git and the network); without it the
     worker is woken for that instead."""
-    if task.status == T.PLANNING.value:
-        stage = Stage.PLAN
-    elif task.status == T.IMPLEMENTING.value:
-        stage = Stage.IMPLEMENT
-    else:
+    from src.ee.factory import clarify
+
+    stage = {T.CLARIFYING.value: Stage.CLARIFY, T.PLANNING.value: Stage.PLAN,
+             T.IMPLEMENTING.value: Stage.IMPLEMENT}.get(task.status)
+    if stage is None:
         return
     base = _base_row(session, task)
     if base is None:
         return          # not a task this pipeline started
     if (base.structured or {}).get("fetching"):
-        if task.status == T.PLANNING.value and _older_than(task.updated_at,
-                                                           _start_timeout(task), now):
+        if stage is not Stage.IMPLEMENT and _older_than(task.updated_at,
+                                                        _start_timeout(task), now):
             _fail(session, task, "the code was never fetched: the process fetching it stopped",
-                  expected=T.PLANNING)
+                  expected=TaskStatus(task.status))
         return
     runs = _runs(session, task.id, stage.value)
     latest = runs[-1] if runs else None
@@ -684,6 +797,10 @@ def advance(session, task, *, heavy: bool = True, now: datetime | None = None) -
         return
     if latest is not None and latest.status == R.COMPLETE.value:
         evidence = _patch_evidence(session, latest.id) if stage is Stage.IMPLEMENT else None
+        if stage is Stage.CLARIFY:
+            if _artifact_for_run(session, task.id, "clarification", latest.id) is None:
+                clarify.on_clarify(session, task, latest)
+            return      # its questions wait for a person's answers
         if stage is Stage.PLAN:
             if _artifact_for_run(session, task.id, "plan", latest.id) is None:
                 _on_plan(session, task, latest)
@@ -698,7 +815,10 @@ def advance(session, task, *, heavy: bool = True, now: datetime | None = None) -
         elif evidence.outcome != "failed":
             return
         # A series that did not apply is a failed attempt: on to the next run.
-    elif latest is not None and latest.status == R.CANCELLED.value:
+    elif (latest is not None and latest.status == R.CANCELLED.value
+          and latest.status_reason != TEXT_CHANGED):
+        # (A run cancelled because the task's text changed was replaced by a
+        # new plan: the next run of its stage is made as for any other.)
         if _move(session, task, task.status, T.CANCELLED,
                  f"the run was cancelled: {latest.status_reason or 'no reason given'}"):
             session.commit()
@@ -706,7 +826,9 @@ def advance(session, task, *, heavy: bool = True, now: datetime | None = None) -
             session.rollback()
         return
     try:
-        extra = _implement_extra(session, task) if stage is Stage.IMPLEMENT else {}
+        extra = (_implement_extra(session, task) if stage is Stage.IMPLEMENT
+                 else _plan_extra(session, task) if stage is Stage.PLAN
+                 else {"snapshot_hash": _snapshot(task, _fragments(session, task))})
     except ValueError as exc:
         _fail(session, task, f"the next {stage.value} run cannot be made: {exc}")
         return
@@ -1177,20 +1299,74 @@ def approve_plan(session, task, *, user, sha256: str, allowed_paths: list[str] |
     advance(session, task, heavy=False)
 
 
-def reject_plan(session, task, *, user, sha256: str, reason: str,
-                ip: str | None = None) -> None:  # noqa: ANN001
-    """The plan goes back to the agent with the person's reason: a new plan run."""
+def reject_plan(session, task, *, user, sha256: str, reason: str = "",
+                comments: list[dict] | None = None, ip: str | None = None) -> None:  # noqa: ANN001
+    """The plan goes back to the agent with the person's comments, all of
+    them in one batch (each ``{quote, line, text}``; a reason is a comment on
+    the whole plan): one new plan run, whose prompt has this plan and every
+    comment."""
+    batch = [{"quote": str(c.get("quote") or ""), "line": c.get("line"),
+              "text": str(c.get("text") or "").strip()} for c in comments or []]
+    if reason.strip():
+        batch.append({"quote": "", "line": None, "text": reason.strip()})
+    batch = [c for c in batch if c["text"]]
+    if not batch:
+        raise GateRefused(422, "say what to change: a reason or at least one comment")
+    if len(batch) > MAX_PLAN_COMMENTS:
+        raise GateRefused(422, f"at most {MAX_PLAN_COMMENTS} comments in one batch")
     plan = _awaiting(session, task, T.AWAITING_PLAN_APPROVAL, "plan", sha256)
     _record(session, task, gate="plan", decision="changes_requested", artifact=plan,
-            user_id=user.id, comments=[{"reason": reason}])
+            user_id=user.id, comments=batch)
     if not _move(session, task, T.AWAITING_PLAN_APPROVAL, T.PLANNING,
-                 "a person asked for another plan"):
+                 f"a person sent the plan back with {len(batch)} comment(s)"):
         session.rollback()
         raise GateRefused(409, "the task moved on while the plan was rejected")
     session.commit()
     _audit("factory.plan_rejected", task, actor=user.email, actor_id=user.id, ip=ip,
-           detail={"sha256": sha256})
-    _next_run(session, task, Stage.PLAN, {})
+           detail={"sha256": sha256, "comments": len(batch)})
+    _next_run(session, task, Stage.PLAN, _plan_extra(session, task))
+
+
+#: Where a person may change a manual task's text, and what follows: before
+#: a plan waits, the next run reads it (a run already made from the old text
+#: is not taken: :func:`_stale`); from the plan's gate on, :func:`replan`.
+EDITABLE = (T.NEW, T.CLARIFYING, T.PLANNING, *REPLAN_FROM)
+
+
+def edit_task(session, task, *, user, title: str | None, description: str | None,  # noqa: ANN001
+              ip: str | None = None) -> None:
+    """A person changes a manual task's title or text: a new brief version,
+    audited. While its plan waits or after it was approved, the plan goes back
+    for approval (:func:`replan`). Commits."""
+    if task.source != "manual":
+        raise GateRefused(409, "a tracker task's text is its issue's; edit it in the tracker")
+    if TaskStatus(task.status) not in EDITABLE:
+        raise GateRefused(409, f"the task is {task.status}: its change is made already; "
+                               "decide on it at its gate")
+    brief = _latest_artifact(session, task.id, "brief")
+    old_text = brief.content if brief is not None else ""
+    new_title = (title or "").strip() or task.title
+    new_text = old_text if description is None else description
+    if new_title == task.title and new_text == old_text:
+        raise GateRefused(422, "nothing changed")
+    from src.db.models import FactoryTask
+
+    expected, title_changed = task.status, new_title != task.title
+    if not _still(session, task, TaskStatus(expected)):
+        session.rollback()
+        raise GateRefused(409, "the task moved on while it was edited")
+    session.execute(sa.update(FactoryTask).where(FactoryTask.id == task.id)
+                    .values(title=new_title).execution_options(synchronize_session=False))
+    version = None
+    if new_text != old_text:
+        version = _add_artifact(session, task, "brief", new_text, {}, author=f"user:{user.id}"
+                                ).version
+    session.commit()
+    session.refresh(task)
+    _audit("factory.task_edited", task, actor=user.email, actor_id=user.id, ip=ip,
+           detail={"title_changed": title_changed, "brief_version": version,
+                   "status": expected})
+    replan(session, task)
 
 
 def approve_protected(session, task, *, user, sha256: str,  # noqa: ANN001
@@ -1447,7 +1623,7 @@ def tick(session, *, now: datetime | None = None) -> None:
     from src.db.models import FactoryTask
 
     now = now or _now()
-    for status in (T.NEW, T.PLANNING, T.IMPLEMENTING, T.VERIFYING):
+    for status in (T.NEW, T.CLARIFYING, T.PLANNING, T.IMPLEMENTING, T.VERIFYING):
         query = sa.select(FactoryTask).where(FactoryTask.status == status.value)
         if status is T.NEW:
             from src.ee.factory.triggers import STARTABLE_SOURCES

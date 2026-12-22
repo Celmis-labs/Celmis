@@ -117,6 +117,8 @@ export type FactoryArtifact = {
   content: string;
   /** A tracker write-back the tracker refused (kind "tracker_writeback"). */
   refused?: boolean;
+  /** The questions a clarify run asked (kind "clarification"). */
+  questions?: string[];
 };
 
 export type FactoryApproval = {

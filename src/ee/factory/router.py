@@ -4,7 +4,7 @@
 
     POST   /api/factory/tasks              create a manual task (trial limits apply; review
                                            or admin on each repository); the pipeline then
-                                           makes its plan run
+                                           makes its clarify or plan run
     GET    /api/factory/access             the workspace's people and who has access
     PUT    /api/factory/access/{user_id}   give a person access
     DELETE /api/factory/access/{user_id}   take it away (their runners and open runs end)

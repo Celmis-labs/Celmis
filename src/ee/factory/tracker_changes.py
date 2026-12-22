@@ -40,6 +40,8 @@ GONE = ("the issue was deleted in the tracker, or moved where this tracker conne
 CLOSED = "the issue was closed in the tracker before its pull request was opened"
 MOVED = "the issue moved in the tracker; the task follows it"
 SAME = "the issue changed in the tracker; the task goes on"
+EDITED = ("a member changed the issue's text in the tracker; the task reads the new text, "
+          "and a plan that waited or was approved goes back for approval")
 #: Statuses in which the pull request, not the issue, decides.
 PR_DECIDES = frozenset({T.PR_OPEN.value, T.CHANGES_REQUESTED.value, T.MERGED.value,
                         T.MEASURING.value, T.MEASURED.value})
@@ -95,15 +97,53 @@ def follow(adapter: Any, task_id: str, *, now: datetime | None = None) -> str:
             return stop(task_id, CLOSED, now=now)
         moved = {k: v for k, v in (("external_key", issue.key), ("external_url", issue.url))
                  if v and getattr(task, k) != v}
-        if not moved:
-            return SAME
         before = task.external_key
-        s.execute(sa.update(FactoryTask).where(FactoryTask.id == task_id).values(**moved)
-                  .execution_options(synchronize_session=False))
-        s.commit()
-    logger.info("factory_issue_moved task=%s from=%s to=%s", task_id, before,
-                moved.get("external_key", before))
-    return MOVED
+        if moved:
+            s.execute(sa.update(FactoryTask).where(FactoryTask.id == task_id).values(**moved)
+                      .execution_options(synchronize_session=False))
+            s.commit()
+            logger.info("factory_issue_moved task=%s from=%s to=%s", task_id, before,
+                        moved.get("external_key", before))
+        if text_changed(s, task, issue, now):
+            return EDITED
+    return MOVED if moved else SAME
+
+
+def text_changed(session, task, issue: TrackerIssue, now: datetime) -> bool:  # noqa: ANN001
+    """The members' text of the issue (src/ee/factory/triggers.py ``_brief``:
+    a linked member's description and comments, and what a person approved
+    as it was) is not the task's brief any more: the new text becomes the
+    next brief version, and a plan that waits or was approved goes back for
+    approval (pipeline ``replan``). An unlinked person's comment is not in
+    that text, so it changes nothing. Before a plan waits, the next run reads
+    the new brief; a task waiting for a member to take it is left to that
+    member. Commits."""
+    from src.db.models import FactoryTask
+    from src.ee.factory import pipeline, triggers
+
+    if task.status not in {x.value for x in pipeline.EDITABLE}:
+        return False
+    brief = triggers._brief(issue, dict(task.approved_fragments or {}))
+    latest = pipeline._latest_artifact(session, task.id, "brief")
+    if brief == (latest.content if latest is not None else ""):
+        return False
+    if not pipeline._still(session, task, T(task.status)):
+        session.rollback()
+        return False
+    session.execute(sa.update(FactoryTask).where(FactoryTask.id == task.id)
+                    .values(snapshot_hash=issue.snapshot_hash())
+                    .execution_options(synchronize_session=False))
+    pipeline._add_artifact(session, task, "brief", brief, {}, author=f"tracker:{task.source}")
+    session.commit()
+    session.refresh(task)
+    from src.security.audit import record_action
+
+    record_action(action="factory.task_text_changed", actor=f"tracker:{task.source}",
+                  workspace_id=task.workspace_id, target=f"task:{task.id}",
+                  detail={"issue": issue.key, "status": task.status})
+    sent_back = pipeline.replan(session, task)
+    logger.info("factory_issue_text_changed task=%s sent_back=%s", task.id, sent_back)
+    return True
 
 
 def stop(task_id: str, reason: str, *, now: datetime | None = None) -> str:
@@ -168,5 +208,5 @@ def follow_open_tasks(adapter: Any, connection: Any, *, skip: set[str] = frozens
     return out
 
 
-__all__ = ["CLOSED", "GONE", "MOVED", "PR_DECIDES", "SAME", "closed", "follow",
-           "follow_open_tasks", "stop", "unfinished_task"]
+__all__ = ["CLOSED", "EDITED", "GONE", "MOVED", "PR_DECIDES", "SAME", "closed", "follow",
+           "follow_open_tasks", "stop", "text_changed", "unfinished_task"]
