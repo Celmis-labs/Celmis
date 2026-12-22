@@ -467,10 +467,20 @@ def _start_factory_sweeper() -> bool:
     sending heartbeats is marked stale and its MCP token revoked
     (src/factory/sweeper.py). A no-op on an installation with no runs. Not
     started while the factory is off (CELMIS_FACTORY_ENABLED) or with
-    CELMIS_DISABLE_FACTORY_SWEEPER=1. Returns whether it was started."""
+    CELMIS_DISABLE_FACTORY_SWEEPER=1. Returns whether it was started.
+
+    Off, a run still held from before can never be finished by its runner
+    (there is no runner API), so it is ended once, on a thread, with its MCP
+    token and its model key (``sweeper.wind_down_once``)."""
     from src.config import get_settings
 
     if not get_settings().factory_enabled:
+        if os.environ.get("CELMIS_DISABLE_FACTORY_SWEEPER", "").strip() != "1":
+            import threading
+
+            from src.factory import sweeper
+            threading.Thread(target=sweeper.wind_down_once, name="factory-wind-down",
+                             daemon=True).start()
         return False
     if os.environ.get("CELMIS_DISABLE_FACTORY_SWEEPER", "").strip() == "1":
         return False

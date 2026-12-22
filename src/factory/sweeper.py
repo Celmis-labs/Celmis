@@ -55,9 +55,11 @@ def _last_sign_of_life():
 
 
 def sweep_stale_runs(session, *, now: datetime | None = None,
-                     stale_after: int | None = None) -> list[str]:
-    """Mark every held run without a heartbeat since the cutoff STALE, revoke
-    its MCP token, commit. Returns the ids of the runs it marked."""
+                     stale_after: int | None = None,
+                     reason: str = STALE_REASON) -> list[str]:
+    """Mark every held run without a heartbeat since the cutoff STALE (with
+    ``reason``), revoke its MCP token, commit. Returns the ids of the runs it
+    marked."""
     from src.db.models import FactoryRun
     from src.factory import model_key, run_token
     from src.factory.transitions import transition
@@ -72,7 +74,7 @@ def sweep_stale_runs(session, *, now: datetime | None = None,
     for run_id, status in candidates:
         if transition(session, FactoryRun, run_id, expected=status, target=RunStatus.STALE,
                       where=[_last_sign_of_life() < cutoff],
-                      values={"status_reason": STALE_REASON}, now=now):
+                      values={"status_reason": reason}, now=now):
             marked.append(run_id)
     revoked = run_token.revoke_run_tokens(session, marked, by="factory:lease-sweeper", now=now)
     session.commit()
@@ -102,6 +104,45 @@ def _sweep_once() -> list[str]:
 
             model_key.sweep_orphans(s)
         return marked
+
+
+#: Why a run held when the API started with the factory off was ended.
+OFF_REASON = "the Software Factory is off on this server (CELMIS_FACTORY_ENABLED)"
+
+
+def wind_down(session, *, now: datetime | None = None) -> list[str]:
+    """With the factory off there is no runner API, so a run held when it was
+    turned off can never send a heartbeat or a result, and no sweeper runs to
+    notice. Once, at start-up: end every held run STALE (:data:`OFF_REASON`),
+    revoke its MCP token, and delete the run keys LiteLLM still holds for
+    runs that ended. Nothing, not even a call to LiteLLM, on an installation
+    that has never had a run. Returns the ids of the runs it ended."""
+    from src.db.models import FactoryRun
+    from src.factory import model_key
+
+    if session.execute(sa.select(FactoryRun.id).limit(1)).first() is None:
+        return []
+    now = now or datetime.now(UTC)
+    marked = sweep_stale_runs(session, now=now, stale_after=0, reason=OFF_REASON)
+    model_key.sweep_orphans(session, now=now)
+    return marked
+
+
+def wind_down_once() -> list[str]:
+    """:func:`wind_down` on its own session. Never raises."""
+    from sqlalchemy.orm import Session
+
+    from src.access.resolver import _sync_engine
+
+    try:
+        with Session(_sync_engine()) as s:
+            marked = wind_down(s)
+    except Exception as exc:  # noqa: BLE001 — the next start tries again
+        logger.warning("factory_wind_down_failed err=%s", type(exc).__name__)
+        return []
+    if marked:
+        logger.info("factory_runs_ended_while_off count=%d runs=%s", len(marked), ",".join(marked))
+    return marked
 
 
 async def _run_forever() -> None:
@@ -135,6 +176,6 @@ def stop_lease_sweeper() -> None:
     _TASK = None
 
 
-__all__ = ["DEFAULT_STALE_AFTER_SECONDS", "STALE_REASON", "SWEEP_EVERY_SECONDS",
+__all__ = ["DEFAULT_STALE_AFTER_SECONDS", "OFF_REASON", "STALE_REASON", "SWEEP_EVERY_SECONDS",
            "start_lease_sweeper", "stale_after_seconds", "stop_lease_sweeper",
-           "sweep_stale_runs"]
+           "sweep_stale_runs", "wind_down", "wind_down_once"]

@@ -4,7 +4,7 @@
 the operator's switch. Off, a licence that grants ``factory`` mounts nothing
 of it: no route under ``/api/factory`` (the AGPL reads, the licensed acts, the
 runner API and a run's data plane), no lease sweeper, no pipeline worker and
-no result hook. The capability then reads ``available: false`` and the client
+no result hook; a run still held from before is ended once at start-up. The capability then reads ``available: false`` and the client
 hides the factory's pages, but the build is still complete: off is a choice,
 not a missing module.
 
@@ -90,18 +90,26 @@ def test_no_lease_sweeper_starts(monkeypatch):
     from src.config import get_settings
     from src.factory import sweeper
 
+    import threading
+
     started: list[bool] = []
+    wound_down = threading.Event()
     monkeypatch.setattr(sweeper, "start_lease_sweeper", lambda: started.append(True))
+    monkeypatch.setattr(sweeper, "wind_down_once", lambda: wound_down.set() or [])
     monkeypatch.delenv("CELMIS_DISABLE_FACTORY_SWEEPER", raising=False)
     monkeypatch.setenv("CELMIS_FACTORY_ENABLED", "false")
     get_settings.cache_clear()
     try:
         assert main._start_factory_sweeper() is False
         assert started == []
+        # Only the one-shot end of runs held from before the switch went off.
+        assert wound_down.wait(5)
+        wound_down.clear()
         monkeypatch.setenv("CELMIS_FACTORY_ENABLED", "true")
         get_settings.cache_clear()
         assert main._start_factory_sweeper() is True      # the switch, and only it
         assert started == [True]
+        assert not wound_down.is_set()
     finally:
         get_settings.cache_clear()
 
