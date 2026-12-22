@@ -175,7 +175,7 @@ function UploadArchive({ onAdded, onIndexStart, onDone }: {
       </div>
       {progress !== null && (
         <div role="progressbar" aria-valuenow={Math.round(progress * 100)}
-          aria-valuemin={0} aria-valuemax={100}
+          aria-valuemin={0} aria-valuemax={100} aria-label={t("repositories.archiveUploading")}
           className="h-2 w-full overflow-hidden rounded bg-[var(--color-muted)]">
           <div className="h-full bg-[var(--color-primary)] transition-all"
             style={{ width: `${Math.round(progress * 100)}%` }} />
@@ -435,12 +435,13 @@ function BrowseRepos({ onAdded, onIndexStart }: {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-3 gap-2" role="group" aria-label={t("repositories.railHost")}>
         {(["github", "gitlab", "bitbucket"] as const).map((p) => (
           <Button
             key={p}
             type="button"
             variant={provider === p ? "secondary" : "outline"}
+            aria-pressed={provider === p}
             size="sm"
             onClick={() => {
               setProvider(p);
@@ -458,7 +459,7 @@ function BrowseRepos({ onAdded, onIndexStart }: {
       {/* Above the list, not below it: the list scrolls inside its own box, so
           a filter under it would be off-screen exactly when it is needed. */}
       <div className="relative">
-        <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-muted-foreground)]" />
+        <SearchIcon aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-muted-foreground)]" />
         <Input
           type="search"
           autoComplete="off"
@@ -471,6 +472,7 @@ function BrowseRepos({ onAdded, onIndexStart }: {
         />
       </div>
       {(owners.data?.length ?? 0) > 1 && (
+        <div role="group" aria-label={tf("repositories.browseOwnerLabel", "Owner")}>
         <Select
           value={ownerOf(search)}
           onChange={(v) => {
@@ -491,21 +493,22 @@ function BrowseRepos({ onAdded, onIndexStart }: {
           className="w-full"
           placeholder={tf("repositories.browseOwnerPlaceholder", "Owner…")}
         />
+        </div>
       )}
       {!devScanOn ? (
         <Button
           type="button" size="sm" variant="outline"
           onClick={() => setDevScanOn(true)}
         >
-          <UsersIcon className="mr-1 h-3.5 w-3.5" />
+          <UsersIcon aria-hidden className="mr-1 h-3.5 w-3.5" />
           {tf("repositories.browseFindDevelopers", "Find developers")}
         </Button>
       ) : devs.isLoading ? (
-        <p className="text-xs text-[var(--color-muted-foreground)]">
+        <p role="status" className="text-xs text-[var(--color-muted-foreground)]">
           {tf("repositories.browseDevelopersScanning", "Reading contributors from {provider}…", { provider })}
         </p>
       ) : devs.isError ? (
-        <p className="text-xs text-[var(--color-destructive)]">
+        <p role="alert" className="text-xs text-[var(--color-destructive)]">
           {(devs.error as Error).message}
         </p>
       ) : (
@@ -521,6 +524,7 @@ function BrowseRepos({ onAdded, onIndexStart }: {
                   type="button"
                   size="sm"
                   variant={on ? "secondary" : "outline"}
+                  aria-pressed={on}
                   className="max-w-full"
                   title={d.aliases.length ? [d.identity, ...d.aliases].join("\n") : d.identity}
                   onClick={() =>
@@ -530,7 +534,7 @@ function BrowseRepos({ onAdded, onIndexStart }: {
                   }
                 >
                   <span className="truncate">{d.display_name || d.identity}</span>
-                  <span className="ml-1.5 shrink-0 opacity-60">{d.repo_count}</span>
+                  <span className="ml-1.5 shrink-0 text-[var(--color-muted-foreground)]">{d.repo_count}</span>
                 </Button>
               );
             })}
@@ -562,7 +566,7 @@ function BrowseRepos({ onAdded, onIndexStart }: {
             )}
           </div>
           {developer.length > 0 && (
-            <p className="text-xs text-[var(--color-primary)]">
+            <p role="status" className="text-xs text-[var(--color-primary)]">
               {tf("repositories.browseDeveloperPicked",
                 "Showing {repos} repositories from {people} developer(s) — every page, not just this one.",
                 { repos: devRepos.length, people: developer.length })}
@@ -606,15 +610,15 @@ function BrowseRepos({ onAdded, onIndexStart }: {
             disabled={list.isFetching}
             aria-label={t("repositories.refreshList")}
           >
-            <RefreshCwIcon className="h-3 w-3" />
+            <RefreshCwIcon aria-hidden className="h-3 w-3" />
           </Button>
         </div>
       </div>
 
       {list.isLoading ? (
-        <div className="text-sm text-[var(--color-muted-foreground)] py-6 text-center">{t("repositories.loading")}</div>
+        <div role="status" className="text-sm text-[var(--color-muted-foreground)] py-6 text-center">{t("repositories.loading")}</div>
       ) : list.error ? (
-        <div className="text-sm text-[var(--color-destructive)] py-6 text-center">
+        <div role="alert" className="text-sm text-[var(--color-destructive)] py-6 text-center">
           {(list.error as Error).message}
           <p className="text-[var(--color-muted-foreground)] mt-2">
             {t("repositories.connectHint", { provider })}

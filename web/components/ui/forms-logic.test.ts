@@ -7,8 +7,8 @@ import {
 } from "@/components/ui/file-drop-logic";
 import { fillPercent, meterLevel, percent } from "@/components/ui/progress-logic";
 import {
-  countChanges, interceptedDestination, isApplePlatform, isSaveShortcut, pluralKeys,
-  shortcutLabel, shortcutSaves, type KeyLike,
+  countChanges, interceptedDestination, isApplePlatform, isSaveShortcut, obscuredScrollDelta, pluralKeys,
+  saveBarScrollPadding, shortcutLabel, shortcutSaves, type KeyLike,
 } from "@/components/ui/save-bar-logic";
 import { canReopen, neighbours, stepStatuses } from "@/components/ui/stepper-logic";
 import {
@@ -294,5 +294,26 @@ describe("confirmInitialFocus", () => {
   });
   it("takes no focus when drawn in place", () => {
     expect(confirmInitialFocus({ danger: true }, true)).toBeNull();
+  });
+});
+
+describe("the save bar keeps focus out from under it", () => {
+  it("reserves the bar, its offset from the edge and some air", () => {
+    expect(saveBarScrollPadding(56, 12)).toBe(76);
+    expect(saveBarScrollPadding(55.2, 12, 0)).toBe(68);
+  });
+  it("never reserves a negative or unreadable amount", () => {
+    expect(saveBarScrollPadding(Number.NaN, -4, 8)).toBe(8);
+  });
+  it("scrolls a covered field to just above the bar", () => {
+    // Viewport 800px, bar 724-780; a field at 740-776 is under it.
+    expect(obscuredScrollDelta({ top: 740, bottom: 776 }, { top: 724, bottom: 780 })).toBe(60);
+  });
+  it("leaves a field above or below the bar alone", () => {
+    expect(obscuredScrollDelta({ top: 600, bottom: 640 }, { top: 724, bottom: 780 })).toBe(0);
+    expect(obscuredScrollDelta({ top: 790, bottom: 830 }, { top: 724, bottom: 780 })).toBe(0);
+  });
+  it("does not push a tall field's top off the screen", () => {
+    expect(obscuredScrollDelta({ top: 30, bottom: 760 }, { top: 724, bottom: 780 })).toBe(30);
   });
 });

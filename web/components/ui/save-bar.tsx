@@ -7,7 +7,8 @@ import { CircleAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
-  interceptedDestination, isApplePlatform, pluralKeys, shortcutLabel, shortcutSaves,
+  interceptedDestination, isApplePlatform, obscuredScrollDelta, pluralKeys, saveBarScrollPadding,
+  shortcutLabel, shortcutSaves,
 } from "@/components/ui/save-bar-logic";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -130,7 +131,56 @@ export function SaveBar({
     return () => window.removeEventListener("keydown", onKey);
   }, [passive, dirty, saving, onSave]);
 
-  if (!visible && !guard.pending) return null;
+  // A sticky bar covers the bottom of the page, so a field focused by Tab
+  // could land under it (WCAG 2.4.11). While it is shown, the document keeps
+  // that strip clear: its height is published as `--save-bar-height` and
+  // `scroll-padding-bottom` makes the browser stop above it when it scrolls a
+  // focused control into view. Where a browser ignores scroll padding for
+  // focus, or focus does not scroll at all, a focus listener moves the page
+  // by what is still covered. Both are put back when the bar goes.
+  const bar = React.useRef<HTMLDivElement>(null);
+  const reserves = visible && sticky;
+  React.useEffect(() => {
+    const el = bar.current;
+    if (!reserves || !el) return;
+    const root = document.documentElement;
+    const before = {
+      height: root.style.getPropertyValue("--save-bar-height"),
+      padding: root.style.scrollPaddingBottom,
+    };
+    const measure = () => {
+      const height = el.getBoundingClientRect().height;
+      const offset = Number.parseFloat(window.getComputedStyle(el).bottom);
+      root.style.setProperty("--save-bar-height", `${Math.ceil(height)}px`);
+      root.style.scrollPaddingBottom = `${saveBarScrollPadding(height, offset)}px`;
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(el);
+    let frame = 0;
+    const onFocus = (e: FocusEvent) => {
+      const target = e.target;
+      if (!(target instanceof HTMLElement) || el.contains(target)) return;
+      // A dialog or a menu is drawn above the bar, and the page under it does
+      // not scroll.
+      if (target.closest('[role="dialog"], [role="alertdialog"], [data-radix-popper-content-wrapper]')) return;
+      cancelAnimationFrame(frame);
+      // After the browser's own scroll into view.
+      frame = requestAnimationFrame(() => {
+        const delta = obscuredScrollDelta(target.getBoundingClientRect(), el.getBoundingClientRect());
+        if (delta > 0) window.scrollBy({ top: delta });
+      });
+    };
+    document.addEventListener("focusin", onFocus);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
+      document.removeEventListener("focusin", onFocus);
+      if (before.height) root.style.setProperty("--save-bar-height", before.height);
+      else root.style.removeProperty("--save-bar-height");
+      root.style.scrollPaddingBottom = before.padding;
+    };
+  }, [reserves]);
 
   let count = String(dirty);
   for (const key of pluralKeys("ui.forms.saveBar.unsaved", dirty, locale)) {
@@ -145,6 +195,7 @@ export function SaveBar({
     <>
       {visible && (
         <div
+          ref={bar}
           role="region"
           aria-label={t("ui.forms.saveBar.label")}
           className={cn(
@@ -161,7 +212,10 @@ export function SaveBar({
                   <span className="min-w-0">{error}</span>
                 </p>
               ) : (
-                <p role="status" className="font-medium tabular-nums">{count}</p>
+                // The live copy of the count is below, outside the bar, so it
+                // is on the page before the bar appears and its first value is
+                // spoken too; this one is for the eye.
+                <p aria-hidden={passive ? undefined : true} className="font-medium tabular-nums">{count}</p>
               )}
             </div>
             <div className="ml-auto flex shrink-0 items-center gap-2">
@@ -180,6 +234,9 @@ export function SaveBar({
             </div>
           </div>
         </div>
+      )}
+      {!passive && (
+        <span role="status" className="sr-only">{visible && !error ? count : ""}</span>
       )}
       <ConfirmDialog
         open={guard.pending !== null}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { CoinsIcon, PencilIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
@@ -50,6 +50,15 @@ const isChange = (d: Draft) =>
   d.remove || d.input.trim() !== d.orig.input || d.output.trim() !== d.orig.output;
 const isValid = (d: Draft) => d.remove || (parsePrice(d.input) !== null && parsePrice(d.output) !== null);
 
+/** An alias as a piece of an element id (no spaces: ids are listed in aria-describedby). */
+const idPart = (alias: string) => alias.replace(/\s+/g, "_");
+
+/** The one of a model's two copies (table from 768px, list below) that is on screen. */
+function visible(selector: string): HTMLElement | undefined {
+  return Array.from(document.querySelectorAll<HTMLElement>(selector))
+    .find((el) => el.getClientRects().length > 0);
+}
+
 export function PricesTab({
   config, isAdmin, onGoProviders, onDirtyChange, active = true,
 }: {
@@ -64,6 +73,16 @@ export function PricesTab({
   const fingerprint = config.litellm?.fingerprint ?? "";
   const queryKey = ["litellm-prices", fingerprint];
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  // Opening an editor removes the Edit button that was pressed, and Cancel
+  // removes the editor: focus goes to what took their place.
+  const focusNext = useRef<{ alias: string; to: "input" | "edit" } | null>(null);
+  useEffect(() => {
+    const f = focusNext.current;
+    if (!f) return;
+    focusNext.current = null;
+    const attr = f.to === "input" ? "data-price-input" : "data-price-edit";
+    visible(`[${attr}="${CSS.escape(f.alias)}"]`)?.focus();
+  });
 
   const prices = useQuery({
     queryKey,
@@ -151,6 +170,7 @@ export function PricesTab({
 
   const openRow = (r: ModelPriceRow) => {
     if (!canEdit || r.stale) return;
+    if (!drafts[r.alias]) focusNext.current = { alias: r.alias, to: "input" };
     setDrafts((d) => d[r.alias] ? d : ({
       ...d,
       [r.alias]: {
@@ -164,8 +184,10 @@ export function PricesTab({
       },
     }));
   };
-  const closeRow = (alias: string) =>
+  const closeRow = (alias: string) => {
+    focusNext.current = { alias, to: "edit" };
     setDrafts((d) => { const n = { ...d }; delete n[alias]; return n; });
+  };
   const patchRow = (alias: string, patch: Partial<Draft>) =>
     setDrafts((d) => ({ ...d, [alias]: { ...d[alias], ...patch } }));
 
@@ -175,11 +197,20 @@ export function PricesTab({
     <Badge variant={SOURCE_VARIANT[r.price_source]}>{t(`llm.litellm.prices.source.${r.price_source}`)}</Badge>
   );
 
-  const editor = (r: ModelPriceRow, d: Draft) => (
+  // Rendered twice (table and list, one of them hidden), so ids carry `where`.
+  const editor = (r: ModelPriceRow, d: Draft, where: "table" | "list") => {
+    const invalid = isChange(d) && !isValid(d);
+    const errorId = `price-${where}-${idPart(r.alias)}-error`;
+    const removeId = `price-${where}-${idPart(r.alias)}-remove`;
+    const describedBy = invalid ? errorId : undefined;
+    return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-2">
         <Input
           className="w-24 sm:h-8" inputMode="decimal"
+          data-price-input={r.alias}
+          aria-invalid={invalid && parsePrice(d.input) === null ? true : undefined}
+          aria-describedby={describedBy}
           aria-label={t("llm.litellm.prices.inputLabel", { alias: r.alias })}
           placeholder={r.input_per_mtok !== null ? String(r.input_per_mtok) : t("llm.litellm.prices.col.input")}
           value={d.input} disabled={d.remove}
@@ -187,6 +218,8 @@ export function PricesTab({
         />
         <Input
           className="w-24 sm:h-8" inputMode="decimal"
+          aria-invalid={invalid && parsePrice(d.output) === null ? true : undefined}
+          aria-describedby={describedBy}
           aria-label={t("llm.litellm.prices.outputLabel", { alias: r.alias })}
           placeholder={r.output_per_mtok !== null ? String(r.output_per_mtok) : t("llm.litellm.prices.col.output")}
           value={d.output} disabled={d.remove}
@@ -194,7 +227,10 @@ export function PricesTab({
         />
         {r.manual && (
           <Button
-            size="xs" variant={d.remove ? "secondary" : "ghost"} aria-pressed={d.remove}
+            // The label says what pressing does next ("Reset" / "Keep"), so no
+            // pressed state on top of it; the line below says what will happen.
+            size="xs" variant={d.remove ? "secondary" : "ghost"}
+            aria-describedby={d.remove ? removeId : undefined}
             title={t("llm.litellm.prices.resetHint")}
             onClick={() => patchRow(r.alias, { remove: !d.remove })}
           >
@@ -203,16 +239,17 @@ export function PricesTab({
         )}
         <Button size="xs" variant="ghost" onClick={() => closeRow(r.alias)}>{t("common.cancel")}</Button>
       </div>
-      {isChange(d) && !isValid(d) && (
-        <div role="alert" className="text-2xs text-[var(--color-destructive)]">
+      {invalid && (
+        <div id={errorId} role="alert" className="text-2xs text-[var(--color-destructive)]">
           {t("llm.litellm.prices.invalid", { max: MAX_PER_MTOK })}
         </div>
       )}
       {d.remove && (
-        <div className="text-2xs text-[var(--color-muted-foreground)]">{t("settings.llm.hub.prices.willRemove")}</div>
+        <div id={removeId} className="text-2xs text-[var(--color-muted-foreground)]">{t("settings.llm.hub.prices.willRemove")}</div>
       )}
     </div>
-  );
+    );
+  };
 
   const rows = data?.prices ?? [];
 
@@ -292,7 +329,7 @@ export function PricesTab({
                       <TD>{r.mode ?? "—"}</TD>
                       <TD className="font-mono break-all">{r.underlying ?? "—"}</TD>
                       {d ? (
-                        <TD colSpan={2}>{editor(r, d)}</TD>
+                        <TD colSpan={2}>{editor(r, d, "table")}</TD>
                       ) : (
                         <>
                           <TD>{fmt(r.input_per_mtok)}</TD>
@@ -305,6 +342,7 @@ export function PricesTab({
                           {!d && !r.stale && (
                             <Button
                               size="xs" variant="ghost"
+                              data-price-edit={r.alias}
                               aria-label={t("settings.llm.hub.prices.editFor", { alias: r.alias })}
                               onClick={() => openRow(r)}
                             >
@@ -330,7 +368,7 @@ export function PricesTab({
                     <span className="min-w-0 break-all font-mono text-dense">{r.alias}</span>
                     {sourcePill(r)}
                   </div>
-                  {d ? editor(r, d) : (
+                  {d ? editor(r, d, "list") : (
                     <div className="flex items-center justify-between gap-2 text-xs text-[var(--color-muted-foreground)]">
                       <span>
                         {t("llm.litellm.prices.col.input")} {fmt(r.input_per_mtok)} · {t("llm.litellm.prices.col.output")} {fmt(r.output_per_mtok)}
@@ -339,6 +377,7 @@ export function PricesTab({
                       {canEdit && !r.stale && (
                         <Button
                           size="xs" variant="outline"
+                          data-price-edit={r.alias}
                           aria-label={t("settings.llm.hub.prices.editFor", { alias: r.alias })}
                           onClick={() => openRow(r)}
                         >

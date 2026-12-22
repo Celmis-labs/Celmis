@@ -121,6 +121,9 @@ export function ConfirmDialog({
         closeLabel={t("ui.forms.dialog.close")}
         size={extended ? "sm" : "default"}
         className={extended ? undefined : "max-w-md"}
+        // Without a description the dialog must not point at one that is
+        // not there.
+        {...(options?.description ? {} : { "aria-describedby": undefined })}
       >
         <ConfirmBody options={options} onConfirm={onConfirm} onCancel={onCancel} inline={inline} />
       </DialogContent>

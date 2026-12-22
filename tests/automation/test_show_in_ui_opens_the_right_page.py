@@ -220,7 +220,14 @@ def test_a_repo_given_for_a_page_that_is_not_per_repository_is_ignored():
     ("memories", "memories_add", "/memories", "memories-add"),
     ("alerts", "alerts_webhook", "/alerts", "alerts-webhook"),
     ("notifications", "notifications_channel", "/admin/notifications", "notifications-channel"),
-    ("llm", "llm_base_reasoning", "/settings/llm", "llm-base-reasoning"),
+    ("llm", "llm_provider_keys", "/settings/llm", "llm-provider-keys"),
+    ("llm", "llm_chat", "/settings/llm?tab=choices", "llm-chat-card"),
+    ("review_settings.models", "llm_base_reasoning", "/review-settings?section=models",
+     "llm-base-reasoning"),
+    ("review_settings.models", "llm_apply_all", "/review-settings?section=models",
+     "llm-apply-all"),
+    ("review_settings.models", "llm_base_test", "/review-settings?section=models",
+     "llm-base-test"),
     ("review_rules", "review_rules_list", "/admin/review-rules", "page-review-rules"),
 ])
 def test_the_other_pages_open_with_their_anchor(dest, focus, route, target):
@@ -259,6 +266,35 @@ def test_an_unknown_caller_is_not_refused_in_advance():
 
 def test_the_llm_page_is_for_admins():
     assert act(destination="llm", caller=EDITOR)["mode"] == "link"
+
+
+def test_the_review_model_controls_open_review_settings_models():
+    """They left /settings/llm: the base model, its reasoning, Test and Apply
+    to all agents are in the Models section, which exists only for the
+    workspace, so a repository named with them is dropped."""
+    out = act(destination="review_settings.models", repo="shop-api",
+              focus=["llm_review_model", "llm_base_reasoning", "llm_apply_all"],
+              caller=ADMIN)
+    assert out["ok"] and out["repo"] == ""
+    assert out["route"] == "/review-settings?section=models"
+    assert [s["target"] for s in out["steps"]] == [
+        "llm-review-card", "llm-base-reasoning", "llm-apply-all"]
+    assert {s["route"] for s in out["steps"]} == {"/review-settings?section=models"}
+    # Asked of the LLM page, the same keys are not its controls any more.
+    llm = act(destination="llm", focus=["llm_base_reasoning"], caller=ADMIN)
+    assert [s["target"] for s in llm["steps"]] == ["page-llm"]
+    assert act(destination="models", caller=EDITOR)["mode"] == "link"
+
+
+def test_a_model_choice_card_opens_the_model_choices_tab():
+    out = act(destination="llm", focus=["llm_chat", "llm_provider_keys"], caller=ADMIN)
+    assert [(s["target"], s["route"]) for s in out["steps"]] == [
+        ("llm-chat-card", "/settings/llm?tab=choices"),
+        ("llm-provider-keys", "/settings/llm"),
+    ]
+    assert out["route"] == "/settings/llm?tab=choices"
+    keys = act(destination="llm", focus=["llm_provider_keys"], caller=EDITOR)
+    assert keys["mode"] == "link" and keys["route"] == "/settings/llm"
 
 
 # ── the verb in the planner ──────────────────────────────────────────────

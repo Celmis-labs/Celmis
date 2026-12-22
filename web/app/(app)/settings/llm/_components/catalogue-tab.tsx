@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { RefreshCwIcon, SearchIcon } from "lucide-react";
@@ -19,6 +19,8 @@ import { SkeletonRows } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 
+import { isSlashShortcut } from "./a11y-keys";
+
 const PAGE = 50;
 const ALL = "__all__";
 
@@ -32,6 +34,22 @@ export function CatalogueTab({ isAdmin }: { isAdmin: boolean }) {
   const [provider, setProvider] = useState(ALL);
   const [showAll, setShowAll] = useState(false);
   const [limit, setLimit] = useState(PAGE);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  // `/` focuses the search, as on every list page. The tab is only mounted
+  // while it is the open one, so the key belongs to it while it exists.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target instanceof HTMLElement ? e.target : null;
+      if (!isSlashShortcut(e, el ? { tag: el.tagName, editable: el.isContentEditable } : null)) return;
+      // A dialog or menu on top owns the keyboard.
+      if (document.querySelector('[role="dialog"], [role="menu"]')) return;
+      e.preventDefault();
+      searchRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const catalog = useQuery({
     queryKey: ["models", "available", showAll ? "all" : "connected"],
@@ -99,8 +117,10 @@ export function CatalogueTab({ isAdmin }: { isAdmin: boolean }) {
         <div className="relative min-w-0 flex-1 basis-56">
           <SearchIcon aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--color-muted-foreground)]" />
           <Input
+            ref={searchRef}
             className="pl-9" type="search"
-            aria-label={t("settings.models.searchPlaceholder")}
+            aria-label={t("settings.llm.hub.catalogue.searchPlaceholder")}
+            aria-keyshortcuts="/"
             placeholder={t("settings.llm.hub.catalogue.searchPlaceholder")}
             value={search}
             onChange={(e) => { setSearch(e.target.value); setLimit(PAGE); }}
@@ -128,6 +148,16 @@ export function CatalogueTab({ isAdmin }: { isAdmin: boolean }) {
           {t("settings.models.showAllProviders")}
         </label>
       </div>
+
+      {/* How many models the search and filters leave, said once they settle
+          on a number; the visible count above also carries the refresh date. */}
+      <p role="status" className="sr-only">
+        {catalog.data
+          ? catalog.data.models.length > 0 && filtered.length === 0
+            ? t("settings.models.noModelsMatch", { query: search })
+            : t("settings.llm.hub.catalogue.count", { shown: filtered.length, providers: providers.length })
+          : ""}
+      </p>
 
       {catalog.isError && (
         <Callout tone="danger">

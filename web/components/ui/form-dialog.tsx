@@ -96,14 +96,13 @@ export function FormDialog({
         size={size}
         dismissible={!oneTimeSecret}
         className="flex flex-col"
+        // No description: the dialog is described by nothing, rather than by
+        // a hidden copy of its title that a screen reader would say twice.
+        {...(description ? {} : { "aria-describedby": undefined })}
       >
         <DialogHeader className="text-left">
           <DialogTitle>{title}</DialogTitle>
-          {description ? (
-            <DialogDescription>{description}</DialogDescription>
-          ) : (
-            <DialogDescription className="sr-only">{title}</DialogDescription>
-          )}
+          {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
         <form
           className="flex min-h-0 flex-1 flex-col gap-4"

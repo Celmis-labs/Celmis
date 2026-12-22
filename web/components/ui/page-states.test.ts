@@ -40,6 +40,11 @@ describe("EmptyState", () => {
     const withClear = html(createElement(EmptyState, { variant: "compact", title: "No match", onClearFilters: () => {} }));
     expect(withClear).toContain("Clear filters");
   });
+
+  it("says what a filter found in a status region when compact", () => {
+    const out = html(createElement(EmptyState, { variant: "compact", title: "No match" }));
+    expect(out).toContain('<span role="status">No match</span>');
+  });
 });
 
 describe("Callout", () => {
@@ -151,6 +156,8 @@ describe("ErrorState", () => {
     expect(open).toContain("HTTP 500: Internal Server Error");
     expect(open).toContain("font-mono");
     expect(open).toContain("Hide details");
+    // It scrolls, so the keyboard can reach it, and it has a name.
+    expect(open).toMatch(/<pre[^>]*tabindex="0"[^>]*aria-label="[^"]+"/);
   });
 
   it("has no Retry button without a handler", () => {

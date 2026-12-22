@@ -13,18 +13,28 @@
 import { useMemo } from "react";
 import { useSession } from "next-auth/react";
 
-import type { NavAccess } from "@/lib/navigation";
+import { useFactoryStatus } from "@/lib/factory";
+import { DESTINATIONS, type NavAccess } from "@/lib/navigation";
 import { useCanEditPrompts, useCanViewAnalytics } from "@/lib/use-analytics-access";
 import { featureOff, useCapabilities, useFeatureOff } from "@/lib/use-capabilities";
 import { useCanManageWorkspace } from "@/lib/use-workspace-role";
 
+/** Is there a tab only holders of the grant may see? Until one is added
+ *  (through `factoryTab`), nobody needs the answer and nothing is asked. */
+const GRANT_TABS = DESTINATIONS.some((destination) => destination.tabs.some((tab) => tab.factoryOnly));
+
 /** Does the signed-in person hold a Software Factory grant in the active
- *  workspace? THE ONE LINE TO CHANGE when the grant exists: nothing in the
- *  product records it yet, so the answer is no and every `factoryOnly` tab is
- *  hidden. No request is made here and none is invented; the change that adds
- *  the grant replaces this body with its own read of it. */
-export function useFactoryAccess(): boolean {
-  return false;
+ *  workspace? The status document says so (`has_access`, the fetch the
+ *  factory pages share under FACTORY_STATUS_KEY). It is asked only when a
+ *  grant-only tab exists, the caller draws the new navigation (`needed`) and
+ *  the server reports the factory available, so a server without it (the
+ *  switch off, an older API) gets no request. Anything short of an explicit
+ *  true is no, and every `factoryOnly` tab stays hidden. */
+export function useFactoryAccess(needed = true): boolean {
+  const available = useCapabilities().data?.features?.software_factory?.available === true;
+  const ask = GRANT_TABS && needed && available;
+  const has = useFactoryStatus({ enabled: ask }).data?.has_access === true;
+  return ask && has;
 }
 
 export function useNavAccess(): NavAccess {

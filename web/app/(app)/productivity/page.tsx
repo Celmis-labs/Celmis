@@ -13,15 +13,12 @@
  * refusal. While the document is still loading a skeleton holds the place.
  */
 
-import { GaugeIcon, SparklesIcon } from "lucide-react";
-
 import { ProductivityView } from "@/ee/analytics/productivity-view";
-import { PageHeader, PageShell } from "@/components/page-shell";
-import { SectionTabs } from "@/components/section-tabs";
-import { Card, CardContent } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/empty-state";
+import { PageShell } from "@/components/page-shell";
+import { LockedState } from "@/components/ui/locked-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useT } from "@/lib/i18n";
+import { InsightsHeader } from "@/ee/analytics/insights-frame";
 import { featureOff, useCapabilities } from "@/lib/use-capabilities";
 
 export default function ProductivityPage() {
@@ -39,21 +36,12 @@ export default function ProductivityPage() {
   if (featureOff(caps.data, "productivity")) {
     return (
       <PageShell width="wide">
-        <PageHeader
-          icon={<GaugeIcon className="h-6 w-6" />}
-          title={t("productivity.title")}
-          description={t("productivity.subtitle")}
-          tabs={<SectionTabs set="review" />}
+        <InsightsHeader view="delivery" />
+        <LockedState
+          variant="module"
+          moduleName={t("analytics.insights.title")}
+          description={t("analytics.insights.measuresDelivery")}
         />
-        <Card>
-          <CardContent>
-            <EmptyState
-              icon={SparklesIcon}
-              title={t("enterprise.productivity.title")}
-              description={t("enterprise.productivity.desc")}
-            />
-          </CardContent>
-        </Card>
       </PageShell>
     );
   }

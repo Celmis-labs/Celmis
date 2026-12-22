@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDownIcon, CheckIcon, CopyIcon, Loader2Icon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -43,7 +43,14 @@ const NEAR_END = 80;
  *
  * The streaming text is not in a live region. A separate `role="status"` line
  * under the thread carries `statusText` ("Answering", "Answer ready"), which
- * changes twice per answer, not per token.
+ * changes twice per answer, not per token. The thread is a plain labelled
+ * region, not `role="log"`: a log is a polite live region and would read the
+ * answer out token by token. Each message is an `article` named by its label
+ * ("You", "Answer"), `aria-busy` while it streams.
+ *
+ * The "Jump to latest" button floats over the bottom of the thread, so the
+ * thread keeps a bottom scroll padding of its height: a message action or a
+ * link focused by Tab is scrolled clear of it (WCAG 2.4.11).
  *
  * `contentVersion` is anything that changes when the content grows (the
  * length of the streamed text). `children` is the area under the thread (the
@@ -126,7 +133,7 @@ export function ChatThread({
           tabIndex={0}
           role="region"
           aria-label={t("projects.ask.thread")}
-          className="absolute inset-0 overflow-y-auto overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-ring)]"
+          className="absolute inset-0 scroll-pt-4 scroll-pb-16 overflow-y-auto overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-ring)]"
         >
           <div className="mx-auto w-full max-w-[760px] space-y-6 px-4 py-6">
             {messages.length === 0 && empty}
@@ -186,18 +193,21 @@ function Message({ m }: { m: ThreadMessage }) {
   };
 
   const isUser = m.role === "user";
+  const labelId = useId();
   return (
     <article
       data-msg-id={m.id}
+      aria-labelledby={labelId}
       aria-busy={m.streaming || undefined}
       className={cn(
         "space-y-2",
-        m.pending && "opacity-70",
         isUser && "border-l-2 border-[var(--color-border-strong)] pl-4",
+        // Not yet saved: a dashed edge, not faded text (faded text loses contrast).
+        m.pending && "border-dashed",
       )}
     >
       <header className="flex items-center gap-2 text-xs text-[var(--color-muted-foreground)]">
-        <span className="font-semibold text-[var(--color-foreground)]">{m.label}</span>
+        <span id={labelId} className="font-semibold text-[var(--color-foreground)]">{m.label}</span>
         {m.meta}
       </header>
       {m.header}
@@ -208,6 +218,8 @@ function Message({ m }: { m: ThreadMessage }) {
             {copied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
             {copied ? t("projects.ask.copied") : t("projects.ask.copy")}
           </Button>
+          {/* A focused button's new name is not read out; this line is. */}
+          <span role="status" className="sr-only">{copied ? t("projects.ask.copied") : ""}</span>
         </div>
       )}
       {m.footer}

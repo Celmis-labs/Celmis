@@ -30,7 +30,6 @@ import {
   AgentLLMRow, DEFAULT_AGENT_MAX_OUTPUT, agentDraftFrom, agentMaxOutLimit,
 } from "@/components/agent-llm-controls";
 import { Badge } from "@/components/ui/badge";
-import { OverriddenPill } from "@/components/ui/status";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Input } from "@/components/ui/input";
@@ -38,7 +37,7 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useSettings } from "@/components/review-settings/context";
 import {
-  BooleanRow, ChoiceRow, Group, OriginBadge, ResetButton, SectionFrame, SettingRow,
+  BooleanRow, ChoiceRow, Group, OriginBadge, ResetButton, SectionFrame, SetMarker, SettingRow,
 } from "@/components/review-settings/field";
 import {
   effective, effectiveParticipation, inheritedParticipation, isSet, switchAgent,
@@ -214,7 +213,7 @@ function AgentCard({
             )}
             {field && <OriginBadge field="verifier_enabled" />}
             {!field && !fixed && overridden && (
-              <OverriddenPill
+              <SetMarker
                 label={scope.kind === "repo"
                   ? t("reviewSettings.origin.overridden")
                   : t("reviewSettings.origin.workspaceSet")}
@@ -303,7 +302,7 @@ function AgentModelSummary({ agent }: { agent: string }) {
       <span>{t("reviewSettings.agents.modelAndLimits")}</span>
       {model && <span className="font-mono text-2xs">{model}</span>}
       {own && (
-        <OverriddenPill label={t("reviewSettings.agents.modelSet")} className="px-1.5 text-2xs" />
+        <SetMarker label={t("reviewSettings.agents.modelSet")} className="px-1.5 text-2xs" />
       )}
       {changed && <span className="sr-only">{t("reviewSettings.save.unsavedShort")}</span>}
     </span>

@@ -16,6 +16,8 @@
  *   const t = useT();
  *   <h1>{t("nav.dashboard")}</h1>
  *   <p>{t("chat.filesHidden", { count: 3 })}</p>   // {count} interpolation
+ *   // a count that a noun agrees with is an ICU plural in the message:
+ *   //   "{count, plural, one {# file} other {# files}}" — see ./format
  */
 
 import {
@@ -24,6 +26,7 @@ import {
 
 import en from "./messages/en.json";
 import uk from "./messages/uk.json";
+import { formatMessage } from "./format";
 import { DEFAULT_LOCALE, LOCALES, localeOfTag, pickLocale, type Locale } from "./locales";
 
 export { DEFAULT_LOCALE, LOCALES };
@@ -85,9 +88,12 @@ type I18nCtx = {
 
 const Ctx = createContext<I18nCtx | null>(null);
 
-function interpolate(str: string, vars?: Record<string, string | number>): string {
-  if (!vars) return str;
-  return str.replace(/\{(\w+)\}/g, (_m, k) => (k in vars ? String(vars[k]) : `{${k}}`));
+// `{name}` placeholders and `{count, plural, one {…} other {…}}` forms,
+// chosen by the rules of the language the message is written in.
+function interpolate(
+  str: string, vars: Record<string, string | number> | undefined, locale: Locale,
+): string {
+  return formatMessage(str, vars, locale);
 }
 
 export function I18nProvider({
@@ -158,8 +164,9 @@ export function I18nProvider({
     (key: string, vars?: Record<string, string | number>) => {
       const dict = STATIC_DICTS[locale] ?? lazyDicts[locale]
         ?? STATIC_DICTS[DEFAULT_LOCALE]!;
-      const val = dict[key] ?? (STATIC_DICTS.en as Record<string, string>)[key] ?? key;
-      return interpolate(val, vars);
+      const own = dict[key];
+      const val = own ?? (STATIC_DICTS.en as Record<string, string>)[key] ?? key;
+      return interpolate(val, vars, own === undefined ? DEFAULT_LOCALE : locale);
     },
     [locale, lazyDicts],
   );
@@ -176,7 +183,7 @@ export function useI18n(): I18nCtx {
       locale: DEFAULT_LOCALE,
       setLocale: () => {},
       t: (k: string, vars?: Record<string, string | number>) =>
-        interpolate(((STATIC_DICTS.en as Record<string, string>)[k] ?? k), vars),
+        interpolate(((STATIC_DICTS.en as Record<string, string>)[k] ?? k), vars, DEFAULT_LOCALE),
     };
   }
   return ctx;
@@ -226,8 +233,9 @@ export function useDictFor(code: string | null | undefined) {
       if (!target || target === locale) return active(key, vars);
       const dict = STATIC_DICTS[target] ?? namedDicts[target];
       if (!dict) return active(key, vars);
-      const val = dict[key] ?? (STATIC_DICTS.en as Record<string, string>)[key] ?? key;
-      return interpolate(val, vars);
+      const own = dict[key];
+      const val = own ?? (STATIC_DICTS.en as Record<string, string>)[key] ?? key;
+      return interpolate(val, vars, own === undefined ? DEFAULT_LOCALE : target);
     },
     [target, locale, active],
   );

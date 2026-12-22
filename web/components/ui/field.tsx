@@ -241,7 +241,9 @@ export function InheritNote({
         size="xs"
         onClick={onReset}
         aria-label={t("ui.forms.inherit.resetTo", { source: from })}
-        className="text-xs"
+        // At least 24px tall (WCAG 2.5.8); a link-look button is otherwise
+        // only as tall as its text.
+        className="min-h-6 text-xs"
       >
         {t("ui.forms.inherit.reset")}
       </Button>

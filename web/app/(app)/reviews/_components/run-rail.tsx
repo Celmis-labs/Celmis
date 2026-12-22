@@ -73,6 +73,7 @@ export function RunRail({
               value: (
                 <span className="cursor-help underline decoration-dotted" title={hiddenHint(run, t)}>
                   {hidden}
+                  <span className="sr-only">: {hiddenHint(run, t)}</span>
                 </span>
               ),
               hidden: hidden === 0,
