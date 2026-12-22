@@ -89,13 +89,16 @@ export function RepoTable(p: RepoTableProps) {
         <THead>
           <TR className="border-b border-[var(--color-border-strong)]">
             {selectable && (
-              <TH className="w-10 pl-3 pr-0">
-                <Checkbox
-                  aria-label={t("repositories.selectAll")}
-                  checked={allOn}
-                  ref={(el) => { if (el) el.indeterminate = someOn; }}
-                  onChange={(e) => p.onToggleAll(e.target.checked)}
-                />
+              <TH className="w-10 pl-1.5 pr-0">
+                {/* The label is the 24px target around the 16px box (WCAG 2.5.8). */}
+                <label className="inline-grid size-6 cursor-pointer place-items-center">
+                  <Checkbox
+                    aria-label={t("repositories.selectAll")}
+                    checked={allOn}
+                    ref={(el) => { if (el) el.indeterminate = someOn; }}
+                    onChange={(e) => p.onToggleAll(e.target.checked)}
+                  />
+                </label>
               </TH>
             )}
             <TH>{t("repositories.colRepository")}</TH>
@@ -165,7 +168,7 @@ function RepoTableRow({
       variant="link"
       size="xs"
       className={cn(
-        "h-auto gap-1 text-xs",
+        "h-auto min-h-6 gap-1 text-xs",
         problem.kind === "indexFailed" ? "text-[var(--color-destructive)]" : "text-[var(--color-warning)]",
       )}
       title={problem.detail ?? undefined}
@@ -194,18 +197,18 @@ function RepoTableRow({
           : t("freshness.couldNotCheck")}
       </span>
       {problem.kind === "indexFailed" ? (
-        <Button type="button" variant="link" size="xs" className="h-auto text-xs"
+        <Button type="button" variant="link" size="xs" className="h-auto min-h-6 text-xs"
           onClick={() => onAction("index", repo)}>
           {t("repositories.fixIndexAgain")}
         </Button>
       ) : (
         <>
           {desktop && (
-            <Link href="/connections" className="text-[var(--color-foreground)] underline underline-offset-2">
+            <Link href="/connections" className="inline-flex min-h-6 items-center text-[var(--color-foreground)] underline underline-offset-2">
               {t("repositories.fixConnection")}
             </Link>
           )}
-          <Button type="button" variant="link" size="xs" className="h-auto text-xs"
+          <Button type="button" variant="link" size="xs" className="h-auto min-h-6 text-xs"
             onClick={() => onAction("check", repo)}>
             {t("repositories.fixCheckAgain")}
           </Button>
@@ -226,12 +229,14 @@ function RepoTableRow({
         )}
       >
         {selectable && (
-          <TD className="w-10 pl-3 pr-0 align-middle" onClick={stop}>
-            <Checkbox
-              aria-label={t("repositories.selectRow", { name: repo.full_name })}
-              checked={selected}
-              onChange={(e) => onToggle(repo.slug, e.target.checked)}
-            />
+          <TD className="w-10 pl-1.5 pr-0 align-middle" onClick={stop}>
+            <label className="inline-grid size-6 cursor-pointer place-items-center">
+              <Checkbox
+                aria-label={t("repositories.selectRow", { name: repo.full_name })}
+                checked={selected}
+                onChange={(e) => onToggle(repo.slug, e.target.checked)}
+              />
+            </label>
           </TD>
         )}
         <TD className="min-w-0 align-middle md:max-w-0 md:w-[40%]">

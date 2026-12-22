@@ -131,6 +131,12 @@ export interface PageHeaderProps {
   overflow?: PageHeaderMenuItem[];
   /** `current`: show a title skeleton (object pages, while the object loads). */
   loading?: boolean;
+  /**
+   * `current`: from which width the actions sit beside the title rather than
+   * under it. `md` by default; `lg` for a page whose action is a wide control
+   * (a picker), so the one-line description is not cut short at 768-1023px.
+   */
+  actionsBeside?: "md" | "lg";
 }
 
 function LegacyPageHeader({
@@ -211,6 +217,7 @@ function CurrentPageHeader({
   primary,
   overflow,
   loading = false,
+  actionsBeside = "md",
 }: PageHeaderProps) {
   const t = useT();
   const shownSecondary = (secondary ?? []).slice(0, MAX_SECONDARY_ACTIONS);
@@ -219,14 +226,23 @@ function CurrentPageHeader({
 
   return (
     <div data-tour={tour} data-header="current">
-      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between md:gap-4">
+      <div className={cn(
+        "flex flex-col gap-3",
+        actionsBeside === "lg"
+          ? "lg:flex-row lg:items-start lg:justify-between lg:gap-4"
+          : "md:flex-row md:items-start md:justify-between md:gap-4",
+      )}>
         <div className="min-w-0 max-w-full">
           {hasTopLine && (
             <div className="flex min-w-0 items-center gap-2 text-xs leading-5 text-[var(--color-muted-foreground)]">
               {backHref && (
                 <Link
                   href={backHref}
-                  className="-ml-1 inline-flex min-w-0 items-center gap-1 rounded-md px-1 hover:text-[var(--color-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
+                  // 24px tall at least (WCAG 2.5.8): the line is 20px, so
+                  // the link would otherwise be the smallest target on the
+                  // page. On a phone an invisible extension takes the
+                  // target to 44px without moving the title.
+                  className="relative -ml-1 inline-flex min-h-6 min-w-0 items-center gap-1 rounded-md px-1 hover:text-[var(--color-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-2.5 max-md:after:content-['']"
                 >
                   <ArrowLeftIcon aria-hidden className="size-3.5 shrink-0" />
                   <span className="truncate">{backLabel ?? t("ui.frame.header.back")}</span>
@@ -256,17 +272,21 @@ function CurrentPageHeader({
             // Hidden on a phone. Between 768 and 1279px the header buttons
             // leave the description little room, so it may take two lines
             // there; from 1280px it is one line, cut with an ellipsis, and
-            // the full text is in the tooltip.
+            // the full text is in the tooltip. On a phone it is kept for a
+            // screen reader (sr-only, not display:none).
             <p
               title={typeof description === "string" ? description : undefined}
-              className="hidden text-sm leading-5 text-[var(--color-muted-foreground)] md:line-clamp-2 xl:block xl:truncate"
+              className="max-md:sr-only text-sm leading-5 text-[var(--color-muted-foreground)] md:line-clamp-2 xl:block xl:truncate"
             >
               {description}
             </p>
           )}
         </div>
         {hasActions && (
-          <div className="flex shrink-0 flex-wrap items-center gap-2 md:justify-end">
+          <div className={cn(
+            "flex shrink-0 flex-wrap items-center gap-2",
+            actionsBeside === "lg" ? "lg:justify-end" : "md:justify-end",
+          )}>
             {shownSecondary.map((node, i) => (
               <span key={i} className="inline-flex">{node}</span>
             ))}

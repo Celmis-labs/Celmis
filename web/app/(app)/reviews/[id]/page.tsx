@@ -31,7 +31,7 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
 import { RunStatePill } from "@/components/ui/run-state";
 import { Skeleton } from "@/components/ui/skeleton";
-import { toRunStatus } from "@/components/ui/status";
+import { RUN_STATUS_LABEL_KEY, toRunStatus } from "@/components/ui/status";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ErrorState } from "../_components/error-state";
 import type { FeedbackState } from "../_components/finding-card";
@@ -120,6 +120,11 @@ function Run() {
   });
   const run = runQ.data;
   const state = run ? runState(run) : "";
+  // The state the page opened with. A change from it (the poll above) is said
+  // once in a polite status; the state it opened with is on the page already.
+  const [openedIn, setOpenedIn] = useState<{ id: string; state: string } | null>(null);
+  if (state && openedIn?.id !== id) setOpenedIn({ id, state });
+  const stateChanged = openedIn?.id === id && state !== "" && state !== openedIn.state;
   // Drift is counted apart from the model's findings, so a run whose only
   // result is deterministic still opens its findings.
   const hasFindings = (run?.findings_count ?? 0) > 0 || (run?.drift_hits ?? 0) > 0;
@@ -197,6 +202,7 @@ function Run() {
       <PageShell width="wide">
         <BackLink />
         <div role="status" aria-busy="true" className="space-y-4">
+          <span className="sr-only">{t("common.loading")}</span>
           <Skeleton className="h-8 w-2/3" />
           <Skeleton className="h-9 w-72" />
           <Skeleton className="h-40 w-full" />
@@ -225,6 +231,9 @@ function Run() {
 
   return (
     <PageShell width="wide">
+      <span role="status" className="sr-only">
+        {stateChanged ? t(RUN_STATUS_LABEL_KEY[toRunStatus(state)]) : ""}
+      </span>
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="gap-6">
         <div className="space-y-3">
           <BackLink />

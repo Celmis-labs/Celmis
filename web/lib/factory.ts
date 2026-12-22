@@ -1,0 +1,288 @@
+"use client";
+
+/**
+ * The Software Factory read API (`/api/factory`, src/api/routers/factory.py)
+ * and the few rules the pages share.
+ *
+ * Reads are AGPL and always mounted; the one write (a task typed in by hand)
+ * is enterprise and its client lives in `web/ee/factory/`. The shapes follow
+ * the contract the backend and this UI were built against
+ * (docs/handoff/factory-api-v1.md); a field the server does not send is
+ * optional here rather than assumed.
+ */
+
+import { useQuery } from "@tanstack/react-query";
+
+import { api } from "@/lib/api";
+import type { RunStatus } from "@/components/ui/status";
+import { useToken } from "@/lib/use-token";
+
+export type FactoryPerson = { id: string; name: string; email?: string };
+
+export type FactoryStatusDoc = {
+  /** A licence in force grants "factory" (paid or trial). */
+  licensed: boolean;
+  trial: boolean;
+  /** End of the latest key that grants the factory; null when none is or was
+   *  in the set (a licence for SSO only included). */
+  expires_at: string | null;
+  /** A key granting the factory is in the set but none is in force now. */
+  ended: boolean;
+  /** null = unlimited. */
+  limits: { tasks?: number | null; repos?: number | null } | null;
+  tasks_used: number;
+  /** Distinct repositories the trial already counts, across the whole
+   *  installation; null when there are no limits. */
+  repos_used: number | null;
+  /** Of those, the ones in this workspace the caller may read. */
+  trial_repos: string[];
+  installation_id: string | null;
+  /** The caller may use the factory in this workspace. */
+  has_access: boolean;
+  can_grant: boolean;
+  grantors: FactoryPerson[];
+};
+
+export type FactoryRun = {
+  id: string;
+  task_id: string;
+  stage: string;
+  attempt: number;
+  status: string;
+  status_reason: string;
+  placement: "local" | "server" | string;
+  engine: string;
+  model_source: string;
+  branch: string;
+  pr_url: string;
+  agent_session_id: string | null;
+  budget_usd: number;
+  spent_usd: number;
+  tokens_in: number;
+  tokens_out: number;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  heartbeat_at: string | null;
+};
+
+export type EvidenceOutcome = "passed" | "failed" | "not_run";
+export type EvidenceSource = "harness" | "review" | "agent_claim";
+
+export type FactoryEvidence = {
+  id: string;
+  kind: string;
+  title: string;
+  outcome: EvidenceOutcome;
+  source: EvidenceSource;
+  detail: Record<string, unknown>;
+  created_at: string;
+};
+
+export type FactoryRunDetail = FactoryRun & { evidence: FactoryEvidence[] };
+
+export type FactoryTask = {
+  id: string;
+  /** As stored: manual, jira_cloud, jira_dc, linear, github_issue, gitlab_issue.
+   *  An unknown value is shown as it is. */
+  source: string;
+  external_key: string;
+  external_url: string;
+  title: string;
+  status: string;
+  status_reason: string;
+  attention: string;
+  size_class: string;
+  repo_slugs: string[];
+  accountable_user: { id: string; name: string } | null;
+  created_at: string;
+  updated_at: string;
+  latest_run: FactoryRun | null;
+};
+
+export type FactoryArtifact = {
+  id: string;
+  kind: string;
+  version: number;
+  author: string;
+  sha256: string;
+  created_at: string;
+  content: string;
+};
+
+export type FactoryApproval = {
+  id: string;
+  gate: string;
+  decision: string;
+  artifact_id: string | null;
+  artifact_sha256: string | null;
+  decided_by: { id: string; name: string } | null;
+  decided_at: string;
+  comments: unknown[];
+};
+
+export type FactoryTaskDetail = FactoryTask & {
+  artifacts: FactoryArtifact[];
+  approvals: FactoryApproval[];
+  /** Oldest first. */
+  runs: FactoryRun[];
+};
+
+export type FactoryTaskPage = { tasks: FactoryTask[]; next_cursor: string | null };
+
+export const factoryApi = {
+  status: (token: string) => api<FactoryStatusDoc>("/api/factory/status", { token }),
+  tasks: (token: string, f: { status?: string; repo?: string; cursor?: string | null } = {}) => {
+    const q = new URLSearchParams({ limit: "50" });
+    if (f.status) q.set("status", f.status);
+    if (f.repo) q.set("repo", f.repo);
+    if (f.cursor) q.set("cursor", f.cursor);
+    return api<FactoryTaskPage>(`/api/factory/tasks?${q}`, { token });
+  },
+  task: (token: string, id: string) =>
+    api<FactoryTaskDetail>(`/api/factory/tasks/${encodeURIComponent(id)}`, { token }),
+  run: (token: string, id: string) =>
+    api<FactoryRunDetail>(`/api/factory/runs/${encodeURIComponent(id)}`, { token }),
+};
+
+/** Every task status the state machine has (src/factory/states.py), in the
+ *  order a task moves through them. The list filter offers exactly these. */
+export const TASK_STATUSES = [
+  "new", "needs_triage", "awaiting_task_approval", "clarifying", "specifying",
+  "awaiting_spec_approval", "planning", "awaiting_plan_approval", "implementing",
+  "verifying", "pr_open", "changes_requested", "merged", "measuring", "measured",
+  "failed", "cancelled",
+] as const;
+
+/** The stages of the pipeline, in order (src/factory/protocol.py: Stage). */
+export const STAGES = ["clarify", "spec", "plan", "implement", "verify"] as const;
+
+/** Cache key of the status document: one fetch shared by the list, the task
+ *  page and the sidebar. */
+export const FACTORY_STATUS_KEY = ["factory-status"] as const;
+
+/** `enabled: false` asks nothing, for a caller that needs the answer only
+ *  sometimes (the navigation's grant). */
+export function useFactoryStatus({ enabled = true }: { enabled?: boolean } = {}) {
+  const token = useToken();
+  return useQuery({
+    queryKey: FACTORY_STATUS_KEY,
+    queryFn: () => factoryApi.status(token!),
+    enabled: !!token && enabled,
+    retry: false,
+  });
+}
+
+/**
+ * What the factory pages show, from the status document alone.
+ *
+ *   no_licence  no key grants the factory (and none ever did): the page
+ *               explains it and how to get a key. A licence for SSO only
+ *               lands here too: `expires_at` is null and `ended` false.
+ *   no_access   a licence exists (in force or ended) but this person has not
+ *               been given the factory in this workspace
+ *   ended       a key granting the factory is in the set and none is in
+ *               force: history stays readable, nothing new starts
+ *   active      a licence in force and access
+ */
+export type FactoryMode = "no_licence" | "no_access" | "ended" | "active";
+
+export function factoryMode(s: FactoryStatusDoc): FactoryMode {
+  if (!s.licensed && !s.ended) return "no_licence";
+  if (!s.has_access) return "no_access";
+  if (!s.licensed) return "ended";
+  return "active";
+}
+
+/** A trial that has used all the tasks it allows: history is readable, a new
+ *  task is refused (402 `trial_limit`), so the button is not offered. */
+export function trialExhausted(s: FactoryStatusDoc): boolean {
+  const cap = s.limits?.tasks;
+  return s.licensed && s.trial && typeof cap === "number" && s.tasks_used >= cap;
+}
+
+/** May a new task be started from here? */
+export function canCreateTask(s: FactoryStatusDoc): boolean {
+  return factoryMode(s) === "active" && !trialExhausted(s);
+}
+
+/**
+ * Where a task is, on the shared status scale, from the server's `attention`.
+ *
+ * The contract names `needs_you | queued | running | waiting | done | failed`
+ * (waiting_on_me, working, ready_for_review in src/factory/states.py; the API
+ * splits working into `queued`, nothing holds its run yet, and `running`, a
+ * runner does). The state machine's own words are accepted too and draw the
+ * same thing. An unknown word is read as waiting for a person, not as done: a
+ * task must not look finished by accident.
+ */
+export function attentionStatus(attention: string): RunStatus {
+  switch (attention) {
+    // `waiting` is the contract's word for a task whose pull request is open
+    // (the state machine's ready_for_review): it needs a person's review, so
+    // it is drawn like the others that need one.
+    case "needs_you":
+    case "waiting_on_me":
+    case "ready_for_review":
+    case "waiting":
+      return "waiting";
+    case "queued":
+      return "queued";
+    case "running":
+    case "working":
+      return "running";
+    case "done":
+      return "success";
+    case "failed":
+      return "failed";
+    default:
+      return "waiting";
+  }
+}
+
+/** A run's own status word (src/factory/states.py: RunStatus) on the shared scale. */
+export function runStatus(word: string): RunStatus {
+  switch (word) {
+    case "pending":
+      return "queued";
+    case "active":
+      return "running";
+    case "awaiting_input":
+      return "waiting";
+    case "complete":
+      return "success";
+    case "stale":
+      return "stale";
+    case "cancelled":
+      return "skipped";
+    default:
+      return "failed";
+  }
+}
+
+/** The newest version of an artifact kind, or undefined. */
+export function latestArtifact(
+  artifacts: readonly FactoryArtifact[],
+  kind: string,
+): FactoryArtifact | undefined {
+  return artifacts
+    .filter((a) => a.kind === kind)
+    .reduce<FactoryArtifact | undefined>((best, a) => (!best || a.version > best.version ? a : best), undefined);
+}
+
+/** "agent:<run>" or "user:<id>" → which of the two wrote it. */
+export function authorKind(author: string): "agent" | "user" | "other" {
+  if (author.startsWith("agent:")) return "agent";
+  if (author.startsWith("user:")) return "user";
+  return "other";
+}
+
+/** Dollars, two decimals; a budget of 0 means none was set. */
+export function usd(n: number): string {
+  return `$${n.toFixed(2)}`;
+}
+
+/** Only http(s) links are followed: a tracker address comes from outside. */
+export function safeHref(url: string | null | undefined): string | null {
+  return url && /^https?:\/\//i.test(url) ? url : null;
+}

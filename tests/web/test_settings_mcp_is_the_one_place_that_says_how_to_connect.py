@@ -81,9 +81,13 @@ def test_nothing_in_the_app_points_at_the_old_address() -> None:
     assert "/codebase/connect" not in capabilities
 
 
-@pytest.mark.parametrize("page", ["page.tsx", "search/page.tsx"])
-def test_the_codebase_links_about_connecting_open_settings_mcp(page: str) -> None:
-    code = _code(APP / "codebase" / page)
+# The pack search is the Packs scope of the one Search page now; the line that
+# says how to get packs into an editor lives with that scope.
+@pytest.mark.parametrize("page", [APP / "codebase" / "page.tsx",
+                                  WEB / "components" / "codebase" / "pack-search.tsx"],
+                         ids=["page.tsx", "pack-search.tsx"])
+def test_the_codebase_links_about_connecting_open_settings_mcp(page) -> None:
+    code = _code(page)
     assert 'href="/settings/mcp"' in code, page
 
 

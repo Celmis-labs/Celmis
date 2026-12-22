@@ -49,8 +49,8 @@ export function StepDot({
         className,
       )}
     >
-      {status === "done" ? <CheckIcon className="size-3.5" strokeWidth={3} />
-        : status === "locked" ? <LockIcon className="size-3" />
+      {status === "done" ? <CheckIcon aria-hidden className="size-3.5" strokeWidth={3} />
+        : status === "locked" ? <LockIcon aria-hidden className="size-3" />
           : index}
     </span>
   );
@@ -160,7 +160,9 @@ export function Stepper({
                     type="button"
                     variant="link"
                     size="xs"
-                    className="text-xs"
+                    // A link-look button is as tall as its text; 24px is the
+                    // smallest target allowed (WCAG 2.5.8).
+                    className="min-h-6 text-xs"
                     aria-label={t("ui.forms.stepper.changeNamed", { title: s.title })}
                     onClick={() => onChange(s.id)}
                   >

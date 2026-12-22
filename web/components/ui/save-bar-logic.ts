@@ -113,3 +113,29 @@ export function interceptedDestination(
   if (url.pathname === here.pathname && url.search === here.search) return null;
   return `${url.pathname}${url.search}${url.hash}`;
 }
+
+/** How much room the page keeps clear at the bottom while a sticky save bar
+ *  is shown, as `scroll-padding-bottom` on the document: the bar's height,
+ *  the gap it floats above the edge (its `bottom`), and a little air, so a
+ *  field the browser scrolls to on focus stops above the bar, not under it
+ *  (WCAG 2.4.11). Whole pixels, never negative. */
+export function saveBarScrollPadding(barHeight: number, bottomOffset: number, gap = 8): number {
+  const sum = [barHeight, bottomOffset, gap].map((n) => (Number.isFinite(n) && n > 0 ? n : 0));
+  return Math.ceil(sum[0] + sum[1] + sum[2]);
+}
+
+export type RectLike = { top: number; bottom: number };
+
+/**
+ * How far to scroll the page down so that a focused element the sticky bar
+ * covers ends up above it: 0 when it is not covered. Never more than the
+ * element's distance from the top of the viewport, so an element taller than
+ * the room above the bar keeps its top on screen rather than sliding off it.
+ * Browsers that honour `scroll-padding` for focus already do this; this is
+ * the fallback for those that do not, and for focus that does not scroll.
+ */
+export function obscuredScrollDelta(target: RectLike, bar: RectLike, gap = 8): number {
+  const overlaps = target.bottom > bar.top && target.top < bar.bottom;
+  if (!overlaps) return 0;
+  return Math.max(0, Math.min(target.bottom - bar.top + gap, target.top));
+}

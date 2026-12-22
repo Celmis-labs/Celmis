@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import { ArrowUpIcon, SquareIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,17 @@ const MAX_HEIGHT = 200;
  * - The accent fill is on Send only when there is something to send.
  * - `scope` is the slot for the chip or picker that says what is searched;
  *   `toolbar` is for a control beside Send.
+ *
+ * Accessibility:
+ * - The key hint ("Enter to send, Shift+Enter for a new line", or "Esc to
+ *   stop") is the field's description, so a screen reader hears it on focus
+ *   even on a phone, where the hint is not drawn.
+ * - `disabled` and an empty box make the field read-only and Send
+ *   `aria-disabled`, not `disabled`: a disabled element drops the focus to
+ *   the page, which happened when an answer finished while Stop had focus
+ *   (Stop turns back into an empty Send) and while a first question was
+ *   being sent. Send and Stop are one button element, so the focus stays on
+ *   it as it changes between the two.
  */
 export function Composer({
   value,
@@ -59,6 +70,8 @@ export function Composer({
   const innerRef = useRef<HTMLTextAreaElement | null>(null);
   const ref = textareaRef ?? innerRef;
   const hasText = value.trim().length > 0;
+  const canSend = hasText && !disabled;
+  const hintId = useId();
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -95,8 +108,10 @@ export function Composer({
         rows={1}
         value={value}
         aria-label={ariaLabel}
+        aria-describedby={hintId}
         placeholder={placeholder}
-        disabled={disabled}
+        readOnly={disabled}
+        aria-disabled={disabled || undefined}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -104,12 +119,12 @@ export function Composer({
             if (!running && hasText && !disabled) onSend();
           }
         }}
-        className="min-h-11 border-0 bg-transparent px-2 py-2 shadow-none hover:border-0 focus-visible:border-0 focus-visible:ring-0 sm:min-h-10"
+        className="min-h-11 border-0 bg-transparent px-2 py-2 shadow-none hover:border-0 focus-visible:border-0 focus-visible:ring-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 sm:min-h-10"
       />
       <div className="mt-1 flex flex-wrap items-center justify-between gap-2 px-1">
         <div className="flex min-w-0 flex-wrap items-center gap-2">{scope}</div>
         <div className="ml-auto flex items-center gap-2">
-          <span className="hidden text-2xs text-[var(--color-subtle-foreground)] sm:inline">
+          <span id={hintId} className="hidden text-2xs text-[var(--color-subtle-foreground)] sm:inline">
             {running ? t("projects.ask.hintStop") : t("projects.ask.hintSend")}
           </span>
           {toolbar}
@@ -123,8 +138,11 @@ export function Composer({
               type="button"
               size="sm"
               variant={hasText ? "default" : "secondary"}
-              disabled={!hasText || disabled}
-              onClick={onSend}
+              aria-disabled={!canSend || undefined}
+              className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+              onClick={() => {
+                if (canSend) onSend();
+              }}
             >
               <ArrowUpIcon aria-hidden />
               {sendLabel ?? t("projects.ask.send")}

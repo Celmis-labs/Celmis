@@ -83,6 +83,7 @@ function Findings({ run }: { run: ReviewRunOut }) {
           title={hiddenHint(run, t)}
         >
           {t("reviews.hiddenCount", { count: hidden })}
+          <span className="sr-only">: {hiddenHint(run, t)}</span>
         </span>
       )}
       {(run.drift_hits ?? 0) > 0 && !any && (

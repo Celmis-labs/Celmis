@@ -55,6 +55,8 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -251,5 +253,73 @@ def trials_used() -> list[str]:
     return [r[0] for r in rows]
 
 
-__all__ = ["CLOCK_TOLERANCE", "LEDGER_UNREADABLE", "admit_trial", "installation_id",
-           "observe_clock", "trials_used", "try_installation_id"]
+def tasks_used() -> int:
+    """Tasks counted against this installation's trial (``license_trials.tasks_used``),
+    0 when there is no trial record or the ledger cannot be read."""
+    table = LicenseTrial.__table__
+    try:
+        inst = installation_id()
+        with _engine().connect() as conn:
+            row = conn.execute(select(table.c.tasks_used)
+                               .where(table.c.installation_id == inst)).first()
+    except Exception as exc:  # noqa: BLE001 — shown as 0, never a 500
+        logger.warning("license_trial_ledger_unreadable err=%s", type(exc).__name__)
+        return 0
+    return int(row[0]) if row else 0
+
+
+class TrialLedger:
+    """The trial's row, locked by the caller's transaction (see :func:`locked_trial`)."""
+
+    def __init__(self, conn: Any, inst: str, used: int) -> None:
+        self._conn, self._inst, self.used = conn, inst, used
+
+    def count_one(self) -> None:
+        """Count one more task. Takes effect when the ``with`` block ends cleanly."""
+        table = LicenseTrial.__table__
+        self._conn.execute(update(table).where(table.c.installation_id == self._inst)
+                           .values(tasks_used=table.c.tasks_used + 1))
+        self.used += 1
+
+
+@contextmanager
+def locked_trial() -> Iterator[TrialLedger | None]:
+    """Hold the trial's row for the length of the ``with`` block, so that the
+    checks of the limits, the creation of the task and the count are ONE step
+    that two requests cannot interleave: the second waits here until the first
+    has committed (a no-op UPDATE takes the row lock on Postgres and the write
+    lock on SQLite). Yields None when this installation has no trial record
+    (nothing was admitted: the caller refuses). A block that raises rolls the
+    count back. Raises LicenseError when the ledger cannot be written, which
+    fails closed."""
+    table = LicenseTrial.__table__
+    try:
+        conn_cm = _engine().begin()
+        conn = conn_cm.__enter__()
+        try:
+            inst = installation_id()
+            held = conn.execute(update(table).where(table.c.installation_id == inst)
+                                .values(tasks_used=table.c.tasks_used))
+            used = None
+            if held.rowcount == 1:
+                used = conn.execute(select(table.c.tasks_used)
+                                    .where(table.c.installation_id == inst)).scalar()
+        except BaseException as exc:
+            conn_cm.__exit__(type(exc), exc, exc.__traceback__)
+            raise
+    except Exception as exc:  # noqa: BLE001 - fails closed
+        logger.warning("license_trial_ledger_unreadable err=%s", type(exc).__name__)
+        raise LicenseError(LEDGER_UNREADABLE) from None
+    ledger = TrialLedger(conn, inst, int(used)) if used is not None else None
+    try:
+        yield ledger
+    except BaseException as exc:
+        conn_cm.__exit__(type(exc), exc, exc.__traceback__)
+        raise
+    else:
+        conn_cm.__exit__(None, None, None)
+
+
+__all__ = ["CLOCK_TOLERANCE", "LEDGER_UNREADABLE", "TrialLedger", "admit_trial",
+           "installation_id", "locked_trial", "observe_clock", "tasks_used",
+           "trials_used", "try_installation_id"]

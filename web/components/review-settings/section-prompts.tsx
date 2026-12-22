@@ -34,7 +34,6 @@ import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
-import { OverriddenPill } from "@/components/ui/status";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import {
@@ -45,7 +44,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useSettings } from "@/components/review-settings/context";
 import {
-  CharCount, Group, MarkdownEditor, SectionFrame, SettingRow, TextRow,
+  CharCount, Group, MarkdownEditor, SectionFrame, SetMarker, SettingRow, TextRow,
 } from "@/components/review-settings/field";
 import {
   BASE_INSTRUCTION_MAX, GUIDELINES_MAX, PROMPT_TEMPLATE_MAX, WORKSPACE_PROMPT_MIN,
@@ -246,7 +245,7 @@ function RepoAgentPrompt({ agent, ws }: { agent: string; ws?: AgentInfo }) {
         <div className="flex min-h-8 flex-wrap items-center gap-2">
           <span className="text-sm font-medium">{agentLabel(agent)}</span>
           {ownGuidelines ? (
-            <OverriddenPill label={t("reviewSettings.prompts.custom")} />
+            <SetMarker label={t("reviewSettings.prompts.custom")} />
           ) : (
             <Badge variant="outline" className="text-2xs font-normal text-[var(--color-muted-foreground)]">
               {wsGuidelines ? t("reviewSettings.prompts.inherited") : t("reviewSettings.prompts.notSet")}
@@ -556,7 +555,7 @@ function WorkspaceAgentPrompt({
         <div className="flex min-h-8 flex-wrap items-center gap-2">
           <span className="text-sm font-medium">{agent.display_name}</span>
           {ownGuidelines ? (
-            <OverriddenPill label={t("reviewSettings.prompts.custom")} />
+            <SetMarker label={t("reviewSettings.prompts.custom")} />
           ) : (
             <Badge variant="outline" className="text-2xs font-normal text-[var(--color-muted-foreground)]">
               {t("reviewSettings.prompts.notSet")}

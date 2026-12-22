@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
-  allEntries, breadcrumbFor, DESTINATIONS, factoryTab, inSettings, isEntryVisible, locate, matchesEntry,
+  allEntries, arrangeRow, breadcrumbFor, DESTINATIONS, factoryTab, inSettings, isEntryVisible, locate, matchesEntry,
   type NavAccess, type NavEntry, SETTINGS_GROUPS, SINGLE_TAB_DESTINATIONS,
   tabsFor, UNLISTED_PAGES, visibleDestinations, visibleSettingsGroups,
 } from "./navigation";
@@ -82,7 +82,7 @@ function v2VisibleRoutes(access: NavAccess): string[] {
   ];
 }
 
-const FEATURES = ["codebase", "productivity", "repo_sharing"] as const;
+const FEATURES = ["codebase", "productivity", "repo_sharing", "software_factory"] as const;
 
 function access(flags: Partial<Omit<NavAccess, "featureOff">> = {}, off: readonly string[] = []): NavAccess {
   return {
@@ -114,7 +114,7 @@ const ROLES: Record<string, NavAccess> = {
 function everyAccess(): { name: string; access: NavAccess }[] {
   const out: { name: string; access: NavAccess }[] = [];
   for (let bits = 0; bits < 32; bits += 1) {
-    for (let offBits = 0; offBits < 8; offBits += 1) {
+    for (let offBits = 0; offBits < 16; offBits += 1) {
       const off = FEATURES.filter((_, i) => offBits & (1 << i));
       const flags = {
         isAdmin: Boolean(bits & 1),
@@ -245,7 +245,7 @@ describe("nobody sees more or less than in the classic navigation", () => {
 
   it("holds for every combination of roles and switched-off features", () => {
     const people = everyAccess();
-    expect(people).toHaveLength(256);
+    expect(people).toHaveLength(512);
     for (const { name, access: who } of people) {
       expect(sorted(v2VisibleRoutes(who)), name).toEqual(sorted(classicVisibleRoutes(who)));
     }
@@ -292,9 +292,23 @@ describe("the shape of the model", () => {
     expect(SETTINGS_GROUPS.map((g) => g.id)).toEqual(["personal", "workspace", "instance"]);
   });
 
+  it("lists the personal pages in the order Account, Appearance, Notifications, Editor access", () => {
+    const personal = SETTINGS_GROUPS.find((g) => g.id === "personal");
+    expect(personal?.pages.map((page) => page.href)).toEqual([
+      "/settings", "/settings/appearance", "/settings/notifications", "/settings/mcp",
+    ]);
+  });
+
+  it.each(Object.entries(ROLES))("shows a %s every personal page", (_name, who) => {
+    const personal = visibleSettingsGroups(who).find(({ group }) => group.id === "personal");
+    expect(personal?.pages.map((page) => page.href)).toEqual(
+      expect.arrayContaining(["/settings/appearance", "/settings/notifications"]));
+  });
+
   it("has no destination with a single tab, except the documented one", () => {
     for (const destination of DESTINATIONS) {
-      if (destination.tabs.length === 1) {
+      const own = destination.tabs.filter((tab) => !tab.factoryOnly && tab.requiresFeature !== "software_factory");
+      if (own.length === 1) {
         expect(SINGLE_TAB_DESTINATIONS[destination.id], `${destination.id} has one tab and no reason`).toBeTruthy();
       } else {
         expect(SINGLE_TAB_DESTINATIONS[destination.id], `${destination.id} is no longer a single tab`).toBeUndefined();
@@ -318,7 +332,10 @@ describe("the shape of the model", () => {
 
   it("keeps the agent sessions page in Factory, as Sessions", () => {
     const factory = DESTINATIONS.find((d) => d.id === "factory");
-    expect(factory?.tabs).toEqual([{ href: "/claude", labelKey: "nav.sessions" }]);
+    expect(factory?.tabs).toEqual([
+      { href: "/claude", labelKey: "nav.sessions" },
+      { href: "/factory", labelKey: "nav2.tasks", requiresFeature: "software_factory" },
+    ]);
   });
 
   it("uses a label that exists in the English dictionary for every entry", () => {
@@ -338,6 +355,8 @@ describe("the shape of the model", () => {
     expect(DESTINATIONS.map((d) => en[d.labelKey])).toEqual(["Home", "Code", "Ask", "Review", "Factory", "Operations"]);
     expect(label("/issues")).toBe("Findings");
     expect(label("/settings/mcp")).toBe("Editor access");
+    expect(label("/settings/appearance")).toBe("Appearance and language");
+    expect(label("/settings/notifications")).toBe("Notifications to me");
     expect(label("/settings/llm")).toBe("Models and providers");
     expect(label("/connections")).toBe("Connections");
   });
@@ -363,12 +382,27 @@ describe("Factory is for people who were given it", () => {
     expect(isEntryVisible(policies, access({ hasFactoryAccess: true, canManageWorkspace: true }))).toBe(true);
   });
 
-  it("leaves Sessions on the rules it has today: no grant needed, and the grant changes nothing", () => {
+  it("leaves Sessions and Tasks on the rules of the classic row: no grant needed, and the grant changes nothing", () => {
     const factory = DESTINATIONS.find((d) => d.id === "factory")!;
-    const sessions = factory.tabs.find((tab) => tab.href === "/claude")!;
-    expect(sessions.factoryOnly).toBeUndefined();
-    expect(isEntryVisible(sessions, ROLES.viewer)).toBe(true);
+    for (const href of ["/claude", "/factory"]) {
+      const tab = factory.tabs.find((entry) => entry.href === href)!;
+      expect(tab.factoryOnly, href).toBeUndefined();
+      expect(isEntryVisible(tab, ROLES.viewer), href).toBe(true);
+    }
     expect(v2VisibleRoutes(access({ hasFactoryAccess: true }))).toEqual(v2VisibleRoutes(access()));
+  });
+
+  it("hides Tasks where the server has no factory, leaving Sessions alone", () => {
+    const off = access({}, ["software_factory"]);
+    const factory = visibleDestinations(off).find(({ destination }) => destination.id === "factory")!;
+    expect(factory.tabs.map((tab) => tab.href)).toEqual(["/claude"]);
+  });
+
+  it("gives the task list and the task and run pages under it to the Tasks tab", () => {
+    for (const route of ["/factory", "/factory/abc", "/factory/runs/abc"]) {
+      const where = locate(route);
+      expect(where?.kind === "destination" && where.destination.id, route).toBe("factory");
+    }
   });
 
   it("marks nothing outside Factory with the grant", () => {
@@ -399,7 +433,10 @@ describe("where a route is", () => {
   });
 
   it("knows the settings context", () => {
-    for (const route of ["/settings", "/settings/llm", "/connections", "/review-settings", "/admin/workspaces", "/admin/health"]) {
+    for (const route of [
+      "/settings", "/settings/appearance", "/settings/notifications", "/settings/llm", "/connections",
+      "/review-settings", "/admin/workspaces", "/admin/health",
+    ]) {
       expect(inSettings(route), route).toBe(true);
     }
     for (const route of ["/dashboard", "/admin/usage", "/admin/jobs", "/admin/intel", "/codebase/join/abc", "/nowhere"]) {
@@ -409,8 +446,10 @@ describe("where a route is", () => {
 
   it("draws the tab row of the destination, filtered, and none inside Settings", () => {
     expect(tabsFor("/chats", ROLES.member).map((tab) => tab.href)).toEqual(["/projects", "/chats"]);
-    expect(tabsFor("/alerts", ROLES.member).map((tab) => tab.href)).toEqual(["/alerts", "/admin/jobs", "/admin/audit"]);
-    expect(tabsFor("/alerts", ROLES["workspace admin"]).map((tab) => tab.href)).toContain("/admin/usage");
+    // Audit log and Usage are both locked for a member, so neither is offered.
+    expect(tabsFor("/alerts", ROLES.member).map((tab) => tab.href)).toEqual(["/alerts", "/admin/jobs"]);
+    expect(tabsFor("/alerts", ROLES["workspace admin"]).map((tab) => tab.href)).toEqual(
+      expect.arrayContaining(["/admin/audit", "/admin/usage"]));
     expect(tabsFor("/settings/llm", ROLES.superadmin)).toEqual([]);
     expect(tabsFor("/automation", ROLES.superadmin)).toEqual([]);
   });
@@ -419,9 +458,42 @@ describe("where a route is", () => {
     expect(breadcrumbFor("/issues")).toEqual(["nav2.review", "nav2.findings"]);
     expect(breadcrumbFor("/projects/7/chats/9")).toEqual(["nav2.ask", "nav.projects"]);
     expect(breadcrumbFor("/settings/mcp")).toEqual(["nav.settings", "nav2.personal", "nav2.editorAccess"]);
+    expect(breadcrumbFor("/settings/appearance")).toEqual(["nav.settings", "nav2.personal", "settings.appearance.title"]);
+    expect(breadcrumbFor("/settings/notifications")).toEqual(["nav.settings", "nav2.personal", "settings.notifications.title"]);
     expect(breadcrumbFor("/admin/logs")).toEqual(["nav.settings", "nav2.instance", "nav.logs"]);
     expect(breadcrumbFor("/automation")).toEqual(["nav.automation"]);
     expect(breadcrumbFor("/nowhere")).toEqual([]);
+  });
+
+  it("names Insights on its Delivery view, which is the Productivity page", () => {
+    expect(breadcrumbFor("/productivity")).toEqual(["nav2.review", "nav2.insights"]);
+    expect(breadcrumbFor("/analytics")).toEqual(["nav2.review", "nav2.insights"]);
+  });
+});
+
+describe("the tab row", () => {
+  const admin = ROLES["workspace admin"];
+
+  it("lights Insights on the Delivery view and leaves Productivity out of More", () => {
+    const row = arrangeRow("/productivity", tabsFor("/productivity", admin));
+    expect(row.active).toBe("/analytics");
+    expect(row.primary.map((tab) => tab.href)).toContain("/analytics");
+    expect(row.more.map((tab) => tab.href)).not.toContain("/productivity");
+    expect(row.more.map((tab) => tab.href)).toContain("/admin/compliance");
+  });
+
+  it("lights Productivity itself when the Insights tab is not in the row", () => {
+    const tabs = tabsFor("/productivity", admin).filter((tab) => tab.href !== "/analytics");
+    const row = arrangeRow("/productivity", tabs);
+    expect(row.active).toBe("/productivity");
+    expect(row.more.map((tab) => tab.href)).toContain("/productivity");
+  });
+
+  it("lights one tab, the one the route belongs to, and none for a route outside the row", () => {
+    const tabs = tabsFor("/issues", admin);
+    expect(arrangeRow("/issues/42", tabs).active).toBe("/issues");
+    expect(arrangeRow("/admin/compliance", tabs).active).toBe("/admin/compliance");
+    expect(arrangeRow("/nowhere", tabs).active).toBeUndefined();
   });
 });
 
