@@ -6422,6 +6422,8 @@
   "factory.loading": "Laden…",
   "factory.loadFailed": "Kon niet worden geladen.",
   "factory.statusFailed": "De status van de Software Factory kon niet worden gelezen.",
+  "factory.notEnabled.title": "De Software Factory staat op deze server niet aan",
+  "factory.notEnabled.body": "Een beheerder van deze installatie zet hem aan met CELMIS_FACTORY_ENABLED=true. Tot dan draait er hier niets van.",
   "factory.retry": "Opnieuw proberen",
   "factory.loadMore": "Meer laden",
   "factory.back": "Taken",

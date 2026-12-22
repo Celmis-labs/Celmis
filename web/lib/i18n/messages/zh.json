@@ -6422,6 +6422,8 @@
   "factory.loading": "加载中…",
   "factory.loadFailed": "无法加载。",
   "factory.statusFailed": "无法读取 Software Factory 的状态。",
+  "factory.notEnabled.title": "此服务器上未启用 Software Factory",
+  "factory.notEnabled.body": "此安装的管理员可通过 CELMIS_FACTORY_ENABLED=true 启用它。在此之前，这里不会运行它的任何部分。",
   "factory.retry": "重试",
   "factory.loadMore": "加载更多",
   "factory.back": "任务",

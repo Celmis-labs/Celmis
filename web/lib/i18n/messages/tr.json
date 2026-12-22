@@ -6422,6 +6422,8 @@
   "factory.loading": "Yükleniyor…",
   "factory.loadFailed": "Yüklenemedi.",
   "factory.statusFailed": "Software Factory durumu okunamadı.",
+  "factory.notEnabled.title": "Software Factory bu sunucuda açık değil",
+  "factory.notEnabled.body": "Bu kurulumun bir yöneticisi onu CELMIS_FACTORY_ENABLED=true ile açar. O zamana kadar burada ondan hiçbir şey çalışmaz.",
   "factory.retry": "Tekrar dene",
   "factory.loadMore": "Daha fazla yükle",
   "factory.back": "Görevler",

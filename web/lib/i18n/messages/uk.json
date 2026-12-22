@@ -6422,6 +6422,8 @@
   "factory.loading": "Завантаження…",
   "factory.loadFailed": "Не вдалося завантажити.",
   "factory.statusFailed": "Не вдалося прочитати стан Software Factory.",
+  "factory.notEnabled.title": "Software Factory на цьому сервері не ввімкнено",
+  "factory.notEnabled.body": "Адміністратор цієї інсталяції вмикає її змінною CELMIS_FACTORY_ENABLED=true. Доти тут нічого з неї не працює.",
   "factory.retry": "Спробувати ще раз",
   "factory.loadMore": "Показати ще",
   "factory.back": "Задачі",

@@ -6422,6 +6422,8 @@
   "factory.loading": "Cargando…",
   "factory.loadFailed": "No se pudo cargar.",
   "factory.statusFailed": "No se pudo leer el estado de Software Factory.",
+  "factory.notEnabled.title": "La Software Factory no está activada en este servidor",
+  "factory.notEnabled.body": "Un administrador de esta instalación la activa con CELMIS_FACTORY_ENABLED=true. Hasta entonces, aquí no se ejecuta nada de ella.",
   "factory.retry": "Reintentar",
   "factory.loadMore": "Cargar más",
   "factory.back": "Tareas",

@@ -10,13 +10,16 @@
  *   NoLicence     what the factory does, the stages, what a trial covers, and
  *                 the installation id a trial key is issued for
  *   NoAccess      who can give access
+ *   NotEnabled    the operator has not turned the factory on (nothing under
+ *                 /api/factory is served, so its status answers 404)
  *   TrialStrip    a trial in force: tasks and repositories used, and its end
  *   NotFound      a task or a run that is not there (or not in this workspace)
  */
 
 import Link from "next/link";
 import {
-  ArrowLeftIcon, ArrowRightIcon, FactoryIcon, KeyRoundIcon, LockKeyholeIcon, SearchXIcon,
+  ArrowLeftIcon, ArrowRightIcon, FactoryIcon, KeyRoundIcon, LockKeyholeIcon, PowerOffIcon,
+  SearchXIcon,
 } from "lucide-react";
 import { useSession } from "next-auth/react";
 
@@ -27,6 +30,7 @@ import { Callout } from "@/components/ui/callout";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import {
   STAGES, factoryMode, trialExhausted, useFactoryStatus, type FactoryStatusDoc,
@@ -53,6 +57,10 @@ export function FactoryGate({
         <Skeleton className="h-24" />
       </PageShell>
     );
+  }
+  // Off on this server (CELMIS_FACTORY_ENABLED): no route of it is mounted.
+  if (status.error instanceof ApiError && status.error.status === 404) {
+    return <NotEnabled />;
   }
   if (status.isError || !status.data) {
     return (
@@ -313,6 +321,23 @@ function NoKeyHint({ status }: { status: FactoryStatusDoc }) {
         </>
       )}
     </>
+  );
+}
+
+function NotEnabled() {
+  const t = useT();
+  return (
+    <Shell>
+      <Card>
+        <CardContent>
+          <EmptyState
+            icon={PowerOffIcon}
+            title={t("factory.notEnabled.title")}
+            description={t("factory.notEnabled.body")}
+          />
+        </CardContent>
+      </Card>
+    </Shell>
   );
 }
 

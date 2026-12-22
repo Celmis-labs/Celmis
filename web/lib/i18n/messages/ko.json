@@ -6422,6 +6422,8 @@
   "factory.loading": "불러오는 중…",
   "factory.loadFailed": "불러오지 못했습니다.",
   "factory.statusFailed": "Software Factory 상태를 읽지 못했습니다.",
+  "factory.notEnabled.title": "이 서버에서는 Software Factory가 켜져 있지 않습니다",
+  "factory.notEnabled.body": "이 설치의 관리자가 CELMIS_FACTORY_ENABLED=true로 켭니다. 그전까지는 여기서 아무것도 실행되지 않습니다.",
   "factory.retry": "다시 시도",
   "factory.loadMore": "더 불러오기",
   "factory.back": "작업",

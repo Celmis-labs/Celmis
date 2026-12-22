@@ -6422,6 +6422,8 @@
   "factory.loading": "Wczytywanie…",
   "factory.loadFailed": "Nie udało się wczytać.",
   "factory.statusFailed": "Nie udało się odczytać stanu Software Factory.",
+  "factory.notEnabled.title": "Software Factory nie jest włączona na tym serwerze",
+  "factory.notEnabled.body": "Administrator tej instalacji włącza ją ustawieniem CELMIS_FACTORY_ENABLED=true. Do tego czasu nic z niej tu nie działa.",
   "factory.retry": "Spróbuj ponownie",
   "factory.loadMore": "Wczytaj więcej",
   "factory.back": "Zadania",

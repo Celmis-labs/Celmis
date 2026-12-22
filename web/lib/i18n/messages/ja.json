@@ -6422,6 +6422,8 @@
   "factory.loading": "読み込み中…",
   "factory.loadFailed": "読み込めませんでした。",
   "factory.statusFailed": "Software Factory の状態を読み取れませんでした。",
+  "factory.notEnabled.title": "このサーバーでは Software Factory が有効になっていません",
+  "factory.notEnabled.body": "このインストールの管理者が CELMIS_FACTORY_ENABLED=true で有効にします。それまでは、ここでは何も動作しません。",
   "factory.retry": "再試行",
   "factory.loadMore": "さらに読み込む",
   "factory.back": "タスク",

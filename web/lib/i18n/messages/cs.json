@@ -6422,6 +6422,8 @@
   "factory.loading": "Načítání…",
   "factory.loadFailed": "Nepodařilo se načíst.",
   "factory.statusFailed": "Nepodařilo se přečíst stav Software Factory.",
+  "factory.notEnabled.title": "Software Factory není na tomto serveru zapnutá",
+  "factory.notEnabled.body": "Správce této instalace ji zapne nastavením CELMIS_FACTORY_ENABLED=true. Do té doby tu z ní nic neběží.",
   "factory.retry": "Zkusit znovu",
   "factory.loadMore": "Načíst další",
   "factory.back": "Úkoly",

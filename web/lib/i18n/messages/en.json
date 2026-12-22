@@ -6422,6 +6422,8 @@
   "factory.loading": "Loading…",
   "factory.loadFailed": "Could not load this.",
   "factory.statusFailed": "Could not read the state of the Software Factory.",
+  "factory.notEnabled.title": "The Software Factory is not turned on on this server",
+  "factory.notEnabled.body": "An administrator of this installation turns it on with CELMIS_FACTORY_ENABLED=true. Until then, nothing of it runs here.",
   "factory.retry": "Try again",
   "factory.loadMore": "Load more",
   "factory.back": "Tasks",

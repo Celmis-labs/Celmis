@@ -6422,6 +6422,8 @@
   "factory.loading": "Se încarcă…",
   "factory.loadFailed": "Nu s-a putut încărca.",
   "factory.statusFailed": "Nu s-a putut citi starea Software Factory.",
+  "factory.notEnabled.title": "Software Factory nu este activată pe acest server",
+  "factory.notEnabled.body": "Un administrator al acestei instalări o activează cu CELMIS_FACTORY_ENABLED=true. Până atunci, nimic din ea nu rulează aici.",
   "factory.retry": "Încercați din nou",
   "factory.loadMore": "Încarcă mai multe",
   "factory.back": "Sarcini",
