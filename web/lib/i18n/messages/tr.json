@@ -3202,6 +3202,7 @@
   "prs.anyRepo": "Her depo",
   "prs.anyState": "Her durum",
   "prs.anyReview": "Her sonuç",
+  "prs.anyPr": "Her pull request",
   "prs.state.open": "Açık",
   "prs.state.merged": "Birleştirildi",
   "prs.state.closed": "Kapalı",

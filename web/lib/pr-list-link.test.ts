@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { listLinkStep, pullRequestListFilters, pullRequestListHref } from "./pr-list-link";
+import { PR_FILTER_SCHEMA, toPrNumber } from "@/app/(app)/pull-requests/_components/pr-logic";
+import { decodeFilters, encodeFilters, hrefWith, withParam } from "./url-filters";
+import { pullRequestListHref } from "./pr-list-link";
+
+const pr = { id: "pr-uuid-1", repo: "acme/shop", number: 42 };
 
 describe("pullRequestListHref", () => {
   it("narrows the list to the pull request's repository and its exact number", () => {
-    const href = pullRequestListHref({ repo: "acme/shop", number: 42 });
-    const url = new URL(href, "http://x");
+    const url = new URL(pullRequestListHref(pr), "http://x");
     expect(url.pathname).toBe("/pull-requests");
     expect(url.searchParams.get("repo")).toBe("acme/shop");
     expect(url.searchParams.get("number")).toBe("42");
@@ -13,68 +16,38 @@ describe("pullRequestListHref", () => {
     expect(url.searchParams.get("q")).toBeNull();
   });
 
+  it("opens that pull request's side panel", () => {
+    const url = new URL(pullRequestListHref(pr), "http://x");
+    expect(url.searchParams.get("open")).toBe("pr-uuid-1");
+  });
+
   it("is not the bare list", () => {
-    expect(pullRequestListHref({ repo: "a", number: 1 })).not.toBe("/pull-requests");
+    expect(pullRequestListHref({ id: "x", repo: "a", number: 1 })).not.toBe("/pull-requests");
   });
 
-  it("survives names that need escaping", () => {
-    const href = pullRequestListHref({ repo: "group/sub group&x", number: 7 });
-    expect(pullRequestListFilters(new URL(href, "http://x").searchParams))
-      .toEqual({ repo: "group/sub group&x", q: "#7", number: 7 });
-  });
-});
-
-describe("pullRequestListFilters", () => {
-  it("reads no filter from an empty or missing query", () => {
-    expect(pullRequestListFilters(new URLSearchParams(""))).toEqual({ q: "", repo: "", number: null });
-    expect(pullRequestListFilters(null)).toEqual({ q: "", repo: "", number: null });
+  it("is read by the page as exactly those filters, every other one off", () => {
+    const href = pullRequestListHref({ id: "id&1", repo: "group/sub group&x", number: 7 });
+    const search = new URL(href, "http://x").searchParams;
+    const values = decodeFilters(search, PR_FILTER_SCHEMA);
+    expect(values).toEqual({ q: "", repo: "group/sub group&x", state: "", last: "", bucket: "", number: "7" });
+    expect(toPrNumber(values.number as string)).toBe(7);
+    expect(search.get("open")).toBe("id&1");
   });
 
-  it("shows the number in the search field the way the row names it", () => {
-    expect(pullRequestListFilters(new URLSearchParams("number=42")).q).toBe("#42");
-  });
+  it("narrows the list and opens the panel again when followed a second time", () => {
+    // The page writes every filter change and the open row into the URL, so
+    // once the reader has moved away from the link, the link is a new URL
+    // again and replaces all of it.
+    const link = new URL(pullRequestListHref(pr), "http://x");
+    let query = link.searchParams.toString();
+    query = encodeFilters(query, { number: undefined, state: "merged" }, PR_FILTER_SCHEMA);
+    query = withParam(query, "open", null);
+    const moved = hrefWith("/pull-requests", query);
+    expect(moved).not.toBe(pullRequestListHref(pr));
 
-  it("still reads plain search text", () => {
-    expect(pullRequestListFilters(new URLSearchParams("q=cache")))
-      .toEqual({ q: "cache", repo: "", number: null });
-  });
-
-  it("reads no number from one that is not a whole number above zero", () => {
-    for (const raw of ["0", "-1", "4.2", "x", "042", "", "99999999999999999999"]) {
-      expect(pullRequestListFilters(new URLSearchParams({ number: raw })).number, raw).toBeNull();
-    }
-  });
-});
-
-describe("listLinkStep", () => {
-  const link = "repo=acme%2Fshop&number=42";
-
-  it("does nothing while the query string stays the same", () => {
-    expect(listLinkStep({ seen: link, leaving: false }, link)).toBeNull();
-    // The page is taking the link off, and the URL has not changed yet.
-    expect(listLinkStep({ seen: link, leaving: true }, link)).toBeNull();
-  });
-
-  it("applies a link followed while the page is open", () => {
-    expect(listLinkStep({ seen: "", leaving: false }, link))
-      .toEqual({ next: { seen: link, leaving: false }, apply: true });
-  });
-
-  it("keeps the reader's filters when the page took the link off itself", () => {
-    expect(listLinkStep({ seen: link, leaving: true }, ""))
-      .toEqual({ next: { seen: "", leaving: false }, apply: false });
-  });
-
-  it("applies the same link again once the page has taken it off", () => {
-    // Open #42, change a filter (the link comes off), pick #42 again.
-    let state = { seen: link, leaving: true };
-    const off = listLinkStep(state, "");
-    state = off!.next;
-    expect(listLinkStep(state, link)).toEqual({ next: { seen: link, leaving: false }, apply: true });
-  });
-
-  it("clears the filters when the bare list is opened from a link (the sidebar)", () => {
-    expect(listLinkStep({ seen: link, leaving: false }, ""))
-      .toEqual({ next: { seen: "", leaving: false }, apply: true });
+    const again = new URL(pullRequestListHref(pr), "http://x").searchParams;
+    expect(decodeFilters(again, PR_FILTER_SCHEMA))
+      .toEqual({ q: "", repo: "acme/shop", state: "", last: "", bucket: "", number: "42" });
+    expect(again.get("open")).toBe("pr-uuid-1");
   });
 });

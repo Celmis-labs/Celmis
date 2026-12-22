@@ -3202,6 +3202,7 @@
   "prs.anyRepo": "Elke repository",
   "prs.anyState": "Elke status",
   "prs.anyReview": "Elk reviewresultaat",
+  "prs.anyPr": "Elke pull request",
   "prs.state.open": "Open",
   "prs.state.merged": "Gemerged",
   "prs.state.closed": "Gesloten",

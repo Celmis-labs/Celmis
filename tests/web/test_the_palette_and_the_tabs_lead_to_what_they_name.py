@@ -6,8 +6,9 @@ Live-check findings of the release run:
 * NAV-7: a repository row opened /repositories and a pull-request row opened
   /pull-requests, not the item found. A repository row opens the
   repository's page; a pull-request row opens the list narrowed to that pull
-  request by its exact number (there is no page per pull request), and the
-  list reads that link, again when it is followed a second time.
+  request's repository and exact number, with its side panel open (there is
+  no page per pull request). The list keeps its filters and the open row in
+  the URL, so the link works again when it is followed a second time.
 * NAV-8: Enter typed before any row was drawn did nothing, and a waiting
   Enter opened the first row when the answer dropped the row it was pressed
   on.
@@ -38,12 +39,14 @@ def test_a_pull_request_row_opens_that_pull_request():
 
 
 def test_the_pull_request_list_starts_narrowed_by_its_link():
+    link = (WEB / "lib/pr-list-link.ts").read_text(encoding="utf-8")
+    # The row's id is what the page's side panel opens on (`open`).
+    assert "open: pr.id" in link, "the link no longer opens the pull request's panel"
     src = read("app/(app)/pull-requests/page.tsx")
-    assert "useSearchParams()" in src
-    assert "pullRequestListFilters(params)" in src
-    assert "useState(linked.q)" in src and "useState(linked.repo)" in src
+    assert "useUrlFilters(PR_FILTER_SCHEMA)" in src, "the filters are no longer read from the URL"
+    assert 'useUrlParam("open")' in src, "the open row is no longer read from the URL"
     # useSearchParams on a prerendered page needs a Suspense boundary.
-    assert re.search(r"<Suspense[^>]*>\s*<PullRequestsInner />", src)
+    assert re.search(r"<Suspense[^>]*>\s*<PullRequests />", src)
 
 
 def test_the_palette_keeps_the_highlight_on_the_row_and_waits_for_the_answer():
@@ -75,20 +78,25 @@ def test_a_waiting_enter_opens_only_the_row_it_was_pressed_on():
 
 
 def test_a_link_to_one_pull_request_is_its_exact_number():
+    logic = read("app/(app)/pull-requests/_components/pr-logic.ts")
+    schema = logic[logic.index("export const PR_FILTER_SCHEMA"):logic.index("} as const;")]
+    assert "number: {}" in schema, "the page no longer reads ?number= from its link"
     src = read("app/(app)/pull-requests/page.tsx")
-    assert "useState(linked.number)" in src
+    assert "toPrNumber(values.number as string)" in src
     assert "number: number ?? undefined" in src, "the list is asked by search text alone again"
-    # Editing the search field searches what is typed, not the linked number.
-    assert "onChange={(e) => { setNumber(null); pick(setQ)(e.target.value); }}" in src
+    # The narrowing shows as a filter of its own, with a chip that removes it.
+    assert 'id: "number"' in src and 'onChange: pick("number")' in src
+    assert "|| number)" in src, "Clear filters does not count the linked number"
 
 
 def test_the_same_link_followed_again_narrows_the_list_again():
+    # Nothing but the URL holds the filters or the open row: following the
+    # link replaces them all, after a filter change or a closed panel alike.
     src = read("app/(app)/pull-requests/page.tsx")
-    assert "listLinkStep(link, linkKey)" in src
-    assert 'router.replace("/pull-requests", { scroll: false })' in src
-    pick = src[src.index("const pick ="):src.index("return (", src.index("const pick ="))]
-    assert "leaveLink();" in pick, "a filter change keeps the link on the URL again"
-    assert "onPick={(b) => { setBucket(b); setOffset(0); leaveLink(); }}" in src
+    assert "useState(linked" not in src and "listLinkStep" not in src
+    pick = src[src.index("const pick ="):src.index("};", src.index("const pick ="))]
+    assert "set({ [key]: v })" in pick, "a filter change no longer goes into the URL"
+    assert "onClose={() => setOpenId(null)}" in src, "closing the panel no longer leaves the URL"
 
 
 def test_the_claude_tabs_have_panels():
