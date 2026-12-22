@@ -192,6 +192,10 @@ OWN_STDLIB: dict[str, tuple[frozenset[str], str]] = {
                        "works a claim: git through SafeGit in a thread, the engine through the "
                        "ACP modules, a deadline; rmtree removes the run's directory without "
                        "following a symlink the agent left in it"),
+    "checks.py": (frozenset({"asyncio"}),
+                  "a VERIFY run's commands: each goes to the run's checks container through "
+                  "the launcher (engine-host), whose output it reads under a timeout; starts "
+                  "no program"),
     "runner.py": (frozenset({"asyncio", "fcntl", "os", "signal"}),
                   "the factory-runner process: reads its environment (and refuses one that "
                   "carries a secret), stops on SIGTERM, makes its 0700 directories, and "

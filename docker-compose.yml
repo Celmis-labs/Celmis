@@ -252,6 +252,40 @@ services:
       timeout: 5s
       retries: 3
 
+  # ─── Egress proxy — a checks run's install step, and nothing else ─────
+  #
+  # Profile `factory` only. Squid with a domain allowlist of package
+  # registries (deploy/egress-proxy/squid.conf, design §9.3, D9) and no cache;
+  # its access log is this container's log. It stands on factory_egress_net,
+  # which has a way out, and on nothing of the api's. engine-host joins it to
+  # ONE checks run's network (by its container name, under the alias
+  # `factory-egress-proxy`) while that run's install step runs
+  # (`pip install`, `npm ci`), then takes it out again: the checks run
+  # offline, and an implementation run never has it in its network. Build it
+  # on the host that runs engine-host:
+  #
+  #   docker build -f deploy/egress-proxy/Dockerfile -t celmis-egress-proxy:local .
+  egress-proxy:
+    image: ${CELMIS_EGRESS_PROXY_IMAGE:-celmis-egress-proxy:local}
+    container_name: celmis-factory-egress-proxy
+    logging: *default-logging
+    restart: unless-stopped
+    profiles: ["factory"]
+    networks:
+      - factory_egress_net
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+      - /var/spool/squid:rw,noexec,nosuid,size=16m
+      - /var/log/squid:rw,noexec,nosuid,size=16m
+      - /run:rw,noexec,nosuid,size=1m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 256m
+
   # ─── FastAPI — Q&A API + PR review + auth ─────────────────────────────
   qdrant:
     image: qdrant/qdrant:latest
@@ -1086,6 +1120,9 @@ services:
     depends_on:
       factory-forwarder:
         condition: service_started
+      # A checks run's install step: without it, that run fails with a 503.
+      egress-proxy:
+        condition: service_started
     command: ["python", "-m", "src.engine_host"]
     group_add:
       - "${CELMIS_DOCKER_GID:-0}"
@@ -1099,6 +1136,14 @@ services:
       CELMIS_ENGINE_HOST_ID: "${CELMIS_ENGINE_HOST_ID:-default}"
       CELMIS_ENGINE_FORWARDER_CONTAINER: "${CELMIS_ENGINE_FORWARDER_CONTAINER:-celmis-factory-forwarder}"
       CELMIS_ENGINE_FORWARDER_ALIAS: factory-forwarder
+      # A checks run (VERIFY): the sandbox image (python, node, build tools),
+      # uid 30001 (not the engine's), offline but for its install step, which
+      # reaches the registries through the egress proxy above.
+      CELMIS_CHECKS_IMAGE: "${CELMIS_CHECKS_IMAGE:-${CELMIS_REGISTRY:-ghcr.io/celmis-labs}/celmis-sandbox:${CELMIS_TAG:-latest}}"
+      CELMIS_CHECKS_UID: "${CELMIS_CHECKS_UID:-30001}"
+      CELMIS_CHECKS_GID: "${CELMIS_CHECKS_GID:-30001}"
+      CELMIS_ENGINE_PROXY_CONTAINER: celmis-factory-egress-proxy
+      CELMIS_ENGINE_PROXY_ALIAS: factory-egress-proxy
       CELMIS_ENGINE_MEMORY_MB: "${CELMIS_ENGINE_MEMORY_MB:-2048}"
       CELMIS_ENGINE_CPUS: "${CELMIS_ENGINE_CPUS:-1.0}"
       CELMIS_ENGINE_PIDS: "${CELMIS_ENGINE_PIDS:-512}"
@@ -1228,3 +1273,8 @@ networks:
   factory_engine_host_net:
     driver: bridge
     internal: true
+  # The egress proxy's way out, and its only network: NOT internal. Nothing
+  # else stands on it; a checks run reaches it only through the proxy, which
+  # engine-host joins to that run's own network for its install step.
+  factory_egress_net:
+    driver: bridge

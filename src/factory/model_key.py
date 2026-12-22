@@ -148,8 +148,9 @@ class RunKey:
 
 
 def needed(run) -> bool:  # noqa: ANN001
-    """Whether ``run`` gets a model key with its claim."""
-    return run.placement == "server" and run.model_source == "api_key"
+    """Whether ``run`` gets a model key with its claim: a VERIFY run starts
+    no agent, so it gets none."""
+    return run.placement == "server" and run.model_source == "api_key" and run.stage != "verify"
 
 
 def forwarder_url() -> str:

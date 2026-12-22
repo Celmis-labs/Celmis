@@ -71,6 +71,7 @@ from src.factory.engine_wire import (
     STDOUT,
     FrameError,
     FrameReader,
+    egress_path,
     exec_output_path,
     exec_signal_path,
     exec_stdin_close_path,
@@ -159,10 +160,17 @@ class EngineHostClient:
             raise EngineHostError("engine-host answered its health check without ok")
         return data
 
-    async def create_run(self, run_id: str, lease: str, deadline_seconds: int) -> dict[str, Any]:
-        r = await self._call("POST", runs_path(), lease=None, json={
-            "run_id": run_id, "lease": lease, "deadline_seconds": int(deadline_seconds)})
+    async def create_run(self, run_id: str, lease: str, deadline_seconds: int, *,
+                         checks: bool = False) -> dict[str, Any]:
+        body: dict[str, Any] = {"run_id": run_id, "lease": lease,
+                                "deadline_seconds": int(deadline_seconds)}
+        if checks:
+            body["checks"] = True
+        r = await self._call("POST", runs_path(), lease=None, json=body)
         return r.json()
+
+    async def set_egress(self, run_id: str, lease: str, open_: bool) -> None:
+        await self._call("PUT", egress_path(run_id), lease=lease, json={"open": open_})
 
     async def destroy_run(self, run_id: str, lease: str) -> None:
         await self._call("DELETE", run_path(run_id), lease=lease)
@@ -459,9 +467,12 @@ class ContainerLauncher:
 
     @classmethod
     async def open(cls, client: EngineHostClient, *, run_id: str, lease: str, worktree: Path,
-                   deadline_seconds: int, spool_dir: Path | None = None) -> ContainerLauncher:
+                   deadline_seconds: int, spool_dir: Path | None = None,
+                   checks: bool = False) -> ContainerLauncher:
         """Create the run's container and copy ``worktree`` (not its git
-        directory) into its volume. On failure nothing is left behind.
+        directory) into its volume. On failure nothing is left behind. With
+        ``checks``, a checks run's: offline but for its install step
+        (:meth:`set_egress`), under a uid that is not the engine's.
 
         A run handed out again after the runner restarted finds the container
         its first delivery made (409): that one is removed with the same
@@ -470,7 +481,7 @@ class ContainerLauncher:
         the old container at its deadline."""
         launcher = cls(client, run_id=run_id, lease=lease, spool_dir=spool_dir)
         try:
-            await client.create_run(run_id, lease, deadline_seconds)
+            await client.create_run(run_id, lease, deadline_seconds, checks=checks)
         except EngineHostError as exc:
             if exc.status != 409:
                 raise
@@ -478,7 +489,7 @@ class ContainerLauncher:
                 await client.destroy_run(run_id, lease)
             except EngineHostError:
                 raise exc from None
-            await client.create_run(run_id, lease, deadline_seconds)
+            await client.create_run(run_id, lease, deadline_seconds, checks=checks)
         try:
             if spool_dir is not None:
                 spool_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -520,6 +531,11 @@ class ContainerLauncher:
     async def start_terminal(self, argv: Sequence[str], *, env: Mapping[str, str],
                              cwd: PurePath) -> ContainerProcess:
         return await self._start(argv, env, cwd, stdin=False)
+
+    async def set_egress(self, open_: bool) -> None:
+        """A checks run's install step: the egress proxy joins its network
+        (once) or leaves it, after which the run is offline for good."""
+        await self._client.set_egress(self.run_id, self._lease, open_)
 
     async def copy_out(self, dest: Path, *, max_tree_bytes: int = MAX_TREE_BYTES
                        ) -> ExtractReport:

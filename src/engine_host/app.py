@@ -9,8 +9,11 @@ time, so a run id alone opens nothing.
 Routes (spelled in :mod:`src.factory.engine_wire`):
 
 ``GET    /v1/health``                         runs held, Docker reachable
-``POST   /v1/runs``                           create: volume, network (+ forwarder), container
+``POST   /v1/runs``                           create: volume, network (+ forwarder), container;
+                                             with ``checks``: a checks run (offline, its own uid)
 ``DELETE /v1/runs/{run}``                     remove all three
+``PUT    /v1/runs/{run}/egress``              a checks run's install step: the egress proxy
+                                             joins its network (once), then leaves it
 ``PUT    /v1/runs/{run}/tree``                a tar of the worktree into the run volume
 ``GET    /v1/runs/{run}/tree``                the run volume as a tar
 ``GET    /v1/runs/{run}/file?path=``          one file of the run volume (fs/read_text_file)
@@ -97,6 +100,15 @@ class RunCreate(BaseModel):
     run_id: str = Field(pattern=S.RUN_ID.pattern)
     lease: str = Field(min_length=16, max_length=512)
     deadline_seconds: int = Field(ge=1, le=7 * 24 * 3600)
+    #: A checks run (VERIFY): the checks image and uid, no forwarder, offline
+    #: but for its install step (:meth:`RunRegistry.set_egress`).
+    checks: bool = False
+
+
+class EgressRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    open: bool
 
 
 class ExecCreate(BaseModel):
@@ -142,6 +154,11 @@ class Run:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     #: Its removal began. It stays held until Docker confirms all three gone.
     removing: bool = False
+    checks: bool = False
+    #: A checks run's install step: the proxy joined once (``egress_used``)
+    #: and is in the network now (``egress_open``).
+    egress_used: bool = False
+    egress_open: bool = False
 
 
 def _sha(text: str) -> bytes:
@@ -183,16 +200,17 @@ class RunRegistry:
                 raise HTTPException(
                     503, f"what an earlier run {run_id} left cannot be removed yet: "
                     f"{exc.message}") from exc
-            await self.docker.create_volume(S.volume_spec(self.cfg, run_id))
+            await self.docker.create_volume(S.volume_spec(self.cfg, run_id, checks=req.checks))
             await self.docker.create_network(S.network_spec(self.cfg, run_id))
-            try:
-                await self.docker.connect(names.network, S.forwarder_connect_spec(self.cfg))
-            except DockerError as exc:
-                raise HTTPException(
-                    503, f"the forwarder ({self.cfg.forwarder_container}) cannot join the "
-                    f"run's network: {exc.message}") from exc
-            cid = await self.docker.create_container(names.container,
-                                                     S.container_spec(self.cfg, run_id))
+            if not req.checks:
+                try:
+                    await self.docker.connect(names.network, S.forwarder_connect_spec(self.cfg))
+                except DockerError as exc:
+                    raise HTTPException(
+                        503, f"the forwarder ({self.cfg.forwarder_container}) cannot join the "
+                        f"run's network: {exc.message}") from exc
+            cid = await self.docker.create_container(
+                names.container, S.container_spec(self.cfg, run_id, checks=req.checks))
             await self.docker.start(cid)
         except BaseException:
             with contextlib.suppress(Exception):
@@ -202,7 +220,7 @@ class RunRegistry:
             self._creating.discard(run_id)
         lifetime = min(req.deadline_seconds + DEADLINE_GRACE, self.cfg.max_run_seconds)
         run = Run(run_id=run_id, lease_sha=_sha(req.lease), names=names, container_id=cid,
-                  expires_at=self._clock() + lifetime)
+                  expires_at=self._clock() + lifetime, checks=req.checks)
         self.runs[run_id] = run
         log.info("run %s: container %s up for at most %ss", run_id, cid[:12], lifetime)
         return run
@@ -247,11 +265,33 @@ class RunRegistry:
         if info is None:
             return
         members = set((info.get("Containers") or {}).keys())
-        members.add(self.cfg.forwarder_container)
+        members.update((self.cfg.forwarder_container, self.cfg.proxy_container))
         for member in members:
             with contextlib.suppress(DockerError):
                 await self.docker.disconnect(network, member)
         await self.docker.remove_network(network)
+
+    async def set_egress(self, run: Run, open_: bool) -> None:
+        """A checks run's install step: the egress proxy joins the run's
+        network, once; closing takes it out again, and the run stays offline
+        for good. An agent's run never gets it."""
+        if not run.checks:
+            raise HTTPException(409, "only a checks run's install step reaches the egress proxy")
+        async with run.lock:
+            if open_:
+                if run.egress_used:
+                    raise HTTPException(409, "the install step is over: the run stays offline")
+                run.egress_used = True
+                try:
+                    await self.docker.connect(run.names.network, S.proxy_connect_spec(self.cfg))
+                except DockerError as exc:
+                    raise HTTPException(
+                        503, f"the egress proxy ({self.cfg.proxy_container}) cannot join the "
+                        f"run's network: {exc.message}") from exc
+                run.egress_open = True
+            elif run.egress_open:
+                await self.docker.disconnect(run.names.network, self.cfg.proxy_container)
+                run.egress_open = False
 
     def _held(self, labels: Any) -> bool:
         run_id = labels.get(S.LABEL_RUN) if isinstance(labels, dict) else None
@@ -327,10 +367,10 @@ class RunRegistry:
                     raise HTTPException(413, "the tree is too large")
                 await asyncio.to_thread(raw.write, chunk)
             raw.seek(0)
+            uid, gid = S.user_of(self.cfg, run.checks)
             try:
                 members = await asyncio.to_thread(
-                    repack, raw, clean, uid=self.cfg.engine_uid, gid=self.cfg.engine_gid,
-                    max_bytes=self.cfg.max_tree_bytes)
+                    repack, raw, clean, uid=uid, gid=gid, max_bytes=self.cfg.max_tree_bytes)
             except (UnsafeArchive, tarfile.TarError) as exc:
                 raise HTTPException(422, f"refused the tree: {exc}") from exc
             clean.seek(0)
@@ -387,15 +427,16 @@ class RunRegistry:
         if len(data) > MAX_WRITE_BYTES:
             raise HTTPException(413, f"larger than {MAX_WRITE_BYTES} bytes")
         buf = io.BytesIO()
+        uid, gid = S.user_of(self.cfg, run.checks)
         with tarfile.open(fileobj=buf, mode="w", format=tarfile.PAX_FORMAT) as tar:
             for i in range(1, len(rel.parts)):
                 d = tarfile.TarInfo("/".join(rel.parts[:i]))
                 d.type, d.mode = tarfile.DIRTYPE, 0o755
-                d.uid, d.gid = self.cfg.engine_uid, self.cfg.engine_gid
+                d.uid, d.gid = uid, gid
                 tar.addfile(d)
             f = tarfile.TarInfo(str(rel))
             f.size, f.mode = len(data), 0o644
-            f.uid, f.gid = self.cfg.engine_uid, self.cfg.engine_gid
+            f.uid, f.gid = uid, gid
             f.mtime = int(time.time())
             tar.addfile(f, io.BytesIO(data))
         try:
@@ -419,7 +460,8 @@ class RunRegistry:
         except S.SpecError as exc:
             raise HTTPException(422, str(exc)) from exc
         docker_id = await self.docker.exec_create(
-            run.container_id, S.exec_spec(self.cfg, argv, env, cwd, stdin=req.stdin))
+            run.container_id, S.exec_spec(self.cfg, argv, env, cwd, stdin=req.stdin,
+                                          checks=run.checks))
         stream = await self.docker.exec_start(docker_id, stdin=req.stdin)
         ex = Exec(id=tag, tag=tag, docker_id=docker_id, stream=stream, stdin=req.stdin)
         run.execs[tag] = ex
@@ -490,7 +532,8 @@ class RunRegistry:
         except S.SpecError as exc:
             raise HTTPException(422, str(exc)) from exc
         kid = await self.docker.exec_create(
-            run.container_id, S.exec_spec(self.cfg, argv, [], ENGINE_WORKDIR, stdin=False))
+            run.container_id, S.exec_spec(self.cfg, argv, [], ENGINE_WORKDIR, stdin=False,
+                                          checks=run.checks))
         await self.docker.exec_run_detached(kid)
 
 
@@ -641,6 +684,11 @@ def create_app(cfg: EngineHostConfig, docker: DockerApi, secret: str, *,
         await registry.write_file(run, rel, bytes(data))
         return Response(status_code=204)
 
+    @app.put("/v1/runs/{run_id}/egress", status_code=204)
+    async def set_egress(run: RunDep, req: EgressRequest) -> Response:
+        await registry.set_egress(run, req.open)
+        return Response(status_code=204)
+
     @app.post("/v1/runs/{run_id}/execs", status_code=201)
     async def start_exec(run: RunDep, req: ExecCreate) -> dict[str, Any]:
         ex = await registry.start_exec(run, req)
@@ -685,4 +733,5 @@ def create_app(cfg: EngineHostConfig, docker: DockerApi, secret: str, *,
     return app
 
 
-__all__ = ["ExecCreate", "RunCreate", "RunRegistry", "SignalRequest", "create_app"]
+__all__ = ["EgressRequest", "ExecCreate", "RunCreate", "RunRegistry", "SignalRequest",
+           "create_app"]

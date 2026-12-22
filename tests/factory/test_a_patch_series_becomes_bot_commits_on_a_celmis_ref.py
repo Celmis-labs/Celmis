@@ -521,6 +521,11 @@ def test_the_option_lists_are_exactly_what_the_factory_passes(world):
     shas = world.build(patch, data, approval=refused.value.approval_token)
     push_commits(world.bare, world.remote_url(), "refs/celmis/KEY-1-a1", shas[-1], TOKEN,
                  schemes=TEST_SCHEMES, git=world.git)
+    # The applied commit under the task's verify ref, bundled for a VERIFY run.
+    task_id = "0" * 8 + "-0000-4000-8000-" + "0" * 12
+    checked = clones.mark_applied(world.bare, task_id, shas[-1], git=world.git)
+    assert checked == clones.verify_ref(task_id)
+    clones.bundle(world.bare, checked, world.tmp / "applied.bundle", git=world.git)
     # Read from the objects: the symlink is its target as text, never the file it names.
     diff = clones.diff_view(world.bare, world.base, shas[-1], git=world.git).text
     assert "new file mode 120000" in diff and "+../../../etc/passwd" in diff

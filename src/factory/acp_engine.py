@@ -206,6 +206,9 @@ def default_prompt(claim: Claim) -> str:
         lines += ["", "The approved plan:", "", claim.plan]
     if claim.allowed_paths:
         lines += ["", "Change only files matching: " + ", ".join(claim.allowed_paths)]
+    if claim.previous_checks:
+        lines += ["", "Celmis ran the checks on your previous attempt, and they did not pass:",
+                  "", "<checks>", claim.previous_checks, "</checks>"]
     if claim.previous_plan:
         lines += ["", "Your previous plan, which a person sent back:", "", "<previous_plan>",
                   claim.previous_plan, "</previous_plan>"]

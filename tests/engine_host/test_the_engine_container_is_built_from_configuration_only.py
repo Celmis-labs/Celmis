@@ -113,7 +113,9 @@ async def test_a_run_request_cannot_name_what_the_configuration_fixes(http, dock
 
 
 def test_the_request_models_have_no_such_fields():
-    assert set(RunCreate.model_fields) == {"run_id", "lease", "deadline_seconds"}
+    # ``checks`` picks one of two configured kinds of run; it names nothing itself.
+    assert set(RunCreate.model_fields) == {"run_id", "lease", "deadline_seconds", "checks"}
+    assert RunCreate.model_fields["checks"].annotation is bool
     assert set(ExecCreate.model_fields) == {"argv", "env", "cwd", "stdin"}
     assert set(SignalRequest.model_fields) == {"signal"}
     for model in (RunCreate, ExecCreate, SignalRequest):

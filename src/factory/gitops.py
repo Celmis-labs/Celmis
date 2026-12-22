@@ -179,6 +179,9 @@ API_OPTIONS: Mapping[str, _Options] = MappingProxyType({
     # clones.bundle(): `bundle create <file> <base ref>`, straight to the
     # run's file, never through memory; `bundle verify <file>`.
     "bundle": _Options(verbs=("create", "verify"), max_operands=3),
+    # clones.mark_applied(): `update-ref <ref> <sha>`, the applied commit under
+    # the task's own verify ref, so a VERIFY run's bundle can be made of it.
+    "update-ref": _Options(max_operands=2),
 })
 
 #: For each subcommand the server runner's factory git runs, exactly the

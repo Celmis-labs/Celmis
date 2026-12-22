@@ -10,7 +10,8 @@ and repository, under ``<data_dir>/factory-git/``:
   stays in the clone however the branch moves while the task goes on;
 * :func:`bundle` packs that ref as a `git bundle`, written by git straight
   into the run's file: what a server runner gets instead of a remote and a
-  token;
+  token; :func:`mark_applied` points the task's verify ref at the commit the
+  factory applied, so a VERIFY run's bundle holds that commit;
 * the same clone is where :mod:`src.factory.patches` builds the bot commits
   and pushes them from, and :func:`diff_view` reads the diff a person reviews,
   from the objects, never from a working tree: every changed file named, each
@@ -98,6 +99,26 @@ def base_ref(task_id: str) -> str:
     if not isinstance(task_id, str) or not _TASK_ID.fullmatch(task_id):
         raise CloneError("not a task id")
     return BASE_REF_PREFIX + task_id
+
+
+def verify_ref(task_id: str) -> str:
+    """The task's ref for the commit a VERIFY run checks (next to its base ref)."""
+    return base_ref(task_id).replace(BASE_REF_PREFIX, BASE_REF_PREFIX + "verify-", 1)
+
+
+def mark_applied(path: Path, task_id: str, sha: str, *, git: SafeGit | None = None) -> str:
+    """Point the task's verify ref at ``sha``, a commit the factory built in
+    this clone; returns the ref, which :func:`bundle` can then pack."""
+    git = git or get_safe_git()
+    if not _SHA.fullmatch(sha):
+        raise CloneError("not a commit id")
+    ref = verify_ref(task_id)
+    try:
+        run_checked(git, ["update-ref", ref, sha], git_dir=path, timeout=LOCAL_TIMEOUT,
+                    what="update-ref")
+    except GitFailed as exc:
+        raise CloneError(str(exc)) from None
+    return ref
 
 
 def _check_branch(branch: str) -> str:
@@ -340,7 +361,9 @@ __all__ = [
     "diff_view",
     "ensure_clone",
     "fetch_base",
+    "mark_applied",
     "root",
     "section_path",
     "set_root",
+    "verify_ref",
 ]

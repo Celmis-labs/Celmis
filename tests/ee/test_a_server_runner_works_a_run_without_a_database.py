@@ -49,7 +49,7 @@ from src.factory.protocol import (
 )
 from src.factory.runner import RunnerSettings, refuse_secrets, serve, settings_from_env
 from src.factory.runner_client import HttpSessionStore, RunnerClient
-from src.factory.runner_work import VERIFY_REFUSED, WorkConfig, server_permissions
+from src.factory.runner_work import WorkConfig, server_permissions
 from tests.api.rbac_world import A_REPO
 from tests.ee.factory_runner_support import (
     BASE,
@@ -119,7 +119,8 @@ def _engine(scenario: str):
                                               launcher=launcher)
 
 
-def _server_run(fw, base: str, bundle: bytes, *, stage: str = "plan") -> str:
+def _server_run(fw, base: str, bundle: bytes, *, stage: str = "plan",
+                verify: tuple[str, ...] = ("pytest -q",)) -> str:
     """A pending server run of A_REPO whose bundle the pipeline has made."""
     from src.db.models import FactoryRun
 
@@ -130,7 +131,7 @@ def _server_run(fw, base: str, bundle: bytes, *, stage: str = "plan") -> str:
     branch = ""
     if stage in ("implement", "verify"):
         spec.update(plan=PLAN, plan_sha256=plan_sha256(PLAN), allowed_paths=["**"],
-                    snapshot_hash="c" * 64, verify_commands=["pytest -q"])
+                    snapshot_hash="c" * 64, verify_commands=list(verify))
         branch = "celmis/KEY-1-a1" if stage == "implement" else ""
     with Session(fw.engine) as s:
         row = s.get(FactoryRun, run_id)
@@ -161,8 +162,9 @@ async def _serve(fw, tmp_path, monkeypatch, token: str, scenario: str, **cfg) ->
     settings = dataclasses.replace(settings_from_env(env), claim_wait=0)
     # The model endpoint is the claim's own: the forwarder and the key the
     # API minted for the run (WorkConfig's default).
-    work = WorkConfig(work_dir=settings.work_dir, engine=_engine(scenario),
-                      launcher=copying_launcher(), env_source=env, heartbeat_seconds=0.2, **cfg)
+    cfg.setdefault("launcher", copying_launcher())
+    work = WorkConfig(work_dir=settings.work_dir, engine=_engine(scenario), env_source=env,
+                      heartbeat_seconds=0.2, **cfg)
     async with AsyncClient(transport=ASGITransport(app=fw.app), base_url="http://t") as http:
         await serve(settings, cfg=work, http=http, once=True)
     return settings
@@ -293,14 +295,29 @@ async def test_an_agent_asking_to_run_a_command_is_refused_and_the_run_ends(
     assert [e["data"]["decision"] for e in refused] == ["deny"]
 
 
-async def test_a_verify_claim_is_refused_and_says_why(fw, tmp_path, monkeypatch, git, source):
+async def test_a_verify_claim_runs_its_commands_on_the_bundle_s_commit(
+        fw, tmp_path, monkeypatch, git, source):
+    """No agent starts; each command runs in the run's launcher (the checks
+    container), in the tree of the bundle's commit, and comes back with its
+    exit code and output."""
     _repo, base, bundle = source
     _rid, token = server_runner(fw)
-    run_id = _server_run(fw, base, bundle, stage="verify")
-    await _serve(fw, tmp_path, monkeypatch, token, "plan")
+    run_id = _server_run(fw, base, bundle, stage="verify",
+                         verify=("test -f app.py && echo found app.py", "exit 3"))
+    made: list = []
+    await _serve(fw, tmp_path, monkeypatch, token, "agent-must-not-start",
+                 launcher=copying_launcher(made))
     row = run_row(fw, run_id)
-    assert row.status == "error"
-    assert row.result["summary"] == VERIFY_REFUSED
+    assert row.status == "complete", row.status_reason
+    assert row.result["summary"] == "1 of 2 passed"
+    assert [(c["kind"], c["command"], c["outcome"], c["exit_code"])
+            for c in row.result["checks"]] == [
+        ("check", "test -f app.py && echo found app.py", "passed", 0),
+        ("check", "exit 3", "failed", 3)]
+    assert "found app.py" in row.result["checks"][0]["output"]
+    [launcher] = made
+    assert launcher.claim.stage == "verify" and launcher.closed == 1
+    assert not [e for e in _events(fw, run_id) if e["type"] == "message"]
 
 
 async def test_a_run_past_its_budget_is_stopped_and_ends_in_an_error(fw, tmp_path, monkeypatch,

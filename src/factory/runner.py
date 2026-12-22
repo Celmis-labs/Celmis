@@ -65,7 +65,7 @@ from src.factory import gitops
 from src.factory.engine_container import ContainerLauncher, EngineHostClient, EngineHostError
 from src.factory.engine_image import IMAGE_ENGINES
 from src.factory.engines import ENGINES, Launch
-from src.factory.protocol import CLAIM_WAIT_SECONDS, Claim, Placement
+from src.factory.protocol import CLAIM_WAIT_SECONDS, Claim, Placement, Stage
 from src.factory.runner_client import RETRY_SECONDS, ApiError, RunnerClient, RunnerRefused
 from src.factory.runner_work import LauncherFactory, WorkConfig, work_claim
 
@@ -287,7 +287,8 @@ def container_launcher(client: EngineHostClient) -> LauncherFactory:
     async def launch(claim: Claim, tree: Path, spool: Path) -> ContainerLauncher:
         return await ContainerLauncher.open(
             client, run_id=claim.run_id, lease=claim.lease, worktree=tree,
-            deadline_seconds=claim.deadline_seconds, spool_dir=spool)
+            deadline_seconds=claim.deadline_seconds, spool_dir=spool,
+            checks=claim.stage is Stage.VERIFY)
 
     return launch
 

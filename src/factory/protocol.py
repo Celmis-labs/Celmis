@@ -74,8 +74,12 @@ MAX_TEXT = 16_000
 #: What a plan must end with, so the pipeline can read the change's file
 #: boundary from it (src/ee/factory/pipeline.py ``plan_paths``). The plan
 #: stage's prompt asks for it (src/factory/acp_engine.py ``default_prompt``).
-PLAN_FORMAT = ("End the plan with a section headed `## Files` that lists, one per line as "
-               "`- path`, every file or glob the change may touch.")
+PLAN_FORMAT = ("If commands can check the change, list them under a section headed "
+               "`## Verify`, one per line as `- command`: Celmis runs them on the applied "
+               "commit, offline, after installing the dependencies the repository's "
+               "requirements.txt or package-lock.json name. End the plan with a section "
+               "headed `## Files` that lists, one per line as `- path`, every file or glob "
+               "the change may touch.")
 #: What the clarify stage answers with, so the pipeline can read its questions
 #: (src/ee/factory/clarify.py ``questions``).
 CLARIFY_FORMAT = ("Read the task and the code. If something about the task is unclear enough "
@@ -305,8 +309,12 @@ class Claim(_Strict):
     plan_comments: list[PlanComment] = Field(default_factory=list, max_length=MAX_PLAN_COMMENTS)
     #: The files the approved plan may touch (globs); required with a plan.
     allowed_paths: list[Short] = Field(default_factory=list, max_length=500)
-    #: Commands the runner itself runs after the agent (design §4.3).
+    #: Commands the runner itself runs after the agent (design §4.3). A VERIFY
+    #: run runs them, in order, offline, on the commit the API applied.
     verify_commands: list[Short] = Field(default_factory=list, max_length=50)
+    #: IMPLEMENT only: what the checks found on the previous attempt, written
+    #: by the API (a hidden check is told only as "a hidden check failed").
+    previous_checks: Text | None = None
     #: Assigned by the API, one per run, for IMPLEMENT. A local runner pushes
     #: exactly this branch; a server runner's patches are applied to it.
     branch: Branch | None = None
@@ -387,6 +395,8 @@ class Claim(_Strict):
                 raise ValueError(f"{self.stage} needs the tracker snapshot the plan was approved on")
         if (self.previous_plan is not None or self.plan_comments) and self.stage is not Stage.PLAN:
             raise ValueError("only a plan run carries the previous plan and its comments")
+        if self.previous_checks is not None and self.stage is not Stage.IMPLEMENT:
+            raise ValueError("only an implementation carries the previous checks")
         if self.stage is Stage.IMPLEMENT and self.branch is None:
             raise ValueError("implement needs the branch the API assigned")
         return self
@@ -484,9 +494,23 @@ class PatchFile(_Strict):
     commits: int = Field(ge=0, le=500)
 
 
+class CheckResult(_Strict):
+    """One command a VERIFY run ran: an install step the runner chose from the
+    repository's files, or one of the claim's verify commands."""
+
+    kind: Literal["install", "check"]
+    command: Short
+    outcome: Literal["passed", "failed", "not_run"]
+    exit_code: int | None = Field(default=None, ge=-(2**31), le=INT4_MAX)
+    #: The end of what it printed (stdout and stderr together).
+    output: Text = ""
+
+
 class ServerResult(_Result):
     placement: Literal["server"] = "server"
     patches: list[PatchFile] = Field(default_factory=list, max_length=MAX_REPOS)
+    #: VERIFY only: each install step and each verify command, in order.
+    checks: list[CheckResult] = Field(default_factory=list, max_length=60)
 
 
 class PushedBranch(_Strict):
@@ -523,6 +547,13 @@ def check_result(claim: Claim, result: ServerResult | LocalResult) -> None:
     for item in items:
         if item.repo_slug not in slugs:
             raise ResultRefused(f"{item.repo_slug} is not a repository of this run")
+    if isinstance(result, ServerResult):
+        if claim.stage is not Stage.VERIFY and result.checks:
+            raise ResultRefused("only a verify run reports checks")
+        ran = [c.command for c in result.checks if c.kind == "check"]
+        if claim.stage is Stage.VERIFY and result.outcome == "complete" and (
+                ran != list(claim.verify_commands)):
+            raise ResultRefused("a verify run reports each of its commands, in order")
     if isinstance(result, LocalResult):
         for pushed in result.pushed:
             if claim.branch is None or pushed.branch != claim.branch:
@@ -547,6 +578,7 @@ __all__ = [
     "PLANNED_STAGES",
     "PLAN_FORMAT",
     "READ_ONLY_STAGES",
+    "CheckResult",
     "Claim",
     "ClaimIn",
     "Control",
