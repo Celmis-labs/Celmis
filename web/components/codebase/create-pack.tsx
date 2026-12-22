@@ -121,8 +121,10 @@ function CreateForm({ onClose }: { onClose: () => void }) {
           <AudienceGuide current={audience} />
         </InlineHelp>
       </div>
-      <div className="space-y-1.5">
-        <Label>{t("codebase.create.teams")}</Label>
+      {/* A group named by its label: the editor holds several controls, so
+          there is no single one for a <Label htmlFor> to point at. */}
+      <div role="group" aria-labelledby="pack-teams-label" className="space-y-1.5">
+        <Label id="pack-teams-label">{t("codebase.create.teams")}</Label>
         <TeamGrantsEditor value={grants} onChange={setGrants} teams={teams.data ?? []} />
         <p className="text-xs text-[var(--color-muted-foreground)]">{t("codebase.create.maintainerNote")}</p>
       </div>

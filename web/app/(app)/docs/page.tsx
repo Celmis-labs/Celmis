@@ -14,7 +14,7 @@
  * reader just approved on screen — and no cairo/pango in the image.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -35,6 +35,7 @@ import {
   ancestorFolders, buildTree, filterNotes, initialOpenFolders, pickRepo, stillGenerating,
 } from "@/components/docs/doc-tree";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -50,6 +51,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   filtersActive, KbCardPanel, KbChangesView, KbFilterBar, KbGraphView, KbImportPanel,
 } from "@/components/docs/knowledge-base";
+import { focusWasLost } from "@/components/docs/note-focus";
 import { ProcessesPanel } from "@/components/docs/processes";
 import { DocTree, NoteButton, type DocTreeNote } from "./_components/doc-tree";
 
@@ -89,6 +91,16 @@ export default function DocsPage() {
   const [folders, setFolders] = useState<Set<string> | null>(null);
   const [generation, setGeneration] = useState<{ repo: string; startedAt: number; lastChangeAt: number; lastCount: number } | null>(null);
   const [now, setNow] = useState(0);
+  // Opening a note can take the focused control away: below lg the contents
+  // close around the note button, and the graph or the changes list is
+  // replaced by the note. The note's title then takes the focus.
+  const noteTitle = useRef<HTMLHeadingElement>(null);
+  const focusPending = useRef(false);
+  const [focusRequest, setFocusRequest] = useState(0);
+  const requestNoteFocus = () => {
+    focusPending.current = true;
+    setFocusRequest((n) => n + 1);
+  };
 
   // The link (?repo=&note=) and the last repository used, read after the first
   // paint so the server and the client render the same thing first.
@@ -168,7 +180,7 @@ export default function DocsPage() {
     setRepo(v); setOpen(null); setFilters({}); setFilter(""); setFolders(null); setContentsOpen(false);
     try { window.localStorage.setItem(LAST_REPO_KEY, v); } catch { /* private mode */ }
   };
-  const openFromPanel = (path: string) => { setOpen(path); setMode("modules"); };
+  const openFromPanel = (path: string) => { requestNoteFocus(); setOpen(path); setMode("modules"); };
 
   const visible = mode === "knowledge" ? kbNotes : modules;
   const shown = filterNotes(visible, filter);
@@ -180,6 +192,7 @@ export default function DocsPage() {
   // A note opened from the list, a link in a note or a search result: its
   // folders open so it can be seen in the tree.
   const openNote = (path: string) => {
+    requestNoteFocus();
     setOpen(path);
     setContentsOpen(false);
     setFolders(new Set([...openFolders, ...ancestorFolders(path)]));
@@ -275,6 +288,16 @@ export default function DocsPage() {
     onError: (e) => toast.error((e as Error).message),
   });
 
+  const shownNotePath = note.data?.path;
+  useEffect(() => {
+    if (!focusRequest || !focusPending.current || !shownNotePath) return;
+    const frame = requestAnimationFrame(() => {
+      focusPending.current = false;
+      if (focusWasLost(document.activeElement, document.body)) noteTitle.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusRequest, shownNotePath]);
+
   const noNotes = !!slug && docs.isSuccess && allNotes.length === 0;
   const hasNotes = allNotes.length > 0;
 
@@ -303,13 +326,17 @@ export default function DocsPage() {
   );
 
   const repoSelect = (
-    <Select
-      value={slug}
+    <>
+      <Label htmlFor="docs-repo" className="sr-only">{t("admin.intel.repoLabel")}</Label>
+      <Select
+        id="docs-repo"
+        value={slug}
       onChange={pickRepoSlug}
-      options={repoList.map((r) => ({ value: r.slug, label: r.full_name }))}
-      className="w-full min-w-[12rem] sm:w-60"
-      placeholder={t("docs.pickRepo")}
-    />
+        options={repoList.map((r) => ({ value: r.slug, label: r.full_name }))}
+        className="w-full min-w-[12rem] sm:w-60"
+        placeholder={t("docs.pickRepo")}
+      />
+    </>
   );
 
   const segments: { value: Mode; label: string; count?: number }[] = [
@@ -431,7 +458,8 @@ export default function DocsPage() {
                   className={cn("min-w-0 space-y-3 print:hidden", contentsOpen ? "block" : "hidden lg:block")}
                 >
                   {docs.isPending ? (
-                    <div className="space-y-2" aria-busy="true">
+                    <div className="space-y-2" role="status">
+                      <span className="sr-only">{t("common.loading")}</span>
                       {Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-7 w-full" />)}
                     </div>
                   ) : (
@@ -487,7 +515,8 @@ export default function DocsPage() {
                   {!open ? (
                     <p className="text-sm text-[var(--color-muted-foreground)]">{t("docs.pickNote")}</p>
                   ) : note.isPending && !note.isError ? (
-                    <div className="space-y-3" aria-busy="true">
+                    <div className="space-y-3" role="status">
+                      <span className="sr-only">{t("common.loading")}</span>
                       <Skeleton className="h-7 w-72 max-w-full" />
                       <Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-5/6" /><Skeleton className="h-4 w-2/3" />
                     </div>
@@ -502,7 +531,7 @@ export default function DocsPage() {
                     <div className="max-w-[760px]">
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <h2 className="break-words text-lg font-semibold leading-7">{note.data.title}</h2>
+                          <h2 ref={noteTitle} tabIndex={-1} className="break-words text-lg font-semibold leading-7 focus:outline-none">{note.data.title}</h2>
                           <p className="font-mono text-xs text-[var(--color-muted-foreground)]">
                             {note.data.path}
                             {validDate(note.data.updated_at) && <span className="font-sans"> · {t("docs.updated", { date: validDate(note.data.updated_at) })}</span>}
@@ -514,7 +543,9 @@ export default function DocsPage() {
                             about the engine, not about the workspace. */}
                         {!openIsCard && (
                           <div className="flex items-center gap-2 print:hidden">
+                            <Label htmlFor="docs-regen-engine" className="sr-only">{t("proc.engine")}</Label>
                             <Select
+                              id="docs-regen-engine"
                               value={regenEngine}
                               onChange={setRegenEngine}
                               className="w-44"
@@ -532,7 +563,7 @@ export default function DocsPage() {
                       </div>
                       <div className="mt-3 space-y-3">
                         <KbCardPanel token={token} slug={slug} path={note.data.path} onOpen={openNote} />
-                        <Markdown text={note.data.body} />
+                        <Markdown text={note.data.body} baseLevel={3} />
                       </div>
                     </div>
                   )}

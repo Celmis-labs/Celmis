@@ -96,6 +96,7 @@ function closeReturningFocus(launcher: HTMLButtonElement | null): void {
 const HIDDEN_ON = [
   /^\/automation(\/|$)/,
   /^\/projects\/[^/]+\/chats\/[^/]+/,
+  /^\/chats\/[^/]+/,
   /^\/claude\/[^/]+/,
 ];
 

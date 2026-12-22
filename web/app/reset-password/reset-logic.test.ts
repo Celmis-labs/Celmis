@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isDeadResetToken, isRefusedPassword, publicErrorKey } from "./reset-logic";
+import { firstInvalidResetField, isDeadResetToken, isRefusedPassword, publicErrorKey } from "./reset-logic";
 
 describe("isDeadResetToken", () => {
   it("is true for the API's refusal of a token", () => {
@@ -36,5 +36,21 @@ describe("isRefusedPassword", () => {
     expect(isRefusedPassword({ status: 400, message: "Password too weak" })).toBe(true);
     expect(isRefusedPassword({ status: 400, message: "Invalid or expired reset token" })).toBe(false);
     expect(isRefusedPassword({ status: 500, message: "x" })).toBe(false);
+  });
+});
+
+describe("firstInvalidResetField", () => {
+  const ok = { needsToken: true, token: "abc", password: "Str0ng-pass!", passwordWeak: false, confirm: "Str0ng-pass!" };
+  it("is null when every field is fine", () => {
+    expect(firstInvalidResetField(ok)).toBeNull();
+  });
+  it("names the first bad field in the order the form shows them", () => {
+    expect(firstInvalidResetField({ ...ok, token: " ", passwordWeak: true, confirm: "" })).toBe("token");
+    expect(firstInvalidResetField({ ...ok, passwordWeak: true, confirm: "" })).toBe("password");
+    expect(firstInvalidResetField({ ...ok, password: "", confirm: "" })).toBe("password");
+    expect(firstInvalidResetField({ ...ok, confirm: "other" })).toBe("confirm");
+  });
+  it("skips the code when it came in the link", () => {
+    expect(firstInvalidResetField({ ...ok, needsToken: false, token: "" })).toBeNull();
   });
 });
