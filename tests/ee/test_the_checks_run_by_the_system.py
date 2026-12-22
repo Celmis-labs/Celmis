@@ -217,3 +217,28 @@ async def test_a_hidden_check_s_output_never_reaches_the_next_prompt(tmp_path, m
         assert "a hidden check failed" in prompt
         assert SECRET not in prompt and HIDDEN not in prompt
         assert SECRET not in str(second) and HIDDEN not in str(second)
+
+
+async def test_no_checks_run_starts_once_the_factory_is_switched_off(tmp_path, monkeypatch):
+    """The implementation ended before the switch: its commits are applied,
+    but the VERIFY run is a new run, and none starts in a switched-off workspace."""
+    from src.ee.factory import winddown
+
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        _policy(w)
+        task_id = await new_task(w)
+        tick(w)
+        await report(w, await take(w), summary=PLAN)
+        plan = artifact(w, task_id, "plan")
+        await decide(w, task_id, "plan", "approve", sha256=plan.sha256)
+        implement = await take(w)
+        await work_on(w, implement, tmp_path, {"app.py": "def fetch():\n    return 2\n"})
+        with Session(w.engine) as s:
+            winddown.switch_off(s, "wsid-a", by="test")
+            s.commit()
+        tick(w)
+        current = task(w, task_id)
+        assert current.status == "cancelled"
+        assert current.status_reason == winddown.SWITCHED_OFF
+        assert not [r for r in runs(w, task_id) if r.stage == "verify"]
+        assert w.hosting.pulls == []

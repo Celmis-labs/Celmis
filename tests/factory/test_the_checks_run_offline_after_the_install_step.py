@@ -151,3 +151,12 @@ async def test_after_a_stop_the_rest_are_not_run(tree: Path):
     results = await run_checks(launcher, tree, ["pytest -q", "make test"], stopped=stopped)
     assert [r.outcome for r in results] == ["passed", "not_run"]
     assert len([e for e in launcher.log if e[0] == "run"]) == 1
+
+
+async def test_an_output_with_nul_bytes_comes_back_without_them(tree: Path):
+    class NulLauncher(Launcher):
+        async def start_terminal(self, argv, *, env, cwd):
+            return _Proc(1, b"binary\x00out\x00put")
+
+    [result] = await run_checks(NulLauncher(), tree, ["cat blob"])
+    assert result.outcome == "failed" and result.output == "binaryoutput"

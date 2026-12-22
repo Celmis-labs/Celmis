@@ -49,6 +49,14 @@
   refused the proxy. engine-host has new settings for the checks image, the checks uid and the
   proxy's container (listed in `src/engine_host/config.py`).
 
+### Fixed
+
+- No checks run starts in a workspace whose factory is switched off, or while the licence
+  ends. The task ends cancelled with the reason, and its applied commits stay on
+  `refs/celmis/`.
+- A check whose output holds a NUL byte no longer stops its run's report from being stored:
+  NUL bytes are left out of the output.
+
 ### Tests
 
 - `tests/ee/test_the_plan_loop.py` covers each step of that loop over the real routes, with a
@@ -68,3 +76,5 @@
   the network specs and the proxy's allowlist. It also has a stand test
   (`CELMIS_STAND=1 -m integration`): from the install network, the registries answer and the
   api, Postgres, Qdrant, LiteLLM and example.com do not.
+  `test_no_checks_run_starts_once_the_factory_is_switched_off` and
+  `test_an_output_with_nul_bytes_comes_back_without_them` cover the two fixes.

@@ -1091,7 +1091,19 @@ def _checks(run, pol: policies.Policy) -> list[dict[str, str]]:  # noqa: ANN001
 
 def _start_checks(session, task, run, diff_row, pol: policies.Policy, step: _Step) -> None:  # noqa: ANN001
     """The VERIFY run of the applied commits, made in the same commit as the
-    diff that names it; the task waits in VERIFYING until it ends."""
+    diff that names it; the task waits in VERIFYING until it ends. In a
+    workspace switched off, or as the licence ends, no run starts: the task
+    ends cancelled with why, its commits kept on refs/celmis."""
+    from src.ee.factory import winddown
+
+    stopped = winddown.refusal(session, task.workspace_id)
+    if stopped is not None:
+        if _move(session, task, T.VERIFYING, T.CANCELLED, stopped, step=step):
+            session.commit()
+            _discard_series(run)
+        else:
+            session.rollback()
+        return
     structured = diff_row.structured
     spec = run.claim_spec or {}
     extra = {key: spec.get(key) for key in ("plan", "plan_sha256", "allowed_paths",

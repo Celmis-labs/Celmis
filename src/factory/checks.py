@@ -91,7 +91,9 @@ async def _run(launcher: ChecksLauncher, cwd: PurePath, kind: str, command: str,
 
 
 def _text(data: bytes) -> str:
-    return bytes(data).decode("utf-8", "replace")
+    # Without NUL: the result and its evidence are stored as JSONB, which
+    # refuses one, and the run's report would never be taken.
+    return bytes(data).decode("utf-8", "replace").replace("\x00", "")
 
 
 async def run_checks(launcher: ChecksLauncher, tree: Path, commands: Sequence[str], *,
