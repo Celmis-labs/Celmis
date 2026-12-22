@@ -2074,12 +2074,13 @@ def factory_runner_cmd() -> None:
         console.print(f"[red]✗[/red] {exc}")
         raise typer.Exit(2) from None
     try:
-        # The product's SafeGit, the only git factory code runs (design §17.2).
+        # The product's SafeGit, the only git factory code runs (design §17.2),
+        # with the runner's option table: no transport, no `bundle create`.
         from src.repos.safe_git import install_factory_git
     except ImportError:
         pass
     else:
-        install_factory_git()
+        install_factory_git(role="runner")
     raise typer.Exit(runner.main())
 
 

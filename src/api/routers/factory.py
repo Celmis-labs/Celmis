@@ -242,6 +242,21 @@ def attention_word(task_status: str, run_status: str | None) -> str:
     return _ATTENTION[group]
 
 
+def artifact_out(a: Any) -> dict[str, Any]:
+    """One artifact as a person reads it. With a plan, the file boundary
+    Celmis read from it (what its approval lets the implementation change,
+    unless the person names another); with a diff or protected paths, the
+    files whose diff the artifact does not show in full."""
+    structured = a.structured or {}
+    out = {"id": a.id, "kind": a.kind, "version": a.version, "author": a.author,
+           "sha256": a.sha256, "created_at": iso(a.created_at), "content": a.content}
+    if a.kind == "plan":
+        out["allowed_paths"] = [str(p) for p in structured.get("allowed_paths") or []]
+    if a.kind in ("diff", "protected"):
+        out["files_not_shown"] = [str(p) for p in structured.get("not_shown") or []]
+    return out
+
+
 def task_out(task: Any, latest: Any | None, people: _People) -> dict[str, Any]:
     return {
         "id": task.id, "source": task.source, "external_key": task.external_key,
@@ -436,10 +451,7 @@ def get_task(
         approvals.sort(key=lambda a: _utc(a.decided_at))
         people = _People(users)
         body = task_out(task, _newest(runs), people)
-        body["artifacts"] = [
-            {"id": a.id, "kind": a.kind, "version": a.version, "author": a.author,
-             "sha256": a.sha256, "created_at": iso(a.created_at), "content": a.content}
-            for a in artifacts]
+        body["artifacts"] = [artifact_out(a) for a in artifacts]
         body["approvals"] = [
             {"id": a.id, "gate": a.gate, "decision": a.decision, "artifact_id": a.artifact_id,
              "artifact_sha256": a.artifact_sha256, "decided_by": people.get(a.decided_by),
@@ -476,6 +488,6 @@ def get_run(
         return body
 
 
-__all__ = ["Caller", "ENTITLEMENT_ATTR", "Visible", "attention_word", "caller_of",
+__all__ = ["Caller", "ENTITLEMENT_ATTR", "Visible", "artifact_out", "attention_word", "caller_of",
            "installation_repos", "iso", "latest_runs", "require_factory_access", "router", "task_out", "user_id_or_404",
            "uuid_or_404"]

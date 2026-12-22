@@ -299,6 +299,12 @@ def main(env: Mapping[str, str] | None = None) -> int:
                 "`analyzer factory runner`, which installs the product's SafeGit "
                 "(src.repos.safe_git.install_factory_git); a build without that module "
                 "cannot run git for the factory")
+        if gitops.installed_role() != "runner":
+            raise StartRefused(
+                "factory git is installed for another role than the server runner's "
+                f"({gitops.installed_role() or 'none'}): the runner's has no transport and "
+                "no `bundle create`; `analyzer factory runner` installs it with "
+                "install_factory_git(role=\"runner\")")
     except StartRefused as exc:
         logger.error("factory_runner_refused_to_start: %s", exc)
         return 2

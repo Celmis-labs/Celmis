@@ -5810,6 +5810,8 @@
   "factory.status.awaiting_plan_approval": "Plan wartet auf Genehmigung",
   "factory.status.implementing": "Wird umgesetzt",
   "factory.status.verifying": "Wird geprüft",
+  "factory.status.awaiting_patch_approval": "Geschützte Änderungen warten auf Genehmigung",
+  "factory.status.awaiting_diff_review": "Diff wartet auf Prüfung",
   "factory.status.pr_open": "Pull Request offen",
   "factory.status.changes_requested": "Änderungen angefordert",
   "factory.status.merged": "Gemergt",

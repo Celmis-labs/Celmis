@@ -5810,6 +5810,8 @@
   "factory.status.awaiting_plan_approval": "Plán čaká na schválenie",
   "factory.status.implementing": "Implementuje sa",
   "factory.status.verifying": "Overuje sa",
+  "factory.status.awaiting_patch_approval": "Chránené zmeny čakajú na schválenie",
+  "factory.status.awaiting_diff_review": "Diff čaká na kontrolu",
   "factory.status.pr_open": "Pull request otvorený",
   "factory.status.changes_requested": "Vyžiadané zmeny",
   "factory.status.merged": "Zlúčené",

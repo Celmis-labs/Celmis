@@ -5810,6 +5810,8 @@
   "factory.status.awaiting_plan_approval": "计划待批准",
   "factory.status.implementing": "实施中",
   "factory.status.verifying": "验证中",
+  "factory.status.awaiting_patch_approval": "受保护的更改待批准",
+  "factory.status.awaiting_diff_review": "差异待审查",
   "factory.status.pr_open": "拉取请求已打开",
   "factory.status.changes_requested": "已请求变更",
   "factory.status.merged": "已合并",

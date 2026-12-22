@@ -81,7 +81,7 @@ def sh(cwd: Path, *args: str) -> str:
 
 @pytest.fixture
 def git():
-    safe = SubprocessSafeGit(extra_protocols=())
+    safe = SubprocessSafeGit(extra_protocols=(), role="runner")
     previous = gitops.set_safe_git(safe)
     yield safe
     gitops.set_safe_git(previous)
@@ -224,13 +224,15 @@ async def test_an_implement_claim_ends_in_a_series_the_pipeline_turns_into_commi
     assert patch.repo_slug == A_REPO and patch.commits == 1
     assert hashlib.sha256(data).hexdigest() == patch.sha256
 
-    # The pipeline's side: its own bare clone, the series as untrusted data.
+    # The pipeline's side: its own bare clone, the series as untrusted data,
+    # through the API's factory git.
+    api_git = SubprocessSafeGit(extra_protocols=(), role="api")
     bare = tmp_path / "api-clone.git"
     sh(tmp_path, "clone", "-q", "--bare", str(repo), str(bare))
-    changed = {c.path: c.change for c in inspect(data, bare_repo=bare, git=git)}
+    changed = {c.path: c.change for c in inspect(data, bare_repo=bare, git=api_git)}
     assert changed == {"README.md": "modify", "src/new.py": "create"}
     shas = build_commits(bare, base, patch, data, run_id=run_id, task_key="KEY-1",
-                         agent_summary=row.result["summary"], git=git)
+                         agent_summary=row.result["summary"], git=api_git)
     assert len(shas) == 1
     assert sh(bare, "show", f"{shas[0]}:README.md") == "# app\nhello, world\n"
     assert sh(bare, "show", f"{shas[0]}:src/new.py") == "X = 1\n"
@@ -263,7 +265,8 @@ async def test_a_series_of_more_than_two_megabytes_passes_the_api_s_middleware(
     assert hashlib.sha256(data).hexdigest() == reported["sha256"]
     bare = tmp_path / "api-clone.git"
     sh(tmp_path, "clone", "-q", "--bare", str(repo), str(bare))
-    changed = {c.path: c.change for c in inspect(data, bare_repo=bare, git=git)}
+    api_git = SubprocessSafeGit(extra_protocols=(), role="api")
+    changed = {c.path: c.change for c in inspect(data, bare_repo=bare, git=api_git)}
     assert changed == {"big1.txt": "create", "big2.txt": "create"}
 
 
@@ -456,7 +459,8 @@ async def test_the_transcript_is_kept_per_run_within_its_limit(fw, source, monke
         assert await store.load() == events
 
 
-async def test_a_result_names_only_a_series_that_was_uploaded(fw, source):
+async def test_a_series_goes_up_for_a_repository_of_the_run_and_its_result_names_it(
+        fw, source):
     _repo, base, bundle = source
     run_id, token, lease = await _held(fw, base, bundle, stage="implement")
     headers = {**bearer(token), LEASE_HEADER: lease}
@@ -475,17 +479,28 @@ async def test_a_result_names_only_a_series_that_was_uploaded(fw, source):
                 "summary": "done", "patches": [{"repo_slug": A_REPO, "sha256": sha,
                                                 "commits": 1}]}
 
-    r = await fw.client.post(f"{BASE}/runs/{run_id}/result", json=result("f" * 64),
-                             headers=bearer(token))
-    assert r.status_code == 422, r.text
-    assert run_row(fw, run_id).status == "active"
     r = await fw.client.post(f"{BASE}/runs/{run_id}/result", json=result(digest),
                              headers=bearer(token))
     assert r.status_code == 200 and r.json()["status"] == "complete"
+    assert run_files.sha256(run_id, f"patch/{A_REPO}") == digest
     # The run is over: its data plane is closed to the lease that held it.
     r = await fw.client.put(f"{BASE}/runs/{run_id}/patches/{A_REPO}", content=series,
                             headers=headers)
     assert r.status_code == 409
+
+
+async def test_a_result_naming_a_series_that_did_not_arrive_still_ends_the_run(fw, source):
+    """The pipeline judges the series (a failed attempt, tests/ee/
+    test_the_factory_pipeline_takes_a_task_to_a_merged_pr.py); refusing the
+    result would only keep the run, its MCP token and its model key alive
+    until its lease ran out."""
+    _repo, base, bundle = source
+    run_id, token, lease = await _held(fw, base, bundle, stage="implement")
+    r = await fw.client.post(f"{BASE}/runs/{run_id}/result", headers=bearer(token), json={
+        "placement": "server", "lease": lease, "outcome": "complete", "summary": "done",
+        "patches": [{"repo_slug": A_REPO, "sha256": "f" * 64, "commits": 1}]})
+    assert r.status_code == 200 and r.json()["status"] == "complete"
+    assert run_files.sha256(run_id, f"patch/{A_REPO}") is None
 
 
 async def test_a_plan_run_takes_no_patch_series(fw, source):
@@ -537,6 +552,20 @@ def test_the_process_entry_refuses_without_the_product_git(tmp_path, monkeypatch
 
     monkeypatch.setattr(runner, "PROJECT_ENV_FILE", tmp_path / "no.env")
     previous = gitops.set_safe_git(None)
+    try:
+        assert runner.main(_runner_env(tmp_path, "cfr_" + "t" * 40)) == 2
+    finally:
+        gitops.set_safe_git(previous)
+
+
+def test_the_process_entry_refuses_a_git_installed_for_the_api(tmp_path, monkeypatch):
+    """The API's factory git fetches and writes bundles; the runner starts
+    only on the runner's, which has no transport."""
+    from src.factory import runner
+    from tests.factory._safe_git_for_tests import HardenedSafeGit
+
+    monkeypatch.setattr(runner, "PROJECT_ENV_FILE", tmp_path / "no.env")
+    previous = gitops.set_safe_git(HardenedSafeGit(role="api"))
     try:
         assert runner.main(_runner_env(tmp_path, "cfr_" + "t" * 40)) == 2
     finally:

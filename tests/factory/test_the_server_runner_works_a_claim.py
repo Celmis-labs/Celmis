@@ -21,7 +21,7 @@ import httpx
 import pytest
 
 from src.factory import gitops
-from src.factory.gitops import SUBCOMMAND_OPTIONS
+from src.factory.gitops import RUNNER_OPTIONS
 from src.factory.patches import inspect, split_series
 from src.factory.protocol import Claim, ModelSource, Placement, Stage
 from src.factory.runner_client import RunnerClient
@@ -35,7 +35,6 @@ from src.factory.runner_work import (
     work_claim,
 )
 from tests.factory._safe_git_for_tests import HardenedSafeGit, SubprocessSafeGit
-from tests.factory.test_a_patch_series_becomes_bot_commits_on_a_celmis_ref import RUNNER_ONLY
 
 _ENV = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LC_ALL": "C",
         "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
@@ -73,7 +72,7 @@ def _used(git: SubprocessSafeGit) -> dict[str, set[str]]:
         if args[0].startswith("--work-tree="):
             args = args[1:]
         sub, rest = args[0], iter(args[1:])
-        options = SUBCOMMAND_OPTIONS[sub]
+        options = RUNNER_OPTIONS[sub]
         seen = used.setdefault(sub, set())
         for arg in rest:
             if arg.startswith("-"):
@@ -85,8 +84,9 @@ def _used(git: SubprocessSafeGit) -> dict[str, set[str]]:
     return used
 
 
-def _runner_flow(tmp_path: Path, repo, git: SubprocessSafeGit) -> None:
-    """Unpack, change, series, and the pipeline's own reading of it."""
+def _runner_flow(tmp_path: Path, repo, git: SubprocessSafeGit, api_git=None) -> None:
+    """Unpack, change, series, and the pipeline's own reading of it (with
+    the API's git: the runner's does not apply a series)."""
     _src, base, bundle = repo
     git_dir, tree = tmp_path / "run" / "git" / "app", tmp_path / "run" / "tree" / "app"
     unpack(git, bundle, git_dir, tree, base)
@@ -94,7 +94,8 @@ def _runner_flow(tmp_path: Path, repo, git: SubprocessSafeGit) -> None:
     (tree / "bin" / "blob").write_bytes(b"\x00\x09")
     data, commits = series(git, git_dir, tree, base, "the agent's words")
     assert commits == 1
-    changed = {c.path: c.change for c in inspect(data, bare_repo=git_dir, git=git)}
+    api_git = api_git or SubprocessSafeGit(extra_protocols=(), role="api")
+    changed = {c.path: c.change for c in inspect(data, bare_repo=git_dir, git=api_git)}
     assert changed == {"README.md": "modify", "bin/blob": "modify"}
 
 
@@ -109,7 +110,7 @@ def test_the_runner_s_git_works_under_the_product_safe_git(tmp_path, repo):
     safe_git = pytest.importorskip("src.repos.safe_git")
     if not hasattr(safe_git, "FactoryGit"):
         pytest.skip("this build's src.repos.safe_git has no FactoryGit")
-    _runner_flow(tmp_path, repo, safe_git.FactoryGit())
+    _runner_flow(tmp_path, repo, safe_git.FactoryGit("runner"), safe_git.FactoryGit("api"))
 
 
 @pytest.mark.parametrize("args", [
@@ -118,15 +119,20 @@ def test_the_runner_s_git_works_under_the_product_safe_git(tmp_path, repo):
     ["bundle", "verify", "/tmp/x.bundle", "/tmp/y"],
     ["init", "/tmp/elsewhere"],
     ["init", "--quiet", "--end-of-options", "/tmp/elsewhere"],
+    ["init", "--bare", "--quiet"],
+    ["fetch", "--quiet", "--", "https://h.test/r", "main"],
+    ["ls-remote", "--", "https://h.test/r"],
+    ["push", "--porcelain", "--", "https://h.test/r", "a:b"],
 ])
 def test_bundle_and_init_take_only_what_the_runner_passes(args):
     with pytest.raises(ValueError):
-        gitops.check_args(args)
+        gitops.check_args(args, role="runner")
 
 
 def test_a_bundle_becomes_a_tree_without_git_in_it_and_a_change_a_series(tmp_path, repo):
     _src, base, bundle = repo
-    git = SubprocessSafeGit(extra_protocols=())
+    git = SubprocessSafeGit(extra_protocols=(), role="runner")
+    api_git = SubprocessSafeGit(extra_protocols=(), role="api")
     git_dir, tree = tmp_path / "run" / "git" / "app", tmp_path / "run" / "tree" / "app"
     unpack(git, bundle, git_dir, tree, base)
     assert (tree / "README.md").read_text() == "# app\n"
@@ -139,33 +145,28 @@ def test_a_bundle_becomes_a_tree_without_git_in_it_and_a_change_a_series(tmp_pat
     (tree / "new.txt").write_text("new\n")
     data, commits = series(git, git_dir, tree, base, "the agent's words")
     assert commits == 1 and len(split_series(data)) == 1
-    changed = {c.path: (c.change, c.binary) for c in inspect(data, bare_repo=git_dir, git=git)}
+    changed = {c.path: (c.change, c.binary)
+               for c in inspect(data, bare_repo=git_dir, git=api_git)}
     assert changed == {"README.md": ("modify", False), "bin/blob": ("modify", True),
                        "new.txt": ("create", False)}
-    # The options the runner passes are exactly the ones listed for it only,
-    # plus what it shares with the pipeline's git (patches.py): nothing listed
-    # goes unused, nothing used goes unlisted.
+    # The options the runner passes are exactly the ones its own table lists
+    # (gitops.RUNNER_OPTIONS): nothing listed goes unused, nothing used goes
+    # unlisted.
     used = _used(git)
-    shared = {"rev-parse", "write-tree", "commit-tree", "apply", "read-tree"}
-    assert set(used) == set(RUNNER_ONLY) | shared
-    for sub, options in RUNNER_ONLY.items():
-        if sub == "read-tree":
-            assert used[sub] == options | {"--end-of-options"}, sub
-        else:
-            assert used[sub] == options, sub
-    for sub, seen in used.items():
-        listed = SUBCOMMAND_OPTIONS[sub]
-        assert seen <= {*listed.flags, *listed.valued, *listed.separators}, sub
+    listed = {sub: {*o.flags, *o.valued, *o.separators} for sub, o in RUNNER_OPTIONS.items()}
+    assert used == listed
 
 
 def test_a_bundle_without_the_base_commit_is_refused(tmp_path, repo):
     _src, _base, bundle = repo
     with pytest.raises(CheckoutFailed, match="base commit"):
-        unpack(SubprocessSafeGit(extra_protocols=()), bundle, tmp_path / "g", tmp_path / "t",
+        unpack(SubprocessSafeGit(extra_protocols=(), role="runner"), bundle, tmp_path / "g",
+               tmp_path / "t",
                "f" * 40)
     with pytest.raises(CheckoutFailed):
         (tmp_path / "junk").write_bytes(b"not a bundle")
-        unpack(SubprocessSafeGit(extra_protocols=()), tmp_path / "junk", tmp_path / "g2",
+        unpack(SubprocessSafeGit(extra_protocols=(), role="runner"), tmp_path / "junk",
+               tmp_path / "g2",
                tmp_path / "t2", "f" * 40)
 
 
@@ -216,7 +217,7 @@ async def test_a_bundle_is_fetched_from_the_instance_s_route_only(tmp_path, repo
     state.mkdir()
     http = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://api")
     client = RunnerClient("http://api", "cfr_x", state_dir=state, http=http)
-    previous = gitops.set_safe_git(SubprocessSafeGit(extra_protocols=()))
+    previous = gitops.set_safe_git(SubprocessSafeGit(extra_protocols=(), role="runner"))
     try:
         work = tmp_path / "work"
         work.mkdir()
@@ -309,7 +310,7 @@ async def _work(tmp_path: Path, repo, api: _Api, scenario: str, *, stage: Stage 
     cfg = WorkConfig(work_dir=work, heartbeat_seconds=0.1, engine=_fake_engine(scenario),
                      model_endpoint=lambda _c: ModelEndpoint("http://127.0.0.1:9", "sk-run"),
                      env_source={"PATH": os.environ.get("PATH", "")},
-                     git=SubprocessSafeGit(extra_protocols=()))
+                     git=SubprocessSafeGit(extra_protocols=(), role="runner"))
     if stopping:
         cfg.stopping.set()
     return await work_claim(client, claim, cfg), work
@@ -425,6 +426,6 @@ async def test_a_person_s_message_is_not_taken_as_an_answer_on_the_server(tmp_pa
     http = httpx.AsyncClient(transport=httpx.MockTransport(lambda _r: httpx.Response(500)),
                              base_url="http://api")
     run = _Run(RunnerClient("http://api", "cfr_x", state_dir=tmp_path, http=http), claim,
-               WorkConfig(work_dir=tmp_path, git=SubprocessSafeGit()))
+               WorkConfig(work_dir=tmp_path, git=SubprocessSafeGit(role="runner")))
     run.session = Session()
     await run.steer("yes")

@@ -5810,6 +5810,8 @@
   "factory.status.awaiting_plan_approval": "План чекає погодження",
   "factory.status.implementing": "Реалізується",
   "factory.status.verifying": "Перевіряється",
+  "factory.status.awaiting_patch_approval": "Захищені зміни чекають погодження",
+  "factory.status.awaiting_diff_review": "Diff чекає на перегляд",
   "factory.status.pr_open": "Pull request відкрито",
   "factory.status.changes_requested": "Запрошено зміни",
   "factory.status.merged": "Злито",

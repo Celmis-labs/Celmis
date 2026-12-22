@@ -69,14 +69,16 @@ def test_the_runner_command_installs_the_product_git_before_the_process_starts(m
             monkeypatch.delenv(name)
     module = types.ModuleType("src.repos.safe_git")
 
-    def install_factory_git() -> None:
+    def install_factory_git(role: str = "runner") -> None:
         if not gitops.is_wired():
-            gitops.set_safe_git(HardenedSafeGit())
+            gitops.set_safe_git(HardenedSafeGit(role=role))
 
     module.install_factory_git = install_factory_git
     monkeypatch.setitem(sys.modules, "src.repos.safe_git", module)
     seen: list[bool] = []
-    monkeypatch.setattr(runner, "main", lambda: seen.append(gitops.is_wired()) or 0)
+    monkeypatch.setattr(runner, "main",
+                        lambda: seen.append(gitops.is_wired()
+                                            and gitops.installed_role() == "runner") or 0)
     previous = gitops.set_safe_git(None)
     try:
         result = CliRunner().invoke(app, ["factory", "runner"])

@@ -1,0 +1,1569 @@
+# Celmis Enterprise Edition. Licensed under LICENSE_EE, not the AGPL —
+# see LICENSING.md and ee/README.md in the repository root.
+"""The Software Factory's working path for server runs (design §4, §17.7-§17.9).
+
+    task ─► PLAN run ─► plan gate ─► IMPLEMENT run ─► patches applied and
+    pushed to refs/celmis/<key>-a<N> ─► diff gate ─► branch celmis/<key>-a<N>
+    and PR ─► the Celmis review (advice from an LLM) ─► poll ─► merged
+
+WHAT MOVES A TASK
+-----------------
+* :func:`tick` (the worker, every :data:`TICK_SECONDS`, and at once when
+  :func:`kick` wakes it): starts each new manual task, and for each task at a
+  stage looks at its latest run of that stage. A live run is left alone; a
+  finished one decides what comes next (:func:`advance`).
+* The result hook (:func:`on_run_finished`, registered with
+  ``runner_service.on_result``): a plan that arrives becomes the plan artifact
+  and the task waits for a person at once; a failed run gets its new attempt at
+  once; an implementation wakes the worker, which applies it.
+* A person, through src/ee/factory/gates.py: approves or rejects the plan,
+  the protected paths of a series, and the diff.
+* :func:`poll_factory_prs`, every :data:`POLL_MINUTES` minutes, whatever the
+  repository's review mode: the PR's state in git is the authority once it is
+  open (§17.7 items 1 and 2).
+
+Every status change is one conditional UPDATE (src/factory/transitions.py).
+The move into VERIFYING is also who does Celmis's own step: only the caller
+whose UPDATE moved the task applies the patches or opens the PR, so two
+replicas, or the worker and a person's click, never do it twice. That caller
+holds the step (:class:`_Step`) by the task's ``updated_at``: it renews it
+before each push, fetch and call to the provider, and every write it makes
+is conditional on still holding it. A task left in VERIFYING untouched for
+:data:`RESUME_AFTER_SECONDS` (above the timeouts of any one of those calls)
+was left by a process that died; the worker takes the step over by one
+conditional UPDATE of that time, and a slow first owner then finds the step
+gone and stops. Opening the PR looks for an open PR of the branch first, so a
+step taken up again after the PR was opened opens no second one.
+
+A step that fails in a way nobody planned for ends the task with the reason
+rather than leaving it working forever: a fetch that cannot run, a series
+that cannot be read, a run that cannot be made fail the task; a PR that
+cannot be opened waits at the diff gate for a person to try again. A task
+whose code is still being fetched after :func:`_start_timeout` was left by a
+process that died, and fails. Without a SafeGit in the process (this build
+ships none; the product installs it, :func:`install_git`) a new task fails at
+once, saying so.
+
+WHAT A PERSON APPROVES
+----------------------
+Each gate names exactly what it shows by its sha256: the plan
+(``plan_sha256`` of its text; the file boundary read from it is shown with
+it), the protected paths of a series (an artifact whose content is the list,
+the diff of those files from the series, and the approval tokens of
+src/factory/patches.py), the diff (an artifact whose content is every changed
+file by name and the diff read from the objects, each file's part cut on its
+own). What is cut is named, and an approval of an artifact with a cut part
+must name those files too. An approval of anything else is refused, so the
+agent's own text cannot approve anything: it is the thing being approved, and
+nothing it says reaches a gate. The routes are for a signed-in person with
+factory access and the review or admin permission on every repository of the
+task (design §9.4); a runner's token is not a person.
+
+The diff gate is on unless the policy lifts it (Q17.2), and even then it
+stays for a change that touched a protected path, a file outside the
+approved plan, or a repository that does not pass the secrets check
+(§17.9 item 2) at that moment.
+
+ATTEMPTS AND COST (§17.7 item 6, Q17.9)
+---------------------------------------
+A run that ends in error or goes stale, and an implementation whose patches
+do not apply, is a failed attempt. The task makes a new run of the same stage
+until ``max_attempts`` attempts of the task failed, then it fails. No run is
+made that could take the task's spending past ``run_budget_usd *
+task_cost_multiple``. Both are policy (src/ee/factory/policy.py), and both
+count from the task's latest start (its ``base`` artifact), so a task started
+again has its attempts and its budget again.
+
+A run's files (src/factory/run_files.py) go when nothing needs them: its
+bundles once it is over, its series once it became commits or failed
+(:func:`tidy_run_files`, every pass of the worker).
+
+NOT HERE YET
+------------
+The VERIFY stage (the plan's commands and hidden checks over ``git archive``
+of the applied commit, §17.8 item 5) does not run: no evidence of it is
+written, and the PR body does not claim any. Local runs are planned like
+server runs; their implementation results are not taken further by this
+pipeline. Tracker triggers create no tasks yet, so only manual tasks start.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hashlib
+import json
+import logging
+import os
+import re
+import time
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import sqlalchemy as sa
+
+from src.ee.factory import policy as policies
+from src.ee.factory import runner_service
+from src.ee.factory.hosting import HostingError, RemoteRepo, get_hosting
+from src.factory import clones, gitops, patches, run_files
+from src.factory.protocol import MAX_TEXT, Placement, Stage, plan_sha256
+from src.factory.states import RUN_LIVE, RunStatus, TaskStatus
+from src.factory.transitions import transition
+
+logger = logging.getLogger(__name__)
+
+T, R = TaskStatus, RunStatus
+
+#: The worker looks at the tasks this often, and at once when kicked.
+TICK_SECONDS = 30.0
+#: How often the PRs of open tasks are read (``CELMIS_FACTORY_PR_POLL_MINUTES``).
+POLL_MINUTES = 5
+_ENV_POLL = "CELMIS_FACTORY_PR_POLL_MINUTES"
+_ENV_DISABLE = "CELMIS_DISABLE_FACTORY_PIPELINE"
+#: A task in VERIFYING untouched this long was left by a process that died:
+#: above any one push (a push and an ls-remote, src/factory/patches.py) and
+#: any one fetch or diff of src/factory/clones.py, each of which the step
+#: renews before it starts.
+RESUME_AFTER_SECONDS = 3600
+#: A task taken up again this often in VERIFYING fails: what kills the process
+#: will kill it again.
+MAX_RESUMES = 3
+#: Files of a run that never became a row are removed after this long.
+ORPHAN_FILES_SECONDS = 3600
+#: A cancelled task's PR is still read for this long (it may yet be merged).
+CANCELLED_PR_DAYS = 30
+#: Tasks one pass looks at, per status.
+BATCH = 100
+
+PR_CLOSED = "the pull request was closed without a merge"
+NO_GIT = ("the factory's git (SafeGit) is not installed in this process, so the code cannot "
+          "be fetched")
+#: What the plan's file boundary is read from (and what a plan prompt asks for).
+PLAN_FORMAT = ("End the plan with a section headed `## Files` that lists, one per line as "
+               "`- path`, every file or glob the change may touch.")
+
+_FILES_HEADING = re.compile(r"^\s{0,3}#{1,6}\s*files\s*#*\s*$", re.I)
+_HEADING = re.compile(r"^\s{0,3}#{1,6}\s")
+_BULLET = re.compile(r"^\s*[-*+]\s+(.+?)\s*$")
+_PATH = re.compile(r"[A-Za-z0-9._*?\[\]/-]{1,300}")
+_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+MAX_PATHS = 500
+
+
+class GateRefused(Exception):
+    """A person's decision that cannot be taken, with the HTTP status."""
+
+    def __init__(self, status_code: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+
+
+# ─── small reads ─────────────────────────────────────────────────────
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def task_key(task) -> str:  # noqa: ANN001
+    """The tracker key when it can name a ref, else ``T-<first 8 of the id>``."""
+    key = (task.external_key or "").strip()
+    return key if _KEY.fullmatch(key) else f"T-{task.id[:8]}"
+
+
+def broad(path: str) -> bool:
+    """A glob whose first component is a wildcard (``**``, ``*``, ``*.py``):
+    one that reaches across the whole repository. The agent's plan cannot set
+    one; a person may, by naming it in the approval."""
+    first = path.split("/", 1)[0]
+    return any(ch in first for ch in "*?[")
+
+
+def plan_paths(plan: str) -> list[str]:
+    """The file boundary a plan names under its ``## Files`` heading
+    (:data:`PLAN_FORMAT`), without the globs that reach across the whole
+    repository (:func:`broad`)."""
+    out: list[str] = []
+    inside = False
+    for line in (plan or "").splitlines():
+        if _FILES_HEADING.match(line):
+            inside = True
+            continue
+        if inside and _HEADING.match(line):
+            inside = False
+        if not inside:
+            continue
+        m = _BULLET.match(line)
+        if not m:
+            continue
+        item = m[1].strip().strip("`").strip()
+        item = item.split()[0].strip("`") if item else ""
+        if check_path(item) and not broad(item) and item not in out:
+            out.append(item)
+    return out[:MAX_PATHS]
+
+
+def check_path(path: str) -> bool:
+    """A relative path or glob inside the repository."""
+    return bool(isinstance(path, str) and _PATH.fullmatch(path) and not path.startswith("/")
+                and ".." not in path.split("/") and "//" not in path)
+
+
+def _artifacts(session, task_id: str, kind: str) -> list:
+    from src.db.models import FactoryArtifact
+
+    return list(session.scalars(sa.select(FactoryArtifact).where(
+        FactoryArtifact.task_id == task_id, FactoryArtifact.kind == kind)
+        .order_by(FactoryArtifact.version)))
+
+
+def _latest_artifact(session, task_id: str, kind: str):  # noqa: ANN202
+    found = _artifacts(session, task_id, kind)
+    return found[-1] if found else None
+
+
+def _artifact_for_run(session, task_id: str, kind: str, run_id: str):  # noqa: ANN202
+    for a in reversed(_artifacts(session, task_id, kind)):
+        if (a.structured or {}).get("run_id") == run_id:
+            return a
+    return None
+
+
+def _add_artifact(session, task, kind: str, content: str, structured: dict, author: str,
+                  sha256: str | None = None):  # noqa: ANN202
+    from src.db.models import FactoryArtifact
+
+    latest = _latest_artifact(session, task.id, kind)
+    row = FactoryArtifact(id=str(uuid.uuid4()), workspace_id=task.workspace_id, task_id=task.id,
+                          kind=kind, version=(latest.version + 1) if latest else 1,
+                          content=content, structured=structured,
+                          sha256=sha256 or _sha256(content), author=author)
+    session.add(row)
+    session.flush()
+    return row
+
+
+def _runs(session, task_id: str, stage: str | None = None) -> list:
+    from src.db.models import FactoryRun
+
+    query = sa.select(FactoryRun).where(FactoryRun.task_id == task_id)
+    if stage is not None:
+        query = query.where(FactoryRun.stage == stage)
+    return list(session.scalars(query.order_by(FactoryRun.attempt, FactoryRun.created_at)))
+
+
+def _approval(session, task_id: str, gate: str, artifact_id: str):  # noqa: ANN202
+    from src.db.models import FactoryApproval
+
+    return session.scalar(sa.select(FactoryApproval).where(
+        FactoryApproval.task_id == task_id, FactoryApproval.gate == gate,
+        FactoryApproval.artifact_id == artifact_id, FactoryApproval.decision == "approved"))
+
+
+def _patch_evidence(session, run_id: str):  # noqa: ANN202
+    from src.db.models import FactoryEvidence
+
+    return session.scalar(sa.select(FactoryEvidence).where(
+        FactoryEvidence.run_id == run_id, FactoryEvidence.kind == "patches")
+        .order_by(FactoryEvidence.created_at.desc()))
+
+
+def _evidence(session, run, kind: str, title: str, outcome: str, source: str,
+              detail: dict) -> None:
+    from src.db.models import FactoryEvidence
+
+    session.add(FactoryEvidence(id=str(uuid.uuid4()), workspace_id=run.workspace_id,
+                                run_id=run.id, kind=kind, title=title[:500], outcome=outcome,
+                                source=source, detail=detail))
+
+
+def _base_row(session, task):  # noqa: ANN001,ANN202
+    return _latest_artifact(session, task.id, "base")
+
+
+def _this_start(session, task) -> list:  # noqa: ANN001
+    """The task's runs since its latest start: what its attempts and its
+    spending count (a task started again has both again)."""
+    row = _base_row(session, task)
+    first = dict((row.structured or {}).get("first_attempt") or {}) if row is not None else {}
+    return [r for r in _runs(session, task.id) if r.attempt >= int(first.get(r.stage, 1))]
+
+
+def _failed_runs(session, task) -> list:  # noqa: ANN001
+    failed = []
+    for run in _this_start(session, task):
+        if run.status in (R.ERROR.value, R.STALE.value):
+            failed.append(run)
+        elif run.status == R.COMPLETE.value and run.stage == Stage.IMPLEMENT.value:
+            ev = _patch_evidence(session, run.id)
+            if ev is not None and ev.outcome == "failed":
+                failed.append(run)
+    return failed
+
+
+def _spent(session, task) -> float:  # noqa: ANN001
+    return float(sum(float(r.spent_usd or 0) for r in _this_start(session, task)))
+
+
+def _move(session, task, expected, target, reason: str = "", *,  # noqa: ANN001
+          step: _Step | None = None) -> bool:
+    from src.db.models import FactoryTask
+
+    moved = transition(session, FactoryTask, task.id, expected=expected, target=target,
+                       values={"status_reason": reason[:500]},
+                       where=step.where() if step is not None else ())
+    if moved:
+        session.flush()
+        session.refresh(task)
+    return moved
+
+
+def _fail(session, task, reason: str, *, expected=None, step: _Step | None = None) -> bool:  # noqa: ANN001
+    """The task fails with ``reason``, from whatever unfinished status it is
+    in (``expected``), and, inside a step, only while it holds the step."""
+    current = expected or task.status
+    moved = _move(session, task, current, T.FAILED, reason, step=step)
+    if moved:
+        logger.warning("factory_task_failed task=%s reason=%s", task.id, reason)
+        session.commit()
+    else:
+        session.rollback()
+    return moved
+
+
+def _still(session, task, status: TaskStatus) -> bool:  # noqa: ANN001
+    """Whether ``task`` is still in ``status``, asked as an UPDATE of its time
+    in the caller's transaction: a write that goes with it stands only while
+    the task did not move on, and holds the row until the caller commits."""
+    from src.db.models import FactoryTask
+
+    return session.execute(
+        sa.update(FactoryTask).where(FactoryTask.id == task.id,
+                                     FactoryTask.status == status.value)
+        .values(updated_at=_now()).execution_options(synchronize_session=False)).rowcount == 1
+
+
+class _StepLost(Exception):
+    """Another caller took over the task's step in VERIFYING."""
+
+
+class _Step:
+    """Who does Celmis's own step of a task in VERIFYING (applying, pushing,
+    opening the PR): the caller whose conditional UPDATE last wrote the task's
+    ``updated_at``. :meth:`touch` renews it before each call that can take
+    long; every write of the step is conditional on :meth:`where`."""
+
+    def __init__(self, task_id: str, at: datetime) -> None:
+        self.task_id, self.at = task_id, at
+
+    @classmethod
+    def take(cls, session, task) -> _Step:  # noqa: ANN001
+        """Right after the caller's own move of ``task`` into VERIFYING."""
+        from src.db.models import FactoryTask
+
+        at = _now()
+        session.execute(sa.update(FactoryTask).where(
+            FactoryTask.id == task.id, FactoryTask.status == T.VERIFYING.value)
+            .values(updated_at=at).execution_options(synchronize_session=False))
+        session.commit()
+        return cls(task.id, at)
+
+    def where(self) -> list:
+        from src.db.models import FactoryTask
+
+        return [FactoryTask.updated_at == self.at]
+
+    def touch(self, session) -> None:  # noqa: ANN001
+        from src.db.models import FactoryTask
+
+        session.commit()
+        at = _now()
+        held = session.execute(sa.update(FactoryTask).where(
+            FactoryTask.id == self.task_id, FactoryTask.status == T.VERIFYING.value,
+            FactoryTask.updated_at == self.at)
+            .values(updated_at=at).execution_options(synchronize_session=False)).rowcount == 1
+        if not held:
+            session.rollback()
+            raise _StepLost(self.task_id)
+        session.commit()
+        self.at = at
+
+
+def _audit(action: str, task, *, actor: str, actor_id: str | None = None, ip: str | None = None,
+           detail: dict | None = None) -> None:
+    try:
+        from src.security import audit
+
+        audit.record_action(action=action, actor=actor, actor_id=actor_id,
+                            workspace_id=task.workspace_id, target=f"task:{task.id}", ip=ip,
+                            detail=detail or {})
+    except Exception:  # noqa: BLE001 — the decision stands; the audit must not undo it
+        logger.warning("factory_pipeline_audit_failed action=%s", action, exc_info=True)
+
+
+def _older_than(at: datetime | None, seconds: float, now: datetime | None = None) -> bool:
+    if at is None:
+        return True
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=UTC)
+    return at < (now or _now()) - timedelta(seconds=seconds)
+
+
+# ─── the base and the runs ───────────────────────────────────────────
+
+
+def _fragments(session, task) -> list[dict]:  # noqa: ANN001
+    """The task's text as the claim carries it: the brief a member typed, and
+    each reason a person gave for rejecting a plan. All of it from members."""
+    from src.db.models import FactoryApproval
+
+    out: list[dict] = []
+    brief = _latest_artifact(session, task.id, "brief")
+    if brief is not None and brief.content.strip():
+        out.append({"kind": "description", "text": brief.content[:MAX_TEXT], "trusted": True})
+    for row in session.scalars(sa.select(FactoryApproval).where(
+            FactoryApproval.task_id == task.id, FactoryApproval.gate == "plan",
+            FactoryApproval.decision == "changes_requested").order_by(FactoryApproval.decided_at)):
+        for comment in row.comments or []:
+            text = str((comment or {}).get("reason", "")).strip() if isinstance(comment, dict) else ""
+            if text:
+                out.append({"kind": "answer", "text": text[:MAX_TEXT], "trusted": True})
+    return out[:200]
+
+
+def _snapshot(task, fragments: list[dict]) -> str:  # noqa: ANN001
+    """The tracker's snapshot hash, or for a task typed in Celmis the hash of
+    its title and text: what an approval is made on."""
+    stored = (task.snapshot_hash or "").strip()
+    if re.fullmatch(r"[0-9a-f]{64}", stored):
+        return stored
+    return _sha256(json.dumps([task.title, [f["text"] for f in fragments]], ensure_ascii=False))
+
+
+def _base(session, task) -> dict[str, dict[str, str]]:  # noqa: ANN001
+    """``{slug: {"base_sha", "branch"}}`` the task is built on: its ``base``
+    artifact, made by :func:`start_task`."""
+    row = _base_row(session, task)
+    return dict((row.structured or {}).get("repos") or {}) if row is not None else {}
+
+
+def _bundle_spec(task, run_id: str, base: dict[str, dict[str, str]]) -> list[dict]:  # noqa: ANN001
+    """Bundle each repository's base for ``run_id`` and say where the runner gets it."""
+    repos = []
+    for slug in task.repo_slugs or []:
+        info = base.get(slug)
+        if not info:
+            raise clones.CloneError(f"no base recorded for {slug}")
+        path = clones.clone_dir(task.workspace_id, slug)
+        ref = clones.base_ref(task.id)
+        if clones.commit_of(path, ref) != info["base_sha"]:
+            raise clones.CloneError(f"the factory's clone of {slug} no longer holds the base")
+        run_files.put_with(run_id, f"bundle/{slug}",
+                           lambda dest, path=path, ref=ref: clones.bundle(path, ref, dest))
+        repos.append({"slug": slug, "base_sha": info["base_sha"],
+                      "bundle_url": run_files.bundle_route(run_id, slug)})
+    return repos
+
+
+def _make_run(session, task, stage: Stage, pol: policies.Policy, extra: dict[str, Any],  # noqa: ANN202
+              expected: TaskStatus):
+    """A pending server run of ``stage`` for ``task``, its bundles written, its
+    claim checked against the contract, made only while the task is still in
+    ``expected``. None when another live run of the task won the race (one
+    live run per task is a unique index) or the task moved on. Raises
+    ValueError when the run would not make a valid claim, CloneError when its
+    base cannot be bundled. Commits."""
+    from src.db.models import FactoryRun
+
+    attempt = max((r.attempt for r in _runs(session, task.id, stage.value)), default=0) + 1
+    run_id = str(uuid.uuid4())
+    try:
+        base = _base(session, task)
+        fragments = _fragments(session, task)
+        spec: dict[str, Any] = {"repos": _bundle_spec(task, run_id, base),
+                                "fragments": fragments,
+                                "deadline_seconds": pol.deadline_seconds, **extra}
+        if pol.verify_commands:
+            spec.setdefault("verify_commands", list(pol.verify_commands))
+        branch = ""
+        if stage is Stage.IMPLEMENT:
+            branch = patches.attempt_ref(task_key(task), attempt, as_branch=True)
+        run = FactoryRun(id=run_id, workspace_id=task.workspace_id, task_id=task.id,
+                         stage=stage.value, attempt=attempt, placement=Placement.SERVER.value,
+                         engine=pol.engine, model_source=pol.model_source,
+                         status=R.PENDING.value, repo_slugs=list(task.repo_slugs or []),
+                         claim_spec=spec, budget_usd=pol.run_budget_usd, branch=branch)
+        runner_service.build_claim(run, task, "x" * 32)
+    except BaseException:
+        run_files.remove(run_id)
+        raise
+    session.add(run)
+    try:
+        if not _still(session, task, expected):
+            session.rollback()
+            run_files.remove(run_id)
+            return None
+        session.commit()
+    except sa.exc.IntegrityError:
+        session.rollback()
+        run_files.remove(run_id)
+        return None
+    logger.info("factory_run_made task=%s run=%s stage=%s attempt=%d", task.id, run_id,
+                stage.value, attempt)
+    return run
+
+
+def _next_run(session, task, stage: Stage, extra: dict[str, Any]) -> None:  # noqa: ANN001
+    """Make the next run of ``stage``, unless the attempts or the cost limit
+    say the task has failed, or it cannot be made (the task fails, with why)."""
+    expected = TaskStatus(task.status)
+    pol = policies.for_workspace(session, task.workspace_id)
+    failed = _failed_runs(session, task)
+    if len(failed) >= pol.max_attempts:
+        last = failed[-1]
+        same = [r for r in failed if r.stage == stage.value]
+        last = same[-1] if same else last
+        why = last.status_reason or last.status
+        _fail(session, task, f"{len(failed)} of {pol.max_attempts} attempts failed; the last "
+                             f"({last.stage} attempt {last.attempt}): {why}", expected=expected)
+        return
+    spent = _spent(session, task)
+    if spent + pol.run_budget_usd > pol.task_cost_limit_usd + 1e-9:
+        _fail(session, task, f"the task has spent ${spent:.2f} of its ${pol.task_cost_limit_usd:.2f}"
+                             " limit, and another run's budget would pass it", expected=expected)
+        return
+    try:
+        _make_run(session, task, stage, pol, extra, expected)
+    except (ValueError, TypeError, clones.CloneError, run_files.RunFileError) as exc:
+        session.rollback()
+        _fail(session, task, f"the next {stage.value} run cannot be made: {exc}"[:500],
+              expected=expected)
+    except Exception as exc:  # noqa: BLE001 — a run nobody can make must not be retried forever
+        session.rollback()
+        logger.warning("factory_run_not_made task=%s", task.id, exc_info=True)
+        _fail(session, task, f"the next {stage.value} run cannot be made: "
+                             f"{type(exc).__name__}", expected=expected)
+
+
+def _implement_extra(session, task) -> dict[str, Any]:  # noqa: ANN001
+    """What an implementation carries: the approved plan, its boundary and the
+    snapshot it was approved on."""
+    plan = _latest_artifact(session, task.id, "plan")
+    approval = _approval(session, task.id, "plan", plan.id) if plan is not None else None
+    if plan is None or approval is None:
+        raise ValueError("no approved plan")
+    paths = []
+    for comment in approval.comments or []:
+        if isinstance(comment, dict) and isinstance(comment.get("allowed_paths"), list):
+            paths = [str(p) for p in comment["allowed_paths"]]
+    return {"plan": plan.content, "plan_sha256": plan.sha256, "allowed_paths": paths,
+            "snapshot_hash": approval.snapshot_hash}
+
+
+# ─── starting a task ─────────────────────────────────────────────────
+
+
+def _start_timeout(task) -> float:  # noqa: ANN001
+    """How long fetching a task's code can take: an ls-remote and a fetch per
+    repository, and some room."""
+    return 2 * clones.NETWORK_TIMEOUT * max(1, len(task.repo_slugs or [])) + 600
+
+
+def _fetch(task) -> dict[str, dict[str, str]]:  # noqa: ANN001
+    hosting = get_hosting()
+    base: dict[str, dict[str, str]] = {}
+    for slug in task.repo_slugs or []:
+        remote = hosting.remote(task.workspace_id, slug)
+        path = clones.ensure_clone(clones.clone_dir(task.workspace_id, slug))
+        branch = remote.branch or clones.default_branch(
+            path, remote.url, token=remote.token, username=remote.username,
+            schemes=remote.schemes)
+        sha = clones.fetch_base(path, remote.url, branch, clones.base_ref(task.id),
+                                token=remote.token, username=remote.username,
+                                schemes=remote.schemes)
+        base[slug] = {"base_sha": sha, "branch": branch}
+    return base
+
+
+def start_task(session, task) -> None:  # noqa: ANN001
+    """NEW → PLANNING: fetch each repository's branch into the factory's
+    clone, record the base, and make the first plan run. Commits.
+
+    The move is made with a ``base`` artifact that says the code is being
+    fetched, in one transaction, so a task started again never runs on its
+    old base, and a fetch left by a process that died is seen by
+    :func:`advance` and fails the task after :func:`_start_timeout`."""
+    if not gitops.is_wired():
+        if _move(session, task, T.NEW, T.FAILED, NO_GIT):
+            session.commit()
+            logger.warning("factory_task_failed task=%s reason=no_safe_git", task.id)
+        else:
+            session.rollback()
+        return
+    if not _move(session, task, T.NEW, T.PLANNING):
+        session.rollback()
+        return
+    first = {stage.value: max((r.attempt for r in _runs(session, task.id, stage.value)),
+                              default=0) + 1 for stage in (Stage.PLAN, Stage.IMPLEMENT)}
+    _add_artifact(session, task, "base", json.dumps({"fetching": True}),
+                  {"fetching": True, "repos": {}, "first_attempt": first}, author="celmis")
+    session.commit()
+    try:
+        base = _fetch(task)
+    except (HostingError, clones.CloneError, patches.RemoteRefused) as exc:
+        _fail(session, task, f"the code could not be fetched: {exc}"[:500], expected=T.PLANNING)
+        return
+    except Exception as exc:  # noqa: BLE001 — a task must never be left fetching forever
+        session.rollback()
+        logger.warning("factory_fetch_failed task=%s", task.id, exc_info=True)
+        _fail(session, task, f"the code could not be fetched: {type(exc).__name__}",
+              expected=T.PLANNING)
+        return
+    content = json.dumps({"repos": base}, sort_keys=True)
+    if not _still(session, task, T.PLANNING):
+        session.rollback()
+        return
+    _add_artifact(session, task, "base", content,
+                  {"repos": base, "first_attempt": first}, author="celmis")
+    session.commit()
+    _next_run(session, task, Stage.PLAN, {})
+
+
+# ─── what a finished run leads to ────────────────────────────────────
+
+
+def _on_plan(session, task, run) -> None:  # noqa: ANN001
+    """The plan a run reported becomes the plan artifact; the task waits for a person."""
+    text = str((run.result or {}).get("summary") or "")
+    base = {slug: info["base_sha"] for slug, info in _base(session, task).items()}
+    _add_artifact(session, task, "plan", text,
+                  {"run_id": run.id, "allowed_paths": plan_paths(text), "base": base},
+                  author=f"agent:{run.id}", sha256=plan_sha256(text))
+    if not _move(session, task, T.PLANNING, T.AWAITING_PLAN_APPROVAL):
+        session.rollback()
+        return
+    session.commit()
+    logger.info("factory_plan_ready task=%s run=%s", task.id, run.id)
+
+
+def advance(session, task, *, heavy: bool = True, now: datetime | None = None) -> None:  # noqa: ANN001
+    """Look at ``task`` and take the step its latest run asks for. ``heavy``
+    lets it apply an implementation (git and the network); without it the
+    worker is woken for that instead."""
+    if task.status == T.PLANNING.value:
+        stage = Stage.PLAN
+    elif task.status == T.IMPLEMENTING.value:
+        stage = Stage.IMPLEMENT
+    else:
+        return
+    base = _base_row(session, task)
+    if base is None:
+        return          # not a task this pipeline started
+    if (base.structured or {}).get("fetching"):
+        if task.status == T.PLANNING.value and _older_than(task.updated_at,
+                                                           _start_timeout(task), now):
+            _fail(session, task, "the code was never fetched: the process fetching it stopped",
+                  expected=T.PLANNING)
+        return
+    runs = _runs(session, task.id, stage.value)
+    latest = runs[-1] if runs else None
+    if latest is not None and latest.status in {s.value for s in RUN_LIVE}:
+        return
+    if latest is not None and latest.status == R.COMPLETE.value:
+        evidence = _patch_evidence(session, latest.id) if stage is Stage.IMPLEMENT else None
+        if stage is Stage.PLAN:
+            if _artifact_for_run(session, task.id, "plan", latest.id) is None:
+                _on_plan(session, task, latest)
+                return
+            # Its plan was rejected: on to the next plan run.
+        elif evidence is None:
+            if heavy:
+                claim_and_apply(session, task, latest)
+            else:
+                kick()
+            return
+        elif evidence.outcome != "failed":
+            return
+        # A series that did not apply is a failed attempt: on to the next run.
+    elif latest is not None and latest.status == R.CANCELLED.value:
+        if _move(session, task, task.status, T.CANCELLED,
+                 f"the run was cancelled: {latest.status_reason or 'no reason given'}"):
+            session.commit()
+        else:
+            session.rollback()
+        return
+    try:
+        extra = _implement_extra(session, task) if stage is Stage.IMPLEMENT else {}
+    except ValueError as exc:
+        _fail(session, task, f"the next {stage.value} run cannot be made: {exc}")
+        return
+    _next_run(session, task, stage, extra)
+
+
+def on_run_finished(run_id: str, status: RunStatus) -> None:
+    """runner_service's result hook: take the task's next step now."""
+    from src.db.models import FactoryRun, FactoryTask
+
+    with _session() as s:
+        run = s.get(FactoryRun, run_id)
+        task = s.get(FactoryTask, run.task_id) if run is not None else None
+        if run is None or task is None:
+            return
+        advance(s, task, heavy=False)
+
+
+# ─── applying an implementation ──────────────────────────────────────
+
+
+def _result_patches(run) -> list[patches.PatchFile] | str:  # noqa: ANN001
+    result = run.result or {}
+    if result.get("placement") != Placement.SERVER.value:
+        return "a local run's implementation is not taken further by the server pipeline yet"
+    items = [patches.PatchFile.model_validate(p) for p in result.get("patches") or []]
+    items = [p for p in items if p.commits > 0]
+    return items or "the agent reported no change"
+
+
+def claim_and_apply(session, task, run) -> None:  # noqa: ANN001
+    """IMPLEMENTING → VERIFYING, and whoever moved it applies the series."""
+    if not _move(session, task, T.IMPLEMENTING, T.VERIFYING):
+        session.rollback()
+        return
+    session.commit()
+    apply_series(session, task, run, _Step.take(session, task))
+
+
+def _back_to_implementing(session, task, run, reason: str, step: _Step) -> None:  # noqa: ANN001
+    _evidence(session, run, "patches", "The series did not become commits", "failed",
+              "harness", {"reason": reason[:2000]})
+    if not _move(session, task, T.VERIFYING, T.IMPLEMENTING, reason, step=step):
+        session.rollback()
+        return
+    session.commit()
+    _discard_series(run)
+    advance(session, task, heavy=False)
+
+
+def _discard_series(run) -> None:  # noqa: ANN001
+    for slug in run.repo_slugs or []:
+        with contextlib.suppress(run_files.RunFileError, OSError):
+            run_files.discard(run.id, f"patch/{slug}")
+
+
+def apply_series(session, task, run, step: _Step) -> None:  # noqa: ANN001
+    """In VERIFYING, holding ``step``: turn the run's series into bot commits
+    in the factory's clone, stop for protected paths, push to
+    ``refs/celmis/<key>-a<N>``, write the diff a person reviews, and then
+    wait for that person or, with the gate lifted, open the PR. A failure
+    nobody planned for fails the task: a step taken up again would meet it
+    again."""
+    try:
+        _apply_series(session, task, run, step)
+    except _StepLost:
+        session.rollback()
+        logger.info("factory_step_taken_over task=%s", task.id)
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        logger.warning("factory_apply_failed task=%s", task.id, exc_info=True)
+        _fail(session, task, f"the series could not be applied: {type(exc).__name__}",
+              expected=T.VERIFYING, step=step)
+
+
+def _apply_series(session, task, run, step: _Step) -> None:  # noqa: ANN001
+    pol = policies.for_workspace(session, task.workspace_id)
+    try:
+        found = _result_patches(run)
+    except ValueError as exc:
+        _back_to_implementing(session, task, run, f"the reported series is not valid: {exc}"[:500],
+                              step)
+        return
+    if isinstance(found, str):
+        _fail(session, task, found, expected=T.VERIFYING, step=step)
+        return
+    base = {r["slug"]: r["base_sha"] for r in (run.claim_spec or {}).get("repos", [])}
+    branches = _base(session, task)
+    allowed = list((run.claim_spec or {}).get("allowed_paths") or [])
+    key = task_key(task)
+    summary = str((run.result or {}).get("summary") or "")
+    approved = _approved_tokens(session, task, run)
+    built: dict[str, dict[str, Any]] = {}
+    held: dict[str, dict[str, Any]] = {}
+    for patch in found:
+        step.touch(session)
+        try:
+            data = run_files.read(run.id, f"patch/{patch.repo_slug}")
+        except run_files.RunFileError as exc:
+            _back_to_implementing(session, task, run, f"{patch.repo_slug}: {exc}"[:500], step)
+            return
+        if data is None:
+            _back_to_implementing(session, task, run,
+                                  f"no series was uploaded for {patch.repo_slug}", step)
+            return
+        bare = clones.clone_dir(task.workspace_id, patch.repo_slug)
+        try:
+            shas = patches.build_commits(
+                bare, base[patch.repo_slug], patch, data, run_id=run.id, task_key=key,
+                agent_summary=summary, policy_extra=pol.protected_paths,
+                approval=approved.get(patch.repo_slug))
+            changed = patches.inspect(data, bare_repo=bare)
+        except patches.ProtectedChange as exc:
+            held[patch.repo_slug] = {
+                "approval_token": exc.approval_token,
+                "items": [{"path": i.path, "reasons": list(i.reasons),
+                           "symlink_targets": [[n, t] for n, t in i.symlink_targets]}
+                          for i in exc.items],
+                "series": data.decode("utf-8", "replace")}
+            continue
+        except (patches.PatchRefused, gitops.GitFailed, KeyError) as exc:
+            _back_to_implementing(session, task, run, f"{patch.repo_slug}: {exc}"[:500], step)
+            return
+        paths = {p for c in changed for p in (c.path, c.old_path) if p}
+        outside = sorted(p for p in paths
+                         if not any(_matches(p, glob) for glob in allowed))
+        built[patch.repo_slug] = {"shas": shas, "outside": outside}
+    if held:
+        _hold_for_protected(session, task, run, held, step)
+        return
+    pushed: dict[str, dict[str, Any]] = {}
+    hosting = get_hosting()
+    ref = patches.attempt_ref(key, run.attempt)
+    for slug, info in built.items():
+        head = info["shas"][-1]
+        try:
+            remote = hosting.remote(task.workspace_id, slug)
+            step.touch(session)
+            patches.push_commits(clones.clone_dir(task.workspace_id, slug), remote.url, ref, head,
+                                 remote.token, username=remote.username, schemes=remote.schemes)
+            step.touch(session)
+            view = clones.diff_view(clones.clone_dir(task.workspace_id, slug), base[slug], head)
+        except (HostingError, patches.PushFailed, patches.RemoteRefused, patches.InvalidRef,
+                clones.CloneError) as exc:
+            _fail(session, task, f"the commits could not be pushed: {exc}"[:500],
+                  expected=T.VERIFYING, step=step)
+            return
+        pushed[slug] = {"base_sha": base[slug], "head_sha": head, "ref": ref,
+                        "commits": info["shas"], "outside_plan": info["outside"],
+                        "base_branch": (branches.get(slug) or {}).get("branch", ""),
+                        "files": [list(f) for f in view.files],
+                        "not_shown": list(view.not_shown), "diff": view.text}
+    outside_any = {slug: p["outside_plan"] for slug, p in pushed.items() if p["outside_plan"]}
+    reason = _gate_reason(session, task, run, pol, outside_any, protected_seen=bool(approved),
+                          step=step)
+    _evidence(session, run, "patches", "The series became bot commits on refs/celmis", "passed",
+              "harness", {slug: {"ref": p["ref"], "head_sha": p["head_sha"],
+                                 "commits": len(p["commits"])} for slug, p in pushed.items()})
+    _evidence(session, run, "file_boundary", "Files outside the approved plan",
+              "failed" if outside_any else "passed", "harness",
+              {"outside": outside_any, "allowed_paths": allowed})
+    gated = pol.diff_gate or bool(reason)
+    content = _diff_document(pushed)
+    structured = {"run_id": run.id, "gated": gated, "gate_reason": reason,
+                  "not_shown": [f"{slug}: {name}" for slug, p in sorted(pushed.items())
+                                for name in p["not_shown"]],
+                  "repos": {slug: {k: v for k, v in p.items() if k != "diff"}
+                            for slug, p in pushed.items()}}
+    diff_row = _add_artifact(session, task, "diff", content, structured, author="celmis")
+    if gated:
+        # The diff and the wait for a person in one commit: no moment where
+        # the one exists without the other.
+        if not _move(session, task, T.VERIFYING, T.AWAITING_DIFF_REVIEW, reason[:500],
+                     step=step):
+            session.rollback()
+            return
+        session.commit()
+        _discard_series(run)
+        return
+    step.touch(session)
+    _discard_series(run)
+    publish(session, task, diff_row, step)
+
+
+def _gate_reason(session, task, run, pol: policies.Policy, outside_any: dict,  # noqa: ANN001
+                 *, protected_seen: bool, step: _Step) -> str:
+    """Why this diff waits for a person although the policy may lift the
+    gate; empty when nothing keeps it. Asked only when the policy lifts it."""
+    if outside_any:
+        return "files outside the approved plan: " + ", ".join(
+            p for ps in outside_any.values() for p in ps)
+    if protected_seen:
+        return "the series changed protected paths"
+    if pol.diff_gate:
+        return ""
+    hosting = get_hosting()
+    results: dict[str, dict[str, Any]] = {}
+    failed: list[str] = []
+    for slug in task.repo_slugs or []:
+        step.touch(session)
+        try:
+            check = hosting.secrets_check(hosting.remote(task.workspace_id, slug))
+            passed, detail = bool(check.passed), str(check.detail)[:300]
+        except Exception as exc:  # noqa: BLE001 — a check that cannot run did not pass
+            passed, detail = False, f"the check could not run: {type(exc).__name__}"
+        results[slug] = {"passed": passed, "detail": detail}
+        if not passed:
+            failed.append(f"{slug}: {detail}")
+    _evidence(session, run, "secrets_check", "The repository's CI secrets check (§17.9)",
+              "failed" if failed else "passed", "harness", results)
+    return ("the secrets check did not pass, so the diff gate stays: " + "; ".join(failed)
+            if failed else "")
+
+
+def _matches(path: str, glob: str) -> bool:
+    from pathlib import PurePosixPath
+
+    return path == glob or PurePosixPath(path).full_match(glob)
+
+
+def _diff_document(pushed: dict[str, dict[str, Any]]) -> str:
+    parts = []
+    for slug, p in sorted(pushed.items()):
+        parts.append(f"# {slug}: {p['base_sha']}..{p['head_sha']} ({p['ref']})\n")
+        parts.append(f"Every file this changes ({len(p['files'])}):")
+        parts.extend(f"  {status} {name}" for status, name in p["files"])
+        parts.append("")
+        if p["outside_plan"]:
+            parts.append("Files outside the approved plan: " + ", ".join(p["outside_plan"]) + "\n")
+        if p["not_shown"]:
+            parts.append("Files whose diff is not shown here in full (an approval names them): "
+                         + ", ".join(p["not_shown"]) + "\n")
+        parts.append(p["diff"])
+    return "\n".join(parts)
+
+
+def _approved_tokens(session, task, run) -> dict[str, str]:  # noqa: ANN001
+    """The approval tokens a person approved for this run's protected paths."""
+    row = _artifact_for_run(session, task.id, "protected", run.id)
+    if row is None or _approval(session, task.id, "protected", row.id) is None:
+        return {}
+    return {slug: str(info.get("approval_token") or "")
+            for slug, info in ((row.structured or {}).get("repos") or {}).items()}
+
+
+def _protected_sections(series: str, paths: set[str]) -> tuple[list[tuple[str, str]], set[str]]:
+    """The parts of ``series`` that change ``paths``, and the paths none was found for."""
+    found = [(name, text) for name, text in clones.diff_sections(series)
+             if name in paths]
+    return found, paths - {name for name, _ in found}
+
+
+def _hold_for_protected(session, task, run, held: dict[str, dict[str, Any]],  # noqa: ANN001
+                        step: _Step) -> None:
+    lines = ["The agent's series changes paths a person approves before anything is pushed.", ""]
+    not_shown: list[str] = []
+    structured_repos: dict[str, dict[str, Any]] = {}
+    for slug, info in sorted(held.items()):
+        lines.append(f"{slug}:")
+        for item in info["items"]:
+            targets = "".join(f" (commit {n} points it at {t!r})"
+                              for n, t in item["symlink_targets"])
+            lines.append(f"  {item['path']}: {', '.join(item['reasons'])}{targets}")
+        lines.append(f"  approval token {info['approval_token']}")
+        sections, missing = _protected_sections(info["series"],
+                                                {i["path"] for i in info["items"]})
+        text, cut = clones.cut_sections(sections)
+        lines += ["", f"The series' changes to these paths in {slug}:", "", text]
+        if missing:
+            lines.append("No part of the series names these paths by themselves (read the "
+                         "series): " + ", ".join(sorted(missing)))
+        not_shown += [f"{slug}: {name}" for name in (*cut, *sorted(missing))]
+        structured_repos[slug] = {k: v for k, v in info.items() if k != "series"}
+    _add_artifact(session, task, "protected", "\n".join(lines) + "\n",
+                  {"run_id": run.id, "repos": structured_repos,
+                   "not_shown": list(dict.fromkeys(not_shown))}, author="celmis")
+    if not _move(session, task, T.VERIFYING, T.AWAITING_PATCH_APPROVAL,
+                 "protected paths wait for a person's approval", step=step):
+        session.rollback()
+        return
+    session.commit()
+
+
+# ─── the branch, the PR and the review ───────────────────────────────
+
+
+def _fenced(text: str) -> str:
+    """``text`` as a fenced block longer than any run of backticks in it: in a
+    code block neither GitHub nor GitLab turns ``@name`` into a mention or
+    ``owner/repo#N`` into a cross-reference."""
+    longest = max((len(m) for m in re.findall(r"`+", text)), default=0)
+    fence = "`" * max(3, longest + 1)
+    return f"{fence}text\n{text}\n{fence}"
+
+
+def _pr_body(task, run, diff_row, gated: bool) -> str:  # noqa: ANN001
+    summary = patches.clean_agent_text(str((run.result or {}).get("summary") or ""))
+    lines = [
+        f"Opened by the Celmis Software Factory for {task_key(task)}: {task.title}",
+        "",
+        "The commits are by the Celmis bot. An agent wrote the change from a plan a person "
+        "approved in Celmis.",
+        "",
+        f"- Agent run: `{run.id}`",
+        f"- Plan: approved in Celmis (sha256 `{(run.claim_spec or {}).get('plan_sha256', '')}`)",
+        (f"- Diff: reviewed in Celmis before this branch existed (sha256 `{diff_row.sha256}`)"
+         if gated else "- Diff: the workspace's policy does not ask for a review before the PR, "
+                       "and the repository passed the secrets check"),
+        "- Checks: the plan's verify commands and hidden checks have not run on this change.",
+        "",
+        "The Celmis review on this pull request is advice from an LLM, not a passed check.",
+        "",
+        "The agent's summary, in its own words, not checked by Celmis:",
+        "",
+        _fenced(summary or "(none)"),
+    ]
+    return "\n".join(lines)[:60_000]
+
+
+def publish(session, task, diff_row, step: _Step) -> None:  # noqa: ANN001
+    """In VERIFYING, holding ``step``: push the branch ``celmis/<key>-a<N>``
+    at the reviewed commit, open the PR (a draft) with a body Celmis writes,
+    or find the one already open for that branch, queue the Celmis review
+    (advice from an LLM), and the task is ``pr_open``. When the provider
+    refuses, or anything else stops it, the task waits at the diff gate again
+    with the reason, so a person can try once more."""
+    try:
+        _publish(session, task, diff_row, step)
+    except _StepLost:
+        session.rollback()
+        logger.info("factory_step_taken_over task=%s", task.id)
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        logger.warning("factory_publish_failed task=%s", task.id, exc_info=True)
+        reason = (f"the pull request could not be opened: {type(exc).__name__}; approve the "
+                  "diff to try again")
+        if _move(session, task, T.VERIFYING, T.AWAITING_DIFF_REVIEW, reason, step=step):
+            session.commit()
+        else:
+            session.rollback()
+
+
+def _publish(session, task, diff_row, step: _Step) -> None:  # noqa: ANN001
+    from src.db.models import FactoryRun
+
+    structured = diff_row.structured or {}
+    run = session.get(FactoryRun, structured.get("run_id"))
+    if run is None:
+        _fail(session, task, "the diff names a run that is gone", expected=T.VERIFYING, step=step)
+        return
+    gated = _approval(session, task.id, "diff", diff_row.id) is not None
+    hosting = get_hosting()
+    branch = patches.attempt_ref(task_key(task), run.attempt, as_branch=True)
+    opened: dict[str, dict[str, Any]] = {}
+    title = f"{task_key(task)}: {task.title}"[:250]
+    body = _pr_body(task, run, diff_row, gated)
+    try:
+        for slug, info in sorted((structured.get("repos") or {}).items()):
+            remote: RemoteRepo = hosting.remote(task.workspace_id, slug)
+            step.touch(session)
+            patches.push_commits(clones.clone_dir(task.workspace_id, slug), remote.url, branch,
+                                 info["head_sha"], remote.token, username=remote.username,
+                                 as_branch=True, schemes=remote.schemes)
+            step.touch(session)
+            pull = hosting.find_pull(remote, head=branch) or hosting.open_pull(
+                remote, head=branch, base=info["base_branch"], title=title, body=body)
+            opened[slug] = {"provider": remote.provider, "full_name": remote.full_name,
+                            "number": pull.number, "url": pull.url, "branch": branch,
+                            "head_sha": info["head_sha"]}
+    except (HostingError, patches.PushFailed, patches.RemoteRefused, patches.InvalidRef,
+            KeyError) as exc:
+        reason = f"the pull request could not be opened: {exc}; approve the diff to try again"
+        if opened:
+            _add_artifact(session, task, "pr", json.dumps(opened, sort_keys=True),
+                          {"run_id": run.id, "repos": opened, "partial": True}, author="celmis")
+        if not _move(session, task, T.VERIFYING, T.AWAITING_DIFF_REVIEW, reason[:500],
+                     step=step):
+            session.rollback()
+            return
+        session.commit()
+        return
+    reviews: dict[str, str | None] = {}
+    for slug, pr in opened.items():
+        try:
+            remote = hosting.remote(task.workspace_id, slug)
+            reviews[slug] = hosting.request_review(remote, pr["number"],
+                                                   workspace_id=task.workspace_id,
+                                                   user_id=task.accountable_user_id or "default")
+        except Exception as exc:  # noqa: BLE001 — the PR stands; the review is advice
+            logger.warning("factory_review_not_queued task=%s err=%s", task.id,
+                           type(exc).__name__)
+            reviews[slug] = None
+        pr["review_run_id"] = reviews[slug]
+    _add_artifact(session, task, "pr", json.dumps(opened, sort_keys=True),
+                  {"run_id": run.id, "repos": opened}, author="celmis")
+    first = next(iter(opened.values()))
+    session.execute(sa.update(FactoryRun).where(FactoryRun.id == run.id).values(
+        pr_url=first["url"], review_run_id=first.get("review_run_id"))
+        .execution_options(synchronize_session=False))
+    _evidence(session, run, "review", "Celmis review of the PR: advice from an LLM, not a check",
+              "not_run", "review", {"advisory": True, "review_run_ids": reviews})
+    if not _move(session, task, T.VERIFYING, T.PR_OPEN, step=step):
+        # Someone else holds the step now: they find this PR open and record it.
+        session.rollback()
+        logger.info("factory_step_taken_over task=%s", task.id)
+        return
+    session.commit()
+    _audit("factory.pr_opened", task, actor="factory",
+           detail={"run_id": run.id, "pulls": {s: p["url"] for s, p in opened.items()}})
+
+
+# ─── a person's decisions ────────────────────────────────────────────
+
+
+def _record(session, task, *, gate: str, decision: str, artifact, user_id: str,  # noqa: ANN001
+            snapshot: str = "", comments: list | None = None) -> None:
+    from src.db.models import FactoryApproval
+
+    session.add(FactoryApproval(id=str(uuid.uuid4()), workspace_id=task.workspace_id,
+                                task_id=task.id, artifact_id=artifact.id,
+                                artifact_sha256=artifact.sha256, snapshot_hash=snapshot,
+                                gate=gate, decision=decision, comments=comments or [],
+                                decided_by=user_id))
+
+
+def _awaiting(session, task, status: TaskStatus, kind: str, sha256: str):  # noqa: ANN001,ANN202
+    if task.status != status.value:
+        raise GateRefused(409, f"the task is {task.status}, not {status.value}")
+    row = _latest_artifact(session, task.id, kind)
+    if row is None or row.sha256 != sha256:
+        raise GateRefused(409, f"that is not the {kind} awaiting a decision; read the task again")
+    return row
+
+
+def _confirmed(row, files_not_shown: list[str] | None) -> list[str]:  # noqa: ANN001
+    """What an approval of ``row`` confirms it approves unseen: exactly the
+    files the artifact says it does not show in full, or the approval is
+    refused."""
+    unseen = [str(n) for n in (row.structured or {}).get("not_shown") or []]
+    if unseen and sorted(set(files_not_shown or [])) != sorted(set(unseen)):
+        raise GateRefused(422, "the diff of these files is not shown in full; approve with "
+                               "files_not_shown naming exactly them: " + "; ".join(unseen))
+    return unseen
+
+
+def approve_plan(session, task, *, user, sha256: str, allowed_paths: list[str] | None = None,
+                 ip: str | None = None) -> None:  # noqa: ANN001
+    """A person approves exactly the plan whose sha256 they name, and the
+    implementation run is made with it and its file boundary."""
+    plan = _awaiting(session, task, T.AWAITING_PLAN_APPROVAL, "plan", sha256)
+    paths = list(allowed_paths) if allowed_paths else list(
+        (plan.structured or {}).get("allowed_paths") or [])
+    if not paths:
+        raise GateRefused(422, "the plan names no files it may change; approve it with "
+                               "allowed_paths")
+    bad = [p for p in paths if not check_path(p)]
+    if bad or len(paths) > MAX_PATHS:
+        raise GateRefused(422, "allowed_paths are relative paths or globs inside the repository")
+    snapshot = _snapshot(task, _fragments(session, task))
+    _record(session, task, gate="plan", decision="approved", artifact=plan, user_id=user.id,
+            snapshot=snapshot, comments=[{"allowed_paths": paths}])
+    if not _move(session, task, T.AWAITING_PLAN_APPROVAL, T.IMPLEMENTING):
+        session.rollback()
+        raise GateRefused(409, "the task moved on while the plan was approved")
+    session.commit()
+    _audit("factory.plan_approved", task, actor=user.email, actor_id=user.id, ip=ip,
+           detail={"sha256": sha256, "allowed_paths": paths})
+    advance(session, task, heavy=False)
+
+
+def reject_plan(session, task, *, user, sha256: str, reason: str,
+                ip: str | None = None) -> None:  # noqa: ANN001
+    """The plan goes back to the agent with the person's reason: a new plan run."""
+    plan = _awaiting(session, task, T.AWAITING_PLAN_APPROVAL, "plan", sha256)
+    _record(session, task, gate="plan", decision="changes_requested", artifact=plan,
+            user_id=user.id, comments=[{"reason": reason}])
+    if not _move(session, task, T.AWAITING_PLAN_APPROVAL, T.PLANNING,
+                 "a person asked for another plan"):
+        session.rollback()
+        raise GateRefused(409, "the task moved on while the plan was rejected")
+    session.commit()
+    _audit("factory.plan_rejected", task, actor=user.email, actor_id=user.id, ip=ip,
+           detail={"sha256": sha256})
+    _next_run(session, task, Stage.PLAN, {})
+
+
+def approve_protected(session, task, *, user, sha256: str,  # noqa: ANN001
+                      files_not_shown: list[str] | None = None, ip: str | None = None) -> None:
+    """A person approves exactly the protected paths and their diff shown;
+    the series is applied with that approval and pushed to refs/celmis, and
+    its diff then waits for a person whatever the policy says."""
+    from src.db.models import FactoryRun
+
+    row = _awaiting(session, task, T.AWAITING_PATCH_APPROVAL, "protected", sha256)
+    unseen = _confirmed(row, files_not_shown)
+    _record(session, task, gate="protected", decision="approved", artifact=row, user_id=user.id,
+            comments=[{"files_not_shown": unseen}] if unseen else [])
+    if not _move(session, task, T.AWAITING_PATCH_APPROVAL, T.VERIFYING):
+        session.rollback()
+        raise GateRefused(409, "the task moved on while the paths were approved")
+    session.commit()
+    _audit("factory.patch_approved", task, actor=user.email, actor_id=user.id, ip=ip,
+           detail={"sha256": sha256, "files_not_shown": unseen})
+    run = session.get(FactoryRun, (row.structured or {}).get("run_id"))
+    apply_series(session, task, run, _Step.take(session, task))
+
+
+def approve_diff(session, task, *, user, sha256: str, files_not_shown: list[str] | None = None,
+                 ip: str | None = None) -> None:  # noqa: ANN001
+    """A person approves exactly the diff they read; the branch and the PR follow."""
+    row = _awaiting(session, task, T.AWAITING_DIFF_REVIEW, "diff", sha256)
+    unseen = _confirmed(row, files_not_shown)
+    if _approval(session, task.id, "diff", row.id) is None:
+        _record(session, task, gate="diff", decision="approved", artifact=row, user_id=user.id,
+                comments=[{"files_not_shown": unseen}] if unseen else [])
+    if not _move(session, task, T.AWAITING_DIFF_REVIEW, T.VERIFYING):
+        session.rollback()
+        raise GateRefused(409, "the task moved on while the diff was approved")
+    session.commit()
+    _audit("factory.diff_approved", task, actor=user.email, actor_id=user.id, ip=ip,
+           detail={"sha256": sha256, "files_not_shown": unseen})
+    publish(session, task, row, _Step.take(session, task))
+
+
+def reject(session, task, *, user, gate: str, sha256: str, reason: str,
+           ip: str | None = None) -> None:  # noqa: ANN001
+    """A person stops the task at the protected paths or the diff: cancelled,
+    with the reason. Nothing that was pushed to refs/celmis becomes a branch."""
+    status, kind = ((T.AWAITING_PATCH_APPROVAL, "protected") if gate == "protected"
+                    else (T.AWAITING_DIFF_REVIEW, "diff"))
+    row = _awaiting(session, task, status, kind, sha256)
+    _record(session, task, gate=gate, decision="rejected", artifact=row, user_id=user.id,
+            comments=[{"reason": reason}])
+    if not _move(session, task, status, T.CANCELLED, f"rejected at the {kind} gate: {reason}"):
+        session.rollback()
+        raise GateRefused(409, "the task moved on while it was rejected")
+    session.commit()
+    _audit(f"factory.{kind}_rejected", task, actor=user.email, actor_id=user.id, ip=ip,
+           detail={"sha256": sha256})
+
+
+# ─── the PR's state ──────────────────────────────────────────────────
+
+
+def poll_factory_prs(session, *, now: datetime | None = None, page: int = 0) -> list[str]:
+    """Read the PR of every task in ``pr_open`` (and of every task cancelled
+    within :data:`CANCELLED_PR_DAYS` that has one) through the provider, and
+    follow it: merged → ``merged``, closed without a merge → ``cancelled``,
+    reopened → ``pr_open`` again. Every such task, ``page`` at a time by id,
+    however many there are. Returns the ids of the tasks it moved."""
+    from src.db.models import FactoryArtifact, FactoryTask
+
+    now = now or _now()
+    page = page or BATCH * 5
+    since = now - timedelta(days=CANCELLED_PR_DAYS)
+    has_pr = sa.exists().where(FactoryArtifact.task_id == FactoryTask.id,
+                               FactoryArtifact.kind == "pr")
+    wanted = sa.or_(FactoryTask.status == T.PR_OPEN.value,
+                    sa.and_(FactoryTask.status == T.CANCELLED.value,
+                            FactoryTask.updated_at >= since, has_pr))
+    hosting = get_hosting()
+    moved: list[str] = []
+    after = ""
+    while True:
+        tasks = list(session.scalars(sa.select(FactoryTask).where(wanted, FactoryTask.id > after)
+                                     .order_by(FactoryTask.id).limit(page)))
+        if not tasks:
+            break
+        after = tasks[-1].id
+        for task in tasks:
+            if _follow_pr(session, hosting, task):
+                moved.append(task.id)
+    return moved
+
+
+def _follow_pr(session, hosting, task) -> bool:  # noqa: ANN001
+    row = _latest_artifact(session, task.id, "pr")
+    pulls = (row.structured or {}).get("repos") if row is not None else None
+    if not pulls or (row.structured or {}).get("partial"):
+        return False
+    try:
+        states = [hosting.pull_state(hosting.remote(task.workspace_id, slug), int(p["number"]))
+                  .state for slug, p in pulls.items()]
+    except Exception as exc:  # noqa: BLE001 — the next poll asks again
+        logger.warning("factory_pr_poll_failed task=%s err=%s", task.id, type(exc).__name__)
+        return False
+    if all(s == "merged" for s in states):
+        target, reason = T.MERGED, ""
+    elif any(s == "closed" for s in states):
+        target, reason = T.CANCELLED, PR_CLOSED
+    else:
+        target, reason = T.PR_OPEN, ""
+    if target.value == task.status:
+        return False
+    if (task.status == T.CANCELLED.value and target is T.PR_OPEN
+            and task.status_reason != PR_CLOSED):
+        return False        # cancelled by a person, not by the PR: a reopened PR is not a restart
+    if _move(session, task, task.status, target, reason):
+        session.commit()
+        logger.info("factory_pr_followed task=%s status=%s", task.id, target.value)
+        return True
+    session.rollback()
+    return False
+
+
+# ─── the worker ──────────────────────────────────────────────────────
+
+
+def _session():  # noqa: ANN202
+    from sqlalchemy.orm import Session
+
+    from src.access.resolver import _sync_engine
+
+    return Session(_sync_engine())
+
+
+def _resume_verifying(session, task, now: datetime) -> None:  # noqa: ANN001
+    """A task left in VERIFYING: take its step over, from what is recorded."""
+    from src.db.models import FactoryEvidence, FactoryTask
+
+    if _base_row(session, task) is None:
+        return          # not a task this pipeline started
+    claimed = session.execute(
+        sa.update(FactoryTask)
+        .where(FactoryTask.id == task.id, FactoryTask.status == T.VERIFYING.value,
+               FactoryTask.updated_at < now - timedelta(seconds=RESUME_AFTER_SECONDS))
+        .values(updated_at=now).execution_options(synchronize_session=False)).rowcount
+    session.commit()
+    if claimed != 1:
+        return
+    session.refresh(task)
+    step = _Step(task.id, now)
+    impl = [r for r in _runs(session, task.id, Stage.IMPLEMENT.value)
+            if r.status == R.COMPLETE.value]
+    if not impl:
+        _fail(session, task, "nothing to verify", expected=T.VERIFYING, step=step)
+        return
+    run = impl[-1]
+    resumed = session.scalar(sa.select(sa.func.count()).select_from(FactoryEvidence).where(
+        FactoryEvidence.run_id == run.id, FactoryEvidence.kind == "resumed")) or 0
+    if resumed >= MAX_RESUMES:
+        _fail(session, task, f"Celmis's own step was taken up again {resumed} times and did "
+                             "not finish", expected=T.VERIFYING, step=step)
+        return
+    _evidence(session, run, "resumed", "Celmis took its step up again after its process stopped",
+              "not_run", "harness", {"at": now.isoformat()})
+    session.commit()
+    try:
+        _resume_step(session, task, run, step)
+    except _StepLost:
+        session.rollback()
+
+
+def _resume_step(session, task, run, step: _Step) -> None:  # noqa: ANN001
+    pr = _artifact_for_run(session, task.id, "pr", run.id)
+    if pr is not None and not (pr.structured or {}).get("partial"):
+        if _move(session, task, T.VERIFYING, T.PR_OPEN, step=step):
+            session.commit()
+        else:
+            session.rollback()
+        return
+    diff = _artifact_for_run(session, task.id, "diff", run.id)
+    if diff is not None:
+        structured = diff.structured or {}
+        if _approval(session, task.id, "diff", diff.id) is not None or not structured.get(
+                "gated", True):
+            publish(session, task, diff, step)
+        elif _move(session, task, T.VERIFYING, T.AWAITING_DIFF_REVIEW,
+                   str(structured.get("gate_reason") or "")[:500], step=step):
+            session.commit()
+        else:
+            session.rollback()
+        return
+    protected = _artifact_for_run(session, task.id, "protected", run.id)
+    if protected is not None and _approval(session, task.id, "protected", protected.id) is None:
+        if _move(session, task, T.VERIFYING, T.AWAITING_PATCH_APPROVAL, step=step):
+            session.commit()
+        else:
+            session.rollback()
+        return
+    apply_series(session, task, run, step)
+
+
+def _series_needed(session, run) -> bool:  # noqa: ANN001
+    """Whether ``run``'s series may still be read: it is its task's latest
+    implementation and the task has not got past applying it."""
+    from src.db.models import FactoryTask
+
+    task = session.get(FactoryTask, run.task_id)
+    if task is None or task.status not in (T.IMPLEMENTING.value, T.VERIFYING.value,
+                                           T.AWAITING_PATCH_APPROVAL.value):
+        return False
+    impl = _runs(session, task.id, Stage.IMPLEMENT.value)
+    return bool(impl) and impl[-1].id == run.id and _artifact_for_run(
+        session, task.id, "diff", run.id) is None
+
+
+def tidy_run_files(session, *, now: datetime | None = None) -> list[str]:
+    """Take away the run files nothing needs: a bundle once its run is over
+    (the runner fetched it while the run lived), a series once it became
+    commits or the attempt ended, every file of a run that never became a row
+    after :data:`ORPHAN_FILES_SECONDS`. The transcript stays (resume reads it).
+    Returns the files taken, as ``<run id>/<name>``."""
+    from src.db.models import FactoryRun
+
+    now = now or _now()
+    ids = run_files.run_ids()
+    taken: list[str] = []
+    for at in range(0, len(ids), 500):
+        chunk = ids[at:at + 500]
+        rows = {r.id: r for r in session.scalars(sa.select(FactoryRun).where(
+            FactoryRun.id.in_(chunk)))}
+        for run_id in chunk:
+            run = rows.get(run_id)
+            try:
+                if run is None:
+                    folder = run_files.root() / run_id
+                    mtime = datetime.fromtimestamp(folder.stat().st_mtime, UTC)
+                    if _older_than(mtime, ORPHAN_FILES_SECONDS, now):
+                        taken += [f"{run_id}/{n}" for n in run_files.names(run_id)]
+                        run_files.remove(run_id)
+                    continue
+                if run.status in {s.value for s in RUN_LIVE}:
+                    continue
+                for name in run_files.names(run_id):
+                    if name.startswith("bundle/") or (
+                            name.startswith("patch/") and not _series_needed(session, run)):
+                        run_files.discard(run_id, name)
+                        taken.append(f"{run_id}/{name}")
+            except (OSError, run_files.RunFileError) as exc:
+                logger.warning("factory_run_files_not_tidied run=%s err=%s", run_id,
+                               type(exc).__name__)
+    return taken
+
+
+def tick(session, *, now: datetime | None = None) -> None:
+    """One pass of the worker over every workspace's tasks."""
+    from src.db.models import FactoryTask
+
+    now = now or _now()
+    for status in (T.NEW, T.PLANNING, T.IMPLEMENTING, T.VERIFYING):
+        query = sa.select(FactoryTask).where(FactoryTask.status == status.value)
+        if status is T.NEW:
+            query = query.where(FactoryTask.source == "manual",
+                                FactoryTask.accountable_user_id.is_not(None))
+        for task in list(session.scalars(query.order_by(FactoryTask.updated_at).limit(BATCH))):
+            try:
+                if status is T.NEW:
+                    start_task(session, task)
+                elif status is T.VERIFYING:
+                    _resume_verifying(session, task, now)
+                else:
+                    advance(session, task, now=now)
+            except Exception as exc:  # noqa: BLE001 — one task never stops the others
+                session.rollback()
+                logger.warning("factory_pipeline_step_failed task=%s err=%s", task.id,
+                               type(exc).__name__, exc_info=True)
+    try:
+        tidy_run_files(session, now=now)
+    except Exception as exc:  # noqa: BLE001 — the files wait for the next pass
+        session.rollback()
+        logger.warning("factory_run_files_not_tidied err=%s", type(exc).__name__)
+
+
+def poll_minutes() -> int:
+    try:
+        value = int(os.environ.get(_ENV_POLL, "") or POLL_MINUTES)
+    except ValueError:
+        value = POLL_MINUTES
+    return max(1, value)
+
+
+_WORKER: asyncio.Task | None = None
+_WAKE: asyncio.Event | None = None
+_LOOP: asyncio.AbstractEventLoop | None = None
+
+
+def kick() -> None:
+    """Wake the worker now. Nothing when no worker runs in this process."""
+    loop, wake = _LOOP, _WAKE
+    if loop is not None and wake is not None and not loop.is_closed():
+        loop.call_soon_threadsafe(wake.set)
+
+
+def _licensed(app: Any) -> bool:
+    try:
+        from src.ee import runtime
+        from src.ee.factory import entitlement
+
+        return entitlement.in_force(runtime(app).license)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _tick_once() -> None:
+    with _session() as s:
+        tick(s)
+
+
+def _poll_once() -> None:
+    with _session() as s:
+        poll_factory_prs(s)
+
+
+async def _run_forever(app: Any) -> None:
+    last_poll = 0.0
+    assert _WAKE is not None
+    while True:
+        try:
+            if _licensed(app):
+                await asyncio.to_thread(_tick_once)
+                if time.monotonic() - last_poll >= poll_minutes() * 60:
+                    last_poll = time.monotonic()
+                    await asyncio.to_thread(_poll_once)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — the next pass tries again
+            logger.warning("factory_pipeline_pass_failed err=%s", type(exc).__name__)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(_WAKE.wait(), timeout=TICK_SECONDS)
+        _WAKE.clear()
+
+
+def install_git() -> None:
+    """The product's SafeGit, where this build has it."""
+    try:
+        from src.repos.safe_git import install_factory_git  # type: ignore[import-not-found]
+    except ImportError:
+        logger.warning("factory_safe_git_not_in_this_build: a new factory task fails, saying "
+                       "so, until one is installed")
+        return
+    install_factory_git(role="api")
+
+
+def start_worker(app: Any) -> None:
+    """Start the worker on the running loop (idempotent); it acts only while
+    the licence in force grants ``factory``. ``CELMIS_DISABLE_FACTORY_PIPELINE=1``
+    keeps it off."""
+    global _WORKER, _WAKE, _LOOP
+    install_git()
+    if os.environ.get(_ENV_DISABLE, "").strip() == "1":
+        return
+    if _WORKER is not None and not _WORKER.done():
+        return
+    _LOOP = asyncio.get_running_loop()
+    _WAKE = asyncio.Event()
+    _WORKER = _LOOP.create_task(_run_forever(app), name="factory-pipeline")
+    logger.info("factory_pipeline_started tick=%ss pr_poll=%smin", TICK_SECONDS, poll_minutes())
+
+
+def stop_worker() -> None:
+    global _WORKER, _WAKE, _LOOP
+    if _WORKER is not None and not _WORKER.done():
+        _WORKER.cancel()
+    _WORKER, _WAKE, _LOOP = None, None, None
+
+
+runner_service.on_result(on_run_finished)
+
+
+__all__ = [
+    "NO_GIT", "PLAN_FORMAT", "POLL_MINUTES", "PR_CLOSED", "TICK_SECONDS", "GateRefused",
+    "advance", "apply_series", "approve_diff", "approve_plan", "approve_protected", "broad",
+    "check_path", "claim_and_apply", "kick", "on_run_finished", "plan_paths",
+    "poll_factory_prs", "publish", "reject", "reject_plan", "start_task", "start_worker",
+    "stop_worker", "task_key", "tick", "tidy_run_files",
+]

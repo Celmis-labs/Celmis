@@ -5810,6 +5810,8 @@
   "factory.status.awaiting_plan_approval": "計画の承認待ち",
   "factory.status.implementing": "実装中",
   "factory.status.verifying": "検証中",
+  "factory.status.awaiting_patch_approval": "保護された変更の承認待ち",
+  "factory.status.awaiting_diff_review": "差分のレビュー待ち",
   "factory.status.pr_open": "プルリクエスト作成済み",
   "factory.status.changes_requested": "変更依頼あり",
   "factory.status.merged": "マージ済み",

@@ -150,7 +150,8 @@ export const factoryApi = {
 export const TASK_STATUSES = [
   "new", "needs_triage", "awaiting_task_approval", "clarifying", "specifying",
   "awaiting_spec_approval", "planning", "awaiting_plan_approval", "implementing",
-  "verifying", "pr_open", "changes_requested", "merged", "measuring", "measured",
+  "verifying", "awaiting_patch_approval", "awaiting_diff_review", "pr_open",
+  "changes_requested", "merged", "measuring", "measured",
   "failed", "cancelled",
 ] as const;
 

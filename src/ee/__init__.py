@@ -314,7 +314,34 @@ def mount_enterprise(app: Any, *, env: dict[str, str] | None = None) -> License 
     community edition, not a broken process.
     """
     runtime(app).env = env
+    _start_factory_pipeline_with(app)
     return reload_license(app).license
+
+
+def _start_factory_pipeline_with(app: Any) -> None:
+    """Start the factory pipeline's worker with the app, stop it with the app
+    (src/ee/factory/pipeline.py). Registered once per app; the worker acts
+    only while the licence in force grants ``factory``, so a licence added
+    later in the UI needs no restart."""
+    if getattr(app.state, "celmis_factory_pipeline_hooked", False):
+        return
+    app.state.celmis_factory_pipeline_hooked = True
+
+    async def start() -> None:
+        try:
+            from src.ee.factory import pipeline
+
+            pipeline.start_worker(app)
+        except Exception as exc:  # noqa: BLE001 — the API runs without the factory's worker
+            logger.warning("factory_pipeline_start_failed err=%s", type(exc).__name__)
+
+    async def stop() -> None:
+        from src.ee.factory import pipeline
+
+        pipeline.stop_worker()
+
+    app.router.add_event_handler("startup", start)
+    app.router.add_event_handler("shutdown", stop)
 
 
 __all__ = ["ALLOWANCE_FEATURES", "RUNTIME_ATTR", "STATE_ATTR", "Runtime", "apply_license",

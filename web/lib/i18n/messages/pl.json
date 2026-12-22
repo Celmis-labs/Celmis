@@ -5810,6 +5810,8 @@
   "factory.status.awaiting_plan_approval": "Plan czeka na zatwierdzenie",
   "factory.status.implementing": "Wdrażane",
   "factory.status.verifying": "Weryfikowane",
+  "factory.status.awaiting_patch_approval": "Chronione zmiany czekają na zatwierdzenie",
+  "factory.status.awaiting_diff_review": "Diff czeka na przegląd",
   "factory.status.pr_open": "Pull request otwarty",
   "factory.status.changes_requested": "Zażądano zmian",
   "factory.status.merged": "Scalone",

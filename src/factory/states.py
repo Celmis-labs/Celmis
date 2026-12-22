@@ -28,7 +28,17 @@ class TaskStatus(StrEnum):
     PLANNING = "planning"
     AWAITING_PLAN_APPROVAL = "awaiting_plan_approval"
     IMPLEMENTING = "implementing"
+    #: Celmis's own step after an implementation: it turns the runner's patch
+    #: series into commits, pushes them where no CI runs, and later opens the
+    #: branch and the PR. No agent works in it.
     VERIFYING = "verifying"
+    #: The series touches protected paths (src/factory/patches.py): a person
+    #: approves exactly what is listed before any commit is pushed.
+    AWAITING_PATCH_APPROVAL = "awaiting_patch_approval"
+    #: The commits are on ``refs/celmis/…``, where no CI with secrets runs; a
+    #: person reviews the diff in Celmis before the branch and the PR exist
+    #: (design §17.9, the "diff" gate).
+    AWAITING_DIFF_REVIEW = "awaiting_diff_review"
     PR_OPEN = "pr_open"
     #: Review or CI asked for changes on the open PR.
     CHANGES_REQUESTED = "changes_requested"
@@ -60,7 +70,10 @@ R = RunStatus
 #: Where a task may go from each status. FAILED and CANCELLED are reachable from
 #: every status that is not finished (added below), so they are not repeated.
 _TASK_MOVES: dict[TaskStatus, frozenset[TaskStatus]] = {
-    T.NEW: frozenset({T.NEEDS_TRIAGE, T.AWAITING_TASK_APPROVAL, T.CLARIFYING}),
+    # A task a member typed in goes straight to its plan: clarification is
+    # not a stage of its own in this version, and the plan's approval is the
+    # gate that is always there (design §4.1).
+    T.NEW: frozenset({T.NEEDS_TRIAGE, T.AWAITING_TASK_APPROVAL, T.CLARIFYING, T.PLANNING}),
     T.NEEDS_TRIAGE: frozenset({T.AWAITING_TASK_APPROVAL, T.CLARIFYING}),
     T.AWAITING_TASK_APPROVAL: frozenset({T.CLARIFYING}),
     # Small tasks skip the specification (design §4.2).
@@ -74,7 +87,13 @@ _TASK_MOVES: dict[TaskStatus, frozenset[TaskStatus]] = {
     T.IMPLEMENTING: frozenset({T.VERIFYING, T.PLANNING}),
     # Red checks send the task back for another attempt, up to the policy's
     # limit; a change of tracker text since the approval sends it back to the plan.
-    T.VERIFYING: frozenset({T.PR_OPEN, T.IMPLEMENTING, T.PLANNING}),
+    # Protected paths wait for a person before anything is pushed; the diff
+    # waits for one before the branch and the PR exist (§17.9), unless the
+    # policy lifts that gate, and then the PR opens at once.
+    T.VERIFYING: frozenset({T.PR_OPEN, T.IMPLEMENTING, T.PLANNING,
+                            T.AWAITING_PATCH_APPROVAL, T.AWAITING_DIFF_REVIEW}),
+    T.AWAITING_PATCH_APPROVAL: frozenset({T.VERIFYING}),
+    T.AWAITING_DIFF_REVIEW: frozenset({T.VERIFYING}),
     T.PR_OPEN: frozenset({T.MERGED, T.CHANGES_REQUESTED}),
     # Review asks for a fix inside the plan (IMPLEMENTING) or a different one (PLANNING).
     T.CHANGES_REQUESTED: frozenset({T.IMPLEMENTING, T.PLANNING}),
@@ -86,7 +105,10 @@ _TASK_MOVES: dict[TaskStatus, frozenset[TaskStatus]] = {
     # A new trigger on a finished task starts it again: one task per tracker
     # issue, as many attempts as people ask for (design §15.3).
     T.FAILED: frozenset({T.NEW}),
-    T.CANCELLED: frozenset({T.NEW}),
+    # After the PR is open its state in git is the authority (design §17.7
+    # item 1): a task cancelled while its PR lived on follows the PR when it
+    # is merged after all, or reopened.
+    T.CANCELLED: frozenset({T.NEW, T.MERGED, T.PR_OPEN}),
 }
 
 #: Statuses with nothing left to do. Only a new trigger leads out of them.
@@ -156,6 +178,8 @@ _TASK_ATTENTION: dict[TaskStatus, Attention] = {
     T.AWAITING_TASK_APPROVAL: Attention.WAITING_ON_ME,
     T.AWAITING_SPEC_APPROVAL: Attention.WAITING_ON_ME,
     T.AWAITING_PLAN_APPROVAL: Attention.WAITING_ON_ME,
+    T.AWAITING_PATCH_APPROVAL: Attention.WAITING_ON_ME,
+    T.AWAITING_DIFF_REVIEW: Attention.WAITING_ON_ME,
     T.NEW: Attention.WORKING,
     T.CLARIFYING: Attention.WORKING,
     T.SPECIFYING: Attention.WORKING,

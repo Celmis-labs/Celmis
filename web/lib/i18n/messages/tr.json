@@ -5810,6 +5810,8 @@
   "factory.status.awaiting_plan_approval": "Plan onay bekliyor",
   "factory.status.implementing": "Uygulanıyor",
   "factory.status.verifying": "Doğrulanıyor",
+  "factory.status.awaiting_patch_approval": "Korunan değişiklikler onay bekliyor",
+  "factory.status.awaiting_diff_review": "Diff inceleme bekliyor",
   "factory.status.pr_open": "Pull request açık",
   "factory.status.changes_requested": "Değişiklik istendi",
   "factory.status.merged": "Birleştirildi",

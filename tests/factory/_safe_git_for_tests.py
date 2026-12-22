@@ -24,16 +24,21 @@ class Call:
 
 
 class SubprocessSafeGit:
-    def __init__(self, *, extra_protocols: tuple[str, ...] = ("file",)) -> None:
+    def __init__(self, *, extra_protocols: tuple[str, ...] = ("file",),
+                 role: str = "api") -> None:
         # `file` lets a test push to a bare remote in tmp_path; the product's
         # allowlist is https and ssh only.
         self.extra_protocols = extra_protocols
+        # The process role whose option table it checks against
+        # (src/factory/gitops.py): the API's by default, "runner" for the
+        # server runner's git.
+        self.role = role
         self.calls: list[Call] = []
 
     def run(self, args: list[str], *, git_dir: Path, work_tree: Path | None = None,
             env_extra: Mapping[str, str] | None = None, input: bytes | None = None,
             timeout: float) -> subprocess.CompletedProcess[bytes]:
-        check_args(args)
+        check_args(args, role=self.role)
         check_env_extra(env_extra)
         argv = ["git"]
         for option in REQUIRED_CONFIG:
@@ -68,13 +73,13 @@ class HardenedSafeGit(SubprocessSafeGit):
     """:class:`SubprocessSafeGit` under the product SafeGit's extra keys and
     environment, with only the product's transports."""
 
-    def __init__(self) -> None:
-        super().__init__(extra_protocols=())
+    def __init__(self, role: str = "runner") -> None:
+        super().__init__(extra_protocols=(), role=role)
 
     def run(self, args: list[str], *, git_dir: Path, work_tree: Path | None = None,
             env_extra: Mapping[str, str] | None = None, input: bytes | None = None,
             timeout: float) -> subprocess.CompletedProcess[bytes]:
-        check_args(args)
+        check_args(args, role=self.role)
         check_env_extra(env_extra)
         argv = ["git"]
         for option in (*REQUIRED_CONFIG, *PRODUCT_PROGRAMS_OFF):

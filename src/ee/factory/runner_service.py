@@ -53,6 +53,7 @@ import secrets
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from fnmatch import fnmatchcase
@@ -1117,20 +1118,29 @@ def read_transcript(session, runner: RunnerRef, run_id: str, lease: str | None) 
     return data
 
 
-def _check_uploaded(run, result: ServerResult) -> None:
-    """Every series a server result names is the one uploaded for it."""
-    for patch in result.patches:
-        try:
-            stored = run_files.sha256(run.id, f"patch/{patch.repo_slug}")
-        except run_files.RunFileError:
-            stored = None
-        if stored is None or not hmac.compare_digest(stored, patch.sha256):
-            raise Refused(422, f"the patch series of {patch.repo_slug} was not uploaded, or is "
-                               "not the one this result names")
-
-
 _OUTCOME = {"complete": RunStatus.COMPLETE, "error": RunStatus.ERROR,
             "cancelled": RunStatus.CANCELLED}
+
+#: Called after a result is committed, with the run's id and the status it
+#: finished in: how the pipeline (src/ee/factory/pipeline.py) hears of it. A
+#: hook that fails is logged and changes nothing about the stored result.
+ResultHook = Callable[[str, RunStatus], None]
+_RESULT_HOOKS: list[ResultHook] = []
+
+
+def on_result(hook: ResultHook) -> None:
+    """Register ``hook``; once, however often it is registered."""
+    if hook not in _RESULT_HOOKS:
+        _RESULT_HOOKS.append(hook)
+
+
+def _after_result(run_id: str, status: RunStatus) -> None:
+    for hook in list(_RESULT_HOOKS):
+        try:
+            hook(run_id, status)
+        except Exception as exc:  # noqa: BLE001 — the result is stored; the pipeline retries
+            logger.warning("factory_result_hook_failed run=%s err=%s", run_id,
+                           type(exc).__name__)
 
 
 def store_result(session, runner: RunnerRef, run_id: str,
@@ -1157,8 +1167,13 @@ def store_result(session, runner: RunnerRef, run_id: str,
         check_result(claim, result)
     except ResultRefused as exc:
         raise Refused(422, str(exc)) from None
-    if isinstance(result, ServerResult):
-        _check_uploaded(run, result)
+    # A series the result names that was not uploaded, or not as named, does
+    # not refuse the result: the run ends now, with its keys, and the
+    # pipeline, which reads each series back and checks its sha256 before
+    # anything is built from it, counts the attempt as failed and makes the
+    # next one (src/ee/factory/pipeline.py). Refused, the runner could only
+    # send the same result again, and the run would hold its keys until its
+    # lease ran out.
     target = _OUTCOME[result.outcome]
     values = {
         "tokens_in": result.usage.tokens_in, "tokens_out": result.usage.tokens_out,
@@ -1185,6 +1200,7 @@ def store_result(session, runner: RunnerRef, run_id: str,
     run_token.forget(tokens)
     model_key.forget_run_keys([run.id])
     logger.info("factory_run_finished run=%s runner=%s status=%s", run.id, runner.id, target.value)
+    _after_result(run.id, target)
     return target
 
 
@@ -1192,7 +1208,7 @@ __all__ = [
     "MAX_PATCH_BYTES", "MAX_RUNNERS_PER_PERSON", "MAX_TRANSCRIPT_BYTES", "NOT_YOURS", "OPERATOR",
     "TOKEN_PREFIX", "People", "Refused",
     "Revoked", "RunnerRef", "Unsure", "audit_cancelled", "authenticate", "build_claim",
-    "bundle_file", "check_upload", "heartbeat", "new_runner_token", "nonce_hash",
+    "bundle_file", "check_upload", "heartbeat", "new_runner_token", "nonce_hash", "on_result",
     "own_run", "provision_server_runner", "read_transcript", "redeliver",
     "register_local_runner",
     "retire_untakeable", "revoke_runner", "runner_seen", "runner_token_hash", "store_events",

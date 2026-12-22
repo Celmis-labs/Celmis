@@ -5810,6 +5810,8 @@
   "factory.status.awaiting_plan_approval": "계획 승인 대기 중",
   "factory.status.implementing": "구현 중",
   "factory.status.verifying": "검증 중",
+  "factory.status.awaiting_patch_approval": "보호된 변경 사항 승인 대기 중",
+  "factory.status.awaiting_diff_review": "diff 검토 대기 중",
   "factory.status.pr_open": "풀 리퀘스트 열림",
   "factory.status.changes_requested": "변경 요청됨",
   "factory.status.merged": "병합됨",

@@ -5810,6 +5810,8 @@
   "factory.status.awaiting_plan_approval": "Plan wacht op goedkeuring",
   "factory.status.implementing": "Wordt uitgevoerd",
   "factory.status.verifying": "Wordt gecontroleerd",
+  "factory.status.awaiting_patch_approval": "Beschermde wijzigingen wachten op goedkeuring",
+  "factory.status.awaiting_diff_review": "Diff wacht op beoordeling",
   "factory.status.pr_open": "Pull request open",
   "factory.status.changes_requested": "Wijzigingen gevraagd",
   "factory.status.merged": "Samengevoegd",

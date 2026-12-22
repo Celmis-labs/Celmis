@@ -5810,6 +5810,8 @@
   "factory.status.awaiting_plan_approval": "Plan în așteptarea aprobării",
   "factory.status.implementing": "Se implementează",
   "factory.status.verifying": "Se verifică",
+  "factory.status.awaiting_patch_approval": "Modificări protejate în așteptarea aprobării",
+  "factory.status.awaiting_diff_review": "Diff în așteptarea revizuirii",
   "factory.status.pr_open": "Pull request deschis",
   "factory.status.changes_requested": "Modificări solicitate",
   "factory.status.merged": "Îmbinată",

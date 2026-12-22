@@ -68,7 +68,8 @@ def test_a_plan_can_be_redone_from_every_stage_after_it() -> None:
     """Review asks for a different approach, or the tracker text changed after
     the approval: back to PLANNING, never straight on."""
     redo = {s for s in TaskStatus if can_move_task(s, TaskStatus.PLANNING)}
-    assert redo == {TaskStatus.CLARIFYING, TaskStatus.AWAITING_SPEC_APPROVAL,
+    # NEW is not a stage after the plan: a member's manual task starts there.
+    assert redo == {TaskStatus.NEW, TaskStatus.CLARIFYING, TaskStatus.AWAITING_SPEC_APPROVAL,
                     TaskStatus.AWAITING_PLAN_APPROVAL, TaskStatus.IMPLEMENTING,
                     TaskStatus.VERIFYING, TaskStatus.CHANGES_REQUESTED}
 
@@ -99,7 +100,8 @@ def test_the_whole_transition_table_is_a_decision() -> None:
     table = {s.value: sorted(t.value for t in TaskStatus if can_move_task(s, t))
              for s in TaskStatus}
     assert table == {
-        "new": ["awaiting_task_approval", "cancelled", "clarifying", "failed", "needs_triage"],
+        "new": ["awaiting_task_approval", "cancelled", "clarifying", "failed", "needs_triage",
+                "planning"],
         "needs_triage": ["awaiting_task_approval", "cancelled", "clarifying", "failed"],
         "awaiting_task_approval": ["cancelled", "clarifying", "failed"],
         "clarifying": ["cancelled", "failed", "planning", "specifying"],
@@ -108,14 +110,17 @@ def test_the_whole_transition_table_is_a_decision() -> None:
         "planning": ["awaiting_plan_approval", "cancelled", "failed"],
         "awaiting_plan_approval": ["cancelled", "failed", "implementing", "planning"],
         "implementing": ["cancelled", "failed", "planning", "verifying"],
-        "verifying": ["cancelled", "failed", "implementing", "planning", "pr_open"],
+        "verifying": ["awaiting_diff_review", "awaiting_patch_approval", "cancelled", "failed",
+                      "implementing", "planning", "pr_open"],
+        "awaiting_patch_approval": ["cancelled", "failed", "verifying"],
+        "awaiting_diff_review": ["cancelled", "failed", "verifying"],
         "pr_open": ["cancelled", "changes_requested", "failed", "merged"],
         "changes_requested": ["cancelled", "failed", "implementing", "planning"],
         "merged": ["measuring", "new"],
         "measuring": ["cancelled", "failed", "measured", "new"],
         "measured": ["new"],
         "failed": ["new"],
-        "cancelled": ["new"],
+        "cancelled": ["merged", "new", "pr_open"],
     }
     runs = {s.value: sorted(t.value for t in RunStatus if can_move_run(s, t)) for s in RunStatus}
     assert runs == {
@@ -127,12 +132,28 @@ def test_the_whole_transition_table_is_a_decision() -> None:
 
 
 def test_a_pr_opens_only_after_verification() -> None:
-    assert {s for s in TaskStatus if can_move_task(s, TaskStatus.PR_OPEN)} == {TaskStatus.VERIFYING}
+    """Or again: a cancelled task whose PR is reopened (design §17.7 item 1)."""
+    assert {s for s in TaskStatus if can_move_task(s, TaskStatus.PR_OPEN)} == {
+        TaskStatus.VERIFYING, TaskStatus.CANCELLED}
+
+
+def test_the_gates_after_the_implementation_lead_only_back_to_celmis_own_step() -> None:
+    """Neither the protected paths nor the diff gate lets anything past it but
+    Celmis's own step, which a person's approval starts."""
+    for gate in (TaskStatus.AWAITING_PATCH_APPROVAL, TaskStatus.AWAITING_DIFF_REVIEW):
+        assert {t for t in TaskStatus if can_move_task(gate, t)} == {
+            TaskStatus.VERIFYING, TaskStatus.FAILED, TaskStatus.CANCELLED}
+        assert {s for s in TaskStatus if can_move_task(s, gate)} == {TaskStatus.VERIFYING}
+        assert attention(gate) is Attention.WAITING_ON_ME
 
 
 def test_only_a_new_trigger_leaves_a_finished_task() -> None:
-    for status in TASK_FINISHED - {TaskStatus.MERGED}:
+    """And the PR of a cancelled task: git is the authority once it is open, so
+    a cancelled task follows its PR when it is merged or reopened (§17.7 item 1)."""
+    for status in TASK_FINISHED - {TaskStatus.MERGED, TaskStatus.CANCELLED}:
         assert {t for t in TaskStatus if can_move_task(status, t)} == {TaskStatus.NEW}
+    assert {t for t in TaskStatus if can_move_task(TaskStatus.CANCELLED, t)} == {
+        TaskStatus.NEW, TaskStatus.MERGED, TaskStatus.PR_OPEN}
 
 
 def test_a_stale_run_never_comes_back() -> None:

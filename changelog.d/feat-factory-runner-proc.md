@@ -26,8 +26,8 @@
   changed, which `src/factory/patches.py` reads and turns into bot commits; a verify claim is
   refused with the reason (the verify commands run in the sandbox on the applied commit). The
   runner API serves a server run's bundles and keeps its patch series and transcript only for
-  the runner holding the run's lease (`Celmis-Run-Lease`), with `no-store` and size limits, and
-  stores a server result only when every series it names is the one uploaded. A
+  the runner holding the run's lease (`Celmis-Run-Lease`), with `no-store` and size limits; a
+  series goes up only for an implement run. A
   `factory-runner` compose service (profile `factory`) runs it under its own uid on an internal
   network that reaches only the api (no internet, no host). It needs the product SafeGit
   (`src.repos.safe_git.install_factory_git`), which `analyzer factory runner` installs; a build

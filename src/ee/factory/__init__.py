@@ -9,14 +9,20 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
+# A person's decisions at the gates: the plan, the protected paths, the diff.
+# Importing it imports the pipeline, which registers its result hook.
+from src.ee.factory.gates import router as gates_router
+
 # Creating tasks by hand, and who may use the factory.
 from src.ee.factory.router import router as tasks_router
 
-# The runner protocol: register, claim, heartbeat, events, result, revoke.
+# The runner protocol: register, claim, heartbeat, events, result, revoke,
+# and a server run's data plane (its bundles, patch series and transcript).
 from src.ee.factory.runner_api import router as runner_router
 
 licensed_router = APIRouter()
 licensed_router.include_router(tasks_router)
+licensed_router.include_router(gates_router)
 licensed_router.include_router(runner_router)
 
 __all__ = ["licensed_router"]
