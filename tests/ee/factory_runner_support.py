@@ -16,8 +16,8 @@ repository, ``B_REPO`` B's.
 
 The instance is set up for server runs on an API key: a LiteLLM proxy
 (``w.litellm``, the in-memory fake of tests/llm/litellm_fake.py), a model
-forwarder (:data:`FORWARDER`), a LiteLLM that signs in to Postgres with a password
-of its own (``LITELLM_DB_PASSWORD``), and each workspace has an Anthropic agent
+forwarder (:data:`FORWARDER`), a LiteLLM that signs in to Postgres as a role of
+its own (``LITELLM_DATABASE_URL``), and each workspace has an Anthropic agent
 model with its own stored key (``w.store``). A run is made with a budget.
 """
 
@@ -46,7 +46,7 @@ BUDGET = 5.0
 
 
 @contextlib.asynccontextmanager
-async def runner_world(tmp_path, monkeypatch, features=("factory",)):
+async def runner_world(tmp_path, monkeypatch, features=("factory",), *, factory: bool = True):
     from src.access import resolver
     from src.api.main import _install_validation_redaction
     from src.ee.factory import runner_service
@@ -60,12 +60,21 @@ async def runner_world(tmp_path, monkeypatch, features=("factory",)):
     monkeypatch.setattr(runner_service, "_RETIRED_AT", {})
     fake_litellm, store = litellm_fake.install(monkeypatch)
     monkeypatch.setenv("CELMIS_FACTORY_FORWARDER_URL", FORWARDER)
-    # LiteLLM signs in to Postgres with its own role's password (litellm-init).
-    monkeypatch.setenv("LITELLM_DB_PASSWORD", "l" * 48)
+    # LiteLLM signs in to Postgres as its own role (litellm-init), and compose
+    # tells the api the URL it signs in with.
+    monkeypatch.setenv("LITELLM_DATABASE_URL",
+                       "postgresql://litellm:" + "l" * 48 + "@postgres:5432/litellm")
     monkeypatch.setenv("POSTGRES_PASSWORD", "p" * 48)
     for ws in (WS_A, WS_B):
         litellm_fake.give_workspace_a_key(ws)
-    async with world(tmp_path, monkeypatch) as w:
+    # The pipeline's result hook, as its worker registers it at start-up
+    # (pipeline.start_worker); none at all with the factory off.
+    monkeypatch.setattr(runner_service, "_RESULT_HOOKS", [])
+    if factory:
+        from src.ee.factory import pipeline
+
+        pipeline.register_hooks()
+    async with world(tmp_path, monkeypatch, factory=factory) as w:
         engine = create_engine(f"sqlite:///{tmp_path / 'celmis.db'}")
         event.listen(engine, "connect", _sqlite_booleans)
         monkeypatch.setattr(resolver, "_ENGINE", engine)

@@ -86,8 +86,20 @@ def test_a_result_hook_runs_once_however_often_it_is_registered_and_cannot_break
     assert seen == [("run-1", RunStatus.COMPLETE)]
 
 
-def test_the_pipeline_is_registered_as_a_result_hook():
-    assert pipeline.on_run_finished in runner_service._RESULT_HOOKS
+async def test_the_pipeline_s_worker_registers_its_result_hook(tmp_path, monkeypatch):
+    """Not an import: the worker, when it starts, and only then."""
+    monkeypatch.setattr(pipeline, "TICK_SECONDS", 3600.0)
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        monkeypatch.setattr(runner_service, "_RESULT_HOOKS", [])
+        monkeypatch.setenv("CELMIS_DISABLE_FACTORY_PIPELINE", "1")
+        pipeline.start_worker(w.app)
+        assert runner_service._RESULT_HOOKS == []        # the worker is kept off
+        monkeypatch.delenv("CELMIS_DISABLE_FACTORY_PIPELINE")
+        pipeline.start_worker(w.app)
+        try:
+            assert [pipeline.on_run_finished] == runner_service._RESULT_HOOKS
+        finally:
+            pipeline.stop_worker()
 
 
 # ─── the series upload ───────────────────────────────────────────────

@@ -152,11 +152,11 @@ def _router_for(feature: str) -> APIRouter:
         return router
     if feature == "factory":
         # The licensed acts of the Software Factory: a task typed in by hand, who
-        # may use it, and the runner protocol, combined in src/ee/factory/__init__.py.
-        # The reads (src/api/routers/factory.py) are AGPL and always mounted, so a
-        # lapsed licence leaves everything that exists readable.
-        from src.ee.factory import licensed_router as router
-        return router
+        # may use it, and the runner protocol, combined in src/ee/factory/routes.py.
+        # The reads (src/api/routers/factory.py) are AGPL and mounted whenever the
+        # factory is on, so a lapsed licence leaves everything that exists readable.
+        from src.ee.factory.routes import licensed_router
+        return licensed_router
     raise KeyError(feature)
 
 
@@ -253,6 +253,11 @@ def apply_license(app: Any, loaded: Loaded) -> Runtime:
         rt.license, rt.source, rt.problem = lic, loaded.source, loaded.problem
         rt.keys = loaded.keys
         wanted = (set(lic.features) if lic is not None else set()) | set(ALLOWANCE_FEATURES)
+        if not _factory_enabled():
+            # The operator's switch (CELMIS_FACTORY_ENABLED) is off: a licence
+            # that grants the factory mounts nothing of it, the runner API and
+            # its data plane included.
+            wanted.discard("factory")
         _publish_seat_limits(lic)
         changed = False
         for feature in sorted(set(rt.mounted) - wanted):
@@ -314,8 +319,18 @@ def mount_enterprise(app: Any, *, env: dict[str, str] | None = None) -> License 
     community edition, not a broken process.
     """
     runtime(app).env = env
-    _start_factory_pipeline_with(app)
+    if _factory_enabled():
+        _start_factory_pipeline_with(app)
     return reload_license(app).license
+
+
+def _factory_enabled() -> bool:
+    """Whether the operator turned the Software Factory on
+    (CELMIS_FACTORY_ENABLED, src/config.py). Off: no factory route, no
+    pipeline worker, no result hook, whatever the licence grants."""
+    from src.config import get_settings
+
+    return bool(get_settings().factory_enabled)
 
 
 def _start_factory_pipeline_with(app: Any) -> None:

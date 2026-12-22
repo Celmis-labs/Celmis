@@ -678,6 +678,13 @@ services:
       CELMIS_ISSUES_SWEEP_FIRST_DELAY_SECONDS: "${CELMIS_ISSUES_SWEEP_FIRST_DELAY_SECONDS:-300}"
       CELMIS_ISSUES_SWEEP_STAGGER_SECONDS: "${CELMIS_ISSUES_SWEEP_STAGGER_SECONDS:-5}"
       CELMIS_ISSUES_RECHECK_DEBOUNCE_SECONDS: "${CELMIS_ISSUES_RECHECK_DEBOUNCE_SECONDS:-30}"
+      # The Software Factory's switch (src/config.py factory_enabled): off
+      # unless "true". Not an empty default: a bool setting refuses "".
+      CELMIS_FACTORY_ENABLED: "${CELMIS_FACTORY_ENABLED:-false}"
+      # Its pipeline (src/ee/factory/pipeline.py): how often open tasks' PRs
+      # are read, and a hard off for this api's worker.
+      CELMIS_FACTORY_PR_POLL_MINUTES: "${CELMIS_FACTORY_PR_POLL_MINUTES:-5}"
+      CELMIS_DISABLE_FACTORY_PIPELINE: "${CELMIS_DISABLE_FACTORY_PIPELINE:-}"
       # Software Factory lease sweeper (src/factory/sweeper.py).
       CELMIS_DISABLE_FACTORY_SWEEPER: "${CELMIS_DISABLE_FACTORY_SWEEPER:-}"
       CELMIS_FACTORY_LEASE_SECONDS: "${CELMIS_FACTORY_LEASE_SECONDS:-120}"

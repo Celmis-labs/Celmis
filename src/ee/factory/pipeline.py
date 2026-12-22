@@ -1533,14 +1533,28 @@ def install_git() -> None:
     install_factory_git(role="api")
 
 
+def register_hooks() -> None:
+    """Hear of each run's result as it is stored (idempotent). Done when the
+    worker starts, never at import: with the factory off nothing is
+    registered."""
+    runner_service.on_result(on_run_finished)
+
+
 def start_worker(app: Any) -> None:
-    """Start the worker on the running loop (idempotent); it acts only while
-    the licence in force grants ``factory``. ``CELMIS_DISABLE_FACTORY_PIPELINE=1``
-    keeps it off."""
+    """Start the worker on the running loop (idempotent), and register the
+    result hook with it; the worker acts only while the licence in force
+    grants ``factory``. Nothing starts while the factory is off
+    (CELMIS_FACTORY_ENABLED), and ``CELMIS_DISABLE_FACTORY_PIPELINE=1`` keeps
+    the worker and its hook off."""
     global _WORKER, _WAKE, _LOOP
+    from src.config import get_settings
+
+    if not get_settings().factory_enabled:
+        return
     install_git()
     if os.environ.get(_ENV_DISABLE, "").strip() == "1":
         return
+    register_hooks()
     if _WORKER is not None and not _WORKER.done():
         return
     _LOOP = asyncio.get_running_loop()
@@ -1556,13 +1570,11 @@ def stop_worker() -> None:
     _WORKER, _WAKE, _LOOP = None, None, None
 
 
-runner_service.on_result(on_run_finished)
-
-
 __all__ = [
     "NO_GIT", "PLAN_FORMAT", "POLL_MINUTES", "PR_CLOSED", "TICK_SECONDS", "GateRefused",
     "advance", "apply_series", "approve_diff", "approve_plan", "approve_protected", "broad",
     "check_path", "claim_and_apply", "kick", "on_run_finished", "plan_paths",
-    "poll_factory_prs", "publish", "reject", "reject_plan", "start_task", "start_worker",
+    "poll_factory_prs", "publish", "register_hooks", "reject", "reject_plan", "start_task",
+    "start_worker",
     "stop_worker", "task_key", "tick", "tidy_run_files",
 ]

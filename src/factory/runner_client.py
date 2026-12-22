@@ -100,10 +100,16 @@ RUNNER_REFUSED = "the instance refuses this runner"
 _NONCE = re.compile(r"[A-Za-z0-9_-]{16,128}")
 
 
+#: Why the process stops when the instance answers 404 to a claim.
+NO_RUNNER_API = ("the instance serves no runner API: the Software Factory is off there "
+                 "(CELMIS_FACTORY_ENABLED) or its licence does not grant `factory`")
+
+
 class RunnerRefused(RuntimeError):
     """The instance will not take this runner: a revoked or wrong token (401),
-    an owner without access (403), a protocol it does not speak (426). Only a
-    person can change that, so the process stops."""
+    an owner without access (403), a protocol it does not speak (426), no
+    runner API at all (404 on a claim). Only a person can change that, so the
+    process stops."""
 
 
 class RunOver(Exception):  # noqa: N818 — a state the runner acts on, not a fault
@@ -240,6 +246,11 @@ class RunnerClient:
             self.nonces.clear()
             return claim
         self._refused(r)
+        if r.status_code == 404:
+            # No runner API at all: the factory is off on the instance
+            # (CELMIS_FACTORY_ENABLED) or its licence does not grant it. Only
+            # the operator changes that, so the process stops, not retries.
+            raise RunnerRefused(NO_RUNNER_API)
         raise ApiError("claim", r.status_code, _detail(r))
 
     async def runner_heartbeat(self) -> None:
@@ -564,6 +575,7 @@ __all__ = [
     "HEARTBEAT_SECONDS",
     "MAX_BATCH_BYTES",
     "NONCE_FILE",
+    "NO_RUNNER_API",
     "RUNNER_REFUSED",
     "RUN_IS_OVER",
     "ApiError",

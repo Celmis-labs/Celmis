@@ -125,6 +125,14 @@ async def test_a_refused_runner_is_told_so(tmp_path):
             await client.claim(["opencode"])
 
 
+async def test_an_instance_with_no_runner_api_stops_the_runner(tmp_path):
+    """A 404 on the claim: the factory is off there (CELMIS_FACTORY_ENABLED)
+    or not licensed. A stop the operator has to lift, not a retry for ever."""
+    client = _client(tmp_path, lambda _r: httpx.Response(404, json={"detail": "Not Found"}))
+    with pytest.raises(RunnerRefused, match="CELMIS_FACTORY_ENABLED"):
+        await client.claim(["claude-code"])
+
+
 async def test_a_claim_answer_the_runner_cannot_read_keeps_its_nonce(tmp_path):
     """A 200 whose body this runner cannot read (an API of another version)
     is asked for again with the same nonce: the run it took is not left held."""

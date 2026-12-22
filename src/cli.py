@@ -2008,6 +2008,14 @@ def factory_add_server_runner_cmd(
         os.close(fd)
         sys.stderr.write(f"# token written to {target} (0600)\n")
     sys.stderr.write(f"# runner={out.runner_id} workspace={ws_id} placement=server\n")
+    from src.config import get_settings
+
+    if not get_settings().factory_enabled:
+        # Made all the same: the operator may be preparing an install. The
+        # runner itself stops at its first claim until the switch is on.
+        sys.stderr.write("# warning: the Software Factory is off on this instance "
+                         "(CELMIS_FACTORY_ENABLED is not true): the api serves no runner API, "
+                         "so this runner stops at its first claim until it is turned on\n")
 
 
 def _add_server_runner(workspace: str, repos: str, name: str, fd: int | None):  # noqa: ANN202

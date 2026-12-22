@@ -41,6 +41,9 @@ audit work: [MCP access](mcp-access.md).
 
 ## Rules worth knowing
 
+- The Software Factory is off on an instance until its operator sets
+  `CELMIS_FACTORY_ENABLED=true`: until then nothing of it is served, whatever
+  the licence grants, and the grants below have nothing to open.
 - Software Factory access is a grant to a person in one workspace, not a
   consequence of a role: an admin or an editor without a grant has none and
   cannot give it. The workspace's owner gives and takes it away there; the
