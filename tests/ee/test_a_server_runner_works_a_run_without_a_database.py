@@ -589,18 +589,37 @@ def test_the_process_entry_refuses_without_the_product_git(tmp_path, monkeypatch
         gitops.set_safe_git(previous)
 
 
-def test_the_process_entry_refuses_a_git_installed_for_the_api(tmp_path, monkeypatch):
+@pytest.mark.parametrize("install", [
+    lambda: gitops.set_safe_git(_RoleOf("api")),
+    lambda: gitops.set_safe_git(_RoleOf(None)),
+    lambda: gitops.set_safe_git(_RoleOf("runner"), role="api"),
+], ids=["the-api-s", "no-role", "installed-for-the-api"])
+def test_the_process_entry_refuses_a_git_that_is_not_the_runner_s(tmp_path, monkeypatch,
+                                                                   install):
     """The API's factory git fetches and writes bundles; the runner starts
-    only on the runner's, which has no transport."""
+    only on the runner's, which has no transport. A SafeGit that says no
+    role is not the runner's either."""
     from src.factory import runner
-    from tests.factory._safe_git_for_tests import HardenedSafeGit
 
     monkeypatch.setattr(runner, "PROJECT_ENV_FILE", tmp_path / "no.env")
-    previous = gitops.set_safe_git(HardenedSafeGit(role="api"))
+    previous = gitops.get_safe_git()
     try:
+        install()
+        assert gitops.installed_role() != "runner"
         assert runner.main(_runner_env(tmp_path, "cfr_" + "t" * 40)) == 2
     finally:
         gitops.set_safe_git(previous)
+
+
+class _RoleOf:
+    """A SafeGit that is never run: only its role is read."""
+
+    def __init__(self, role: str | None) -> None:
+        if role is not None:
+            self.role = role
+
+    def run(self, *_a, **_k):  # noqa: ANN002, ANN003, ANN202
+        raise AssertionError("the runner ran git before it refused to start")
 
 
 def test_the_process_entry_refuses_when_engine_host_does_not_answer(tmp_path, monkeypatch):

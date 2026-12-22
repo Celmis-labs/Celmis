@@ -260,6 +260,7 @@ class _NotWired:
 
 
 _current: SafeGit = _NotWired()
+#: The role given to :func:`set_safe_git` itself, if one was.
 _role: str | None = None
 
 
@@ -268,8 +269,15 @@ def get_safe_git() -> SafeGit:
 
 
 def installed_role() -> str | None:
-    """The role the installed SafeGit was given, or None."""
-    return _role
+    """The installed SafeGit's role: the one given to :func:`set_safe_git`,
+    else the SafeGit's own ``role``, else None (and None while nothing is
+    installed)."""
+    if isinstance(_current, _NotWired):
+        return None
+    if _role is not None:
+        return _role
+    own = getattr(_current, "role", None)
+    return own if isinstance(own, str) else None
 
 
 def _check_role(role: str) -> str:
@@ -293,8 +301,9 @@ def set_safe_git(git: SafeGit | None, *, role: str | None = None) -> SafeGit:
     if git is None:
         _current, _role = _NotWired(), None
         return previous
-    chosen = role if role is not None else getattr(git, "role", None)
-    _role = _check_role(chosen) if chosen is not None else None
+    if role is None and getattr(git, "role", None) is not None:
+        _check_role(git.role)
+    _role = _check_role(role) if role is not None else None
     _current = git
     return previous
 
@@ -322,7 +331,7 @@ def check_args(args: list[str], *, role: str | None = None) -> None:
     is one listed there for that subcommand, until a listed separator. No NUL
     anywhere.
     """
-    table = OPTIONS_BY_ROLE[_check_role(role or _role or DEFAULT_ROLE)]
+    table = OPTIONS_BY_ROLE[_check_role(role or installed_role() or DEFAULT_ROLE)]
     if not isinstance(args, list | tuple) or not all(isinstance(a, str) for a in args):
         raise ValueError("git arguments are a list of strings")
     if any("\0" in a for a in args):

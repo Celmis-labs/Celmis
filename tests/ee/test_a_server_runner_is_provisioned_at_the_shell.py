@@ -78,7 +78,8 @@ def test_the_runner_command_installs_the_product_git_before_the_process_starts(m
     seen: list[bool] = []
     monkeypatch.setattr(runner, "main",
                         lambda: seen.append(gitops.is_wired()
-                                            and gitops.installed_role() == "runner") or 0)
+                                            and gitops.installed_role() == "runner"
+                                            and gitops.get_safe_git().role == "runner") or 0)
     previous = gitops.set_safe_git(None)
     try:
         result = CliRunner().invoke(app, ["factory", "runner"])
