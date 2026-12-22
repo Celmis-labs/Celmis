@@ -434,8 +434,10 @@ PEOPLE_GONE = "the person the run works for no longer has Software Factory acces
 ENGINE_NOT_OFFERED = ("no server runner of this workspace offers the {engine} engine "
                       "(CELMIS_FACTORY_RUNNER_ENGINES on the runner): add it there, or set the "
                       "factory policy's engine to one a runner offers")
-#: How recent a server runner's claim must be for the engines it named to
-#: count as offered; a runner that is up claims every few seconds.
+#: How recent a server runner's last claim, or its last sign of life since
+#: (a heartbeat while it works a run), must be for the engines its claim
+#: named to count as offered: a runner that is up and idle claims every few
+#: seconds, and one that is busy sends a heartbeat every 30.
 OFFER_FRESH_SECONDS = 300
 #: How often a server runner's offer is written again while it is unchanged.
 _OFFER_REWRITE_SECONDS = 60
@@ -632,20 +634,28 @@ def retire_not_offered(session, workspace_id: str, now: datetime, *,
     server runner offers (:data:`ENGINE_NOT_OFFERED`), so a runner set up
     without the policy's engine fails the task with the reason instead of
     leaving it pending for ever. Only once some server runner has claimed in
-    the last :data:`OFFER_FRESH_SECONDS` (with none up, nothing is known);
-    an engine this build does not know is left alone. At most once per
+    the last :data:`OFFER_FRESH_SECONDS`, or has been seen since (a runner
+    busy on a run claims nothing but sends heartbeats, and still offers its
+    engines; with none up, nothing is known); an engine this build does not
+    know is left alone. At most once per
     :data:`RETIRE_EVERY_SECONDS` per workspace in one process. Commits."""
     from src.db.models import FactoryRun, FactoryRunner
 
     if not _retire_due((workspace_id, "offered")):
         return []
     offered: set[str] = set()
-    for caps in session.scalars(sa.select(FactoryRunner.capabilities).where(
+    for caps, seen in session.execute(sa.select(FactoryRunner.capabilities,
+                                                FactoryRunner.last_seen_at).where(
             FactoryRunner.workspace_id == workspace_id,
             FactoryRunner.placement == Placement.SERVER.value,
             FactoryRunner.revoked_at.is_(None))):
         at = _offered_at(caps or {})
-        if at is not None and (now - at).total_seconds() <= OFFER_FRESH_SECONDS:
+        if at is None:
+            continue
+        if seen is not None:
+            seen = seen if seen.tzinfo is not None else seen.replace(tzinfo=UTC)
+            at = max(at, seen)
+        if (now - at).total_seconds() <= OFFER_FRESH_SECONDS:
             offered.update(str(e) for e in (caps or {}).get("engines_ready") or [])
     if not offered:
         return []
