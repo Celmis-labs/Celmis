@@ -1,55 +1,30 @@
 "use client";
 
 /**
- * What a pack holds, grouped the way somebody looks for it: a card per skill
- * (its SKILL.md and the files that belong to it), then API examples,
- * checklists, notes and other documents.
+ * What a pack holds, as one table: a row per file, skills first (a skill's
+ * SKILL.md and the files that belong to it together), then API examples,
+ * checklists, notes and other documents. A row opens the file in the reader.
+ * A skill's rows carry "Copy agent call".
  */
 
-import { useState } from "react";
-import { FileTextIcon, SparklesIcon, UploadIcon } from "lucide-react";
+import { useMemo, useState } from "react";
+import { UploadIcon } from "lucide-react";
+import { toast } from "sonner";
 
 import type { PackDetail, PackItemRow } from "@/lib/api";
 import { formatBytes, groupItems, KIND_ORDER } from "@/lib/codebase";
+import { copyText } from "@/lib/copy";
 import { useT } from "@/lib/i18n";
-import { CopyButton } from "@/components/codebase/copy";
-import { Badge } from "@/components/ui/badge";
+import { Tag } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { DataTable, type DataTableColumn, type RowMenuItem } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Input } from "@/components/ui/input";
+import { FilterBar } from "@/components/ui/filter-bar";
 
-/** Past this many files a filter box is worth its row. */
+/** Past this many files a filter box and the groups are worth their room. */
 const FILTER_FROM = 8;
 
 const KNOWN_KINDS: readonly string[] = KIND_ORDER;
-
-function ItemRow({ item, onOpen }: { item: PackItemRow; onOpen: (id: string) => void }) {
-  const t = useT();
-  return (
-    <li>
-      <button
-        type="button"
-        onClick={() => onOpen(item.id)}
-        className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-[var(--color-accent)]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-ring)] sm:min-h-0"
-      >
-        <FileTextIcon aria-hidden className="size-4 shrink-0 text-[var(--color-muted-foreground)]" />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-mono text-xs">{item.path}</span>
-          {item.description && (
-            <span className="block truncate text-xs text-[var(--color-muted-foreground)]">
-              {item.description}
-            </span>
-          )}
-        </span>
-        {item.kind === "skill" && <Badge variant="brand">{t("codebase.kind.skill")}</Badge>}
-        <span className="shrink-0 text-xs text-[var(--color-muted-foreground)]">
-          {formatBytes(item.size_bytes)}
-        </span>
-      </button>
-    </li>
-  );
-}
 
 export function ContentTab({
   pack,
@@ -64,85 +39,86 @@ export function ContentTab({
   const t = useT();
   const [filter, setFilter] = useState("");
 
+  const needle = filter.trim().toLowerCase();
+  const rows: PackItemRow[] = useMemo(() => {
+    const items = needle
+      ? pack.items.filter((i) => `${i.path} ${i.name} ${i.description}`.toLowerCase().includes(needle))
+      : pack.items;
+    const { skills, others } = groupItems(items);
+    return [...skills.flatMap((g) => g.items), ...others.flatMap((g) => g.items)];
+  }, [pack.items, needle]);
+
   if (!pack.current_version || pack.items.length === 0) {
     return (
-      <Card>
-        <CardContent>
-          <EmptyState
-            icon={UploadIcon}
-            title={t("codebase.content.emptyTitle")}
-            description={onUpload ? t("codebase.content.emptyMaintainer") : t("codebase.content.emptyReader")}
-            action={onUpload && (
-              <Button onClick={onUpload}><UploadIcon />{t("codebase.upload.open")}</Button>
-            )}
-          />
-        </CardContent>
-      </Card>
+      <EmptyState
+        variant="first-use"
+        icon={UploadIcon}
+        title={t("codebase.content.emptyTitle")}
+        description={onUpload ? t("codebase.content.emptyMaintainer") : t("codebase.content.emptyReader")}
+        action={onUpload && (
+          <Button onClick={onUpload}><UploadIcon />{t("codebase.upload.open")}</Button>
+        )}
+      />
     );
   }
 
-  const needle = filter.trim().toLowerCase();
-  const items = needle
-    ? pack.items.filter((i) => `${i.path} ${i.name} ${i.description}`.toLowerCase().includes(needle))
-    : pack.items;
-  const { skills, others } = groupItems(items);
+  const grouped = pack.items.length > FILTER_FROM;
+  const kindLabel = (i: PackItemRow) => {
+    const kind = i.kind === "file" ? "doc" : i.kind;
+    return kind === "skill" || KNOWN_KINDS.includes(kind) ? t(`codebase.kind.${kind}`) : kind;
+  };
+  const kindPlural = (kind: string) => (KNOWN_KINDS.includes(kind) ? t(`codebase.kindPlural.${kind}`) : kind);
+
+  const columns: DataTableColumn<PackItemRow>[] = [
+    { id: "file", header: t("codebase.col.file"), cell: (i) => i.path, mono: true, priority: 1, className: "min-w-[12rem]" },
+    { id: "kind", header: t("codebase.col.kind"), cell: (i) => <Tag>{kindLabel(i)}</Tag>, priority: 3, className: "w-36", cards: "hide" },
+    {
+      id: "summary", header: t("codebase.col.summary"), priority: 4, cards: "hide",
+      cell: (i) => <span className="block max-w-[28rem] truncate text-[var(--color-muted-foreground)]">{i.description}</span>,
+    },
+    { id: "size", header: t("codebase.col.size"), cell: (i) => formatBytes(i.size_bytes), numeric: true, priority: 2, className: "w-24" },
+  ];
+
+  const menu = (i: PackItemRow): RowMenuItem[] => {
+    const items: RowMenuItem[] = [{ id: "open", label: t("codebase.content.open"), onSelect: () => onOpen(i.id) }];
+    if (i.kind === "skill" && i.skill) {
+      items.push({
+        id: "call",
+        label: t("codebase.content.copyCall"),
+        onSelect: () => {
+          void copyText(`skills name="${pack.slug}/${i.skill}"`).then((ok) =>
+            ok ? toast.success(t("codebase.copied")) : toast.error(t("codebase.copyFailed")));
+        },
+      });
+    }
+    return items;
+  };
 
   return (
-    <div className="space-y-4">
-      {pack.items.length > FILTER_FROM && (
-        <Input
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          placeholder={t("codebase.content.filter")}
-          aria-label={t("codebase.content.filter")}
-          className="sm:max-w-sm"
-        />
+    <div className="space-y-3">
+      {grouped && (
+        <FilterBar search={{ value: filter, onChange: setFilter, placeholder: t("codebase.content.filter"), label: t("codebase.content.filter") }} />
       )}
-      {skills.length === 0 && others.length === 0 && (
-        <p className="text-sm text-[var(--color-muted-foreground)]">{t("codebase.content.noMatch")}</p>
-      )}
-      {skills.map((group) => (
-        <Card key={`skill:${group.skill}`}>
-          <CardHeader className="pb-2">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <SparklesIcon aria-hidden className="size-4 text-[var(--color-primary)]" />
-                  <span className="font-mono">{group.skill}</span>
-                </CardTitle>
-                {group.description && (
-                  <CardDescription className="mt-1">{group.description}</CardDescription>
-                )}
-              </div>
-              <CopyButton
-                size="xs"
-                label={t("codebase.content.copyCall")}
-                text={`skills name="${pack.slug}/${group.skill}"`}
-              />
-            </div>
-          </CardHeader>
-          <CardContent className="p-0 sm:p-0">
-            <ul className="divide-y divide-[var(--color-border)] overflow-hidden rounded-b-xl border-t border-[var(--color-border)]">
-              {group.items.map((item) => <ItemRow key={item.id} item={item} onOpen={onOpen} />)}
-            </ul>
-          </CardContent>
-        </Card>
-      ))}
-      {others.map((group) => (
-        <Card key={`kind:${group.kind}`}>
-          <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-2 text-base">
-              {KNOWN_KINDS.includes(group.kind) ? t(`codebase.kindPlural.${group.kind}`) : group.kind}
-              <Badge variant="outline">{group.items.length}</Badge>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-0 sm:p-0">
-            <ul className="divide-y divide-[var(--color-border)] overflow-hidden rounded-b-xl border-t border-[var(--color-border)]">
-              {group.items.map((item) => <ItemRow key={item.id} item={item} onOpen={onOpen} />)}
-            </ul>
-          </CardContent>
-        </Card>
-      ))}
+      <DataTable<PackItemRow>
+        label={t("codebase.pack.tab.content")}
+        columns={columns}
+        rows={rows}
+        rowId={(i) => i.id}
+        rowLabel={(i) => i.path}
+        onOpen={(i) => onOpen(i.id)}
+        rowMenu={menu}
+        groupBy={grouped && !needle ? (i) => (i.skill ? `skill:${i.skill}` : `kind:${i.kind === "skill" || i.kind === "file" ? "doc" : i.kind}`) : undefined}
+        groupLabel={(key, list) => (
+          <span>
+            {key.startsWith("skill:")
+              ? <span className="font-mono">{key.slice(6)}</span>
+              : kindPlural(key.slice(5))}
+            {" "}<span className="text-[var(--color-muted-foreground)]">({list.length})</span>
+          </span>
+        )}
+        filtered={needle.length > 0}
+        filteredEmpty={<EmptyState variant="compact" title={t("codebase.content.noMatch")} onClearFilters={() => setFilter("")} />}
+      />
     </div>
   );
 }
