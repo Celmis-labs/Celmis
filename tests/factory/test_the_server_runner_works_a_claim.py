@@ -385,6 +385,47 @@ async def test_a_stopped_runner_reports_within_its_budget(tmp_path, repo, monkey
     assert list(work.iterdir()) == []
 
 
+async def test_an_implementation_the_instance_stops_hands_back_its_work_so_far(tmp_path, repo):
+    """The instance asks the run to stop (a person's access ended, the factory
+    was switched off): the series of what the agent wrote goes back with the
+    cancelled result, to be pushed (src/ee/factory/winddown.py)."""
+    from tests.factory._run_launcher_for_tests import CopyingLauncher
+
+    made: list[CopyingLauncher] = []
+    bodies: list[bytes] = []
+
+    def written() -> bool:
+        readme = made[0].volume / "README.md" if made else None
+        return readme is not None and readme.exists() and "half done" in readme.read_text()
+
+    def patch(request: httpx.Request) -> None:
+        bodies.append(request.content)
+
+    api = _Api(repo[2].read_bytes(), patch=patch, heartbeat=lambda _r: (
+        httpx.Response(200, json={"action": "stop", "message": "factory access ended"})
+        if written() else None))
+    status, work = await asyncio.wait_for(
+        _work(tmp_path, repo, api, "write-then-hang", stage=Stage.IMPLEMENT, made=made), 30)
+    assert status == "cancelled"
+    assert api.result["outcome"] == "cancelled"
+    assert api.result["summary"] == "factory access ended"
+    [patch_file] = api.result["patches"]
+    assert patch_file["repo_slug"] == "app" and patch_file["commits"] == 1
+    [body] = bodies
+    assert b"half done" in body
+    assert list(work.iterdir()) == []
+
+
+async def test_a_run_the_runner_itself_stops_hands_back_nothing(tmp_path, repo):
+    """Its own stops (the process told to stop, the deadline, the budget) are
+    not the instance's: no series is made for them."""
+    api = _Api(repo[2].read_bytes())
+    await asyncio.wait_for(_work(tmp_path, repo, api, "write-then-hang", stage=Stage.IMPLEMENT,
+                                 stopping=True), 30)
+    assert api.result["outcome"] == "cancelled" and api.result["patches"] == []
+    assert "patch" not in api.calls
+
+
 async def test_an_agent_asking_to_run_a_command_is_refused_without_waiting(tmp_path, repo):
     api = _Api(repo[2].read_bytes())
     status, _work_dir = await asyncio.wait_for(_work(tmp_path, repo, api, "ask"), 20)

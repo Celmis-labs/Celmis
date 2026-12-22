@@ -28,6 +28,10 @@ export type FactoryStatusDoc = {
   expires_at: string | null;
   /** A key granting the factory is in the set but none is in force now. */
   ended: boolean;
+  /** Why a trial in force is paused (the server's clock was set back more
+   *  than a day, or its record of trials cannot be read); `licensed` is
+   *  then false and nothing of the trial is used up. */
+  suspended?: string | null;
   /** null = unlimited. */
   limits: { tasks?: number | null; repos?: number | null } | null;
   tasks_used: number;
@@ -37,6 +41,9 @@ export type FactoryStatusDoc = {
   /** Of those, the ones in this workspace the caller may read. */
   trial_repos: string[];
   installation_id: string | null;
+  /** The workspace's factory was switched off by its owner or the superadmin
+   *  (who and when): every run stopped, no new task starts here. */
+  switched_off?: { by: FactoryPerson | null; at: string } | null;
   /** The caller may use the factory in this workspace. */
   has_access: boolean;
   can_grant: boolean;
@@ -108,6 +115,8 @@ export type FactoryArtifact = {
   sha256: string;
   created_at: string;
   content: string;
+  /** A tracker write-back the tracker refused (kind "tracker_writeback"). */
+  refused?: boolean;
 };
 
 export type FactoryApproval = {
@@ -189,7 +198,7 @@ export function useFactoryStatus({ enabled = true }: { enabled?: boolean } = {})
 export type FactoryMode = "no_licence" | "no_access" | "ended" | "active";
 
 export function factoryMode(s: FactoryStatusDoc): FactoryMode {
-  if (!s.licensed && !s.ended) return "no_licence";
+  if (!s.licensed && !s.ended && !s.suspended) return "no_licence";
   if (!s.has_access) return "no_access";
   if (!s.licensed) return "ended";
   return "active";
@@ -202,9 +211,10 @@ export function trialExhausted(s: FactoryStatusDoc): boolean {
   return s.licensed && s.trial && typeof cap === "number" && s.tasks_used >= cap;
 }
 
-/** May a new task be started from here? */
+/** May a new task be started from here? Not while the workspace's factory
+ *  is switched off (409 `factory_stopped`). */
 export function canCreateTask(s: FactoryStatusDoc): boolean {
-  return factoryMode(s) === "active" && !trialExhausted(s);
+  return factoryMode(s) === "active" && !trialExhausted(s) && !s.switched_off;
 }
 
 /**

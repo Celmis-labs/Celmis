@@ -28,3 +28,14 @@ def _throwaway_installation_db(monkeypatch, tmp_path_factory):
     engine = isolate_installation_db(monkeypatch, tmp_path_factory.mktemp("installation-db"))
     yield engine
     engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def _the_trial_clock_is_read_again():
+    """The factory's trial check trusts a clock it found in order for a minute
+    (src/ee/factory/entitlement.py); every test starts without that memory."""
+    from src.ee.factory import entitlement
+
+    entitlement.forget_clock()
+    yield
+    entitlement.forget_clock()

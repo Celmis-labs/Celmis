@@ -163,7 +163,7 @@ def test_creates_the_hook_when_absent(env, monkeypatch, provider, full):
                                   "secret": secret, "insecure_ssl": "0"}
         assert body["events"] == ["pull_request", "push", "issue_comment",
                                   "pull_request_review_comment",
-                                  "pull_request_review_thread"]
+                                  "pull_request_review_thread", "issues"]
         assert body["active"] is True
     elif provider == "gitlab":
         assert path == "/api/v4/projects/acme%2Fgroup%2Fbilling/hooks"
@@ -171,6 +171,7 @@ def test_creates_the_hook_when_absent(env, monkeypatch, provider, full):
         assert body["token"] == secret
         assert body["merge_requests_events"] is True
         assert body["note_events"] is True
+        assert body["issues_events"] is True
         assert body["push_events"] is False
     else:
         assert path == "/2.0/repositories/acme/billing/hooks"

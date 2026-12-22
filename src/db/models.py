@@ -3129,6 +3129,31 @@ class TrackerDelivery(Base):
     received_at: Mapped[datetime] = _ts(nullable=False, now=True)
 
 
+class TrackerAccountLink(Base):
+    """Which Celmis member a tracker account is, in one workspace (design
+    §15.3, §17.10 item 3). Set by an explicit link, never by e-mail: Jira Cloud
+    often hides the address. A trigger starts work, and a comment reaches a
+    prompt, only when its account is linked here to a member with access.
+
+    One person per account and one account per person, per workspace, tracker
+    and site."""
+
+    __tablename__ = "tracker_account_links"
+
+    workspace_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    source: Mapped[str] = mapped_column(Text, primary_key=True)
+    site: Mapped[str] = mapped_column(Text, primary_key=True)
+    account_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[str] = mapped_column(Text, nullable=False)
+    linked_by: Mapped[str] = mapped_column(Text, nullable=False)
+    linked_at: Mapped[datetime] = _ts(nullable=False, now=True)
+
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "source", "site", "user_id",
+                         name="uq_tracker_account_links_user"),
+    )
+
+
 class Installation(Base):
     """This installation's id: one row, a UUID created once (by the migration
     that made the table, or on first read) and never changed. A trial licence

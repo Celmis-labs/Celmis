@@ -103,12 +103,31 @@ export function Shell({
 /** The banner above a page whose licence is over or whose trial is used up. */
 export function LicenceBanner({ status }: { status: FactoryStatusDoc }) {
   const t = useT();
+  if (factoryMode(status) === "ended" && status.suspended) {
+    return (
+      <Callout tone="warning">
+        <span className="font-medium">{t("factory.suspended.title")}</span>{" "}
+        {t("factory.suspended.body")}
+      </Callout>
+    );
+  }
   if (factoryMode(status) === "ended") {
     return (
       <Callout tone="warning">
         <span className="font-medium">{t("factory.ended.title")}</span>{" "}
         {t("factory.ended.body", { date: formatDate(status.expires_at) })}{" "}
         <PasteKeyLink />
+      </Callout>
+    );
+  }
+  if (status.switched_off) {
+    return (
+      <Callout tone="warning">
+        <span className="font-medium">{t("factory.switchedOff.title")}</span>{" "}
+        {t("factory.switchedOff.body", {
+          name: status.switched_off.by?.name ?? t("factory.switchedOff.someone"),
+          date: formatDate(status.switched_off.at),
+        })}
       </Callout>
     );
   }

@@ -10,6 +10,7 @@ first argument:
                tries a file outside the tree, reports a cost, then says what it did
     budget     reports a cost far above any budget, then waits to be cancelled
     hang       waits to be cancelled
+    write-then-hang  adds a line to README.md, then waits to be cancelled
     big        writes two files of 1.2 MiB each (a series of more than 2 MiB),
                then says so
     ask        asks permission to run a command, and says which answer came
@@ -99,6 +100,15 @@ def implement():
     return "end_turn"
 
 
+def write_then_hang():
+    cwd = _session["cwd"]
+    readme = os.path.join(cwd, "README.md")
+    with open(readme) as fh:
+        before = fh.read()
+    call("fs/write_text_file", {"path": readme, "content": before + "half done\n"})
+    return wait_for_cancel()
+
+
 def budget():
     update({"sessionUpdate": "usage_update", "used": 1000, "size": 200000,
             "cost": {"amount": 999.0, "currency": "USD"}})
@@ -146,7 +156,7 @@ def pipeline_implement():
 
 SCENARIOS = {"plan": plan, "implement": implement, "budget": budget, "hang": wait_for_cancel,
              "big": big, "ask": ask, "pipeline-plan": pipeline_plan,
-             "pipeline-implement": pipeline_implement}
+             "pipeline-implement": pipeline_implement, "write-then-hang": write_then_hang}
 
 
 def main():

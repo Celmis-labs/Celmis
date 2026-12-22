@@ -26,9 +26,95 @@ export type NewFactoryTask = {
   repo_slugs: string[];
 };
 
+export type FactorySwitchOut = {
+  on: boolean;
+  switched_off: { by: string; at: string } | null;
+  cancelled_run_ids: string[];
+  stopping_run_ids: string[];
+};
+
+/** A tracker connection as the server shows it: never a secret, only
+ *  whether one is stored (src/ee/factory/tracker_connections.py). */
+export type TrackerConnection = {
+  source: string;
+  site: string;
+  base_url: string;
+  bot_account_id: string;
+  bot_name: string;
+  email: string;
+  trigger_label: string;
+  repo_slugs: string[];
+  poll_minutes: number;
+  has_token: boolean;
+  has_webhook_secret: boolean;
+  webhook_path: string;
+};
+
+export type TrackersDoc = {
+  sources: string[];
+  own_secrets: string[];
+  connections: TrackerConnection[];
+};
+
+/** What a save sends. `token` and `webhook_secret` empty: keep the stored ones. */
+export type TrackerIn = {
+  base_url: string;
+  site: string;
+  bot_account_id: string;
+  bot_name: string;
+  email: string;
+  trigger_label: string;
+  repo_slugs: string[];
+  poll_minutes: number;
+  token: string;
+  webhook_secret: string;
+};
+
+export type TrackerLink = {
+  source: string;
+  site: string;
+  account_id: string;
+  user: { id: string; name: string } | null;
+  linked_by: { id: string; name: string } | null;
+  linked_at: string | null;
+};
+
+export type LinkIn = { source: string; site: string; account_id: string; user_id?: string };
+
+export type FactoryPerson = {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  has_access: boolean;
+};
+
 export const factoryWriteApi = {
   createTask: (token: string, body: NewFactoryTask) =>
     api<FactoryTask>("/api/factory/tasks", { method: "POST", token, json: body }),
+  /** The workspace's switch: off stops every run there; owner or superadmin only. */
+  setSwitch: (token: string, on: boolean) =>
+    api<FactorySwitchOut>("/api/factory/switch", { method: "PUT", token, json: { on } }),
+  /** Tracker connections and links: owner or superadmin only. */
+  trackers: (token: string) => api<TrackersDoc>("/api/factory/trackers", { token }),
+  saveTracker: (token: string, source: string, body: TrackerIn) =>
+    api<TrackerConnection>(`/api/factory/trackers/${encodeURIComponent(source)}`,
+      { method: "PUT", token, json: body }),
+  removeTracker: (token: string, source: string) =>
+    api<{ removed: string }>(`/api/factory/trackers/${encodeURIComponent(source)}`,
+      { method: "DELETE", token }),
+  links: (token: string) =>
+    api<{ links: TrackerLink[] }>("/api/factory/tracker-links", { token }),
+  link: (token: string, body: LinkIn) =>
+    api<unknown>("/api/factory/tracker-links", { method: "PUT", token, json: body }),
+  unlink: (token: string, body: LinkIn) =>
+    api<unknown>("/api/factory/tracker-links", { method: "DELETE", token, json: body }),
+  people: (token: string) => api<{ people: FactoryPerson[] }>("/api/factory/access", { token }),
+  /** A member takes a tracker task that waits for one (`awaiting_task_approval`,
+   *  `needs_triage`), pinned to the text they were shown. */
+  acceptTask: (token: string, taskId: string, sha256: string) =>
+    api<unknown>(`/api/factory/tasks/${encodeURIComponent(taskId)}/accept`,
+      { method: "POST", token, json: { sha256 } }),
 };
 
 

@@ -167,6 +167,9 @@ WEB_IMPORTERS = {
     # The Software Factory list draws the EE new-task dialog only when
     # canCreateTask(status) holds: a licence in force, access, tasks left.
     "app/(app)/factory/page.tsx",
+    # A task's page draws the EE "take the task" card only while the licence
+    # is in force (status.licensed), when the accept route is mounted.
+    "app/(app)/factory/[id]/page.tsx",
 }
 
 _IMPORT_EE = re.compile(r"""^\s*(?:import|export)\b[^;]*?from\s+["']@/ee/""", re.M | re.S)

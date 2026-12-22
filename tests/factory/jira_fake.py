@@ -61,6 +61,8 @@ class FakeIssue:
     assignee: Any = None
     labels: list[str] = field(default_factory=list)
     status: str = "To Do"
+    #: Jira's status category key ("new", "indeterminate", "done"); "" leaves it out.
+    status_category: str = ""
     histories: list[dict[str, Any]] = field(default_factory=list)
     comments: list[dict[str, Any]] = field(default_factory=list)
     #: How many histories `expand=changelog` returns (Cloud caps it).
@@ -123,9 +125,12 @@ class FakeJira:
         return httpx.Response(404)
 
     def _issue(self, issue: FakeIssue, query: dict[str, str]) -> dict[str, Any]:
+        status: dict[str, Any] = {"name": issue.status}
+        if issue.status_category:
+            status["statusCategory"] = {"key": issue.status_category}
         data: dict[str, Any] = {"id": issue.id, "key": issue.key, "fields": {
             "summary": issue.summary, "description": issue.description,
-            "status": {"name": issue.status}, "labels": issue.labels,
+            "status": status, "labels": issue.labels,
             "assignee": issue.assignee, "creator": issue.creator,
             "reporter": issue.creator, "updated": "2026-12-20T10:15:30.123+0000",
             "created": "2026-12-19T09:00:00.000+0000",

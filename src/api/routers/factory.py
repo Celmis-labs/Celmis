@@ -1,6 +1,7 @@
 """Software Factory, the reads: what the page lists and shows (design §11.1, §16.7).
 
-    GET /api/factory/status          what the licence allows and what the caller may do here
+    GET /api/factory/status          what the licence allows, whether the workspace's factory
+                                     is switched off, and what the caller may do here
     GET /api/factory/tasks           the workspace's tasks, newest change first
     GET /api/factory/tasks/{id}      one task with its artifacts, approvals and runs
     GET /api/factory/runs/{id}       one run with its evidence
@@ -139,7 +140,7 @@ def entitlement(request: Request) -> dict[str, Any]:
         except Exception:  # noqa: BLE001 - a status page must not 500 on a licence problem
             pass
     return {"licensed": False, "trial": False, "expires_at": None, "ended": False,
-            "limits": None, "tasks_used": 0, "installation_id": None}
+            "suspended": None, "limits": None, "tasks_used": 0, "installation_id": None}
 
 
 class Visible:
@@ -254,6 +255,8 @@ def artifact_out(a: Any) -> dict[str, Any]:
         out["allowed_paths"] = [str(p) for p in structured.get("allowed_paths") or []]
     if a.kind in ("diff", "protected"):
         out["files_not_shown"] = [str(p) for p in structured.get("not_shown") or []]
+    if a.kind == "tracker_writeback":
+        out["refused"] = bool(structured.get("refused"))
     return out
 
 
@@ -293,10 +296,13 @@ def factory_status(
 ) -> dict[str, Any]:
     """What the licence allows, and whether the caller may use the factory here.
     The one route that answers a person without access: it says whom to ask."""
-    from src.db.models import WorkspaceMember
+    from src.db.models import FactoryPolicy, WorkspaceMember
 
     ent = entitlement(request)
     with _session() as s:
+        policy = s.get(FactoryPolicy, workspace_id)
+        # The workspace's switch (src/ee/factory/winddown.py, POLICY_KEY).
+        off = (policy.policy or {}).get("stopped") if policy is not None else None
         actor = access.actor_for(s, user, workspace_id)
         has = access.has_access(actor, granted=access.is_granted(s, workspace_id, user.id))
         grantors: list[dict[str, str]] = []
@@ -319,9 +325,12 @@ def factory_status(
     return {
         "licensed": bool(ent.get("licensed")), "trial": bool(ent.get("trial")),
         "expires_at": ent.get("expires_at"), "ended": bool(ent.get("ended")),
+        "suspended": ent.get("suspended") or None,
         "limits": limits, "repos_used": repos_used, "trial_repos": trial_repos,
         "tasks_used": int(ent.get("tasks_used") or 0),
         "installation_id": ent.get("installation_id"),
+        "switched_off": ({"by": _People(users).get(str(off.get("by") or "")),
+                          "at": off.get("at")} if isinstance(off, dict) else None),
         "has_access": has, "can_grant": access.can_grant(actor, workspace_id),
         "grantors": grantors,
     }

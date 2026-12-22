@@ -131,6 +131,10 @@ REPORT_SECONDS = 180.0
 #: ``stop_grace_period``, after the engine's own stop (a few seconds).
 STOP_REPORT_SECONDS = 15.0
 RUNNER_STOPPED = "the runner was stopped"
+#: Stops the runner decides itself. Any other is the instance's ``stop``,
+#: after which an implementation hands back what it did so far.
+OWN_STOPS = frozenset({RUN_IS_OVER, RUNNER_REFUSED, RUNNER_STOPPED, "deadline", "budget",
+                       "the runner failed"})
 VERIFY_REFUSED = (
     "this runner does not run verify commands: they come from a plan an agent wrote, "
     "and run in the sandbox on the commit the API applied (design §17.8 item 5)")
@@ -458,6 +462,11 @@ class _Run:
         if out.errors:
             return self.result("error", "\n".join(out.errors))
         if out.stopped is not None:
+            if claim.stage is Stage.IMPLEMENT and out.stopped not in OWN_STOPS:
+                # The instance asked the run to stop (a person's access ended,
+                # the workspace's factory was switched off, the licence ends):
+                # what the agent wrote so far goes back with it, to be pushed.
+                return self.result("cancelled", out.stopped, await self.work_so_far())
             return self.result("cancelled", out.stopped)
         if out.stop_reason != "end_turn":
             return self.result("error", f"the engine did not finish its turn: {out.stop_reason}")
@@ -482,6 +491,17 @@ class _Run:
         if not out.message:
             return self.result("error", f"the engine wrote no {claim.stage.value}")
         return self.result("complete", out.message)
+
+    async def work_so_far(self) -> list[PatchFile]:
+        """The series of what the agent wrote before it was stopped; nothing
+        when it cannot be made or sent (the run is cancelled either way)."""
+        try:
+            return await self.patches()
+        except (CheckoutFailed, GitFailed, UnsafeArchive, OSError, ApiError,
+                httpx.HTTPError) as exc:
+            logger.warning("factory_runner_stopped_work_not_sent run=%s err=%s",
+                           self.claim.run_id, type(exc).__name__)
+            return []
 
     def result(self, outcome: str, summary: str, patches: list[PatchFile] | None = None,
                ) -> ServerResult:

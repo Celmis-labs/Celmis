@@ -22,9 +22,26 @@ from src.ee.factory.router import router as tasks_router
 # and a server run's data plane (its bundles, patch series and transcript).
 from src.ee.factory.runner_api import router as runner_router
 
+# The workspace's switch: off stops every run there and starts none.
+from src.ee.factory.switch_routes import router as switch_router
+
+# A member takes a tracker task that waits for one.
+from src.ee.factory.task_accept import router as accept_router
+
+# The workspace's tracker connections and who is which tracker account.
+from src.ee.factory.tracker_routes import router as tracker_router
+
+# Jira and Linear deliver here (GitHub and GitLab issues come through the
+# review receiver, src/ee/factory/tracker_webhooks.py).
+from src.ee.factory.tracker_webhooks import router as tracker_webhook_router
+
 licensed_router = APIRouter()
 licensed_router.include_router(tasks_router)
 licensed_router.include_router(gates_router)
 licensed_router.include_router(runner_router)
+licensed_router.include_router(switch_router)
+licensed_router.include_router(tracker_webhook_router)
+licensed_router.include_router(tracker_router)
+licensed_router.include_router(accept_router)
 
 __all__ = ["licensed_router"]

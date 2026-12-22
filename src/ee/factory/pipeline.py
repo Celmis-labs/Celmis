@@ -521,6 +521,10 @@ def _make_run(session, task, stage: Stage, pol: policies.Policy, extra: dict[str
 def _next_run(session, task, stage: Stage, extra: dict[str, Any]) -> None:  # noqa: ANN001
     """Make the next run of ``stage``, unless the attempts or the cost limit
     say the task has failed, or it cannot be made (the task fails, with why)."""
+    from src.ee.factory import winddown
+
+    if winddown.refuse_run(session, task):
+        return      # switched off in the workspace, or the licence ends: cancelled, with why
     expected = TaskStatus(task.status)
     pol = policies.for_workspace(session, task.workspace_id)
     failed = _failed_runs(session, task)
@@ -1442,7 +1446,9 @@ def tick(session, *, now: datetime | None = None) -> None:
     for status in (T.NEW, T.PLANNING, T.IMPLEMENTING, T.VERIFYING):
         query = sa.select(FactoryTask).where(FactoryTask.status == status.value)
         if status is T.NEW:
-            query = query.where(FactoryTask.source == "manual",
+            from src.ee.factory.triggers import STARTABLE_SOURCES
+
+            query = query.where(FactoryTask.source.in_(STARTABLE_SOURCES),
                                 FactoryTask.accountable_user_id.is_not(None))
         for task in list(session.scalars(query.order_by(FactoryTask.updated_at).limit(BATCH))):
             try:

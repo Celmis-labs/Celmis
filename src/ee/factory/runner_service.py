@@ -62,7 +62,7 @@ from typing import Any
 import sqlalchemy as sa
 from pydantic import ValidationError
 
-from src.factory import engines, model_key, run_files, run_token
+from src.factory import engines, model_key, run_files, run_token, stops
 from src.factory.leases import SeqGap, StaleLease, check_report, lease_hash, new_events, new_lease
 from src.factory.patches import MAX_SERIES_BYTES
 from src.factory.protocol import (
@@ -1041,7 +1041,10 @@ def own_run(session, runner: RunnerRef, run_id: str, lease: str):
         session.rollback()
         raise Refused(503, "the instance cannot check the run's access just now; "
                            "send it again") from None
-    if not allowed:
+    if not allowed and not (stops.requested(run) is not None
+                            and runner.placement == Placement.SERVER.value):
+        # A run asked to stop (src/factory/stops.py) on a server runner may
+        # still hand back what it did; everything it reports ends it.
         _end_held(session, runner, run, PEOPLE_GONE, datetime.now(UTC),
                   where=_held_by(runner, lease))
         raise Refused(409, "the run is over", status=RunStatus.CANCELLED.value,
@@ -1063,7 +1066,7 @@ def heartbeat(session, runner: RunnerRef, run_id: str, lease: str,
     from src.db.models import FactoryRun
 
     now = now or datetime.now(UTC)
-    own_run(session, runner, run_id, lease)
+    stop = stops.requested(own_run(session, runner, run_id, lease))
     runner_seen(session, runner, now)       # the runner's row first, then the run's
     moved = session.execute(
         sa.update(FactoryRun)
@@ -1074,6 +1077,9 @@ def heartbeat(session, runner: RunnerRef, run_id: str, lease: str,
     if moved != 1:
         raise _refuse_after_a_lost_race(session, runner, run_id, lease)
     session.commit()
+    if stop is not None:
+        # The runner stops the agent and hands back what it did so far.
+        return Control(action="stop", message=stop[:MAX_SHORT])
     return Control()
 
 
@@ -1270,11 +1276,19 @@ def store_result(session, runner: RunnerRef, run_id: str,
     # send the same result again, and the run would hold its keys until its
     # lease ran out.
     target = _OUTCOME[result.outcome]
+    stored = result.model_dump(mode="json", exclude={"lease"})
+    reason = "" if target is RunStatus.COMPLETE else result.summary[:MAX_SHORT]
+    stop = stops.requested(run)
+    if stop is not None:
+        # Asked to stop (src/factory/stops.py): whatever the runner says, the
+        # run ends cancelled with the reason it was stopped for, and the
+        # request stays with the result for the wind-down to read.
+        target, reason = RunStatus.CANCELLED, stop[:MAX_SHORT]
+        stored[stops.STOP_KEY] = (run.result or {}).get(stops.STOP_KEY)
     values = {
         "tokens_in": result.usage.tokens_in, "tokens_out": result.usage.tokens_out,
         "spent_usd": result.usage.cost_usd, "heartbeat_at": now,
-        "result": result.model_dump(mode="json", exclude={"lease"}),
-        "status_reason": "" if target is RunStatus.COMPLETE else result.summary[:MAX_SHORT],
+        "result": stored, "status_reason": reason,
     }
     current = run.status
     runner_seen(session, runner, now)       # the runner's row first, then the run's

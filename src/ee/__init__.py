@@ -196,6 +196,18 @@ def _still_licensed(feature: str) -> Callable[..., None]:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="The Celmis Enterprise licence for this feature has expired",
             )
+        if feature == "factory":
+            # A trial is paused while the clock is set back (design §17.6
+            # item 8): the same check on every request, not only at a change.
+            from src.ee.factory import entitlement
+
+            problem = entitlement.trial_problem(lic, now)
+            if problem is not None:
+                logger.warning("license_trial_paused feature=%s reason=%s", feature, problem)
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"The Software Factory trial is paused: {problem}",
+                )
 
     return dependency
 
@@ -344,6 +356,34 @@ def _start_factory_pipeline_with(app: Any) -> None:
 
     async def start() -> None:
         try:
+            # First: its result hook runs before the pipeline's (winddown.py).
+            from src.ee.factory import winddown
+
+            winddown.start_worker(app)
+        except Exception as exc:  # noqa: BLE001 — the API runs without it
+            logger.warning("factory_wind_down_start_failed err=%s", type(exc).__name__)
+        try:
+            # GitHub and GitLab issue events from the review receiver.
+            from src.ee.factory import tracker_webhooks
+
+            tracker_webhooks.install(app)
+        except Exception as exc:  # noqa: BLE001 — the API runs without it
+            logger.warning("factory_issue_events_not_taken err=%s", type(exc).__name__)
+        try:
+            # Trackers with a polling interval, read that often.
+            from src.ee.factory import tracker_poll
+
+            tracker_poll.start_worker(app)
+        except Exception as exc:  # noqa: BLE001 — the API runs without it
+            logger.warning("factory_tracker_poll_start_failed err=%s", type(exc).__name__)
+        try:
+            # Progress written back to the issues, with the connection's token.
+            from src.ee.factory import tracker_writeback
+
+            tracker_writeback.start_worker(app)
+        except Exception as exc:  # noqa: BLE001 — the API runs without it
+            logger.warning("factory_writeback_start_failed err=%s", type(exc).__name__)
+        try:
             from src.ee.factory import pipeline
 
             pipeline.start_worker(app)
@@ -351,9 +391,15 @@ def _start_factory_pipeline_with(app: Any) -> None:
             logger.warning("factory_pipeline_start_failed err=%s", type(exc).__name__)
 
     async def stop() -> None:
-        from src.ee.factory import pipeline
+        from src.ee.factory import pipeline, winddown
 
         pipeline.stop_worker()
+        winddown.stop_worker()
+        from src.ee.factory import tracker_poll, tracker_webhooks, tracker_writeback
+
+        tracker_webhooks.uninstall()
+        tracker_poll.stop_worker()
+        tracker_writeback.stop_worker()
 
     app.router.add_event_handler("startup", start)
     app.router.add_event_handler("shutdown", stop)
