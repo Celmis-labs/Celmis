@@ -118,6 +118,9 @@ ALLOWED_SRC: dict[str, Allowed] = {
                           "beside"),
     "src.access.resolver": Allowed(frozenset({"_sync_engine"}),
                                    "the SQLAlchemy engine the access reads use"),
+    "src.db.session": Allowed(frozenset({"get_database_url"}),
+                              "reads DATABASE_URL from the environment and normalises its "
+                              "driver; the sweeper's one-off wind-down makes an engine from it"),
     "src.llm.gateway": Allowed(
         frozenset({"is_enabled", "qualify_model"}),
         "an environment test and a string join; the module talks to LiteLLM's admin API "
