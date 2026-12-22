@@ -6,7 +6,9 @@ registry with the audit request.
 
 Now the auditor gets an allowlisted environment, and npm, pnpm and yarn run on
 a copy of the manifest and the lock alone, so the project's config never
-applies. Checked here by running a stand-in `npm` that reports what it sees.
+applies. Checked here by running a stand-in `npm` that reports what it sees,
+and once with the real npm (when it is installed): an npm that cannot load the
+config it is given audits nothing, and the stand-in would not notice.
 
 The auditor's HOME is a throwaway folder that is deleted after the run. That
 deletion is guarded (`native._remove_tool_home`): it removes only a folder the
@@ -22,6 +24,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -97,7 +100,10 @@ def test_npm_runs_on_the_manifest_and_lock_alone(tmp_path, spy_npm) -> None:
     assert seen["files"] == ["package-lock.json", "package.json"]
     # And the registry is the public one whatever a project file could say.
     assert seen["env"]["npm_config_registry"] == "https://registry.npmjs.org/"
-    assert seen["env"]["npm_config_userconfig"] == os.devnull
+    # And no user or global config but the empty ones inside the throwaway HOME.
+    home = Path(seen["env"]["HOME"])
+    for key in ("npm_config_userconfig", "npm_config_globalconfig"):
+        assert Path(seen["env"][key]).parent.parent == home
 
 
 def test_a_linked_lock_file_is_not_copied(tmp_path, spy_npm) -> None:
@@ -143,6 +149,62 @@ def test_every_auditor_gets_the_allowlist(monkeypatch) -> None:
         # Never a plain rmtree: the guarded removal raises, deleting nothing,
         # for any folder _tool_env did not make itself.
         native._remove_tool_home(env["HOME"])
+
+
+# ─── npm still runs with that config ─────────────────────────────────
+
+
+def test_npm_gets_two_different_empty_config_files() -> None:
+    """npm exits before resolving its config when the user and the global
+    config are one file, `/dev/null` included: both levels get their own
+    empty file, made fresh inside the throwaway HOME."""
+    env = native._tool_env()
+    try:
+        user = Path(env["npm_config_userconfig"])
+        glob = Path(env["npm_config_globalconfig"])
+        assert user != glob
+        assert os.devnull not in (str(user), str(glob))
+        for path in (user, glob):
+            assert path.is_file() and not path.is_symlink()
+            assert path.read_bytes() == b""
+            assert path.resolve().is_relative_to(Path(env["HOME"]).resolve())
+            assert stat.S_IMODE(path.stat().st_mode) & 0o077 == 0
+    finally:
+        native._remove_tool_home(env["HOME"])
+    assert not user.exists() and not glob.exists()
+
+
+def test_each_run_gets_its_own_config_files() -> None:
+    first, second = native._tool_env(), native._tool_env()
+    try:
+        assert first["npm_config_userconfig"] != second["npm_config_userconfig"]
+        assert first["npm_config_globalconfig"] != second["npm_config_globalconfig"]
+    finally:
+        native._remove_tool_home(first["HOME"])
+        native._remove_tool_home(second["HOME"])
+
+
+@pytest.mark.skipif(shutil.which("npm") is None, reason="npm is not installed here")
+def test_real_npm_audit_gets_past_its_config(tmp_path) -> None:
+    """The real npm, not a stand-in: on a project with no dependencies it
+    must get past loading its config. Whether it then reaches the registry
+    is not checked, so this holds offline too."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "package.json").write_text('{"name": "empty", "version": "1.0.0"}')
+    lock = {
+        "name": "empty",
+        "version": "1.0.0",
+        "lockfileVersion": 3,
+        "requires": True,
+        "packages": {"": {"name": "empty", "version": "1.0.0"}},
+    }
+    (repo / "package-lock.json").write_text(json.dumps(lock))
+    result = native.run_tool(["npm", "audit", "--json"], repo, timeout=120)
+    assert result.ok, result.error
+    output = result.stdout + result.stderr
+    assert "Exit prior to config file resolving" not in output, output[-2000:]
+    assert "double-loading config" not in output, output[-2000:]
 
 
 # ─── a HOME the auditor did not make is never deleted ────────────────

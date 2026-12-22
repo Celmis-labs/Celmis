@@ -267,21 +267,45 @@ def _remove_tool_home(path: str) -> None:
         _AUDIT_HOMES.discard(path)
 
 
+def _empty_npm_configs(home: str) -> tuple[str, str]:
+    """Two empty npm config files inside the throwaway HOME: one for the user
+    level, one for the global level.
+
+    They have to be two different files. npm refuses to load one file at two
+    levels and exits before it resolves any config ("double-loading config
+    /dev/null as global, previously loaded as user"), so pointing both at
+    `os.devnull` stopped every npm audit. They go away with the HOME."""
+    folder = Path(home) / "npm-config"
+    folder.mkdir(mode=0o700)
+    paths = []
+    for name in ("user.npmrc", "global.npmrc"):
+        path = folder / name
+        # O_EXCL: a fresh file, never one that was already there.
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        paths.append(str(path))
+    return paths[0], paths[1]
+
+
 def _tool_env() -> dict[str, str]:
     """Keep the auditors quiet, offline-ish and non-interactive, with none of
-    the API's secrets: an allowlist, a throwaway HOME, no user or global
+    the API's secrets: an allowlist, a throwaway HOME, empty user and global
     config for npm, and the public registry whatever the project says.
 
     The HOME is new on every call; whoever calls this removes it with
     `_remove_tool_home(env["HOME"])` and never with a plain rmtree."""
     home = _new_tool_home()
+    try:
+        userconfig, globalconfig = _empty_npm_configs(home)
+    except OSError:
+        _remove_tool_home(home)
+        raise
     env = {k: os.environ[k] for k in _INHERITED if k in os.environ}
     env.update({
         "HOME": home,
         "XDG_CONFIG_HOME": home,
         "XDG_CACHE_HOME": home,
-        "npm_config_userconfig": os.devnull,
-        "npm_config_globalconfig": os.devnull,
+        "npm_config_userconfig": userconfig,
+        "npm_config_globalconfig": globalconfig,
         "npm_config_registry": "https://registry.npmjs.org/",
         "npm_config_ignore_scripts": "true",
         "GOTOOLCHAIN": "local",
