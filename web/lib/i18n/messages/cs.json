@@ -6695,6 +6695,7 @@
   "factory.runner.list.title": "Moje runnery",
   "factory.clarify.answerLabel": "Vaše odpověď",
   "factory.clarify.intro": "Odpovězte, co víte. Odpovědi se stanou součástí úkolu a plán se napíše až po nich.",
+  "factory.clarify.notes": "Co agent zjistil",
   "factory.clarify.send": "Odeslat odpovědi",
   "factory.clarify.sent": "Odpovědi odeslány. Plán se píše.",
   "factory.clarify.title": "Agent má otázky",

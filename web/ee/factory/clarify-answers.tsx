@@ -25,6 +25,14 @@ import { latestArtifact, type FactoryStatusDoc, type FactoryTaskDetail } from "@
 import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
 
+/** A clarify question line, as the server reads it (src/ee/factory/clarify.py). */
+const QUESTION = /^\s*(?:[-*+]\s+|\d{1,3}[.)]\s+)?\**Q\**\s*[:.)]/i;
+
+/** The clarification without its question lines: what the agent found. */
+export function clarifyNotes(content: string): string {
+  return content.split("\n").filter((line) => !QUESTION.test(line)).join("\n").trim();
+}
+
 export function ClarifyAnswers({ task, status }: { task: FactoryTaskDetail; status: FactoryStatusDoc }) {
   const t = useT();
   const token = useToken();
@@ -49,6 +57,7 @@ export function ClarifyAnswers({ task, status }: { task: FactoryTaskDetail; stat
     && latest.status === "complete";
   if (!waiting || !status.has_access || !clarification || questions.length === 0) return null;
   const ready = answers.some((a) => a?.trim());
+  const notes = clarifyNotes(clarification.content);
   return (
     <Card>
       <CardHeader>
@@ -56,6 +65,15 @@ export function ClarifyAnswers({ task, status }: { task: FactoryTaskDetail; stat
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         <p>{t("factory.clarify.intro")}</p>
+        {notes && (
+          <details className="rounded-md border px-3 py-2">
+            <summary className="cursor-pointer text-[var(--color-muted-foreground)]">
+              {t("factory.clarify.notes")}
+            </summary>
+            {/* The agent wrote it: plain text, never rendered. */}
+            <p className="mt-2 whitespace-pre-wrap break-words">{notes}</p>
+          </details>
+        )}
         <ol className="space-y-3">
           {questions.map((q, i) => (
             <li key={i} className="space-y-1">

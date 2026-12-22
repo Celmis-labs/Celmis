@@ -6695,6 +6695,7 @@
   "factory.runner.list.title": "Мої раннери",
   "factory.clarify.answerLabel": "Ваша відповідь",
   "factory.clarify.intro": "Дайте відповідь на те, що знаєте. Відповіді стають частиною задачі, а план пишеться після них.",
+  "factory.clarify.notes": "Що з'ясував агент",
   "factory.clarify.send": "Надіслати відповіді",
   "factory.clarify.sent": "Відповіді надіслано. План пишеться.",
   "factory.clarify.title": "Агент має запитання",

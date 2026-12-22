@@ -6695,6 +6695,7 @@
   "factory.runner.list.title": "Runner'larım",
   "factory.clarify.answerLabel": "Yanıtınız",
   "factory.clarify.intro": "Bildiklerinizi yanıtlayın. Yanıtlar görevin bir parçası olur ve plan bunlardan sonra yazılır.",
+  "factory.clarify.notes": "Ajanın bulduğu",
   "factory.clarify.send": "Yanıtları gönder",
   "factory.clarify.sent": "Yanıtlar gönderildi. Plan yazılıyor.",
   "factory.clarify.title": "Ajanın soruları var",

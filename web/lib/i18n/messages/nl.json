@@ -6695,6 +6695,7 @@
   "factory.runner.list.title": "Mijn runners",
   "factory.clarify.answerLabel": "Jouw antwoord",
   "factory.clarify.intro": "Beantwoord wat je kunt. De antwoorden worden deel van de taak, en daarna wordt het plan geschreven.",
+  "factory.clarify.notes": "Wat de agent vond",
   "factory.clarify.send": "Antwoorden versturen",
   "factory.clarify.sent": "Antwoorden verstuurd. Het plan wordt geschreven.",
   "factory.clarify.title": "De agent heeft vragen",

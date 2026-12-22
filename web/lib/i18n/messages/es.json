@@ -6695,6 +6695,7 @@
   "factory.runner.list.title": "Mis runners",
   "factory.clarify.answerLabel": "Su respuesta",
   "factory.clarify.intro": "Responda lo que pueda. Las respuestas pasan a formar parte de la tarea y el plan se escribe después.",
+  "factory.clarify.notes": "Lo que encontró el agente",
   "factory.clarify.send": "Enviar respuestas",
   "factory.clarify.sent": "Respuestas enviadas. Se está escribiendo el plan.",
   "factory.clarify.title": "El agente tiene preguntas",

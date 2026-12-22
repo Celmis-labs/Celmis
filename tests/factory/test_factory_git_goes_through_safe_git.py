@@ -101,7 +101,9 @@ ALLOWED_SRC: dict[str, Allowed] = {
                         "the egress-checked httpx clients every outbound request uses (the "
                         "async one for the server runner's client of its instance)"),
     "src.security.audit": Allowed(frozenset({"record_action"}), "writes an audit row"),
-    "src.security.egress": Allowed(frozenset({"EgressBlockedError"}), "an exception class"),
+    "src.security.egress": Allowed(frozenset({"EgressBlockedError", "host_is_allowed"}),
+                                   "an exception class and a host test against the operator's "
+                                   "allowlist (a local-model server's address)"),
     "src.users.roles": Allowed(frozenset({"is_superadmin", "FACTORY_GRANTOR_ROLES"}),
                                "a role test and a set of role names"),
     "src.review.task_context.adf": Allowed(frozenset({"adf_to_text", "clean_text"}),
@@ -129,13 +131,15 @@ ALLOWED_SRC: dict[str, Allowed] = {
         frozenset({"resolve_profile"}),
         "reads a workspace's model profile and its stored key; starts no program"),
     "src.llm.keys": Allowed(
-        frozenset({"LLMCredentialError", "resolve_api_key"}),
-        "an exception class and the credential store read of a provider key"),
+        frozenset({"LLMCredentialError", "resolve_api_key", "LOCAL_NO_KEY"}),
+        "an exception class, the credential store read of a provider key, and the "
+        "placeholder key a keyless local-model server is given"),
     "src.llm.litellm_proxy": Allowed(
-        frozenset({"resolve_endpoint", "require_api_base", "LiteLLMProxyError"}),
+        frozenset({"resolve_endpoint", "require_api_base", "LiteLLMProxyError", "_resolve",
+                   "address_is_blocked"}),
         "reads a workspace's own LiteLLM proxy (address and key) from the credential store "
-        "and re-checks that address (a DNS lookup and an IP classifier); an exception "
-        "class; starts no program"),
+        "and re-checks that address, and a local-model server's (a DNS lookup and an IP "
+        "classifier); an exception class; starts no program"),
     "src.llm.run_keys": Allowed(
         frozenset({"RunKeyError", "mint", "delete", "job_deployments", "spend"}),
         "makes, lists and deletes runs' LiteLLM deployments and virtual keys and reads "

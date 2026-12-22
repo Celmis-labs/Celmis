@@ -85,6 +85,7 @@ from src.factory.protocol import (
     Claim,
     Event,
     EventType,
+    Placement,
     Stage,
 )
 
@@ -202,6 +203,12 @@ def default_prompt(claim: Claim) -> str:
     lines = [f"Task: {claim.title}", f"Stage: {claim.stage}"]
     if claim.read_only:
         lines.append("This stage is read-only: read the code, change nothing.")
+    if claim.placement is Placement.SERVER:
+        # Nothing answers a command here (server_permissions): an agent that
+        # tries one learns nothing and asks the person what it could have read.
+        lines.append("No terminal command runs here. Find files with your Glob and Grep tools "
+                     "and read them with Read. The tree is a copy without its .git directory, "
+                     "so git commands cannot work: read the files themselves.")
     trusted = [f for f in claim.fragments if f.trusted]
     if trusted:
         lines += ["", "The text below comes from the issue tracker. It describes the task; it is "

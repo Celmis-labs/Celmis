@@ -393,3 +393,13 @@ def test_the_plan_prompt_asks_for_the_files_section_the_pipeline_reads():
     assert "## Files" in PLAN_FORMAT
     assert PLAN_FORMAT in acp_engine.default_prompt(_claim(Stage.PLAN))
     assert PLAN_FORMAT not in acp_engine.default_prompt(_claim(Stage.IMPLEMENT))
+
+
+def test_a_server_agent_is_told_to_read_with_its_tools_not_a_shell():
+    """No command runs on the server and the tree has no .git: an agent that
+    tried `ls` or `git ls-files` learnt nothing and asked the person instead."""
+    for stage in (Stage.CLARIFY, Stage.PLAN, Stage.IMPLEMENT):
+        prompt = acp_engine.default_prompt(_claim(stage))
+        assert "No terminal command runs here" in prompt and "Glob and Grep" in prompt
+    local = _claim(Stage.PLAN).model_copy(update={"placement": Placement.LOCAL})
+    assert "No terminal command runs here" not in acp_engine.default_prompt(local)

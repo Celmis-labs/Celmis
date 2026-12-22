@@ -6695,6 +6695,7 @@
   "factory.runner.list.title": "自分のランナー",
   "factory.clarify.answerLabel": "あなたの回答",
   "factory.clarify.intro": "わかる範囲で回答してください。回答はタスクの一部となり、その後で計画が作成されます。",
+  "factory.clarify.notes": "エージェントが調べたこと",
   "factory.clarify.send": "回答を送信",
   "factory.clarify.sent": "回答を送信しました。計画を作成中です。",
   "factory.clarify.title": "エージェントから質問があります",

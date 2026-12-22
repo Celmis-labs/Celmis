@@ -6695,6 +6695,7 @@
   "factory.runner.list.title": "我的运行器",
   "factory.clarify.answerLabel": "你的回答",
   "factory.clarify.intro": "尽量回答。回答会成为任务的一部分，之后再编写计划。",
+  "factory.clarify.notes": "智能体的发现",
   "factory.clarify.send": "发送回答",
   "factory.clarify.sent": "回答已发送，正在编写计划。",
   "factory.clarify.title": "代理有问题要问",
