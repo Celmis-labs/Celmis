@@ -146,9 +146,11 @@ def add_run(w, *, ws: str = WS_A, placement: str = "local", accountable: str | N
             repos=(A_REPO,), engine: str = "claude-code", model_source: str = "api_key",
             stage: str = "plan", status: str = "pending", claim_spec: dict | None = None,
             task_id: str | None = None, created_at: datetime | None = None,
-            budget_usd: float = BUDGET) -> str:
+            budget_usd: float = BUDGET, started_by: str | None = "accountable") -> str:
     """A task (unless ``task_id`` names one) and a run of it; returns the run id.
-    ``created_at`` orders runs exactly (the column's default counts seconds)."""
+    ``created_at`` orders runs exactly (the column's default counts seconds).
+    A local run is started by the accountable person unless ``started_by``
+    names another (None: by nobody)."""
     from src.db.models import FactoryRun, FactoryTask
 
     with Session(w.engine) as s:
@@ -160,8 +162,11 @@ def add_run(w, *, ws: str = WS_A, placement: str = "local", accountable: str | N
             s.add(task)
             s.flush()
             task_id = task.id
+        starter = accountable if started_by == "accountable" else started_by
         run = FactoryRun(id=str(uuid.uuid4()), workspace_id=ws, task_id=task_id, stage=stage,
                          placement=placement, engine=engine, model_source=model_source,
+                         started_by_user_id=(w.uid(starter) if placement == "local" and starter
+                                             else None),
                          status=status, repo_slugs=list(repos), budget_usd=budget_usd,
                          claim_spec=claim_spec if claim_spec is not None else spec(placement, repos))
         if created_at is not None:

@@ -519,13 +519,24 @@ class PushedBranch(_Strict):
     repo_slug: Short
     branch: Branch
     #: Only the runner's word until it is checked: before any gate or PR uses
-    #: it, the pipeline checks the remote has exactly this commit
-    #: (``patches.check_ref`` through SafeGit). Storing the result checks
-    #: only that it names this run's repositories and branch.
+    #: it, the pipeline fetches the branch with the API's own git and checks
+    #: the remote has exactly this commit, one commit whose only parent is
+    #: the claim's base_sha (src/ee/factory/pipeline.py ``_take_pushed``,
+    #: ``patches.pushed_changes``). Storing the result checks only that it
+    #: names this run's repositories and branch.
     head_sha: Sha
 
 
 class LocalResult(_Result):
+    """What a local run reports. IMPLEMENT: one :class:`PushedBranch` per
+    repository it changed (none for one it left as it was), after the runner
+    pushed ``<head>:refs/heads/<claim.branch>`` without force with the
+    developer's own git access. CLARIFY and PLAN: ``pushed`` is empty and the
+    questions or the plan are the ``summary``, as for a server run. A run the
+    developer did not confirm on their machine ends ``cancelled`` (the task is
+    cancelled with the summary as the reason); any other refusal there ends
+    ``error`` (a failed attempt)."""
+
     placement: Literal["local"] = "local"
     pushed: list[PushedBranch] = Field(default_factory=list, max_length=MAX_REPOS)
 

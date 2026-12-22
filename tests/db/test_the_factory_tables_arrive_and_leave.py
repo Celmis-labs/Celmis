@@ -53,25 +53,28 @@ def _run(engine, direction: str) -> None:
         getattr(module, direction)()
 
 
-#: What a later revision added to these tables (e5c1a9d47b23, the runner
-#: protocol): this revision is held to the models minus that.
+#: What later revisions added to these tables (e5c1a9d47b23, the runner
+#: protocol; e2b7c4d9a153, local runs): this revision is held to the models
+#: minus that.
 LATER_COLUMNS = {"factory_runs": {"repo_slugs", "claim_spec", "result", "claim_nonce_hash",
-                                  "claimed_at"}}
-LATER_INDEXES = {"uq_factory_runs_one_live_per_task", "uq_factory_runs_one_held_per_runner"}
+                                  "claimed_at", "started_by_user_id"}}
+LATER_INDEXES = {"uq_factory_runs_one_live_per_task", "uq_factory_runs_one_held_per_runner",
+                 "uq_factory_runs_one_subscription_run_per_person"}
+LATER_REVISIONS = ("e5c1a9d47b23_factory_runner_protocol", "e2b7c4d9a153_factory_local_runs")
 
 
 def _with_the_later_columns(engine) -> None:
     """This revision, then the one that added run columns, so the ORM (which
     maps every column the model has) can write runs."""
     _run(engine, "upgrade")
-    later = (Path(__file__).resolve().parents[2] / "alembic" / "versions"
-             / "e5c1a9d47b23_factory_runner_protocol.py")
-    spec = importlib.util.spec_from_file_location("migration_e5c1a9d47b23", later)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    with engine.begin() as conn:
-        module.op = Operations(MigrationContext.configure(conn))
-        module.upgrade()
+    for name in LATER_REVISIONS:
+        later = Path(__file__).resolve().parents[2] / "alembic" / "versions" / f"{name}.py"
+        spec = importlib.util.spec_from_file_location(f"migration_{name}", later)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with engine.begin() as conn:
+            module.op = Operations(MigrationContext.configure(conn))
+            module.upgrade()
 
 
 def _models():

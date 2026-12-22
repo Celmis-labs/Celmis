@@ -14,6 +14,10 @@
     POST /api/factory/tasks/{id}/patches/reject    {sha256, reason}   the task is cancelled
     POST /api/factory/tasks/{id}/diff/approve      {sha256, files_not_shown?}  the branch and the PR
     POST /api/factory/tasks/{id}/diff/reject       {sha256, reason}   the task is cancelled
+    POST /api/factory/tasks/{id}/placement         {placement: "local" | "server"}  where the
+                                                   task's next runs work: "local" is the
+                                                   caller's own machine, through their own
+                                                   runner and subscription
 
 For a signed-in person with factory access in the active workspace and the
 ``review`` or ``admin`` permission on every repository of the task (design
@@ -31,7 +35,7 @@ answers when that is done.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -108,6 +112,11 @@ class TaskEdit(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: StorableText | None = Field(default=None, max_length=300)
     description: StorableText | None = Field(default=None, max_length=20000)
+
+
+class PlacementIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    placement: Literal["local", "server"]
 
 
 REVIEW_NEEDED = ("Deciding at a factory gate takes the review or admin permission on every "
@@ -221,6 +230,15 @@ def reject_diff(task_id: str, payload: Rejection, request: Request,
     return _decide(task_id, caller, users, lambda s, t: pipeline.reject(
         s, t, user=caller.user, gate="diff", sha256=payload.sha256, reason=payload.reason,
         ip=client_ip(request)))
+
+
+@router.post("/tasks/{task_id}/placement")
+def set_placement(task_id: str, payload: PlacementIn, request: Request,
+                  caller: Caller = Depends(require_factory_access),
+                  users: UserStore = Depends(get_users)) -> dict[str, Any]:
+    """"Start on my machine" (``local``) or back to the server (``server``)."""
+    return _decide(task_id, caller, users, lambda s, t: pipeline.set_placement(
+        s, t, user=caller.user, placement=payload.placement, ip=client_ip(request)))
 
 
 __all__ = ["REVIEW_NEEDED", "require_review", "router"]

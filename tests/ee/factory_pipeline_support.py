@@ -61,11 +61,15 @@ class FakeHosting:
     secrets_asked: int = 0
     #: Called inside open_pull, before it returns (a test's own interleaving).
     while_opening: object = None
+    #: What a local run's claim names as the remote (the protocol takes
+    #: https and ssh only; the pipeline itself fetches ``origin`` over file://).
+    public_url: str = "https://git.example.test/aco/app.git"
 
     def remote(self, workspace_id: str, slug: str) -> RemoteRepo:
         return RemoteRepo(workspace_id=workspace_id, slug=slug, provider="github",
                           full_name="aco/app", url=f"file://{self.origin}", token=None,
-                          schemes=frozenset({"https", "ssh", "file"}))
+                          schemes=frozenset({"https", "ssh", "file"}),
+                          public_url=self.public_url)
 
     def find_pull(self, repo: RemoteRepo, *, head: str) -> PullRef | None:
         for pull in self.pulls:

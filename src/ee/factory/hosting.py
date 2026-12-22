@@ -71,6 +71,14 @@ class RemoteRepo:
     api_token: str | None = field(default=None, repr=False)
     #: Transports git may use to reach ``url``. Tests add ``file``.
     schemes: frozenset[str] = frozenset({"https", "ssh"})
+    #: What a developer's own git clones and pushes to, for a local run's
+    #: claim (``RepoCheckout.remote_url``): ``url`` unless set. Never with a
+    #: credential in it; the protocol refuses one that has.
+    public_url: str = ""
+
+    @property
+    def companion_url(self) -> str:
+        return self.public_url or self.url
 
 
 @dataclass(frozen=True)

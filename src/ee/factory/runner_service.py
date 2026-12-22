@@ -28,9 +28,14 @@ same workspace, same placement (the placement the API stored for the runner,
 never one the runner declared), an engine the runner has ready, an engine ×
 placement × model source the terms allow (src/factory/engines.py: never a
 subscription on the server), every repository of the run among the runner's.
-A LOCAL runner takes only runs of tasks its owner is accountable for: a run
-on somebody's laptop is that person's own work. The accountable person must
-still have factory access. A runner holds one run at a time.
+A LOCAL runner takes only the runs its owner started ("Start on my machine",
+``factory_runs.started_by_user_id``, src/ee/factory/pipeline.py
+``set_placement``): a run on somebody's laptop is that person's own work. The
+accountable person and the one who started it must still have factory access
+and read every repository of the run. A runner holds one run at a time, and
+one person holds at most one run on their own subscription at a time (a
+partial unique index: a second claim of theirs gets nothing until the first
+run ends).
 
 The run is taken by one conditional UPDATE (src/factory/transitions.py):
 ``pending → active`` only while it is still pending and has no runner, so two
@@ -332,8 +337,8 @@ def unfit(runner: RunnerRef, run, task) -> str | None:
     if not all(_covers(runner.repo_slugs, s) for s in slugs):
         return "a repository this runner is not registered for"
     if runner.placement == Placement.LOCAL.value and (
-            not task.accountable_user_id or task.accountable_user_id != runner.owner_user_id):
-        return "another person's task"
+            not run.started_by_user_id or run.started_by_user_id != runner.owner_user_id):
+        return "another person's run"
     return None
 
 
@@ -446,6 +451,11 @@ NO_READ = "the person accountable for the task may not read every repository of 
 NO_REPOS = "a run with no repository"
 NOT_A_MEMBER = "the person accountable for the task is not a member of this workspace"
 PEOPLE_GONE = "the person the run works for no longer has Software Factory access"
+NOBODY_STARTED = "nobody started this run on their own machine"
+STARTER_NO_ACCESS = ("the person who started the run on their machine has no Software Factory "
+                     "access here")
+STARTER_NO_READ = ("the person who started the run on their machine may not read every "
+                   "repository of the run")
 #: A pending server run on an engine no server runner of its workspace offers.
 ENGINE_NOT_OFFERED = ("no server runner of this workspace offers the {engine} engine "
                       "(CELMIS_FACTORY_RUNNER_ENGINES on the runner): add it there, or set the "
@@ -480,6 +490,13 @@ def untakeable(people: People, run, task) -> str | None:
         return NO_ACCESS
     if not people.reads_all(task.accountable_user_id, run.repo_slugs):
         return NO_READ
+    if run.placement == Placement.LOCAL.value:
+        if not run.started_by_user_id:
+            return NOBODY_STARTED
+        if not people.may_run(run.started_by_user_id):
+            return STARTER_NO_ACCESS
+        if not people.reads_all(run.started_by_user_id, run.repo_slugs):
+            return STARTER_NO_READ
     if model_key.needed(run):
         try:
             reason = model_key.why_not(run)
@@ -760,8 +777,9 @@ def _deliver(session, runner: RunnerRef, run, task, lease: str, now: datetime) -
     get no model key (rolled back: the caller ends the run with the reason)."""
     claim = build_claim(run, task, lease)
     try:
+        # A run on somebody's own machine reads the code as that person.
         mcp, _expires = run_token.mint_run_token(
-            session, run, user_id=task.accountable_user_id,
+            session, run, user_id=run.started_by_user_id or task.accountable_user_id,
             lifetime_seconds=claim.deadline_seconds, now=now)
     except Exception as exc:
         session.rollback()
@@ -942,7 +960,7 @@ def try_claim(session, runner: RunnerRef, engines_ready: list[str], *, nonce: st
                    _cell_allowed(runner.placement),
                    FactoryTask.accountable_user_id.is_not(None), _is_member()))
     if runner.placement == Placement.LOCAL.value:
-        base = base.where(FactoryTask.accountable_user_id == runner.owner_user_id)
+        base = base.where(FactoryRun.started_by_user_id == runner.owner_user_id)
     # Every attempt reads from the oldest pending run again: runs are not
     # made in (created_at, id) order, so a position kept between attempts
     # would pass over a takeable run that sorts before it.
@@ -992,7 +1010,9 @@ def try_claim(session, runner: RunnerRef, engines_ready: list[str], *, nonce: st
                     now=now)
             except sa.exc.IntegrityError:
                 # The runner took another run in a claim running beside this one
-                # (one held run per runner is a unique index).
+                # (one held run per runner is a unique index), or its owner
+                # already holds a run on their own subscription on another
+                # runner (one per person, another one): this one waits.
                 session.rollback()
                 return None
             if not taken:
