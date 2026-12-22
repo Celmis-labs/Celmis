@@ -22,7 +22,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { DESCRIPTION_MAX, TITLE_MAX, factoryWriteApi } from "@/ee/factory/factory-api";
+import { DESCRIPTION_MAX, TITLE_MAX, endedWith, factoryWriteApi } from "@/ee/factory/factory-api";
 import { latestArtifact, type FactoryStatusDoc, type FactoryTaskDetail } from "@/lib/factory";
 import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
@@ -40,8 +40,10 @@ export function EditTask({ task, status }: { task: FactoryTaskDetail; status: Fa
   const [description, setDescription] = useState("");
   const save = useMutation({
     mutationFn: () => factoryWriteApi.editTask(token!, task.id, { title, description }),
-    onSuccess: () => {
-      toast.success(t("factory.edit.saved"));
+    onSuccess: (after) => {
+      const ended = endedWith(after);
+      if (ended !== null) toast.error(ended || t("factory.loop.failed"));
+      else toast.success(t("factory.edit.saved"));
       setOpen(false);
       void qc.invalidateQueries({ queryKey: ["factory-task", task.id] });
     },

@@ -20,7 +20,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { factoryWriteApi } from "@/ee/factory/factory-api";
+import { endedWith, factoryWriteApi } from "@/ee/factory/factory-api";
 import { latestArtifact, type FactoryStatusDoc, type FactoryTaskDetail } from "@/lib/factory";
 import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
@@ -35,8 +35,10 @@ export function ClarifyAnswers({ task, status }: { task: FactoryTaskDetail; stat
   const send = useMutation({
     mutationFn: () => factoryWriteApi.answer(
       token!, task.id, clarification!.sha256, questions.map((_, i) => answers[i] ?? "")),
-    onSuccess: () => {
-      toast.success(t("factory.clarify.sent"));
+    onSuccess: (after) => {
+      const ended = endedWith(after);
+      if (ended !== null) toast.error(ended || t("factory.loop.failed"));
+      else toast.success(t("factory.clarify.sent"));
       void qc.invalidateQueries({ queryKey: ["factory-task", task.id] });
     },
     onError: (err) => toast.error(err.message || t("factory.loop.failed")),

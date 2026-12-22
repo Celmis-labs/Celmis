@@ -22,7 +22,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { factoryWriteApi, planCommentBatch, planLines } from "@/ee/factory/factory-api";
+import { endedWith, factoryWriteApi, planCommentBatch, planLines } from "@/ee/factory/factory-api";
 import { latestArtifact, type FactoryStatusDoc, type FactoryTaskDetail } from "@/lib/factory";
 import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
@@ -37,8 +37,10 @@ export function PlanComments({ task, status }: { task: FactoryTaskDetail; status
   const batch = plan ? planCommentBatch(plan.content, drafts) : [];
   const send = useMutation({
     mutationFn: () => factoryWriteApi.sendPlanComments(token!, task.id, plan!.sha256, batch),
-    onSuccess: () => {
-      toast.success(t("factory.planComments.sent"));
+    onSuccess: (after) => {
+      const ended = endedWith(after);
+      if (ended !== null) toast.error(ended || t("factory.loop.failed"));
+      else toast.success(t("factory.planComments.sent"));
       setDrafts({});
       setOpen(null);
       void qc.invalidateQueries({ queryKey: ["factory-task", task.id] });

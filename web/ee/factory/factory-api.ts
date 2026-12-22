@@ -233,6 +233,13 @@ const DIFF_LINE = /^(?:$|[ +\-\\@]|index |old mode |new mode |deleted file |new 
 
 
 
+/** The reason, when the task an action answered with has ended (a run that
+ *  could not be made fails it at once); null while it goes on. A toast reads
+ *  this, not the action's hope. */
+export function endedWith(task: Pick<FactoryTask, "status" | "status_reason">): string | null {
+  return task.status === "failed" || task.status === "cancelled" ? task.status_reason : null;
+}
+
 /** The plan's lines as a person comments on them: the newlines at its end
  *  make no empty last lines. */
 export function planLines(plan: string): string[] {
