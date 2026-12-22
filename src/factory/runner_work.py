@@ -44,10 +44,12 @@ is the Claim, and through the claim's lease the run's data plane on the API
 5. closes the launcher (container, network and volume are removed) and
    removes the run's directory, whatever happened.
 
-A VERIFY claim is answered with an error and not worked: the verify commands
-come from a plan an agent wrote, and they run in the sandbox on the commit the
-API applied (§17.8 item 5), never in this process, which holds the runner's
-token.
+A VERIFY claim starts no agent. Its bundle holds the commit the API applied
+(§17.8 item 5), not anything a runner's tree had; the launcher makes a checks
+container for it (offline, its own uid), and src/factory/checks.py runs the
+install step and the claim's verify commands there, never in this process,
+which holds the runner's token. The result reports each command
+(``ServerResult.checks``).
 
 The deadline (``deadline_seconds``) bounds the whole of it; the budget
 (``budget_usd``, when the pipeline set one) stops the engine once the cost it
@@ -84,6 +86,7 @@ from src.agent.workspace import AGENT_GIT_EMAIL, AGENT_GIT_NAME
 from src.factory import run_files
 from src.factory.acp import AcpError
 from src.factory.acp_engine import Decision, PermissionAsk, PermissionPolicy, standard_permissions
+from src.factory.checks import run_checks
 from src.factory.engine_image import CLAUDE_CODE_SESSION_META
 from src.factory.engine_launch import EngineLauncher, RunLauncher
 from src.factory.engine_registry import (
@@ -97,6 +100,7 @@ from src.factory.gitops import GitFailed, SafeGit, get_safe_git, run_checked
 from src.factory.patches import MAX_SERIES_BYTES
 from src.factory.protocol import (
     MAX_TEXT,
+    CheckResult,
     Claim,
     EventType,
     PatchFile,
@@ -135,9 +139,6 @@ RUNNER_STOPPED = "the runner was stopped"
 #: after which an implementation hands back what it did so far.
 OWN_STOPS = frozenset({RUN_IS_OVER, RUNNER_REFUSED, RUNNER_STOPPED, "deadline", "budget",
                        "the runner failed"})
-VERIFY_REFUSED = (
-    "this runner does not run verify commands: they come from a plan an agent wrote, "
-    "and run in the sandbox on the commit the API applied (design §17.8 item 5)")
 _RUN_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
@@ -449,7 +450,7 @@ class _Run:
     async def work(self) -> ServerResult:
         claim, out = self.claim, self.outcome
         if claim.stage is Stage.VERIFY:
-            return self.result("error", VERIFY_REFUSED)
+            return await self.verify()
         try:
             await self.checkout()
             await self.run_engine()
@@ -492,6 +493,24 @@ class _Run:
             return self.result("error", f"the engine wrote no {claim.stage.value}")
         return self.result("complete", out.message)
 
+    async def verify(self) -> ServerResult:
+        """The checks on the applied commit, in the run's checks container."""
+        try:
+            await self.checkout()
+            if self.outcome.stopped is not None:
+                return self.result("cancelled", self.outcome.stopped)
+            self.launcher = await self.cfg.launcher(self.claim, self.workdir, self.dir / "spool")
+            checks = await run_checks(self.launcher, self.workdir, self.claim.verify_commands,
+                                      stopped=lambda: self.outcome.stopped is not None)
+        except (CheckoutFailed, OSError, UnsafeArchive) as exc:
+            # OSError: engine-host refused (EngineHostError), the proxy could not
+            # join or leave the run's network.
+            return self.result("error", f"the checks could not run: {type(exc).__name__}: {exc}")
+        if self.outcome.stopped is not None:
+            return self.result("cancelled", self.outcome.stopped)
+        passed = sum(c.outcome == "passed" for c in checks)
+        return self.result("complete", f"{passed} of {len(checks)} passed", checks=checks)
+
     async def work_so_far(self) -> list[PatchFile]:
         """The series of what the agent wrote before it was stopped; nothing
         when it cannot be made or sent (the run is cancelled either way)."""
@@ -503,11 +522,11 @@ class _Run:
                            self.claim.run_id, type(exc).__name__)
             return []
 
-    def result(self, outcome: str, summary: str, patches: list[PatchFile] | None = None,
-               ) -> ServerResult:
+    def result(self, outcome: str, summary: str, patches: list[PatchFile] | None = None, *,
+               checks: list[CheckResult] | None = None) -> ServerResult:
         return ServerResult(lease=self.claim.lease, outcome=outcome, summary=_cut(summary),
                             usage=Usage(cost_usd=min(self.outcome.cost, 1_000_000)),
-                            patches=patches or [])
+                            patches=patches or [], checks=checks or [])
 
 
 async def _report(client: RunnerClient, run: _Run, result: ServerResult, *,
@@ -620,7 +639,6 @@ __all__ = [
     "REPORT_SECONDS",
     "RUNNER_STOPPED",
     "STOP_REPORT_SECONDS",
-    "VERIFY_REFUSED",
     "CheckoutFailed",
     "LauncherFactory",
     "WorkConfig",

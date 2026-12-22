@@ -246,13 +246,16 @@ def attention_word(task_status: str, run_status: str | None) -> str:
 def artifact_out(a: Any) -> dict[str, Any]:
     """One artifact as a person reads it. With a plan, the file boundary
     Celmis read from it (what its approval lets the implementation change,
-    unless the person names another); with a diff or protected paths, the
+    unless the person names another) and its verify commands; with a diff or protected paths, the
     files whose diff the artifact does not show in full."""
     structured = a.structured or {}
     out = {"id": a.id, "kind": a.kind, "version": a.version, "author": a.author,
            "sha256": a.sha256, "created_at": iso(a.created_at), "content": a.content}
     if a.kind == "plan":
         out["allowed_paths"] = [str(p) for p in structured.get("allowed_paths") or []]
+        # The commands of its ``## Verify`` section: approving the plan approves
+        # them, and Celmis runs them on the applied commit (src/ee/factory/pipeline.py).
+        out["verify_commands"] = [str(c) for c in structured.get("verify_commands") or []]
     if a.kind in ("diff", "protected"):
         out["files_not_shown"] = [str(p) for p in structured.get("not_shown") or []]
     if a.kind == "clarification":

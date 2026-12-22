@@ -74,6 +74,7 @@ from tests.ee.factory_pipeline_support import (
     poll,
     remote_refs,
     runs,
+    set_policy,
     sh,
     task,
     tick,
@@ -329,3 +330,45 @@ async def test_with_the_factory_off_the_runner_is_told_there_is_no_runner_api(
         from src.ee.factory import runner_service
 
         assert runner_service._RESULT_HOOKS == []
+
+
+async def test_the_checks_run_on_the_applied_commit_in_a_checks_container(tmp_path, monkeypatch):
+    """The policy's verify commands, after the series became bot commits:
+    a VERIFY run the real runner works through engine-host, in a container of
+    the checks uid with no forwarder and no model key, on the applied commit;
+    its commands are evidence, and the draft PR names them as passed."""
+    async with pipeline_world(tmp_path, monkeypatch) as w, engine_host(tmp_path) as host:
+        set_policy(w, verify_commands=["grep -q 'return 2' app.py", "test ! -e .git"])
+        task_id = await new_task(w)
+        tick(w)
+        await _serve(w, tmp_path / "plan", monkeypatch, host, w.runner_token, "pipeline-plan")
+        plan = artifact(w, task_id, "plan")
+        r = await decide(w, task_id, "plan", "approve", sha256=plan.sha256)
+        assert r.status_code == 200, r.text
+        await _serve(w, tmp_path / "implement", monkeypatch, host, w.runner_token,
+                     "pipeline-implement")
+        tick(w)
+        assert task(w, task_id).status == "verifying"
+        assert w.hosting.pulls == [] and artifact(w, task_id, "diff") is not None
+        minted = len(_minted(w))
+
+        await _serve(w, tmp_path / "verify", monkeypatch, host, w.runner_token, "never-started")
+        [verify] = [x for x in runs(w, task_id) if x.stage == "verify"]
+        assert verify.status == "complete", verify.status_reason
+        assert [(c["command"], c["outcome"]) for c in verify.result["checks"]] == [
+            ("grep -q 'return 2' app.py", "passed"), ("test ! -e .git", "passed")]
+        checks = host.created[-1]
+        assert checks["User"] == "30001:30001" and checks["Env"] == ["HOME=/home/engine",
+                                                                    "TMPDIR=/tmp"]
+        assert {ex.spec["User"] for ex in list(host.docker.execs.values())[-2:]} == {
+            "30001:30001"}
+        assert len(_minted(w)) == minted            # no model key for a run with no agent
+        assert host.app.state.registry.runs == {}
+
+        tick(w)
+        assert task(w, task_id).status == "awaiting_diff_review"
+        diff = artifact(w, task_id, "diff")
+        r = await decide(w, task_id, "diff", "approve", sha256=diff.sha256)
+        assert r.status_code == 200, r.text
+        [pull] = w.hosting.pulls
+        assert "each passed" in pull["body"] and "grep -q 'return 2' app.py" in pull["body"]

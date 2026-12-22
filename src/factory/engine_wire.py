@@ -60,6 +60,10 @@ def file_path(run_id: str) -> str:
     return f"/v1/runs/{run_id}/file"
 
 
+def egress_path(run_id: str) -> str:
+    return f"/v1/runs/{run_id}/egress"
+
+
 def execs_path(run_id: str) -> str:
     return f"/v1/runs/{run_id}/execs"
 

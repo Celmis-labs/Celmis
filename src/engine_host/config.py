@@ -30,6 +30,17 @@ Every limit an engine container gets comes from here, never from a request.
 ``CELMIS_ENGINE_MAX_TREE_MB``        largest worktree either way (default 2048)
 ``CELMIS_ENGINE_VOLUME_MB``          the run volume, a tmpfs: what the agent can
                                      write in /work (default 4096, at least MAX_TREE_MB)
+``CELMIS_CHECKS_IMAGE``              the image a checks run (VERIFY) gets: the commands
+                                     a plan names need its tools (default: the engine
+                                     image; compose gives the sandbox image)
+``CELMIS_CHECKS_UID`` / ``_GID``     a checks run's user (default 30001): never the
+                                     engine's, nor any uid the engine may not share
+``CELMIS_ENGINE_PROXY_CONTAINER``    the egress proxy's container (default
+                                     ``celmis-factory-egress-proxy``): a checks run's
+                                     install step reaches the package registries
+                                     through it, and nothing else
+``CELMIS_ENGINE_PROXY_ALIAS``        its name inside a run network (default
+                                     ``factory-egress-proxy``)
 ``CELMIS_ENGINE_NETWORK_HOST_ADDRESS`` ``off`` (default): a run network's bridge gets no
                                      address on the host, so the engine cannot reach a
                                      service listening on the host's own addresses;
@@ -82,11 +93,23 @@ class EngineHostConfig:
     max_tree_mb: int = 2048
     volume_mb: int = 4096
     network_host_address: bool = False
+    checks_image: str = ""
+    checks_uid: int = 30001
+    checks_gid: int = 30001
+    proxy_container: str = "celmis-factory-egress-proxy"
+    proxy_alias: str = "factory-egress-proxy"
 
     def __post_init__(self) -> None:
         if not self.image or any(c.isspace() for c in self.image):
             raise ConfigError("CELMIS_ENGINE_IMAGE names no image")
-        for uid in (self.engine_uid, self.engine_gid):
+        if not self.checks_image:
+            object.__setattr__(self, "checks_image", self.image)
+        if any(c.isspace() for c in self.checks_image):
+            raise ConfigError("CELMIS_CHECKS_IMAGE names no image")
+        if self.engine_uid in (self.checks_uid, self.checks_gid) or self.engine_gid in (
+                self.checks_uid, self.checks_gid):
+            raise ConfigError("a checks run's uid/gid is not the engine's")
+        for uid in (self.engine_uid, self.engine_gid, self.checks_uid, self.checks_gid):
             if uid <= 0 or uid in (API_UID, RUNNER_UID) or uid in SANDBOX_UIDS:
                 raise ConfigError(
                     f"the engine's uid/gid {uid} is root, the api's ({API_UID}), the "
@@ -94,7 +117,8 @@ class EngineHostConfig:
                     f"({SANDBOX_UIDS.start}-{SANDBOX_UIDS.stop - 1})")
         if self.secret_gid is not None and self.secret_gid <= 0:
             raise ConfigError("CELMIS_ENGINE_HOST_SHARED_GID is a group id above 0")
-        if self.secret_gid is not None and self.secret_gid in (self.engine_gid, *SANDBOX_UIDS):
+        if self.secret_gid is not None and self.secret_gid in (self.engine_gid, self.checks_gid,
+                                                              *SANDBOX_UIDS):
             raise ConfigError("CELMIS_ENGINE_HOST_SHARED_GID is the runner's group, not the "
                               "engine's or the sandbox's")
         if not self.host_id.replace("-", "").replace("_", "").isalnum() or len(self.host_id) > 32:
@@ -174,6 +198,11 @@ class EngineHostConfig:
             max_tree_mb=number("CELMIS_ENGINE_MAX_TREE_MB", cls.max_tree_mb),
             volume_mb=number("CELMIS_ENGINE_VOLUME_MB", cls.volume_mb),
             network_host_address=switch("CELMIS_ENGINE_NETWORK_HOST_ADDRESS"),
+            checks_image=text("CELMIS_CHECKS_IMAGE", ""),
+            checks_uid=number("CELMIS_CHECKS_UID", cls.checks_uid),
+            checks_gid=number("CELMIS_CHECKS_GID", cls.checks_gid),
+            proxy_container=text("CELMIS_ENGINE_PROXY_CONTAINER", cls.proxy_container),
+            proxy_alias=text("CELMIS_ENGINE_PROXY_ALIAS", cls.proxy_alias),
         )
 
 

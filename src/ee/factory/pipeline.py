@@ -88,13 +88,24 @@ A run's files (src/factory/run_files.py) go when nothing needs them: its
 bundles once it is over, its series once it became commits or failed
 (:func:`tidy_run_files`, every pass of the worker).
 
+CHECKS RUN BY THE SYSTEM (§4.3, §17.8 item 5, D9)
+-------------------------------------------------
+Once the series is commits on ``refs/celmis/<key>-a<N>`` and its diff is
+written, the plan's ``## Verify`` commands (:func:`plan_checks`), the policy's
+``verify_commands`` and its ``hidden_checks`` run on that commit: a VERIFY run
+whose bundle holds the applied commit (``clones.mark_applied``), worked by the
+server runner in a checks container that is offline but for the install step
+(src/factory/checks.py). The task waits in VERIFYING for it; the worker takes
+the step up when it ends (:func:`_after_checks`). Each command is one evidence
+row of the VERIFY run. All passed: the diff gate or the PR, as before, and the
+PR body names the checks that passed. Anything else is a failed attempt: the
+task goes back to IMPLEMENTING, and the next implementation's prompt says what
+failed, a hidden check only as "a hidden check failed" (:func:`_checks_note`).
+
 NOT HERE YET
 ------------
-The VERIFY stage (the plan's commands and hidden checks over ``git archive``
-of the applied commit, §17.8 item 5) does not run: no evidence of it is
-written, and the PR body does not claim any. Local runs are planned like
-server runs; their implementation results are not taken further by this
-pipeline.
+Local runs are planned like server runs; their implementation results are not
+taken further by this pipeline.
 
 A task starts from the page or from a tracker (src/ee/factory/triggers.py,
 ``triggers.STARTABLE_SOURCES``); a polled or held-back one waits in
@@ -123,6 +134,7 @@ from src.ee.factory.hosting import HostingError, RemoteRepo, get_hosting
 from src.factory import clones, gitops, patches, run_files
 from src.factory.protocol import (
     MAX_PLAN_COMMENTS,
+    MAX_SHORT,
     MAX_TEXT,
     PLAN_FORMAT,
     Placement,
@@ -164,6 +176,7 @@ NO_GIT = ("the factory's git (SafeGit) is not installed in this process, so the 
 #: for it (src.factory.protocol.PLAN_FORMAT, imported above).
 
 _FILES_HEADING = re.compile(r"^\s{0,3}#{1,6}\s*files\s*#*\s*$", re.I)
+_VERIFY_HEADING = re.compile(r"^\s{0,3}#{1,6}\s*verify\s*#*\s*$", re.I)
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s")
 _BULLET = re.compile(r"^\s*[-*+]\s+(.+?)\s*$")
 _PATH = re.compile(r"[A-Za-z0-9._*?\[\]/-]{1,300}")
@@ -227,6 +240,27 @@ def plan_paths(plan: str) -> list[str]:
         if check_path(item) and not broad(item) and item not in out:
             out.append(item)
     return out[:MAX_PATHS]
+
+
+def plan_checks(plan: str) -> list[str]:
+    """The commands a plan names under its ``## Verify`` heading (:data:`PLAN_FORMAT`)."""
+    out: list[str] = []
+    inside = False
+    for line in (plan or "").splitlines():
+        if _VERIFY_HEADING.match(line):
+            inside = True
+            continue
+        if inside and _HEADING.match(line):
+            inside = False
+        m = _BULLET.match(line) if inside else None
+        if not m:
+            continue
+        command = m[1].strip()
+        if len(command) > 1 and command[0] == command[-1] == "`":
+            command = command.strip("`").strip()
+        if command and len(command) <= MAX_SHORT and command not in out:
+            out.append(command)
+    return out[:policies.MAX_VERIFY_COMMANDS]
 
 
 def check_path(path: str) -> bool:
@@ -324,6 +358,9 @@ def _failed_runs(session, task) -> list:  # noqa: ANN001
             ev = _patch_evidence(session, run.id)
             if ev is not None and ev.outcome == "failed":
                 failed.append(run)
+        elif run.status == R.COMPLETE.value and run.stage == Stage.VERIFY.value and any(
+                c.get("outcome") != "passed" for c in (run.result or {}).get("checks") or []):
+            failed.append(run)
     return failed
 
 
@@ -470,26 +507,34 @@ def _base(session, task) -> dict[str, dict[str, str]]:  # noqa: ANN001
     return dict((row.structured or {}).get("repos") or {}) if row is not None else {}
 
 
-def _bundle_spec(task, run_id: str, base: dict[str, dict[str, str]]) -> list[dict]:  # noqa: ANN001
-    """Bundle each repository's base for ``run_id`` and say where the runner gets it."""
+def _bundle_spec(task, run_id: str, base: dict[str, dict[str, str]],  # noqa: ANN001
+                 heads: dict[str, str] | None = None) -> list[dict]:
+    """Bundle each repository's base for ``run_id`` and say where the runner
+    gets it; with ``heads``, the commit the factory applied instead (a VERIFY
+    run's), for each repository it names."""
     repos = []
     for slug in task.repo_slugs or []:
         info = base.get(slug)
         if not info:
             raise clones.CloneError(f"no base recorded for {slug}")
         path = clones.clone_dir(task.workspace_id, slug)
-        ref = clones.base_ref(task.id)
-        if clones.commit_of(path, ref) != info["base_sha"]:
-            raise clones.CloneError(f"the factory's clone of {slug} no longer holds the base")
+        sha = (heads or {}).get(slug)
+        if sha:
+            ref = clones.mark_applied(path, task.id, sha)
+        else:
+            ref, sha = clones.base_ref(task.id), info["base_sha"]
+        if clones.commit_of(path, ref) != sha:
+            raise clones.CloneError(f"the factory's clone of {slug} no longer holds {sha}")
         run_files.put_with(run_id, f"bundle/{slug}",
                            lambda dest, path=path, ref=ref: clones.bundle(path, ref, dest))
-        repos.append({"slug": slug, "base_sha": info["base_sha"],
+        repos.append({"slug": slug, "base_sha": sha,
                       "bundle_url": run_files.bundle_route(run_id, slug)})
     return repos
 
 
 def _make_run(session, task, stage: Stage, pol: policies.Policy, extra: dict[str, Any],  # noqa: ANN202
-              expected: TaskStatus):
+              expected: TaskStatus, *, run_id: str | None = None,
+              heads: dict[str, str] | None = None):
     """A pending server run of ``stage`` for ``task``, its bundles written, its
     claim checked against the contract, made only while the task is still in
     ``expected``. None when another live run of the task won the race (one
@@ -499,11 +544,11 @@ def _make_run(session, task, stage: Stage, pol: policies.Policy, extra: dict[str
     from src.db.models import FactoryRun
 
     attempt = max((r.attempt for r in _runs(session, task.id, stage.value)), default=0) + 1
-    run_id = str(uuid.uuid4())
+    run_id = run_id or str(uuid.uuid4())
     try:
         base = _base(session, task)
         fragments = _fragments(session, task)
-        spec: dict[str, Any] = {"repos": _bundle_spec(task, run_id, base),
+        spec: dict[str, Any] = {"repos": _bundle_spec(task, run_id, base, heads),
                                 "fragments": fragments,
                                 "deadline_seconds": pol.deadline_seconds, **extra}
         if pol.verify_commands:
@@ -550,7 +595,7 @@ def _next_run(session, task, stage: Stage, extra: dict[str, Any]) -> None:  # no
         last = failed[-1]
         same = [r for r in failed if r.stage == stage.value]
         last = same[-1] if same else last
-        why = last.status_reason or last.status
+        why = last.status_reason or str((last.result or {}).get("summary") or "") or last.status
         _fail(session, task, f"{len(failed)} of {pol.max_attempts} attempts failed; the last "
                              f"({last.stage} attempt {last.attempt}): {why}", expected=expected)
         return
@@ -583,8 +628,12 @@ def _implement_extra(session, task) -> dict[str, Any]:  # noqa: ANN001
     for comment in approval.comments or []:
         if isinstance(comment, dict) and isinstance(comment.get("allowed_paths"), list):
             paths = [str(p) for p in comment["allowed_paths"]]
-    return {"plan": plan.content, "plan_sha256": plan.sha256, "allowed_paths": paths,
-            "snapshot_hash": approval.snapshot_hash}
+    extra = {"plan": plan.content, "plan_sha256": plan.sha256, "allowed_paths": paths,
+             "snapshot_hash": approval.snapshot_hash}
+    note = _previous_checks(session, task)
+    if note:
+        extra["previous_checks"] = note
+    return extra
 
 
 def _plan_extra(session, task) -> dict[str, Any]:  # noqa: ANN001
@@ -724,7 +773,8 @@ def start_task(session, task) -> None:  # noqa: ANN001
         session.rollback()
         return
     first = {s.value: max((r.attempt for r in _runs(session, task.id, s.value)),
-                          default=0) + 1 for s in (Stage.CLARIFY, Stage.PLAN, Stage.IMPLEMENT)}
+                          default=0) + 1
+             for s in (Stage.CLARIFY, Stage.PLAN, Stage.IMPLEMENT, Stage.VERIFY)}
     _add_artifact(session, task, "base", json.dumps({"fetching": True}),
                   {"fetching": True, "repos": {}, "first_attempt": first}, author="celmis")
     session.commit()
@@ -763,7 +813,8 @@ def _on_plan(session, task, run) -> None:  # noqa: ANN001
     text = str((run.result or {}).get("summary") or "")
     base = {slug: info["base_sha"] for slug, info in _base(session, task).items()}
     _add_artifact(session, task, "plan", text,
-                  {"run_id": run.id, "allowed_paths": plan_paths(text), "base": base},
+                  {"run_id": run.id, "allowed_paths": plan_paths(text),
+                   "verify_commands": plan_checks(text), "base": base},
                   author=f"agent:{run.id}", sha256=plan_sha256(text))
     if not _move(session, task, T.PLANNING, T.AWAITING_PLAN_APPROVAL, task.status_reason or ""):
         session.rollback()
@@ -814,9 +865,10 @@ def advance(session, task, *, heavy: bool = True, now: datetime | None = None) -
             else:
                 kick()
             return
-        elif evidence.outcome != "failed":
+        elif evidence.outcome != "failed" and not _checks_failed(session, task, latest):
             return
-        # A series that did not apply is a failed attempt: on to the next run.
+        # A series that did not apply, or whose checks did not pass, is a
+        # failed attempt: on to the next run.
     elif (latest is not None and latest.status == R.CANCELLED.value
           and latest.status_reason != TEXT_CHANGED):
         # (A run cancelled because the task's text changed was replaced by a
@@ -845,6 +897,9 @@ def on_run_finished(run_id: str, status: RunStatus) -> None:
         run = s.get(FactoryRun, run_id)
         task = s.get(FactoryTask, run.task_id) if run is not None else None
         if run is None or task is None:
+            return
+        if run.stage == Stage.VERIFY.value:
+            kick()      # the worker takes the step up (:func:`_after_checks`)
             return
         advance(s, task, heavy=False)
 
@@ -999,7 +1054,13 @@ def _apply_series(session, task, run, step: _Step) -> None:  # noqa: ANN001
                                 for name in p["not_shown"]],
                   "repos": {slug: {k: v for k, v in p.items() if k != "diff"}
                             for slug, p in pushed.items()}}
+    checks = _checks(run, pol)
+    if checks:
+        structured.update(checks=checks, checks_run_id=str(uuid.uuid4()), checks_passed=None)
     diff_row = _add_artifact(session, task, "diff", content, structured, author="celmis")
+    if checks:
+        _start_checks(session, task, run, diff_row, pol, step)
+        return
     if gated:
         # The diff and the wait for a person in one commit: no moment where
         # the one exists without the other.
@@ -1013,6 +1074,197 @@ def _apply_series(session, task, run, step: _Step) -> None:  # noqa: ANN001
     step.touch(session)
     _discard_series(run)
     publish(session, task, diff_row, step)
+
+
+# ─── the checks on the applied commit ────────────────────────────────
+
+
+def _checks(run, pol: policies.Policy) -> list[dict[str, str]]:  # noqa: ANN001
+    """What runs on the applied commit: the plan's ``## Verify`` commands, the
+    policy's verify commands, then its hidden checks, each with where it came from."""
+    plan = str((run.claim_spec or {}).get("plan") or "")
+    found = [{"command": c, "source": "plan"} for c in plan_checks(plan)]
+    found += [{"command": c, "source": "policy"} for c in pol.verify_commands]
+    found += [{"command": c, "source": "hidden"} for c in pol.hidden_checks]
+    return found[:policies.MAX_VERIFY_COMMANDS]
+
+
+def _start_checks(session, task, run, diff_row, pol: policies.Policy, step: _Step) -> None:  # noqa: ANN001
+    """The VERIFY run of the applied commits, made in the same commit as the
+    diff that names it; the task waits in VERIFYING until it ends."""
+    structured = diff_row.structured
+    spec = run.claim_spec or {}
+    extra = {key: spec.get(key) for key in ("plan", "plan_sha256", "allowed_paths",
+                                            "snapshot_hash")}
+    extra["verify_commands"] = [c["command"] for c in structured["checks"]]
+    heads = {slug: info["head_sha"] for slug, info in structured["repos"].items()}
+    try:
+        made = _make_run(session, task, Stage.VERIFY, pol, extra, T.VERIFYING,
+                         run_id=structured["checks_run_id"], heads=heads)
+    except Exception as exc:  # noqa: BLE001 — checks nobody can start fail the task
+        session.rollback()
+        logger.warning("factory_checks_not_started task=%s", task.id, exc_info=True)
+        _fail(session, task, f"the checks cannot be started: {type(exc).__name__}: {exc}"[:500],
+              expected=T.VERIFYING, step=step)
+        return
+    if made is not None:
+        _discard_series(run)
+
+
+def _checks_diff(session, task, run):  # noqa: ANN001,ANN202
+    """The diff of implementation ``run`` when checks were made for it."""
+    diff = _artifact_for_run(session, task.id, "diff", run.id)
+    return diff if diff is not None and (diff.structured or {}).get("checks_run_id") else None
+
+
+def _checks_failed(session, task, run) -> bool:  # noqa: ANN001
+    diff = _checks_diff(session, task, run)
+    return diff is not None and (diff.structured or {}).get("checks_passed") is False
+
+
+def _checks_waiting(session, task):  # noqa: ANN001,ANN202
+    """``(implementation, its diff, the VERIFY run)`` while that run's checks
+    have not been taken up yet, else None."""
+    from src.db.models import FactoryRun
+
+    impl = [r for r in _runs(session, task.id, Stage.IMPLEMENT.value)
+            if r.status == R.COMPLETE.value]
+    diff = _checks_diff(session, task, impl[-1]) if impl else None
+    if diff is None or diff.structured.get("checks_passed") is not None:
+        return None
+    return impl[-1], diff, session.get(FactoryRun, diff.structured["checks_run_id"])
+
+
+def _after_checks(session, task, run, diff, verify, now: datetime) -> None:  # noqa: ANN001
+    """The VERIFY run ended: whoever takes the step (one conditional UPDATE
+    of the task's time) records the checks and moves the task on."""
+    from src.db.models import FactoryTask
+
+    if verify is not None and verify.status in {s.value for s in RUN_LIVE}:
+        return
+    claimed = session.execute(
+        sa.update(FactoryTask)
+        .where(FactoryTask.id == task.id, FactoryTask.status == T.VERIFYING.value,
+               FactoryTask.updated_at == task.updated_at)
+        .values(updated_at=now).execution_options(synchronize_session=False)).rowcount
+    session.commit()
+    if claimed != 1:
+        return
+    session.refresh(task)
+    try:
+        _record_checks(session, task, run, diff, verify, _Step(task.id, now))
+    except _StepLost:
+        session.rollback()
+
+
+def _record_checks(session, task, run, diff, verify, step: _Step) -> None:  # noqa: ANN001
+    structured = dict(diff.structured)
+    sources = [c["source"] for c in structured["checks"]]
+    done = verify is not None and verify.status == R.COMPLETE.value
+    results = list((verify.result or {}).get("checks") or []) if done else []
+    ran = 0
+    for check in results:
+        source = "install"
+        if check.get("kind") == "check":
+            source = sources[ran] if ran < len(sources) else "plan"
+            ran += 1
+        title = ("Hidden check (only people see it)" if source == "hidden"
+                 else f"{'Install' if source == 'install' else 'Check'}: {check.get('command')}")
+        _evidence(session, verify, "check", title, str(check.get("outcome") or "not_run"),
+                  "harness", {"command": check.get("command"), "source": source,
+                              "exit_code": check.get("exit_code"),
+                              "output": str(check.get("output") or "")})
+    if verify is not None and not done:
+        _evidence(session, verify, "check", "The checks could not run", "not_run", "harness",
+                  {"output": verify.status_reason or verify.status})
+    passed = done and ran == len(sources) and all(c.get("outcome") == "passed" for c in results)
+    structured["checks_passed"] = passed
+    diff.structured = structured
+    if verify is not None and verify.status == R.CANCELLED.value:
+        if _move(session, task, T.VERIFYING, T.CANCELLED,
+                 f"the checks were cancelled: {verify.status_reason or 'no reason given'}",
+                 step=step):
+            session.commit()
+        else:
+            session.rollback()
+        return
+    if not passed:
+        why = (str((verify.result or {}).get("summary") or "") if done
+               else f"they could not run: {verify.status_reason if verify else 'the run is gone'}")
+        if not _move(session, task, T.VERIFYING, T.IMPLEMENTING,
+                     f"the checks on attempt {run.attempt} did not pass ({why})", step=step):
+            session.rollback()
+            return
+        session.commit()
+        advance(session, task, heavy=False)
+        return
+    if structured.get("gated"):
+        if _move(session, task, T.VERIFYING, T.AWAITING_DIFF_REVIEW,
+                 str(structured.get("gate_reason") or "")[:500], step=step):
+            session.commit()
+        else:
+            session.rollback()
+        return
+    session.commit()
+    publish(session, task, diff, step)
+
+
+def _previous_checks(session, task) -> str | None:  # noqa: ANN001
+    """What the checks found on the task's latest implementation, when they
+    did not pass: for its next implementation's prompt."""
+    from src.db.models import FactoryRun
+
+    impl = [r for r in _this_start(session, task) if r.stage == Stage.IMPLEMENT.value]
+    diff = _checks_diff(session, task, impl[-1]) if impl else None
+    if diff is None or diff.structured.get("checks_passed") is not False:
+        return None
+    return _checks_note(session.get(FactoryRun, diff.structured["checks_run_id"]),
+                        diff.structured["checks"])
+
+
+def _checks_note(verify, checks: list[dict]) -> str:  # noqa: ANN001
+    """Each check that did not pass, for the agent: the command, its exit
+    code and the end of its output; a hidden check only as "a hidden check
+    failed", nothing of its command or its output."""
+    if verify is None or verify.status != R.COMPLETE.value:
+        return ("The checks could not run: "
+                f"{(verify.status_reason if verify is not None else '') or 'no reason given'}")
+    lines: list[str] = []
+    ran = 0
+    for check in (verify.result or {}).get("checks") or []:
+        source = "install"
+        if check.get("kind") == "check":
+            source = checks[ran]["source"] if ran < len(checks) else "plan"
+            ran += 1
+        if check.get("outcome") == "passed":
+            continue
+        if source == "hidden":
+            if "- a hidden check failed" not in lines:
+                lines.append("- a hidden check failed")
+            continue
+        what = "Installing the dependencies with" if source == "install" else "The check"
+        tail = str(check.get("output") or "")[-3000:]
+        lines.append(f"- {what} `{check.get('command')}` "
+                     f"{'was not run' if check.get('outcome') == 'not_run' else 'failed'} "
+                     f"(exit {check.get('exit_code')}):\n{tail}")
+    return "\n".join(lines)[:MAX_TEXT]
+
+
+def _checks_line(diff_row) -> list[str]:  # noqa: ANN001
+    """The PR body's word on the checks: which passed, or that none ran."""
+    structured = diff_row.structured or {}
+    checks = structured.get("checks") or []
+    if not checks or structured.get("checks_passed") is not True:
+        return ["- Checks: the plan's verify commands and hidden checks have not run on this "
+                "change."]
+    shown = [c["command"] for c in checks if c["source"] != "hidden"]
+    hidden = len(checks) - len(shown)
+    lines = ["- Checks run by Celmis on the applied commit, offline; each passed:"]
+    if shown:
+        lines += ["", _fenced("\n".join(shown))]
+    if hidden:
+        lines.append(f"  and {hidden} hidden check(s) of the workspace's policy")
+    return lines
 
 
 def _gate_reason(session, task, run, pol: policies.Policy, outside_any: dict,  # noqa: ANN001
@@ -1139,7 +1391,7 @@ def _pr_body(task, run, diff_row, gated: bool) -> str:  # noqa: ANN001
         (f"- Diff: reviewed in Celmis before this branch existed (sha256 `{diff_row.sha256}`)"
          if gated else "- Diff: the workspace's policy does not ask for a review before the PR, "
                        "and the repository passed the secrets check"),
-        "- Checks: the plan's verify commands and hidden checks have not run on this change.",
+        *_checks_line(diff_row),
         "",
         "The Celmis review on this pull request is advice from an LLM, not a passed check.",
         "",
@@ -1507,6 +1759,10 @@ def _resume_verifying(session, task, now: datetime) -> None:  # noqa: ANN001
 
     if _base_row(session, task) is None:
         return          # not a task this pipeline started
+    waiting = _checks_waiting(session, task)
+    if waiting is not None:
+        _after_checks(session, task, *waiting, now)
+        return
     claimed = session.execute(
         sa.update(FactoryTask)
         .where(FactoryTask.id == task.id, FactoryTask.status == T.VERIFYING.value,

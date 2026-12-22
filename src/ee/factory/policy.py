@@ -26,7 +26,13 @@ changes a value, not code:
     protected_paths          []      globs a person approves before a push (§9.4),
                                      on top of what src/factory/patches.py always
                                      protects
-    verify_commands          []      commands the runner itself runs after the agent
+    verify_commands          []      commands run on the applied commit, offline, in
+                                     the run's checks container (with the plan's
+                                     ``## Verify`` commands); the agent is told
+                                     what they found when they fail
+    hidden_checks            []      D9: the same, but only people see them: the
+                                     agent is never given one, and when one fails
+                                     its next prompt says only "a hidden check failed"
     clarify                  auto    D7: "auto" makes one read-only clarify run
                                      before the plan (its questions wait for a
                                      person); "off" goes straight to the plan
@@ -62,6 +68,7 @@ DEFAULTS: dict[str, Any] = {
     "deadline_seconds": 3600,
     "protected_paths": [],
     "verify_commands": [],
+    "hidden_checks": [],
     "clarify": "auto",
 }
 
@@ -77,6 +84,7 @@ class Policy:
     deadline_seconds: int = DEFAULTS["deadline_seconds"]
     protected_paths: tuple[str, ...] = field(default_factory=tuple)
     verify_commands: tuple[str, ...] = field(default_factory=tuple)
+    hidden_checks: tuple[str, ...] = field(default_factory=tuple)
     clarify: str = DEFAULTS["clarify"]
 
     @property
@@ -104,7 +112,7 @@ def _ok(key: str, value: Any) -> bool:
     if key == "protected_paths":
         return (isinstance(value, list) and len(value) <= 200
                 and all(isinstance(v, str) and 0 < len(v) <= 500 for v in value))
-    if key == "verify_commands":
+    if key in ("verify_commands", "hidden_checks"):
         return (isinstance(value, list) and len(value) <= MAX_VERIFY_COMMANDS
                 and all(isinstance(v, str) and 0 < len(v) <= MAX_SHORT for v in value))
     if key == "clarify":

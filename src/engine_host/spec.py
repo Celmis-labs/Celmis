@@ -2,9 +2,20 @@
 
 Nothing here takes a value from a request except the run id (checked against
 :data:`~src.factory.engine_wire.RUN_ID`, and only ever used in names and
-labels) and, for an exec, the command line, environment and working directory
-(:func:`exec_spec`). The image, the mounts, the user, the capabilities, the
-network and the limits are the configuration's.
+labels), whether the run is a checks run, and, for an exec, the command line,
+environment and working directory (:func:`exec_spec`). The image, the mounts,
+the user, the capabilities, the network and the limits are the configuration's.
+
+Two kinds of run (design §9.3, D9):
+
+* an agent's run: the engine image, the engine's uid, and a run network whose
+  only other member is the model forwarder;
+* a checks run (VERIFY): the checks image, a uid that is not the engine's, and a
+  run network with no other member at all, offline, except while its install
+  step runs: then the egress proxy (and only it) is connected
+  (:func:`proxy_connect_spec`), and it lets through the package registries of
+  its allowlist (deploy/egress-proxy/squid.conf) and nothing else. Once the
+  install step is over the proxy leaves the network, and the checks run offline.
 """
 
 from __future__ import annotations
@@ -77,12 +88,17 @@ def label_filter(cfg: EngineHostConfig) -> dict[str, list[str]]:
 INHIBIT_IPV4 = "com.docker.network.bridge.inhibit_ipv4"
 
 
-def volume_spec(cfg: EngineHostConfig, run_id: str) -> dict[str, Any]:
-    """The run volume: a tmpfs of ``volume_mb``, owned by the engine. Not the
+def user_of(cfg: EngineHostConfig, checks: bool) -> tuple[int, int]:
+    """The uid and gid a run's container, volume and execs have."""
+    return (cfg.checks_uid, cfg.checks_gid) if checks else (cfg.engine_uid, cfg.engine_gid)
+
+
+def volume_spec(cfg: EngineHostConfig, run_id: str, *, checks: bool = False) -> dict[str, Any]:
+    """The run volume: a tmpfs of ``volume_mb``, owned by the run's user. Not the
     host's Docker disk: an agent that fills /work fills its own volume and
     stops there, and what it fills is memory the run gives back when it ends."""
-    opts = (f"size={cfg.volume_mb}m,uid={cfg.engine_uid},gid={cfg.engine_gid},mode=0700,"
-            "nosuid,nodev")
+    uid, gid = user_of(cfg, checks)
+    opts = f"size={cfg.volume_mb}m,uid={uid},gid={gid},mode=0700,nosuid,nodev"
     return {"Name": names(cfg, run_id).volume, "Driver": "local",
             "DriverOpts": {"type": "tmpfs", "device": "tmpfs", "o": opts},
             "Labels": labels(cfg, run_id)}
@@ -113,19 +129,27 @@ def forwarder_connect_spec(cfg: EngineHostConfig) -> dict[str, Any]:
             "EndpointConfig": {"Aliases": [cfg.forwarder_alias]}}
 
 
-def container_spec(cfg: EngineHostConfig, run_id: str) -> dict[str, Any]:
+def proxy_connect_spec(cfg: EngineHostConfig) -> dict[str, Any]:
+    """The egress proxy into a checks run's network, for its install step only."""
+    return {"Container": cfg.proxy_container,
+            "EndpointConfig": {"Aliases": [cfg.proxy_alias]}}
+
+
+def container_spec(cfg: EngineHostConfig, run_id: str, *, checks: bool = False) -> dict[str, Any]:
     """The run's container. Every field is the configuration's."""
     n = names(cfg, run_id)
-    user = f"{cfg.engine_uid}:{cfg.engine_gid}"
+    uid, gid = user_of(cfg, checks)
+    user = f"{uid}:{gid}"
     return {
-        "Image": cfg.image,
+        "Image": cfg.checks_image if checks else cfg.image,
         "Cmd": list(IDLE_CMD),
         "Entrypoint": [],
         "User": user,
         "WorkingDir": ENGINE_WORKDIR,
         # No secret in the container's own configuration: the run's model key
-        # and MCP token come with the agent's exec, and live only in it.
-        "Env": [],
+        # and MCP token come with the agent's exec, and live only in it. The
+        # checks image sets no HOME of its own: its user's is the HOME tmpfs.
+        "Env": [f"HOME={ENGINE_HOME}", "TMPDIR=/tmp"] if checks else [],
         "Labels": labels(cfg, run_id),
         "AttachStdin": False, "AttachStdout": False, "AttachStderr": False,
         "OpenStdin": False, "Tty": False,
@@ -146,7 +170,7 @@ def container_spec(cfg: EngineHostConfig, run_id: str) -> dict[str, Any]:
             "Tmpfs": {
                 "/tmp": f"rw,nosuid,nodev,size={cfg.tmp_mb}m,mode=1777",
                 ENGINE_HOME: (f"rw,nosuid,nodev,size={cfg.home_mb}m,mode=0700,"
-                              f"uid={cfg.engine_uid},gid={cfg.engine_gid}"),
+                              f"uid={uid},gid={gid}"),
             },
             "NetworkMode": n.network,
             "Memory": cfg.memory_bytes,
@@ -237,12 +261,13 @@ def signal_argv(tag: str, signal: str) -> list[str]:
 
 
 def exec_spec(cfg: EngineHostConfig, argv: list[str], env: list[str], cwd: str, *,
-              stdin: bool) -> dict[str, Any]:
+              stdin: bool, checks: bool = False) -> dict[str, Any]:
+    uid, gid = user_of(cfg, checks)
     return {
         "Cmd": argv,
         "Env": env,
         "WorkingDir": cwd,
-        "User": f"{cfg.engine_uid}:{cfg.engine_gid}",
+        "User": f"{uid}:{gid}",
         "Privileged": False,
         "Tty": False,
         "AttachStdin": stdin,
@@ -272,6 +297,8 @@ __all__ = [
     "labels",
     "names",
     "network_spec",
+    "proxy_connect_spec",
     "signal_argv",
+    "user_of",
     "volume_spec",
 ]
