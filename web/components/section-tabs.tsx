@@ -110,7 +110,7 @@ export const SECTION_TABS = {
     // own capability, so a build that mounts one and not the other shows only
     // the tab that works.
     { href: "/productivity", labelKey: "productivity.navLabel", workspaceAdminOnly: true, requiresFeature: "productivity" },
-    { href: "/admin/compliance", labelKey: "nav.compliance", more: true },
+    { href: "/admin/compliance", labelKey: "admin.reviewRules.kind.checks", more: true },
     { href: "/admin/deprecations", labelKey: "nav.deprecations", more: true },
   ],
   qa: [

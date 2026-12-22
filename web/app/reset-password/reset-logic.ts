@@ -10,9 +10,29 @@
  */
 import { classifyError, sentenceKey } from "@/components/ui/error-sentence";
 
+/** The request's own validation (FastAPI's 422) refused this field of the
+ *  body: its `detail` is a list of `{loc, msg}`, and `loc` ends with the
+ *  field's name. Read from the body, or from the message api.ts makes of it
+ *  ("token: String should have at least 16 characters"). */
+export function isInvalidField(err: unknown, field: string): boolean {
+  const e = err as { status?: unknown; body?: unknown; message?: unknown } | null;
+  if (!e || typeof e !== "object" || e.status !== 422) return false;
+  const detail = e.body && typeof e.body === "object" ? (e.body as { detail?: unknown }).detail : undefined;
+  if (Array.isArray(detail)) {
+    return detail.some((d) => {
+      const loc = d && typeof d === "object" ? (d as { loc?: unknown }).loc : undefined;
+      return Array.isArray(loc) && loc[loc.length - 1] === field;
+    });
+  }
+  return typeof e.message === "string" && e.message.split("; ").some((part) => part.startsWith(`${field}:`));
+}
+
 /** The refusal of a reset token: not a network or server fault, and
- *  retrying with the same token cannot work. */
+ *  retrying with the same token cannot work. A token too short or too long
+ *  to be one is refused before it is looked up (422 on `token`, min_length
+ *  16 in src/api/schemas.py): to the person it is the same dead link. */
 export function isDeadResetToken(err: unknown): boolean {
+  if (isInvalidField(err, "token")) return true;
   const e = err as { status?: unknown; message?: unknown } | null;
   if (!e || typeof e !== "object" || e.status !== 400) return false;
   return typeof e.message === "string" && /token/i.test(e.message);

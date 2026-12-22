@@ -332,3 +332,26 @@ describe("the palette's names are written in every language", () => {
     }
   });
 });
+
+describe("the Audit log in the palette", () => {
+  // Ctrl+K offered a member and an editor /admin/audit, a page that is
+  // locked for them, while the tab row had stopped offering it.
+  const member = nobody;
+  const editor = as({ canEditor: true });
+  const owner = as({ canManage: true, canEditor: true });
+
+  it("is not offered to a member or an editor, in either navigation", () => {
+    for (const who of [member, editor]) {
+      expect(pageEntries(who).map((e) => e.href)).not.toContain("/admin/audit");
+      expect(pageEntriesV2(who).map((e) => e.href)).not.toContain("/admin/audit");
+    }
+  });
+
+  it("is offered to whoever can manage the workspace, like Usage and cost", () => {
+    for (const list of [pageEntries(owner), pageEntriesV2(owner)]) {
+      const seen = list.map((e) => e.href);
+      expect(seen).toContain("/admin/audit");
+      expect(seen).toContain("/admin/usage");
+    }
+  });
+});
