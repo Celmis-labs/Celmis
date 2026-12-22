@@ -86,11 +86,11 @@ def test_the_capability_is_off_and_the_build_still_complete(app):
 
 
 def test_no_lease_sweeper_starts(monkeypatch):
+    import threading
+
     from src.api import main
     from src.config import get_settings
     from src.factory import sweeper
-
-    import threading
 
     started: list[bool] = []
     wound_down = threading.Event()
