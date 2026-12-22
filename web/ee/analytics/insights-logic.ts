@@ -106,3 +106,11 @@ export function anyPositive(rows: ReadonlyArray<Record<string, unknown>>, keys: 
 export function anyNumber(rows: ReadonlyArray<Record<string, unknown>>, keys: readonly string[]): boolean {
   return rows.some((r) => keys.some((k) => typeof r[k] === "number"));
 }
+
+/** The line under the title. The Reviews one names the cost only for whoever
+ *  is shown the cost tile: owners and admins (the API leaves `cost_usd` out
+ *  for an editor). */
+export function subtitleKey(view: InsightsView, seesCost: boolean): string {
+  if (view === "delivery") return "analytics.insights.subtitleDelivery";
+  return seesCost ? "analytics.insights.subtitleReviews" : "analytics.insights.subtitleReviewsNoCost";
+}

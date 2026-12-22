@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
-  allEntries, breadcrumbFor, DESTINATIONS, factoryTab, inSettings, isEntryVisible, locate, matchesEntry,
+  allEntries, arrangeRow, breadcrumbFor, DESTINATIONS, factoryTab, inSettings, isEntryVisible, locate, matchesEntry,
   type NavAccess, type NavEntry, SETTINGS_GROUPS, SINGLE_TAB_DESTINATIONS,
   tabsFor, UNLISTED_PAGES, visibleDestinations, visibleSettingsGroups,
 } from "./navigation";
@@ -218,10 +218,12 @@ describe("every page has one place", () => {
   });
 
   it("finds the redirect stubs, and they are the old review and key pages", () => {
-    // Seven today. A number rather than a list of addresses: more is a new
-    // redirect somebody should look at, fewer is a stub this test stopped
-    // recognising, and either way every page is still held to one place above.
-    expect(REDIRECTS).toHaveLength(7);
+    // Eight today: the seven old review and key pages, and /settings/models,
+    // whose prices and catalogue are tabs of Models and providers now. A
+    // number rather than a list of addresses: more is a new redirect somebody
+    // should look at, fewer is a stub this test stopped recognising, and
+    // either way every page is still held to one place above.
+    expect(REDIRECTS).toHaveLength(8);
     expect(REDIRECTS.filter((route) => route.startsWith("/admin/"))).toHaveLength(5);
     for (const route of REDIRECTS) {
       expect(allEntries().some((entry) => matchesEntry(route, entry)), route).toBe(false);
@@ -420,6 +422,37 @@ describe("where a route is", () => {
     expect(breadcrumbFor("/admin/logs")).toEqual(["nav.settings", "nav2.instance", "nav.logs"]);
     expect(breadcrumbFor("/automation")).toEqual(["nav.automation"]);
     expect(breadcrumbFor("/nowhere")).toEqual([]);
+  });
+
+  it("names Insights on its Delivery view, which is the Productivity page", () => {
+    expect(breadcrumbFor("/productivity")).toEqual(["nav2.review", "nav2.insights"]);
+    expect(breadcrumbFor("/analytics")).toEqual(["nav2.review", "nav2.insights"]);
+  });
+});
+
+describe("the tab row", () => {
+  const admin = ROLES["workspace admin"];
+
+  it("lights Insights on the Delivery view and leaves Productivity out of More", () => {
+    const row = arrangeRow("/productivity", tabsFor("/productivity", admin));
+    expect(row.active).toBe("/analytics");
+    expect(row.primary.map((tab) => tab.href)).toContain("/analytics");
+    expect(row.more.map((tab) => tab.href)).not.toContain("/productivity");
+    expect(row.more.map((tab) => tab.href)).toContain("/admin/compliance");
+  });
+
+  it("lights Productivity itself when the Insights tab is not in the row", () => {
+    const tabs = tabsFor("/productivity", admin).filter((tab) => tab.href !== "/analytics");
+    const row = arrangeRow("/productivity", tabs);
+    expect(row.active).toBe("/productivity");
+    expect(row.more.map((tab) => tab.href)).toContain("/productivity");
+  });
+
+  it("lights one tab, the one the route belongs to, and none for a route outside the row", () => {
+    const tabs = tabsFor("/issues", admin);
+    expect(arrangeRow("/issues/42", tabs).active).toBe("/issues");
+    expect(arrangeRow("/admin/compliance", tabs).active).toBe("/admin/compliance");
+    expect(arrangeRow("/nowhere", tabs).active).toBeUndefined();
   });
 });
 
