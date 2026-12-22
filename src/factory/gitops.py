@@ -108,17 +108,23 @@ _SHA_VALUE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 class _Options:
     """What may follow one subcommand: flags taken as they are, options that
     take the next argument as their value (each value checked), and the
-    separators after which every argument is an operand."""
+    separators after which every argument is an operand. ``verbs``, when
+    given, are the only first operands it takes (``bundle verify``), and
+    ``max_operands`` the most operands it takes in all."""
 
     def __init__(self, flags: Iterable[str] = (), valued: Mapping[str, re.Pattern[str]] | None = None,
-                 separators: Iterable[str] = ()) -> None:
+                 separators: Iterable[str] = (), verbs: Iterable[str] | None = None,
+                 max_operands: int | None = None) -> None:
         self.flags = frozenset(flags)
         self.valued: Mapping[str, re.Pattern[str]] = MappingProxyType(dict(valued or {}))
         self.separators = frozenset(separators)
+        self.verbs = None if verbs is None else frozenset(verbs)
+        self.max_operands = max_operands
 
 
 #: The subcommands factory git runs and, for each, exactly the options
-#: src/factory/patches.py passes it. Nothing else is accepted, so an option
+#: src/factory/patches.py and the server runner (src/factory/runner_work.py)
+#: pass it. Nothing else is accepted, so an option
 #: git would read as an abbreviation of one it knows (``--upload-pa=``,
 #: ``--rece=``, ``--exe=``) is refused like any other option nobody listed.
 #: An argument that does not start with ``-`` is an operand; ``-`` alone is
@@ -127,7 +133,9 @@ SUBCOMMAND_OPTIONS: Mapping[str, _Options] = MappingProxyType({
     # inspect(): --numstat --summary -z -; _apply_series(): --cached --whitespace=nowarn -
     "apply": _Options(flags=("--numstat", "--summary", "-z", "--cached", "--whitespace=nowarn",
                              "-")),
-    "read-tree": _Options(separators=("--end-of-options",)),
+    # _apply_series(): read-tree --end-of-options <commit>; the server runner's
+    # checkout: read-tree --reset -u --end-of-options <commit> into its tree.
+    "read-tree": _Options(flags=("--reset", "-u"), separators=("--end-of-options",)),
     "write-tree": _Options(),
     "commit-tree": _Options(flags=("--no-gpg-sign",),
                             valued={"-p": _SHA_VALUE, "-F": re.compile("-")},
@@ -139,6 +147,21 @@ SUBCOMMAND_OPTIONS: Mapping[str, _Options] = MappingProxyType({
     "push": _Options(flags=("--porcelain", "--no-verify", "--recurse-submodules=no"),
                      separators=("--",)),
     "ls-remote": _Options(separators=("--",)),
+    # The server runner (design §15.2, §17.2): a git directory of its own for
+    # each repository of a run, the base commit from the bundle the API made
+    # (`bundle verify <file>`, `bundle unbundle <file>`: no transport, so no
+    # `file://` in the protocol allowlist), what the agent wrote taken into the
+    # index (`add -A`) and the series of base..commit as `format-patch` prints
+    # it, the shape src/factory/patches.py reads.
+    # `init --quiet` in the git directory SafeGit is given, nothing else:
+    # no directory operand that would make a repository somewhere else.
+    "init": _Options(flags=("--quiet",), max_operands=0),
+    # `bundle verify <file>` and `bundle unbundle <file>` only: never
+    # `bundle create`, which writes a file wherever its operand says.
+    "bundle": _Options(verbs=("verify", "unbundle"), max_operands=2),
+    "add": _Options(flags=("-A",)),
+    "format-patch": _Options(flags=("--stdout", "--binary", "--no-signature"),
+                             separators=("--end-of-options",)),
 })
 
 NOT_WIRED = "factory git runs only through safe_git, which is not wired in this build"
@@ -195,6 +218,11 @@ def get_safe_git() -> SafeGit:
     return _current
 
 
+def is_wired() -> bool:
+    """Whether a SafeGit has been installed (the default refuses every call)."""
+    return not isinstance(_current, _NotWired)
+
+
 def set_safe_git(git: SafeGit | None) -> SafeGit:
     """Install ``git`` (None puts the refusing default back); returns the
     previous one, so a caller can restore it."""
@@ -242,10 +270,25 @@ def check_args(args: list[str]) -> None:
     if allowed is None:
         raise ValueError(f"{sub[:40]!r} is not a subcommand factory git runs")
     rest = iter(args[at + 1:])
+    operands = 0
+
+    def operand(arg: str) -> None:
+        nonlocal operands
+        if operands == 0 and allowed.verbs is not None and arg not in allowed.verbs:
+            raise ValueError(f"git {sub} {arg[:40]!r} is not what factory git runs")
+        operands += 1
+        if allowed.max_operands is not None and operands > allowed.max_operands:
+            raise ValueError(f"git {sub} takes at most {allowed.max_operands} operand(s) here")
+
     for arg in rest:
         if arg in allowed.separators:
-            return
-        if not arg.startswith("-") or arg in allowed.flags:
+            for after in rest:
+                operand(after)
+            break
+        if not arg.startswith("-"):
+            operand(arg)
+            continue
+        if arg in allowed.flags:
             continue
         if (pattern := allowed.valued.get(arg)) is not None:
             value = next(rest, None)
@@ -310,6 +353,7 @@ __all__ = [
     "check_env_extra",
     "credential_env",
     "get_safe_git",
+    "is_wired",
     "redact",
     "run_checked",
     "set_safe_git",

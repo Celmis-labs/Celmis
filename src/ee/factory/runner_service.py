@@ -61,8 +61,9 @@ from typing import Any
 import sqlalchemy as sa
 from pydantic import ValidationError
 
-from src.factory import engines, run_token
+from src.factory import engines, run_files, run_token
 from src.factory.leases import SeqGap, StaleLease, check_report, lease_hash, new_events, new_lease
+from src.factory.patches import MAX_SERIES_BYTES
 from src.factory.protocol import (
     EVENTS_ENDING_THE_WAIT,
     EVENTS_NEEDING_A_PERSON,
@@ -71,12 +72,14 @@ from src.factory.protocol import (
     Control,
     EventAck,
     EventBatch,
+    Heartbeat,
     LocalResult,
     Placement,
     RegisterIn,
     RegisterOut,
     ResultRefused,
     ServerResult,
+    Stage,
     check_result,
 )
 from src.factory.states import RUN_HELD, IllegalTransition, RunStatus
@@ -969,6 +972,102 @@ def store_events(session, runner: RunnerRef, run_id: str, batch: EventBatch,
     raise Refused(409, "the run changed while this report was written; send it again")
 
 
+# ─── a run's data plane (design §15.2, §17.4 items 1 and 6) ──────────
+
+#: The largest transcript one run keeps (the engine's record, for resume).
+MAX_TRANSCRIPT_BYTES = 16 * 1024 * 1024
+#: The largest patch series one repository of a run takes: what the pipeline
+#: reads it with (src/factory/patches.py) refuses anything larger anyway.
+MAX_PATCH_BYTES = MAX_SERIES_BYTES
+
+
+def _server_run(session, runner: RunnerRef, run_id: str, lease: str | None):  # noqa: ANN202
+    """The run, for its data plane: ``runner``'s, with ``lease``, a server run.
+    Refused(404) for anything else, like every per-run call; Refused(409) for
+    the holder of the right lease when the run is over (:func:`own_run`)."""
+    try:
+        Heartbeat(lease=lease or "")      # the contract's shape of a lease
+    except ValidationError:
+        raise Refused(404, NOT_YOURS) from None
+    run = own_run(session, runner, run_id, lease)
+    if run.placement != Placement.SERVER.value:
+        raise Refused(404, NOT_YOURS)
+    return run
+
+
+def _run_slug(run, slug: str) -> str:
+    if slug not in [str(s) for s in (run.repo_slugs or [])]:
+        raise Refused(404, NOT_YOURS)
+    return slug
+
+
+def bundle_file(session, runner: RunnerRef, run_id: str, lease: str | None, slug: str):  # noqa: ANN201
+    """The path of the bundle the pipeline made of ``slug`` for this run, for
+    the runner holding its lease. Refused(404) when there is none."""
+    run = _server_run(session, runner, run_id, lease)
+    _run_slug(run, slug)
+    try:
+        found = run_files.path(run.id, f"bundle/{slug}")
+    except run_files.RunFileError:
+        raise Refused(404, NOT_YOURS) from None
+    if not found.is_file() or found.is_symlink():
+        raise Refused(404, "no bundle for this repository of the run")
+    return found
+
+
+def check_upload(session, runner: RunnerRef, run_id: str, lease: str | None, *,
+                 patch_slug: str | None = None) -> None:
+    """Whether the runner holding this run's lease may send its transcript
+    (``patch_slug`` None) or the patch series of ``patch_slug``. Asked before
+    the body is read, and again when it is stored."""
+    run = _server_run(session, runner, run_id, lease)
+    if patch_slug is not None:
+        _run_slug(run, patch_slug)
+        if run.stage != Stage.IMPLEMENT.value:
+            raise Refused(409, "only an implement run sends a patch series")
+
+
+def store_patch(session, runner: RunnerRef, run_id: str, lease: str | None, slug: str,
+                data: bytes) -> str:
+    """Keep the patch series of ``slug`` as ``patch/<slug>`` of the run,
+    replacing an earlier upload whole; returns its sha256, which the result's
+    ``PatchFile`` must name. What the series holds is the pipeline's to judge
+    (src/factory/patches.py): here it is bytes."""
+    check_upload(session, runner, run_id, lease, patch_slug=slug)
+    if len(data) > MAX_PATCH_BYTES:
+        raise Refused(413, f"a patch series is at most {MAX_PATCH_BYTES} bytes")
+    return run_files.put(run_id, f"patch/{slug}", data)
+
+
+def store_transcript(session, runner: RunnerRef, run_id: str, lease: str | None,
+                     data: bytes) -> str:
+    """Keep the run's transcript, replacing the one before whole."""
+    check_upload(session, runner, run_id, lease)
+    if len(data) > MAX_TRANSCRIPT_BYTES:
+        raise Refused(413, f"a transcript is at most {MAX_TRANSCRIPT_BYTES} bytes")
+    return run_files.put(run_id, "transcript", data)
+
+
+def read_transcript(session, runner: RunnerRef, run_id: str, lease: str | None) -> bytes:
+    run = _server_run(session, runner, run_id, lease)
+    data = run_files.read(run.id, "transcript")
+    if data is None:
+        raise Refused(404, "no transcript for this run")
+    return data
+
+
+def _check_uploaded(run, result: ServerResult) -> None:
+    """Every series a server result names is the one uploaded for it."""
+    for patch in result.patches:
+        try:
+            stored = run_files.sha256(run.id, f"patch/{patch.repo_slug}")
+        except run_files.RunFileError:
+            stored = None
+        if stored is None or not hmac.compare_digest(stored, patch.sha256):
+            raise Refused(422, f"the patch series of {patch.repo_slug} was not uploaded, or is "
+                               "not the one this result names")
+
+
 _OUTCOME = {"complete": RunStatus.COMPLETE, "error": RunStatus.ERROR,
             "cancelled": RunStatus.CANCELLED}
 
@@ -997,6 +1096,8 @@ def store_result(session, runner: RunnerRef, run_id: str,
         check_result(claim, result)
     except ResultRefused as exc:
         raise Refused(422, str(exc)) from None
+    if isinstance(result, ServerResult):
+        _check_uploaded(run, result)
     target = _OUTCOME[result.outcome]
     values = {
         "tokens_in": result.usage.tokens_in, "tokens_out": result.usage.tokens_out,
@@ -1026,10 +1127,12 @@ def store_result(session, runner: RunnerRef, run_id: str,
 
 
 __all__ = [
-    "MAX_RUNNERS_PER_PERSON", "NOT_YOURS", "OPERATOR", "TOKEN_PREFIX", "People", "Refused",
+    "MAX_PATCH_BYTES", "MAX_RUNNERS_PER_PERSON", "MAX_TRANSCRIPT_BYTES", "NOT_YOURS", "OPERATOR",
+    "TOKEN_PREFIX", "People", "Refused",
     "Revoked", "RunnerRef", "Unsure", "audit_cancelled", "authenticate", "build_claim",
-    "heartbeat", "new_runner_token", "nonce_hash",
-    "own_run", "provision_server_runner", "redeliver", "register_local_runner",
+    "bundle_file", "check_upload", "heartbeat", "new_runner_token", "nonce_hash",
+    "own_run", "provision_server_runner", "read_transcript", "redeliver",
+    "register_local_runner",
     "retire_untakeable", "revoke_runner", "runner_seen", "runner_token_hash", "store_events",
-    "store_result", "try_claim", "unfit", "untakeable",
+    "store_patch", "store_result", "store_transcript", "try_claim", "unfit", "untakeable",
 ]

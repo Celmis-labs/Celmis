@@ -116,6 +116,10 @@ NOT_OURS = {
     # on every fresh install.
     "AUTH_PASSWORD_LOGIN": "a switch, not a secret — empty keeps password "
                            "sign-in; `false` for SSO only",
+    # A path whose NAME contains a secret word: the token itself is written
+    # by `analyzer factory add-server-runner --token-file`, not by this script.
+    "CELMIS_FACTORY_RUNNER_TOKEN_FILE": "a path, not a secret — empty means "
+                                        "./secrets/factory-runner.token",
 }
 
 ASSIGN = re.compile(r"^([A-Z][A-Z0-9_]*)=(.*)$")

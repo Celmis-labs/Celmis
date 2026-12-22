@@ -1,0 +1,143 @@
+"""A fake ACP agent for the server runner's tests (stdlib only).
+
+Speaks ACP v1 over stdio, one JSON-RPC message per line. The scenario is the
+first argument:
+
+    plan       says which environment variables it was started with (a tool
+               call whose input is their names), then writes the plan as its
+               message
+    implement  changes README.md and adds src/new.py through fs/write_text_file,
+               tries a file outside the tree, reports a cost, then says what it did
+    budget     reports a cost far above any budget, then waits to be cancelled
+    hang       waits to be cancelled
+    big        writes two files of 1.2 MiB each (a series of more than 2 MiB),
+               then says so
+    ask        asks permission to run a command, and says which answer came
+"""
+
+import json
+import os
+import sys
+
+SCENARIO = sys.argv[1] if len(sys.argv) > 1 else "plan"
+PLAN = "1. Change README.md to say hello to the world.\n2. Add src/new.py."
+
+_next_id = 0
+_session = {"id": "sess-runner", "cwd": ""}
+
+
+def send(message):
+    sys.stdout.write(json.dumps(message) + "\n")
+    sys.stdout.flush()
+
+
+def read():
+    line = sys.stdin.readline()
+    if not line:
+        sys.exit(0)
+    return json.loads(line)
+
+
+def update(body):
+    send({"jsonrpc": "2.0", "method": "session/update",
+          "params": {"sessionId": _session["id"], "update": body}})
+
+
+def say(text):
+    update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+
+
+def request(method, params):
+    global _next_id
+    _next_id += 1
+    rid = _next_id
+    send({"jsonrpc": "2.0", "id": rid, "method": method,
+          "params": {"sessionId": _session["id"], **params}})
+    while True:
+        message = read()
+        if message.get("id") == rid and "method" not in message:
+            return message
+
+
+def call(method, params):
+    return "error" if "error" in request(method, params) else "ok"
+
+
+def wait_for_cancel():
+    while True:
+        message = read()
+        if message.get("method") == "session/cancel":
+            return "cancelled"
+
+
+def plan():
+    update({"sessionUpdate": "tool_call", "toolCallId": "env", "title": "env", "kind": "think",
+            "status": "completed", "rawInput": sorted(os.environ)})
+    say(PLAN)
+    return "end_turn"
+
+
+def implement():
+    cwd = _session["cwd"]
+    readme = os.path.join(cwd, "README.md")
+    with open(readme) as fh:
+        before = fh.read()
+    call("fs/write_text_file", {"path": readme, "content": before + "hello, world\n"})
+    call("fs/write_text_file", {"path": os.path.join(cwd, "src", "new.py"), "content": "X = 1\n"})
+    call("fs/write_text_file", {"path": os.path.join(cwd, "..", "outside.txt"), "content": "no"})
+    update({"sessionUpdate": "usage_update", "used": 1000, "size": 200000,
+            "cost": {"amount": 0.05, "currency": "USD"}})
+    say("Changed the readme and added src/new.py.")
+    return "end_turn"
+
+
+def budget():
+    update({"sessionUpdate": "usage_update", "used": 1000, "size": 200000,
+            "cost": {"amount": 999.0, "currency": "USD"}})
+    return wait_for_cancel()
+
+
+def big():
+    cwd = _session["cwd"]
+    for name in ("big1.txt", "big2.txt"):
+        body = "".join(f"{name} line {i:07d} of a large generated file\n" for i in range(30000))
+        call("fs/write_text_file", {"path": os.path.join(cwd, name), "content": body})
+    say("Wrote two large files.")
+    return "end_turn"
+
+
+def ask():
+    answer = request("session/request_permission", {
+        "toolCall": {"toolCallId": "cmd", "title": "run make", "kind": "execute"},
+        "options": [{"optionId": "yes", "name": "Allow", "kind": "allow_once"},
+                    {"optionId": "no", "name": "Reject", "kind": "reject_once"}]})
+    outcome = (answer.get("result") or {}).get("outcome") or {}
+    say("answer: " + str(outcome.get("optionId") or outcome.get("outcome")))
+    return "end_turn"
+
+
+SCENARIOS = {"plan": plan, "implement": implement, "budget": budget, "hang": wait_for_cancel,
+             "big": big, "ask": ask}
+
+
+def main():
+    while True:
+        message = read()
+        method, rid = message.get("method"), message.get("id")
+        params = message.get("params") or {}
+        if method == "initialize":
+            send({"jsonrpc": "2.0", "id": rid, "result": {
+                "protocolVersion": 1, "agentCapabilities": {}, "authMethods": []}})
+        elif method == "session/new":
+            _session["cwd"] = params["cwd"]
+            send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": _session["id"]}})
+        elif method == "session/prompt":
+            reason = SCENARIOS[SCENARIO]()
+            send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": reason}})
+        elif rid is not None:
+            send({"jsonrpc": "2.0", "id": rid,
+                  "error": {"code": -32601, "message": "method not found"}})
+
+
+if __name__ == "__main__":
+    main()

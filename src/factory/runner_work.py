@@ -1,0 +1,545 @@
+"""A server runner works one claim (design §5.3, §15.2, §17.2, §17.4).
+
+The runner holds no database, no credential key and no git token. What it gets
+is the Claim, and through the claim's lease the run's data plane on the API
+(src/factory/runner_client.py). For one claim it:
+
+1. makes the run's own directory under the work directory::
+
+       <work>/<run_id>/bundles/<slug>.bundle   what the API sent
+       <work>/<run_id>/git/<slug>/             the trusted git directory
+       <work>/<run_id>/tree/<slug>/            the working tree the agent gets
+       <work>/<run_id>/home/                   the engine's HOME
+
+   The git directory is OUTSIDE the tree (§17.2 item 1): there is no ``.git``
+   and no gitfile in what the agent works on, and every git call names both
+   directories explicitly;
+2. fetches each repository's bundle from the one route that serves it
+   (:func:`src.factory.run_files.bundle_route`, nothing else is followed),
+   checks it (``git bundle verify``), unpacks it (``git bundle unbundle``: no
+   transport, so nothing in git's protocol allowlist has to be widened), checks
+   the base commit is in it and puts that commit's tree in the working tree
+   (``read-tree --reset -u``) — all through SafeGit;
+3. starts the claim's engine (src/factory/engine_registry.py) in the tree, with
+   an environment built from an allowlist and the per-run model endpoint, and
+   streams its events through the run's :class:`EventUploader`, which owns
+   the sequence;
+4. answers with the result: the agent's text for the read-only stages (the
+   plan for PLAN), and for IMPLEMENT one `git format-patch` series per
+   repository the agent changed, base..commit, built through SafeGit in the
+   trusted git directory (``add -A``, ``write-tree``, ``commit-tree`` as the
+   bot, ``format-patch``), uploaded, and named in ``ServerResult.patches``. The
+   API treats the series as untrusted data and checks it itself
+   (src/factory/patches.py);
+5. removes the run's directory, whatever happened.
+
+A VERIFY claim is answered with an error and not worked: the verify commands
+come from a plan an agent wrote, and they run in the sandbox on the commit the
+API applied (§17.8 item 5), never in this process, which holds the runner's
+token.
+
+The deadline (``deadline_seconds``) bounds the whole of it; the budget
+(``budget_usd``, when the pipeline set one) stops the engine once the cost it
+reports passes it.
+
+NOBODY ANSWERS THE AGENT HERE. On the server no person stands behind a
+permission request and no answer path reaches the engine yet, so every request
+is decided by :func:`server_permissions`, which never asks: reading, searching
+and thinking are allowed, a write inside the tree is allowed outside the
+read-only stages, and everything else (a command, a fetch, a write outside the
+tree) is refused. A person's message that arrives as ``steer`` is not taken as
+an answer either (:meth:`_Run.steer`): until the engine runs in a sandbox of
+its own (§17.3), a "yes" would run the agent's command beside the runner's
+token. A failure of the runner's own (an answer it did not expect, a dropped
+connection after the retries) ends the run as an error the API is told about,
+never as a run left held by nobody.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hashlib
+import logging
+import re
+import shutil
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import httpx
+
+from src.agent.workspace import AGENT_GIT_EMAIL, AGENT_GIT_NAME
+from src.factory import run_files
+from src.factory.acp import AcpError
+from src.factory.acp_engine import Decision, PermissionAsk, PermissionPolicy, standard_permissions
+from src.factory.engine_registry import (
+    ModelEndpoint,
+    engine_env,
+    engine_for,
+    model_setup,
+    write_setup_files,
+)
+from src.factory.engines import Engine, EngineNotAllowed, EngineSession, EngineStart
+from src.factory.gitops import GitFailed, SafeGit, get_safe_git, run_checked
+from src.factory.patches import MAX_SERIES_BYTES
+from src.factory.protocol import (
+    MAX_TEXT,
+    Claim,
+    EventType,
+    PatchFile,
+    ServerResult,
+    Stage,
+    Usage,
+)
+from src.factory.runner_client import (
+    RUN_IS_OVER,
+    RUNNER_REFUSED,
+    ApiError,
+    EventUploader,
+    HttpSessionStore,
+    RunnerClient,
+    RunnerRefused,
+    RunOver,
+    heartbeat_loop,
+)
+
+logger = logging.getLogger(__name__)
+
+#: Seconds for one local git call.
+GIT_TIMEOUT = 300.0
+#: The largest bundle a runner takes (what the API keeps at most).
+MAX_BUNDLE_BYTES = run_files.MAX_BYTES
+#: How many times a result is sent before the runner gives up on it.
+RESULT_TRIES = 5
+#: The most seconds the last word of a run takes (events, transcript, result).
+REPORT_SECONDS = 180.0
+#: ... when the process was told to stop: well inside compose's 30 s
+#: ``stop_grace_period``, after the engine's own stop (a few seconds).
+STOP_REPORT_SECONDS = 15.0
+RUNNER_STOPPED = "the runner was stopped"
+VERIFY_REFUSED = (
+    "this runner does not run verify commands: they come from a plan an agent wrote, "
+    "and run in the sandbox on the commit the API applied (design §17.8 item 5)")
+_RUN_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+class CheckoutFailed(RuntimeError):
+    """A bundle could not be turned into the run's working tree."""
+
+
+def server_permissions() -> PermissionPolicy:
+    """The permission policy of a server run: :func:`standard_permissions`,
+    with "deny" wherever it would ask a person, since nobody answers here."""
+    standard = standard_permissions()
+
+    def policy(ask: PermissionAsk) -> Decision:
+        return standard(ask) or "deny"
+
+    return policy
+
+
+def _default_engine(claim: Claim) -> Engine:
+    # No terminal command is allowed at all (no CommandPolicy), and nothing is
+    # left for a person to answer: a command would run in this process's
+    # namespace, beside the runner's token.
+    return engine_for(claim.engine, claim.placement, claim.model_source,
+                      permissions=server_permissions())
+
+
+def _no_endpoint(claim: Claim) -> ModelEndpoint | None:
+    return None
+
+
+@dataclass(frozen=True)
+class WorkConfig:
+    work_dir: Path
+    #: The engine for a claim; refuses what the terms table refuses.
+    engine: Callable[[Claim], Engine] = _default_engine
+    #: Where the engine's model requests go for this run (the forwarder in
+    #: front of LiteLLM and the run's virtual key, design §17.4 item 5).
+    #: None: the instance gives none, and a server engine is not started.
+    model_endpoint: Callable[[Claim], ModelEndpoint | None] = _no_endpoint
+    #: The variables an engine's environment is built from (an allowlist of
+    #: them is kept, src/agent/cli_env.BASE_KEEP); None: this process's.
+    env_source: Mapping[str, str] | None = None
+    git: SafeGit | None = None
+    heartbeat_seconds: float = 30.0
+    max_bundle_bytes: int = MAX_BUNDLE_BYTES
+    #: Set by the process when it is told to stop: the run in hand is stopped
+    #: and reported as cancelled.
+    stopping: asyncio.Event = field(default_factory=asyncio.Event)
+
+
+# ─── git, through SafeGit ────────────────────────────────────────────
+
+
+def unpack(git: SafeGit, bundle: Path, git_dir: Path, tree: Path, base_sha: str) -> None:
+    """The base commit of ``bundle`` as the working tree ``tree``, with its
+    git directory at ``git_dir``, outside the tree."""
+    git_dir.mkdir(parents=True, mode=0o700)
+    tree.mkdir(parents=True, mode=0o755)
+    try:
+        run_checked(git, ["init", "--quiet"], git_dir=git_dir, timeout=GIT_TIMEOUT,
+                    what="git init")
+        run_checked(git, ["bundle", "verify", str(bundle)], git_dir=git_dir,
+                    timeout=GIT_TIMEOUT, what="checking the bundle")
+        run_checked(git, ["bundle", "unbundle", str(bundle)], git_dir=git_dir,
+                    timeout=GIT_TIMEOUT, what="unpacking the bundle")
+        try:
+            found = run_checked(git, ["rev-parse", "--verify", "--quiet", "--end-of-options",
+                                      f"{base_sha}^{{commit}}"],
+                                git_dir=git_dir, timeout=GIT_TIMEOUT, what="finding the base")
+        except GitFailed:
+            found = b""
+        if found.decode("ascii", "replace").strip() != base_sha:
+            raise CheckoutFailed("the bundle does not hold the run's base commit")
+        run_checked(git, ["read-tree", "--reset", "-u", "--end-of-options", base_sha],
+                    git_dir=git_dir, work_tree=tree, timeout=GIT_TIMEOUT,
+                    what="checking out the base")
+    except GitFailed as exc:
+        raise CheckoutFailed(str(exc)) from None
+
+
+def _bot_env() -> dict[str, str]:
+    return {"GIT_AUTHOR_NAME": AGENT_GIT_NAME, "GIT_AUTHOR_EMAIL": AGENT_GIT_EMAIL,
+            "GIT_COMMITTER_NAME": AGENT_GIT_NAME, "GIT_COMMITTER_EMAIL": AGENT_GIT_EMAIL}
+
+
+def series(git: SafeGit, git_dir: Path, tree: Path, base_sha: str, message: str) -> tuple[bytes, int]:
+    """What the agent changed in ``tree`` as a `git format-patch` series of
+    one commit on ``base_sha``, and its number of commits (0 and no bytes when
+    nothing changed). The commit is the bot's; the API writes its own anyway."""
+    run_checked(git, ["add", "-A"], git_dir=git_dir, work_tree=tree, timeout=GIT_TIMEOUT,
+                what="taking the agent's changes")
+    new_tree = run_checked(git, ["write-tree"], git_dir=git_dir, timeout=GIT_TIMEOUT,
+                           what="write-tree").decode().strip()
+    base_tree = run_checked(git, ["rev-parse", "--verify", "--end-of-options",
+                                  f"{base_sha}^{{tree}}"],
+                            git_dir=git_dir, timeout=GIT_TIMEOUT,
+                            what="reading the base tree").decode().strip()
+    if new_tree == base_tree:
+        return b"", 0
+    commit = run_checked(git, ["commit-tree", "--no-gpg-sign", "-p", base_sha, "-F", "-",
+                               "--end-of-options", new_tree],
+                         git_dir=git_dir, env_extra=_bot_env(), input=message.encode("utf-8"),
+                         timeout=GIT_TIMEOUT, what="commit-tree").decode().strip()
+    data = run_checked(git, ["format-patch", "--stdout", "--binary", "--no-signature",
+                             "--end-of-options", f"{base_sha}..{commit}"],
+                       git_dir=git_dir, timeout=GIT_TIMEOUT, what="format-patch")
+    return data, 1
+
+
+# ─── the run's directory ─────────────────────────────────────────────
+
+
+def run_dir(work_dir: Path, run_id: str) -> Path:
+    if not _RUN_ID.fullmatch(run_id):
+        raise ValueError("not a run id")
+    return work_dir / run_id
+
+
+def remove_run_dir(work_dir: Path, path: Path) -> None:
+    """Remove a run's directory, which the agent wrote into: no symlink in it
+    is followed, and a directory the agent made unwritable is made writable
+    first. Only a direct child of ``work_dir``."""
+    if path.parent != work_dir or path.is_symlink() or not path.is_dir():
+        return
+    # Top-down, so each directory is made listable before it is entered; a
+    # symlink is neither changed nor entered.
+    path.chmod(0o700)
+    for top, dirs, _files in path.walk():
+        for name in dirs:
+            child = top / name
+            if not child.is_symlink():
+                with contextlib.suppress(OSError):
+                    child.chmod(0o700)
+    shutil.rmtree(path)
+
+
+# ─── one claim ───────────────────────────────────────────────────────
+
+
+@dataclass
+class _Outcome:
+    text: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    stop_reason: str | None = None
+    cost: float = 0.0
+    #: Why the engine was stopped before it ended its turn, if it was.
+    stopped: str | None = None
+    #: The instance says the run is over: nothing more is reported.
+    over: bool = False
+
+    @property
+    def message(self) -> str:
+        return "".join(self.text).strip()
+
+
+def _cut(text: str, limit: int = MAX_TEXT) -> str:
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+class _Run:
+    def __init__(self, client: RunnerClient, claim: Claim, cfg: WorkConfig) -> None:
+        self.client, self.claim, self.cfg = client, claim, cfg
+        self.git = cfg.git or get_safe_git()
+        self.dir = run_dir(cfg.work_dir, claim.run_id)
+        self.events = EventUploader(client, claim.run_id, claim.lease)
+        self.outcome = _Outcome()
+        self.session: EngineSession | None = None
+
+    def tree(self, slug: str) -> Path:
+        return self.dir / "tree" / slug
+
+    def git_dir(self, slug: str) -> Path:
+        return self.dir / "git" / slug
+
+    @property
+    def workdir(self) -> Path:
+        repos = self.claim.repos
+        return self.tree(repos[0].slug) if len(repos) == 1 else self.dir / "tree"
+
+    async def stop(self, why: str) -> None:
+        if why in (RUN_IS_OVER, RUNNER_REFUSED):
+            self.outcome.over = True
+        if self.outcome.stopped is None:
+            self.outcome.stopped = why
+        if self.session is not None:
+            await self.session.stop()
+
+    async def steer(self, message: str) -> None:
+        # ACP takes a person's word only as the answer to a permission
+        # request, and a server run leaves none waiting (server_permissions).
+        # Passing it on would let a "yes" run the agent's command beside the
+        # runner's token, so it goes nowhere until the engine has a sandbox
+        # of its own (design §17.3).
+        logger.info("factory_runner_steer_ignored run=%s", self.claim.run_id)
+
+    async def checkout(self) -> None:
+        (self.dir / "bundles").mkdir(parents=True, mode=0o700)
+        for repo in self.claim.repos:
+            route = run_files.bundle_route(self.claim.run_id, repo.slug)
+            if repo.bundle_url != route:
+                raise CheckoutFailed(f"{repo.slug}: the bundle is served from {route}, "
+                                     "and from nowhere else")
+            bundle = self.dir / "bundles" / f"{repo.slug}.bundle"
+            try:
+                await self.client.download_bundle(route, self.claim.lease, bundle,
+                                                  max_bytes=self.cfg.max_bundle_bytes)
+            except (ApiError, ValueError, httpx.HTTPError) as exc:
+                raise CheckoutFailed(f"{repo.slug}: no bundle: {type(exc).__name__}: "
+                                     f"{exc}") from None
+            await asyncio.to_thread(unpack, self.git, bundle, self.git_dir(repo.slug),
+                                    self.tree(repo.slug), repo.base_sha)
+            bundle.unlink()
+
+    async def run_engine(self) -> None:
+        claim = self.claim
+        home = self.dir / "home"
+        home.mkdir(mode=0o700)
+        endpoint = self.cfg.model_endpoint(claim)
+        setup = model_setup(claim.engine, claim.placement, claim.model_source, endpoint, home)
+        write_setup_files(home, setup)
+        env = engine_env(home, setup, source=self.cfg.env_source)
+        engine = self.cfg.engine(claim)
+        if self.outcome.stopped is not None:
+            return
+        self.session = await engine.start(EngineStart(
+            claim=claim, workdir=self.workdir, env=env, model=endpoint.model if endpoint else ""))
+        if self.outcome.stopped is not None:
+            await self.session.stop()
+        out = self.outcome
+        async for event in self.session.events():
+            self.events.add(event)
+            if event.type is EventType.MESSAGE:
+                out.text.append(event.text)
+            elif event.type is EventType.ERROR:
+                out.errors.append(event.text)
+            elif event.type is EventType.STATUS and event.data.get("kind") == "stopped":
+                out.stop_reason = str(event.data.get("stop_reason"))
+            elif event.type is EventType.USAGE:
+                cost = event.data.get("cost")
+                if isinstance(cost, int | float) and not isinstance(cost, bool):
+                    out.cost = max(out.cost, float(cost))
+                if claim.budget_usd > 0 and out.cost > claim.budget_usd:
+                    out.errors.append(f"the run passed its budget of {claim.budget_usd} USD")
+                    await self.stop("budget")
+
+    async def patches(self) -> list[PatchFile]:
+        made: list[PatchFile] = []
+        message = "agent change\n\n" + (self.outcome.message[:4000] or "(no description)") + "\n"
+        for repo in self.claim.repos:
+            data, commits = await asyncio.to_thread(
+                series, self.git, self.git_dir(repo.slug), self.tree(repo.slug), repo.base_sha,
+                message)
+            if not commits:
+                continue
+            if len(data) > MAX_SERIES_BYTES:
+                raise CheckoutFailed(f"{repo.slug}: the change is larger than the "
+                                     f"{MAX_SERIES_BYTES} bytes a series may be")
+            digest = await self.client.put_patch(self.claim.run_id, self.claim.lease,
+                                                 repo.slug, data)
+            if digest != hashlib.sha256(data).hexdigest():
+                raise CheckoutFailed(f"{repo.slug}: the API holds another series than was sent")
+            made.append(PatchFile(repo_slug=repo.slug, sha256=digest, commits=commits))
+        return made
+
+    async def work(self) -> ServerResult:
+        claim, out = self.claim, self.outcome
+        if claim.stage is Stage.VERIFY:
+            return self.result("error", VERIFY_REFUSED)
+        try:
+            await self.checkout()
+            await self.run_engine()
+        except (CheckoutFailed, EngineNotAllowed, LookupError, AcpError, OSError) as exc:
+            # LookupError: an engine without an ACP path (Claude Code); OSError:
+            # its program is not installed here.
+            return self.result("error", f"{type(exc).__name__}: {exc}")
+        if out.errors:
+            return self.result("error", "\n".join(out.errors))
+        if out.stopped is not None:
+            return self.result("cancelled", out.stopped)
+        if out.stop_reason != "end_turn":
+            return self.result("error", f"the engine did not finish its turn: {out.stop_reason}")
+        if claim.stage is Stage.IMPLEMENT:
+            try:
+                patches = await self.patches()
+            except (CheckoutFailed, GitFailed) as exc:
+                return self.result("error", str(exc))
+            except (ApiError, httpx.HTTPError) as exc:
+                # The upload failed after its retries (a 413, the API gone):
+                # the run ends as an error the API hears about.
+                return self.result("error", f"the patch series did not reach the instance: "
+                                            f"{type(exc).__name__}: {exc}")
+            summary = out.message or ("the agent changed these repositories: "
+                                      + ", ".join(p.repo_slug for p in patches)
+                                      if patches else "the agent changed nothing")
+            return self.result("complete", summary, patches)
+        if not out.message:
+            return self.result("error", f"the engine wrote no {claim.stage.value}")
+        return self.result("complete", out.message)
+
+    def result(self, outcome: str, summary: str, patches: list[PatchFile] | None = None,
+               ) -> ServerResult:
+        return ServerResult(lease=self.claim.lease, outcome=outcome, summary=_cut(summary),
+                            usage=Usage(cost_usd=min(self.outcome.cost, 1_000_000)),
+                            patches=patches or [])
+
+
+async def _report(client: RunnerClient, run: _Run, result: ServerResult, *,
+                  budget: float = REPORT_SECONDS) -> str | None:
+    """The last word, within ``budget`` seconds: events first (at most half of
+    it), the transcript (half of what is left), then the result with the rest."""
+    claim = run.claim
+    loop = asyncio.get_running_loop()
+    end = loop.time() + budget
+
+    def left(share: float = 1.0) -> float:
+        return max(0.0, (end - loop.time()) * share)
+
+    await run.events.flush(timeout=left(0.5))
+    with contextlib.suppress(RunOver, ApiError, httpx.HTTPError, TimeoutError):
+        async with asyncio.timeout(left(0.5)):
+            await HttpSessionStore(client, claim.run_id, claim.lease).save(run.events.events)
+    try:
+        async with asyncio.timeout(left()):
+            for attempt in range(RESULT_TRIES):
+                try:
+                    return await client.result(claim.run_id, result)
+                except RunOver:
+                    return None
+                except (ApiError, httpx.HTTPError) as exc:
+                    logger.warning("factory_runner_result_retry run=%s err=%s", claim.run_id,
+                                   type(exc).__name__)
+                    await asyncio.sleep(min(2.0 ** attempt, 10.0))
+    except TimeoutError:
+        logger.warning("factory_runner_result_not_sent run=%s", claim.run_id)
+    return None
+
+
+async def work_claim(client: RunnerClient, claim: Claim, cfg: WorkConfig) -> str | None:
+    """Work one claim to its end and report it. Returns the status the API
+    says the run finished in, or None when the run was over before the
+    result went (stale, cancelled, no longer this runner's)."""
+    run = _Run(client, claim, cfg)
+    # What a process killed in the middle of this run left (the same run
+    # handed out again after a restart) goes first.
+    await asyncio.to_thread(remove_run_dir, cfg.work_dir, run.dir)
+    run.dir.mkdir(mode=0o700)
+    run.events.start()
+    beat = asyncio.create_task(heartbeat_loop(
+        client, claim.run_id, claim.lease, on_stop=run.stop, on_steer=run.steer,
+        every=cfg.heartbeat_seconds), name=f"heartbeat-{claim.run_id}")
+
+    async def watch() -> None:
+        await cfg.stopping.wait()
+        await run.stop(RUNNER_STOPPED)
+
+    watcher = asyncio.create_task(watch(), name=f"stopping-{claim.run_id}")
+    try:
+        try:
+            async with asyncio.timeout(claim.deadline_seconds):
+                result = await run.work()
+        except TimeoutError:
+            await run.stop("deadline")
+            result = run.result("error", "the run passed its deadline")
+        except (RunOver, RunnerRefused):
+            raise
+        except Exception as exc:  # noqa: BLE001 — the run ends as an error the API hears about
+            logger.exception("factory_runner_work_failed run=%s", claim.run_id)
+            await run.stop("the runner failed")
+            result = run.result("error", f"the runner failed: {type(exc).__name__}")
+        if run.outcome.over or run.events.over:
+            return None
+        budget = STOP_REPORT_SECONDS if cfg.stopping.is_set() else REPORT_SECONDS
+        return await _report(client, run, result, budget=budget)
+    except RunOver:
+        return None
+    finally:
+        await _clean_up(run, cfg, watcher, beat)
+
+
+async def _clean_up(run: _Run, cfg: WorkConfig, *tasks: asyncio.Task) -> None:
+    """Stop what the run started and remove its directory, each step whatever
+    the one before did; then raise :class:`RunnerRefused` if the instance
+    refused this runner on the way (the process stops)."""
+    for task in tasks:
+        task.cancel()
+    outcomes = await asyncio.gather(*tasks, return_exceptions=True)
+    for outcome in outcomes:
+        if isinstance(outcome, Exception) and not isinstance(outcome, RunnerRefused):
+            logger.warning("factory_runner_task_failed run=%s err=%s", run.claim.run_id,
+                           type(outcome).__name__)
+    steps = [run.events.close()]
+    if run.session is not None:
+        steps.insert(0, run.session.stop())
+    for step in steps:
+        try:
+            await step
+        except Exception:  # noqa: BLE001 — the next step runs anyway
+            logger.exception("factory_runner_cleanup_failed run=%s", run.claim.run_id)
+    try:
+        await asyncio.to_thread(remove_run_dir, cfg.work_dir, run.dir)
+    except OSError:
+        logger.exception("factory_runner_run_dir_left run=%s", run.claim.run_id)
+    refused = next((o for o in outcomes if isinstance(o, RunnerRefused)), None) \
+        or run.events.refused
+    if refused is not None:
+        raise refused
+
+
+__all__ = [
+    "REPORT_SECONDS",
+    "RUNNER_STOPPED",
+    "STOP_REPORT_SECONDS",
+    "VERIFY_REFUSED",
+    "CheckoutFailed",
+    "WorkConfig",
+    "remove_run_dir",
+    "run_dir",
+    "series",
+    "server_permissions",
+    "unpack",
+    "work_claim",
+]

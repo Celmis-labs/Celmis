@@ -38,6 +38,14 @@ header on every one; a per-run call is believed only with the run's lease too:
     POST /api/factory/runner/runs/{id}/events      EventBatch  → EventAck
     POST /api/factory/runner/runs/{id}/result      ServerResult | LocalResult
 
+    The run's data plane, the lease in LEASE_HEADER (a server run only):
+
+    GET  /api/factory/runner/runs/{id}/bundles/{slug}   the base commit's `git bundle`
+    PUT  /api/factory/runner/runs/{id}/patches/{slug}   the `git format-patch` series
+                                                        a PatchFile of the result names
+    PUT  /api/factory/runner/runs/{id}/transcript       the engine's transcript (resume)
+    GET  /api/factory/runner/runs/{id}/transcript
+
 Every secret in these shapes (the runner token, the lease, the run's MCP
 token) is left out of ``repr``, so a model that reaches a log line or a
 traceback does not carry it there.
@@ -68,6 +76,9 @@ MAX_NONCE = 128
 PROTOCOL_VERSION = 1
 PROTOCOL_SUPPORTED = (1, 1)
 PROTOCOL_HEADER = "Celmis-Runner-Protocol"
+#: The run's lease on a request that has no JSON body to carry it in: the
+#: data plane of a run (its bundles, its patch series, its transcript).
+LEASE_HEADER = "Celmis-Run-Lease"
 MAX_EVENTS_PER_BATCH = 500
 MAX_REPOS = 5
 #: How long a claim waits for work before answering 204 (long poll).
@@ -458,6 +469,7 @@ __all__ = [
     "EVENTS_NEEDING_A_PERSON",
     "INT4_MAX",
     "INT8_MAX",
+    "LEASE_HEADER",
     "MAX_EVENTS_PER_BATCH",
     "MAX_NONCE",
     "MAX_REPOS",

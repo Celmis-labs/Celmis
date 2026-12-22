@@ -1,0 +1,430 @@
+"""How a server runner turns a bundle into a working tree and the agent's work
+into a patch series (src/factory/runner_work.py, design §15.2, §17.2).
+
+Real git through the test SafeGit with only the product's transports (no
+``file://``: a bundle is unpacked, not fetched). The git directory is never in
+the tree the agent gets; the series is what src/factory/patches.py reads; the
+subcommands and options the runner passes are exactly the ones gitops lists
+for it; a run's directory goes without following what the agent left in it;
+and a bundle is fetched from the instance's one route for it, or not at all.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import httpx
+import pytest
+
+from src.factory import gitops
+from src.factory.gitops import SUBCOMMAND_OPTIONS
+from src.factory.patches import inspect, split_series
+from src.factory.protocol import Claim, ModelSource, Placement, Stage
+from src.factory.runner_client import RunnerClient
+from src.factory.runner_work import (
+    CheckoutFailed,
+    WorkConfig,
+    remove_run_dir,
+    run_dir,
+    series,
+    unpack,
+    work_claim,
+)
+from tests.factory._safe_git_for_tests import HardenedSafeGit, SubprocessSafeGit
+from tests.factory.test_a_patch_series_becomes_bot_commits_on_a_celmis_ref import RUNNER_ONLY
+
+_ENV = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LC_ALL": "C",
+        "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_AUTHOR_NAME": "Dev", "GIT_AUTHOR_EMAIL": "dev@example.test",
+        "GIT_COMMITTER_NAME": "Dev", "GIT_COMMITTER_EMAIL": "dev@example.test"}
+RUN = "0b0e5f9c-1d1e-4c1f-9a43-5d1f6c1e2a3b"
+
+
+def sh(cwd: Path, *args: str) -> str:
+    proc = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *args], cwd=cwd,
+                          capture_output=True, env=_ENV, check=False)
+    assert proc.returncode == 0, proc.stderr.decode()
+    return proc.stdout.decode()
+
+
+@pytest.fixture
+def repo(tmp_path) -> tuple[Path, str, Path]:
+    src = tmp_path / "src"
+    src.mkdir()
+    sh(src, "init", "-q", "-b", "main")
+    (src / "README.md").write_text("# app\n")
+    (src / "bin").mkdir()
+    (src / "bin" / "blob").write_bytes(b"\x00\x01\x02")
+    sh(src, "add", "-A")
+    sh(src, "commit", "-q", "-m", "base")
+    sh(src, "bundle", "create", str(tmp_path / "r.bundle"), "main")
+    return src, sh(src, "rev-parse", "HEAD").strip(), tmp_path / "r.bundle"
+
+
+def _used(git: SubprocessSafeGit) -> dict[str, set[str]]:
+    used: dict[str, set[str]] = {}
+    for call in git.calls:
+        args = call.argv[next(i for i, a in enumerate(call.argv)
+                              if a.startswith("--git-dir=")) + 1:]
+        if args[0].startswith("--work-tree="):
+            args = args[1:]
+        sub, rest = args[0], iter(args[1:])
+        options = SUBCOMMAND_OPTIONS[sub]
+        seen = used.setdefault(sub, set())
+        for arg in rest:
+            if arg.startswith("-"):
+                seen.add(arg)
+            if arg in options.valued:
+                next(rest)
+            if arg in options.separators:
+                break
+    return used
+
+
+def _runner_flow(tmp_path: Path, repo, git: SubprocessSafeGit) -> None:
+    """Unpack, change, series, and the pipeline's own reading of it."""
+    _src, base, bundle = repo
+    git_dir, tree = tmp_path / "run" / "git" / "app", tmp_path / "run" / "tree" / "app"
+    unpack(git, bundle, git_dir, tree, base)
+    (tree / "README.md").write_text("# app\nmore\n")
+    (tree / "bin" / "blob").write_bytes(b"\x00\x09")
+    data, commits = series(git, git_dir, tree, base, "the agent's words")
+    assert commits == 1
+    changed = {c.path: c.change for c in inspect(data, bare_repo=git_dir, git=git)}
+    assert changed == {"README.md": "modify", "bin/blob": "modify"}
+
+
+def test_the_runner_s_git_works_under_the_product_safe_git_s_rules(tmp_path, repo):
+    """Every key the product's SafeGit adds (safe.bareRepository=explicit
+    among them), no HOME, no file transport, run from the git directory."""
+    _runner_flow(tmp_path, repo, HardenedSafeGit())
+
+
+def test_the_runner_s_git_works_under_the_product_safe_git(tmp_path, repo):
+    """The product's own SafeGit, where this build carries it."""
+    safe_git = pytest.importorskip("src.repos.safe_git")
+    if not hasattr(safe_git, "FactoryGit"):
+        pytest.skip("this build's src.repos.safe_git has no FactoryGit")
+    _runner_flow(tmp_path, repo, safe_git.FactoryGit())
+
+
+@pytest.mark.parametrize("args", [
+    ["bundle", "create", "/tmp/anywhere.bundle", "HEAD"],
+    ["bundle", "list-heads", "/tmp/x.bundle"],
+    ["bundle", "verify", "/tmp/x.bundle", "/tmp/y"],
+    ["init", "/tmp/elsewhere"],
+    ["init", "--quiet", "--end-of-options", "/tmp/elsewhere"],
+])
+def test_bundle_and_init_take_only_what_the_runner_passes(args):
+    with pytest.raises(ValueError):
+        gitops.check_args(args)
+
+
+def test_a_bundle_becomes_a_tree_without_git_in_it_and_a_change_a_series(tmp_path, repo):
+    _src, base, bundle = repo
+    git = SubprocessSafeGit(extra_protocols=())
+    git_dir, tree = tmp_path / "run" / "git" / "app", tmp_path / "run" / "tree" / "app"
+    unpack(git, bundle, git_dir, tree, base)
+    assert (tree / "README.md").read_text() == "# app\n"
+    assert not (tree / ".git").exists()
+    assert not any(p.name == ".git" for p in tree.rglob("*"))
+
+    assert series(git, git_dir, tree, base, "nothing") == (b"", 0)
+    (tree / "README.md").write_text("# app\nmore\n")
+    (tree / "bin" / "blob").write_bytes(b"\x00\x09")
+    (tree / "new.txt").write_text("new\n")
+    data, commits = series(git, git_dir, tree, base, "the agent's words")
+    assert commits == 1 and len(split_series(data)) == 1
+    changed = {c.path: (c.change, c.binary) for c in inspect(data, bare_repo=git_dir, git=git)}
+    assert changed == {"README.md": ("modify", False), "bin/blob": ("modify", True),
+                       "new.txt": ("create", False)}
+    # The options the runner passes are exactly the ones listed for it only,
+    # plus what it shares with the pipeline's git (patches.py): nothing listed
+    # goes unused, nothing used goes unlisted.
+    used = _used(git)
+    shared = {"rev-parse", "write-tree", "commit-tree", "apply", "read-tree"}
+    assert set(used) == set(RUNNER_ONLY) | shared
+    for sub, options in RUNNER_ONLY.items():
+        if sub == "read-tree":
+            assert used[sub] == options | {"--end-of-options"}, sub
+        else:
+            assert used[sub] == options, sub
+    for sub, seen in used.items():
+        listed = SUBCOMMAND_OPTIONS[sub]
+        assert seen <= {*listed.flags, *listed.valued, *listed.separators}, sub
+
+
+def test_a_bundle_without_the_base_commit_is_refused(tmp_path, repo):
+    _src, _base, bundle = repo
+    with pytest.raises(CheckoutFailed, match="base commit"):
+        unpack(SubprocessSafeGit(extra_protocols=()), bundle, tmp_path / "g", tmp_path / "t",
+               "f" * 40)
+    with pytest.raises(CheckoutFailed):
+        (tmp_path / "junk").write_bytes(b"not a bundle")
+        unpack(SubprocessSafeGit(extra_protocols=()), tmp_path / "junk", tmp_path / "g2",
+               tmp_path / "t2", "f" * 40)
+
+
+def test_the_run_directory_goes_without_following_what_the_agent_left(tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("keep")
+    path = run_dir(work, RUN)
+    (path / "tree" / "locked").mkdir(parents=True)
+    (path / "tree" / "locked" / "f").write_text("x")
+    (path / "tree" / "link").symlink_to(outside)
+    (path / "tree" / "locked").chmod(0o000)
+    remove_run_dir(work, path)
+    assert not path.exists()
+    assert (outside / "keep.txt").read_text() == "keep"
+    # Only a run's own directory, a direct child of the work directory.
+    remove_run_dir(work, outside)
+    assert outside.exists()
+    with pytest.raises(ValueError):
+        run_dir(work, "../outside")
+
+
+async def test_a_bundle_is_fetched_from_the_instance_s_route_only(tmp_path, repo):
+    _src, base, _bundle = repo
+    requests: list[tuple[str, str]] = []
+    reported: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append((request.method, request.url.path))
+        if request.url.path.endswith("/result"):
+            reported.update(json.loads(request.content))
+            return httpx.Response(200, json={"run_id": RUN, "status": "error"})
+        if request.url.path.endswith("/heartbeat"):
+            return httpx.Response(200, json={"action": "continue", "message": ""})
+        if request.url.path.endswith("/events"):
+            body = json.loads(request.content)
+            return httpx.Response(200, json={"stored_through": body["events"][-1]["seq"]})
+        return httpx.Response(200, json={"sha256": "0" * 64, "bytes": 0})
+
+    claim = Claim(run_id=RUN, lease="L" * 32, task_id="t", placement=Placement.SERVER,
+                  stage=Stage.PLAN, engine="opencode", model_source=ModelSource.API_KEY,
+                  repos=[{"slug": "app", "base_sha": base,
+                          "bundle_url": "https://elsewhere.example/bundle"}],
+                  title="t", budget_usd=0, deadline_seconds=60)
+    state = tmp_path / "state"
+    state.mkdir()
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://api")
+    client = RunnerClient("http://api", "cfr_x", state_dir=state, http=http)
+    previous = gitops.set_safe_git(SubprocessSafeGit(extra_protocols=()))
+    try:
+        work = tmp_path / "work"
+        work.mkdir()
+        status = await work_claim(client, claim, WorkConfig(work_dir=work, heartbeat_seconds=60))
+    finally:
+        gitops.set_safe_git(previous)
+    assert status == "error"
+    assert reported["outcome"] == "error" and "served from" in reported["summary"]
+    assert not any("elsewhere" in path or "/bundles/" in path for _m, path in requests)
+    assert list(work.iterdir()) == []
+
+
+# ─── a run the API or the instance gets in the way of ────────────────
+
+FAKE = Path(__file__).resolve().parents[1] / "fixtures" / "acp" / "fake_runner_agent.py"
+
+
+def _fake_engine(scenario: str):
+    import sys
+
+    from src.factory.acp_engine import AcpEngine
+    from src.factory.engines import EngineSpec, Launch
+    from src.factory.runner_work import server_permissions
+
+    spec = EngineSpec(name="opencode", title="Fake agent",
+                      launch={Placement.LOCAL: Launch.ACP, Placement.SERVER: Launch.ACP},
+                      acp_command=(sys.executable, "-I", str(FAKE), scenario))
+    return lambda _claim: AcpEngine(spec, permissions=server_permissions())
+
+
+class _Api:
+    """A scripted runner API for one claim: the bundle, heartbeats, events,
+    uploads and the result, each answer replaceable."""
+
+    def __init__(self, bundle_bytes: bytes, **answers) -> None:  # noqa: ANN003
+        self.bundle = bundle_bytes
+        self.answers = answers
+        self.calls: list[str] = []
+        self.result: dict | None = None
+        self.puts = 0
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        kind = ("bundle" if "/bundles/" in path else "patch" if "/patches/" in path
+                else path.rsplit("/", 1)[-1])
+        self.calls.append(kind)
+        if kind in self.answers:
+            answer = self.answers[kind]
+            answer = answer(request) if callable(answer) else answer
+            if answer is not None:
+                return answer
+        if kind == "bundle":
+            return httpx.Response(200, content=self.bundle)
+        if kind == "heartbeat":
+            return httpx.Response(200, json={"action": "continue", "message": ""})
+        if kind == "events":
+            body = json.loads(request.content)
+            return httpx.Response(200, json={"stored_through": body["events"][-1]["seq"]})
+        if kind in ("patch", "transcript"):
+            import hashlib
+
+            return httpx.Response(200, json={"sha256": hashlib.sha256(request.content)
+                                             .hexdigest(), "bytes": len(request.content)})
+        if kind == "result":
+            self.result = json.loads(request.content)
+            return httpx.Response(200, json={"run_id": RUN, "status": self.result["outcome"]})
+        return httpx.Response(404)
+
+
+async def _work(tmp_path: Path, repo, api: _Api, scenario: str, *, stage: Stage = Stage.PLAN,
+                stopping: bool = False, deadline: int = 60):
+    from src.factory.engine_registry import ModelEndpoint
+    from src.factory.run_files import bundle_route
+
+    _src, base, _bundle = repo
+    claim = Claim(run_id=RUN, lease="L" * 32, task_id="t", placement=Placement.SERVER,
+                  stage=stage, engine="opencode", model_source=ModelSource.API_KEY,
+                  repos=[{"slug": "app", "base_sha": base, "bundle_url": bundle_route(RUN, "app")}],
+                  title="t", budget_usd=0, deadline_seconds=deadline,
+                  **({"plan": "p", "plan_sha256": __import__("hashlib").sha256(b"p").hexdigest(),
+                      "allowed_paths": ["**"], "snapshot_hash": "c" * 64,
+                      "branch": "celmis/KEY-1-a1"}
+                     if stage is Stage.IMPLEMENT else {}))
+    state = tmp_path / "state"
+    state.mkdir(exist_ok=True)
+    work = tmp_path / "work"
+    work.mkdir(exist_ok=True)
+    http = httpx.AsyncClient(transport=httpx.MockTransport(api), base_url="http://api")
+    client = RunnerClient("http://api", "cfr_x", state_dir=state, http=http, retry=(0, 0))
+    cfg = WorkConfig(work_dir=work, heartbeat_seconds=0.1, engine=_fake_engine(scenario),
+                     model_endpoint=lambda _c: ModelEndpoint("http://127.0.0.1:9", "sk-run"),
+                     env_source={"PATH": os.environ.get("PATH", "")},
+                     git=SubprocessSafeGit(extra_protocols=()))
+    if stopping:
+        cfg.stopping.set()
+    return await work_claim(client, claim, cfg), work
+
+
+async def test_a_series_the_api_will_not_take_ends_the_run_as_an_error(tmp_path, repo):
+    api = _Api(repo[2].read_bytes(),
+               patch=httpx.Response(413, json={"detail": "request body too large"}))
+    status, work = await asyncio.wait_for(
+        _work(tmp_path, repo, api, "implement", stage=Stage.IMPLEMENT), 30)
+    assert status == "error"
+    assert api.result["outcome"] == "error"
+    assert "did not reach the instance" in api.result["summary"]
+    assert api.calls.count("patch") == 1          # a 413 is not sent again
+    assert list(work.iterdir()) == []
+
+
+async def test_a_series_upload_whose_answer_was_lost_is_sent_again(tmp_path, repo):
+    lost = {"n": 0}
+
+    def patch(_request: httpx.Request) -> httpx.Response | None:
+        lost["n"] += 1
+        if lost["n"] == 1:
+            raise httpx.ReadError("the answer was lost on the way")
+        return None
+
+    api = _Api(repo[2].read_bytes(), patch=patch)
+    status, _work_dir = await asyncio.wait_for(
+        _work(tmp_path, repo, api, "implement", stage=Stage.IMPLEMENT), 30)
+    assert status == "complete", api.result
+    assert api.calls.count("patch") == 2 and len(api.result["patches"]) == 1
+
+
+async def test_a_bundle_the_api_cannot_send_ends_the_run_as_an_error(tmp_path, repo):
+    def bundle(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("the instance is gone")
+
+    api = _Api(repo[2].read_bytes(), bundle=bundle)
+    status, work = await asyncio.wait_for(_work(tmp_path, repo, api, "plan"), 30)
+    assert status == "error" and "no bundle" in api.result["summary"]
+    assert list(work.iterdir()) == []
+
+
+async def test_a_runner_revoked_mid_run_stops_the_engine_and_cleans_up(tmp_path, repo):
+    from src.factory.runner_client import RunnerRefused
+
+    api = _Api(repo[2].read_bytes(),
+               heartbeat=httpx.Response(401, json={"detail": "the runner was revoked"}))
+    with pytest.raises(RunnerRefused):
+        # The agent waits for ever: only the stop the heartbeat makes ends it.
+        await asyncio.wait_for(_work(tmp_path, repo, api, "hang"), 20)
+    assert list((tmp_path / "work").iterdir()) == []
+    assert api.result is None
+
+
+async def test_a_stopped_runner_reports_within_its_budget(tmp_path, repo, monkeypatch):
+    from src.factory import runner_work
+
+    monkeypatch.setattr(runner_work, "STOP_REPORT_SECONDS", 1.0)
+    api = _Api(repo[2].read_bytes(), events=httpx.Response(503),
+               transcript=httpx.Response(503), result=httpx.Response(503))
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    status, work = await asyncio.wait_for(_work(tmp_path, repo, api, "hang", stopping=True), 15)
+    assert status is None
+    assert loop.time() - started < 8
+    assert list(work.iterdir()) == []
+
+
+async def test_an_agent_asking_to_run_a_command_is_refused_without_waiting(tmp_path, repo):
+    api = _Api(repo[2].read_bytes())
+    status, _work_dir = await asyncio.wait_for(_work(tmp_path, repo, api, "ask"), 20)
+    assert status == "complete"
+    assert api.result["summary"] == "answer: no"
+
+
+@pytest.mark.parametrize("read_only", [False, True])
+def test_the_server_policy_never_leaves_a_request_for_a_person(read_only):
+    from src.factory.acp_engine import PermissionAsk
+    from src.factory.runner_work import _default_engine, server_permissions
+
+    policy = server_permissions()
+    kinds = ("read", "edit", "delete", "move", "search", "execute", "think", "fetch",
+             "switch_mode", "other", "")
+    for kind in kinds:
+        for inside, paths in ((True, ()), (True, ("a.py",)), (False, ("/etc/passwd",))):
+            ask = PermissionAsk(tool_call_id="t", title=kind, kind=kind, paths=paths,
+                                inside=inside, read_only=read_only, options=())
+            decision = policy(ask)
+            assert decision in ("allow", "deny"), (kind, inside)
+            if kind in ("execute", "fetch", "other", "switch_mode", "") or not inside:
+                assert decision == "deny", kind
+    claim = Claim(run_id=RUN, lease="L" * 32, task_id="t", placement=Placement.SERVER,
+                  stage=Stage.PLAN, engine="opencode", model_source=ModelSource.API_KEY,
+                  repos=[{"slug": "app", "base_sha": "a" * 40, "bundle_url": "/x"}],
+                  title="t", budget_usd=0, deadline_seconds=60)
+    ask = PermissionAsk(tool_call_id="t", title="x", kind="execute", paths=(), inside=True,
+                        read_only=False, options=())
+    assert _default_engine(claim).permissions(ask) == "deny"
+
+
+async def test_a_person_s_message_is_not_taken_as_an_answer_on_the_server(tmp_path):
+    from src.factory.runner_work import _Run
+
+    class Session:
+        async def answer(self, _text: str) -> None:
+            raise AssertionError("a steer reached the engine")
+
+    claim = Claim(run_id=RUN, lease="L" * 32, task_id="t", placement=Placement.SERVER,
+                  stage=Stage.PLAN, engine="opencode", model_source=ModelSource.API_KEY,
+                  repos=[{"slug": "app", "base_sha": "a" * 40, "bundle_url": "/x"}],
+                  title="t", budget_usd=0, deadline_seconds=60)
+    http = httpx.AsyncClient(transport=httpx.MockTransport(lambda _r: httpx.Response(500)),
+                             base_url="http://api")
+    run = _Run(RunnerClient("http://api", "cfr_x", state_dir=tmp_path, http=http), claim,
+               WorkConfig(work_dir=tmp_path, git=SubprocessSafeGit()))
+    run.session = Session()
+    await run.steer("yes")

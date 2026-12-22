@@ -10,8 +10,19 @@
     POST /api/factory/runner/runs/{run_id}/events       runner token + lease → EventAck
     POST /api/factory/runner/runs/{run_id}/result       runner token + lease → the final status
 
+    A server run's data plane, runner token + lease in ``Celmis-Run-Lease``:
+    GET  /api/factory/runner/runs/{run_id}/bundles/{slug}  the bundle the pipeline made
+    PUT  /api/factory/runner/runs/{run_id}/patches/{slug}  the patch series of a repository
+    PUT  /api/factory/runner/runs/{run_id}/transcript      the engine's transcript
+    GET  /api/factory/runner/runs/{run_id}/transcript
+
 The runner's token travels as ``Authorization: Bearer cfr_…``; the lease
-inside the body, as the contract has it (src/factory/protocol.py). What each
+inside the body, as the contract has it (src/factory/protocol.py), and in the
+``Celmis-Run-Lease`` header on the data plane, which has no JSON body. A data
+plane request without the runner token, the protocol header and the run's
+lease is answered like any other request for a run that is not the caller's:
+404 (401 and 426 for the token and the version, before anything else). Each
+answer says ``Cache-Control: no-store``; a body larger than its limit is 413. What each
 credential opens, and why a per-run refusal is a 404, is in
 src/ee/factory/runner_service.py.
 
@@ -41,13 +52,14 @@ import logging
 import time
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from src.api.deps import client_ip, code_readable_repo_slugs, current_workspace_id, get_current_user
 from src.ee.factory import runner_service as svc
 from src.factory import run_token
 from src.factory.protocol import (
     CLAIM_WAIT_SECONDS,
+    LEASE_HEADER,
     PROTOCOL_HEADER,
     PROTOCOL_SUPPORTED,
     PROTOCOL_VERSION,
@@ -283,6 +295,92 @@ def run_result(run_id: str, payload: Result,
             s.rollback()
             raise _http(exc) from None
     return {"run_id": run_id, "status": status.value}
+
+
+# ─── a server run's data plane ───────────────────────────────────────
+
+
+def _lease(lease: str | None = Header(default=None, alias=LEASE_HEADER)) -> str | None:
+    return lease
+
+
+@router.get("/runs/{run_id}/bundles/{slug}")
+def run_bundle(run_id: str, slug: str, lease: str | None = Depends(_lease),
+               runner: svc.RunnerRef = Depends(current_runner)) -> FileResponse:
+    """The `git bundle` of one repository of the run, streamed, to the runner
+    holding the run's lease."""
+    with _session() as s:
+        try:
+            found = svc.bundle_file(s, runner, run_id, lease, slug)
+        except svc.Refused as exc:
+            s.rollback()
+            raise _http(exc) from None
+    return FileResponse(found, media_type="application/octet-stream", headers=_NO_STORE)
+
+
+async def _body(request: Request, limit: int) -> bytes:
+    """The request body, refused with 413 as soon as it passes ``limit``."""
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > limit:
+        raise HTTPException(status_code=413, detail=f"at most {limit} bytes")
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > limit:
+            raise HTTPException(status_code=413, detail=f"at most {limit} bytes")
+    return bytes(data)
+
+
+async def _upload(request: Request, runner: svc.RunnerRef, run_id: str, lease: str | None,
+                  limit: int, store, patch_slug: str | None = None) -> JSONResponse:  # noqa: ANN001
+    def check() -> None:
+        with _session() as s:
+            svc.check_upload(s, runner, run_id, lease, patch_slug=patch_slug)
+
+    def keep(data: bytes) -> str:
+        with _session() as s:
+            return store(s, data)
+
+    try:
+        await asyncio.to_thread(check)
+        data = await _body(request, limit)
+        digest = await asyncio.to_thread(keep, data)
+    except svc.Refused as exc:
+        raise _http(exc) from None
+    return JSONResponse(content={"sha256": digest, "bytes": len(data)}, headers=_NO_STORE)
+
+
+@router.put("/runs/{run_id}/patches/{slug}")
+async def run_patch(run_id: str, slug: str, request: Request,
+                    lease: str | None = Depends(_lease),
+                    runner: svc.RunnerRef = Depends(current_runner)) -> JSONResponse:
+    """The `git format-patch` series the runner made on ``slug``; the
+    result's ``PatchFile`` names it by the sha256 this answers."""
+    return await _upload(
+        request, runner, run_id, lease, svc.MAX_PATCH_BYTES,
+        lambda s, data: svc.store_patch(s, runner, run_id, lease, slug, data), patch_slug=slug)
+
+
+@router.put("/runs/{run_id}/transcript")
+async def put_transcript(run_id: str, request: Request, lease: str | None = Depends(_lease),
+                         runner: svc.RunnerRef = Depends(current_runner)) -> JSONResponse:
+    """The engine's transcript, kept for resume (the SessionStore of §17.4
+    item 6); each upload replaces the one before."""
+    return await _upload(
+        request, runner, run_id, lease, svc.MAX_TRANSCRIPT_BYTES,
+        lambda s, data: svc.store_transcript(s, runner, run_id, lease, data))
+
+
+@router.get("/runs/{run_id}/transcript")
+def get_transcript(run_id: str, lease: str | None = Depends(_lease),
+                   runner: svc.RunnerRef = Depends(current_runner)) -> Response:
+    with _session() as s:
+        try:
+            data = svc.read_transcript(s, runner, run_id, lease)
+        except svc.Refused as exc:
+            s.rollback()
+            raise _http(exc) from None
+    return Response(content=data, media_type="application/octet-stream", headers=_NO_STORE)
 
 
 __all__ = ["POLL_SECONDS", "current_runner", "router"]

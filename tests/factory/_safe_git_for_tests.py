@@ -51,3 +51,41 @@ class SubprocessSafeGit:
         # stand, so no repository is discovered by walking up.
         return subprocess.run(argv, input=input, capture_output=True, timeout=timeout,
                               env=env, cwd=git_dir, check=False)
+
+
+#: What the product's SafeGit (FactoryGit, src/repos/safe_git.py, arriving
+#: with the product git change) puts on every call beyond the rules above: the
+#: program-off keys the rest of the product's git uses, ``safe.bareRepository``
+#: among them, and an environment with no HOME. Kept here so the runner's git
+#: is shown to work under them on a branch that does not carry the module.
+PRODUCT_PROGRAMS_OFF: tuple[str, ...] = (
+    "core.pager=cat", "core.askPass=false", "diff.external=", "log.showSignature=false",
+    "gpg.program=false", "safe.bareRepository=explicit", "core.quotepath=off",
+)
+
+
+class HardenedSafeGit(SubprocessSafeGit):
+    """:class:`SubprocessSafeGit` under the product SafeGit's extra keys and
+    environment, with only the product's transports."""
+
+    def __init__(self) -> None:
+        super().__init__(extra_protocols=())
+
+    def run(self, args: list[str], *, git_dir: Path, work_tree: Path | None = None,
+            env_extra: Mapping[str, str] | None = None, input: bytes | None = None,
+            timeout: float) -> subprocess.CompletedProcess[bytes]:
+        check_args(args)
+        check_env_extra(env_extra)
+        argv = ["git"]
+        for option in (*REQUIRED_CONFIG, *PRODUCT_PROGRAMS_OFF):
+            argv += ["-c", option]
+        argv.append(f"--git-dir={git_dir}")
+        if work_tree is not None:
+            argv.append(f"--work-tree={work_tree}")
+        argv += list(args)
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": "/nonexistent",
+               "LC_ALL": "C.UTF-8", "GIT_OPTIONAL_LOCKS": "0",
+               **dict(env_extra or {}), **REQUIRED_ENV}
+        self.calls.append(Call(argv=argv, env_extra=dict(env_extra or {})))
+        return subprocess.run(argv, input=input, capture_output=True, timeout=timeout,
+                              env=env, cwd=git_dir, check=False)

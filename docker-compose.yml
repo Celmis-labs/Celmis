@@ -642,11 +642,12 @@ services:
       # — no rate limiting, no access log, no future TLS termination.
       - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
     networks:
-      # Both, explicitly: naming a network removes the implicit `default`, and
-      # api needs `default` for postgres/litellm/qdrant and `sandbox_net` to
-      # reach the sandbox.
+      # All three, explicitly: naming a network removes the implicit `default`,
+      # and api needs `default` for postgres/litellm/qdrant, `sandbox_net` to
+      # reach the sandbox and `factory_net` to be reached by the factory-runner.
       - default
       - sandbox_net
+      - factory_net
     volumes:
       - workspace_data:/workspace/data
       - vault_data:/workspace/vault
@@ -838,6 +839,102 @@ services:
       timeout: 5s
       retries: 3
 
+  # ─── Software Factory: the server runner (enterprise, off by default) ──
+  #
+  # Claims SERVER runs from the api over the runner protocol and works them
+  # (src/factory/runner.py). Only with the `factory` profile
+  # (COMPOSE_PROFILES=factory), and only once a superadmin has made it a token:
+  #
+  #   docker compose exec -T api analyzer factory add-server-runner -w <workspace> \
+  #     > secrets/factory-runner.token
+  #   sudo chown 10010:10010 secrets/factory-runner.token
+  #   sudo chmod 0400 secrets/factory-runner.token
+  #
+  # NOTE the absences, as for the sandbox: no DATABASE_URL, no
+  # CREDENTIAL_MASTER_KEY, no git token, no model key, no volume of the api's.
+  # The process refuses to start with any of them in its environment. Its own
+  # uid (10010, not the api's 1000), its own network (factory_net: the api,
+  # nothing else). The token is a file, read-only, never an environment value.
+  #
+  # NOT YET A SANDBOX, stated rather than hidden: the engine runs in this
+  # container under this uid, not in a container of its own per run (design
+  # §17.3), so an agent can read what the runner can, its token included.
+  # And no engine reaches a model yet: the api issues no per-run model key and
+  # no forwarder sits in front of LiteLLM (§17.4 item 5), so a server run ends
+  # with that error. Use it to try the factory on repositories you trust.
+  factory-runner-init:
+    image: ${CELMIS_REGISTRY:-ghcr.io/celmis-labs}/celmis-api:${CELMIS_TAG:-latest}
+    container_name: celmis-factory-runner-init
+    logging: *default-logging
+    profiles: ["factory"]
+    restart: "no"                 # one-shot: the state volume belongs to the runner's uid
+    user: "0:0"
+    network_mode: none
+    # Every `up`, not only the first: once /state is the runner's, root needs
+    # FOWNER to chmod it, so both are listed and the step is idempotent.
+    entrypoint: ["/bin/sh", "-c", "chmod 0700 /state && chown 10010:10010 /state"]
+    volumes:
+      - factory_runner_state:/state
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - FOWNER
+    security_opt:
+      - no-new-privileges:true
+
+  factory-runner:
+    image: ${CELMIS_REGISTRY:-ghcr.io/celmis-labs}/celmis-api:${CELMIS_TAG:-latest}
+    container_name: celmis-factory-runner
+    logging: *default-logging
+    profiles: ["factory"]
+    # A refusal to start (a secret in the environment, no token file, no
+    # engine named) exits non-zero; a few tries, not a loop for ever.
+    restart: on-failure:5
+    # Long enough to stop the engine and report the run in hand as cancelled.
+    stop_grace_period: 30s
+    init: true
+    user: "10010:10010"
+    depends_on:
+      api:
+        condition: service_healthy
+      factory-runner-init:
+        condition: service_completed_successfully
+    command: ["python", "-m", "src.cli", "factory", "runner"]
+    environment:
+      CELMIS_RUNNER_URL: "http://api:8000"
+      CELMIS_RUNNER_TOKEN_FILE: /run/celmis/runner-token
+      CELMIS_RUNNER_STATE_DIR: /state
+      CELMIS_RUNNER_WORK_DIR: /work
+      # Engines installed in this image and ready, comma-separated (opencode,
+      # codex, gemini-cli, grok-build, antigravity). The image ships none of
+      # them; empty refuses to start.
+      CELMIS_RUNNER_ENGINES: "${CELMIS_FACTORY_RUNNER_ENGINES:-}"
+      HOME: /tmp
+    networks:
+      - factory_net
+    volumes:
+      # The claim nonce, kept across a restart so a claim whose answer was
+      # lost is handed the same run again (src/factory/runner_client.py).
+      - factory_runner_state:/state
+      - type: bind
+        source: ${CELMIS_FACTORY_RUNNER_TOKEN_FILE:-./secrets/factory-runner.token}
+        target: /run/celmis/runner-token
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      # Each run's directory, removed when the run ends; RAM, gone on restart.
+      - /work:rw,exec,uid=10010,gid=10010,mode=0700,size=4g
+      - /tmp:rw,mode=1777,size=256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    mem_limit: 2g
+
 volumes:
   postgres_data:
     driver: local
@@ -850,6 +947,9 @@ volumes:
     driver: local
   # Vault — Obsidian-style markdown notes (PRD/BRD per module).
   vault_data:
+    driver: local
+  # The factory-runner's own state (the claim nonce); nothing of the api's.
+  factory_runner_state:
     driver: local
 
 networks:
@@ -894,3 +994,10 @@ networks:
     ipam:
       config:
         - subnet: ${SANDBOX_NET_SUBNET:-172.28.90.0/24}
+  # The factory-runner reaches the api here and nothing else: not postgres,
+  # not qdrant, not litellm, not the internet and not the host (internal: no
+  # gateway). A run's model traffic is to go through a forwarder on this
+  # network (design §17.4 item 5), which does not exist yet.
+  factory_net:
+    driver: bridge
+    internal: true

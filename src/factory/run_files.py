@@ -1,15 +1,18 @@
 """Files that belong to one factory run, kept by the API: the `git bundle` of
-each repository a server runner works from, and the engine's transcript for
-resume (design §15.2, §17.4 item 6).
+each repository a server runner works from, the patch series it sends back for
+each, and the engine's transcript for resume (design §15.2, §17.4 item 6).
 
 One directory per run under ``<data_dir>/factory-runs/<run_id>/``. The pipeline
 writes a bundle with :func:`put`; the runner API serves it to the runner that
-holds the run's lease and stores the transcript the runner sends. Nothing here
+holds the run's lease and stores the patch series and the transcript the
+runner sends. Nothing here
 checks who may read: the routes do. A run's files are removed with
 :func:`remove` when the run is over and nothing needs them.
 
 Names are fixed shapes, never a path from a client: ``bundle/<slug>`` (the
-slug of a repository of the run) and ``transcript``.
+slug of a repository of the run), ``patch/<slug>`` (the `git format-patch`
+series a server runner made on that repository, named by ``PatchFile`` in its
+result) and ``transcript``.
 """
 
 from __future__ import annotations
@@ -21,8 +24,9 @@ from pathlib import Path
 
 #: A run id is a UUID; anything else is refused before it becomes a path.
 _RUN_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-#: ``bundle/<slug>`` or ``transcript``; a slug is what the registry stores.
-_NAME = re.compile(r"^(?:bundle/[A-Za-z0-9][A-Za-z0-9._-]{0,199}|transcript)$")
+#: ``bundle/<slug>``, ``patch/<slug>`` or ``transcript``; a slug is what the
+#: registry stores.
+_NAME = re.compile(r"^(?:(?:bundle|patch)/[A-Za-z0-9][A-Za-z0-9._-]{0,199}|transcript)$")
 #: Largest file one run may store (a bundle of a large repository).
 MAX_BYTES = 2 * 1024 * 1024 * 1024
 
@@ -48,16 +52,24 @@ def root() -> Path:
     return get_settings().data_dir / "factory-runs"
 
 
-def _dir(run_id: str) -> Path:
+def _check_run(run_id: str) -> None:
     if not _RUN_ID.fullmatch(run_id or ""):
         raise RunFileError("not a run id")
+
+
+def _check_name(name: str) -> None:
+    if not _NAME.fullmatch(name or "") or ".." in name:
+        raise RunFileError("not a run file name")
+
+
+def _dir(run_id: str) -> Path:
+    _check_run(run_id)
     return root() / run_id
 
 
 def path(run_id: str, name: str) -> Path:
     """Where ``name`` of ``run_id`` is (or would be) stored."""
-    if not _NAME.fullmatch(name or "") or ".." in name:
-        raise RunFileError("not a run file name")
+    _check_name(name)
     return _dir(run_id) / name
 
 
@@ -102,6 +114,9 @@ def remove(run_id: str) -> None:
 def bundle_route(run_id: str, slug: str) -> str:
     """The path of the runner API route that serves ``bundle/<slug>`` of
     ``run_id`` to the runner holding the run's lease: what the pipeline puts
-    in a claim's ``bundle_url``, and what the runner API answers."""
-    path(run_id, f"bundle/{slug}")  # the same checks as the file itself
+    in a claim's ``bundle_url``, what the runner API answers, and the only
+    place a runner fetches a bundle from. The same checks as the file itself,
+    without reading where the files are kept (a runner has no data directory)."""
+    _check_run(run_id)
+    _check_name(f"bundle/{slug}")
     return f"/api/factory/runner/runs/{run_id}/bundles/{slug}"

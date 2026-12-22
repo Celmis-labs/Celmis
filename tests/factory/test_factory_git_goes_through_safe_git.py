@@ -96,8 +96,9 @@ ALLOWED_SRC: dict[str, Allowed] = {
         "module reaches a program only through src.llm.litellm_proxy, from which it takes "
         "address_is_blocked, an IP classifier"),
     "src.db.models": Allowed(None, "SQLAlchemy table classes; no function in it runs anything"),
-    "src.http": Allowed(frozenset({"build_client"}),
-                        "the egress-checked httpx client every outbound request uses"),
+    "src.http": Allowed(frozenset({"build_client", "build_async_client"}),
+                        "the egress-checked httpx clients every outbound request uses (the "
+                        "async one for the server runner's client of its instance)"),
     "src.security.audit": Allowed(frozenset({"record_action"}), "writes an audit row"),
     "src.security.egress": Allowed(frozenset({"EgressBlockedError"}), "an exception class"),
     "src.users.roles": Allowed(frozenset({"is_superadmin", "FACTORY_GRANTOR_ROLES"}),
@@ -110,8 +111,10 @@ ALLOWED_SRC: dict[str, Allowed] = {
                                            "a string, the API base URL"),
     "src.mcp_server.token_store": Allowed(
         None, "signs, stores and forgets MCP token rows and their cache; starts no program"),
-    "src.config": Allowed(frozenset({"get_settings"}),
-                          "the settings object, read for the data directory"),
+    "src.config": Allowed(frozenset({"get_settings", "_ENV_FILE"}),
+                          "the settings object, read for the data directory, and the path "
+                          "of the project's .env, which the server runner refuses to start "
+                          "beside"),
     "src.access.resolver": Allowed(frozenset({"_sync_engine"}),
                                    "the SQLAlchemy engine the access reads use"),
     "src.review.webhook": Allowed(
@@ -135,6 +138,17 @@ OWN_STDLIB: dict[str, tuple[frozenset[str], str]] = {
     "sweeper.py": (frozenset({"asyncio", "os"}),
                    "a background task that sleeps and sweeps through a thread; reads one "
                    "environment variable"),
+    "runner_client.py": (frozenset({"asyncio"}),
+                         "the server runner's HTTP client: one task per run sends its events, "
+                         "sleeps between retries; it starts no program"),
+    "runner_work.py": (frozenset({"asyncio", "shutil"}),
+                       "works a claim: git through SafeGit in a thread, the engine through the "
+                       "ACP modules, a deadline; rmtree removes the run's directory without "
+                       "following a symlink the agent left in it"),
+    "runner.py": (frozenset({"asyncio", "fcntl", "os", "signal"}),
+                  "the factory-runner process: reads its environment (and refuses one that "
+                  "carries a secret), stops on SIGTERM, makes its 0700 directories, and "
+                  "holds an flock on its state directory so no second runner shares it"),
 }
 #: Third-party packages a factory module may import, with their submodules.
 ALLOWED_THIRD_PARTY: dict[str, str] = {

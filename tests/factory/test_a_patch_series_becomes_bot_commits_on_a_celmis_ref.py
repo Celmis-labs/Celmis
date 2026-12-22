@@ -521,7 +521,21 @@ def test_the_option_lists_are_exactly_what_the_factory_passes(world):
             if arg in options.separators:
                 break
     listed = {sub: {*o.flags, *o.valued, *o.separators} for sub, o in SUBCOMMAND_OPTIONS.items()}
+    # What only the server runner passes is held the same way, by its own
+    # flow (tests/factory/test_the_server_runner_works_a_claim.py).
+    for sub, options in RUNNER_ONLY.items():
+        listed[sub] -= options
+        if not listed[sub] and sub not in used:
+            del listed[sub]
     assert used == listed
+
+
+#: Subcommands and options of SUBCOMMAND_OPTIONS only the server runner uses.
+RUNNER_ONLY: dict[str, set[str]] = {
+    "init": {"--quiet"}, "bundle": set(), "add": {"-A"},
+    "format-patch": {"--stdout", "--binary", "--no-signature", "--end-of-options"},
+    "read-tree": {"--reset", "-u"},
+}
 
 
 def test_push_and_ls_remote_follow_no_redirect_with_or_without_a_token(world):
