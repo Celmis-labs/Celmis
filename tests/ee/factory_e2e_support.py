@@ -75,6 +75,8 @@ def gap(reason: str):  # noqa: ANN201
 
 
 API = "/api/factory"
+#: The operator's switch: ``0`` (the default) mounts no factory route at all.
+FACTORY_SWITCH = "CELMIS_FACTORY_ENABLED"
 RUNNER = BASE
 FAKE_AGENT = Path(__file__).resolve().parents[1] / "fixtures" / "acp" / "fake_e2e_agent.py"
 #: The engine the harness runs: a real ACP engine name, started as the fake.
@@ -154,7 +156,8 @@ class FakeGitHost:
 
 
 @contextlib.asynccontextmanager
-async def e2e_world(tmp_path: Path, monkeypatch, features=("factory",)):
+async def e2e_world(tmp_path: Path, monkeypatch, features=("factory",),
+                    switch: str | None = "1"):
     """``runner_world`` plus what an e2e run needs: the AGPL factory reads (task
     and run pages, as production mounts them), a fake git host, and the test
     SafeGit (real git under the factory's rules, ``file`` allowed for the host)."""
@@ -162,6 +165,12 @@ async def e2e_world(tmp_path: Path, monkeypatch, features=("factory",)):
     from src.factory import gitops
     from tests.factory._safe_git_for_tests import SubprocessSafeGit
 
+    # The operator's switch (integration branch; off by default). Main reads
+    # no such variable, so setting it changes nothing there.
+    if switch is None:
+        monkeypatch.delenv(FACTORY_SWITCH, raising=False)
+    else:
+        monkeypatch.setenv(FACTORY_SWITCH, switch)
     async with runner_world(tmp_path, monkeypatch, features=features) as w:
         w.app.include_router(reads.router)
         w.host = FakeGitHost(tmp_path / "host")
@@ -511,10 +520,14 @@ def lapse(w, *, paid: bool = True, trial: bool = True) -> None:
     past = datetime.now(UTC) - timedelta(days=1)
     keys = tuple(dataclasses.replace(k, expires_at=past) if (trial if k.trial else paid) else k
                  for k in rt.license.all_keys)
-    changes: dict = {"all_keys": keys}
+    # Each feature lapses with the last key that grants it, as ``combine`` reckons
+    # it: a trial that runs out beside a paid key for another module takes
+    # ``factory`` with it and leaves the paid key's features.
+    changes: dict = {"all_keys": keys, "feature_expiry": tuple(sorted(
+        (f, max(k.expires_at for k in keys if f in k.features))
+        for f in rt.license.features))}
     if all(k.expires_at == past for k in keys):
-        changes.update(expires_at=past,
-                       feature_expiry=tuple((f, past) for f in rt.license.features))
+        changes.update(expires_at=past)
     rt.license = dataclasses.replace(rt.license, **changes)
 
 
