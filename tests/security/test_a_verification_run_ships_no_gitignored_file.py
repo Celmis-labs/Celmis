@@ -121,3 +121,34 @@ def test_an_uploaded_tree_with_a_git_folder_is_not_shipped(tmp_path, monkeypatch
     monkeypatch.setattr(upload, "upload_revision", lambda _name: "0" * 64)
     with pytest.raises(PermissionError):
         sandbox._pack(repo)
+
+
+def test_an_upload_s_copy_in_a_multi_repo_session_is_filtered_not_refused(
+        tmp_path, monkeypatch) -> None:
+    """A multi-repo session names each copy after its slug, an upload's too.
+
+    The copy's `.git` is the session's own `git init`, so git may say what it
+    ignores. Refusing it by the upload record of the same name made every
+    verification run of a session that mixes a clone and an upload fail.
+    The same name outside a session's workspace is still refused.
+    """
+    import src.repos.upload as upload
+    from src.agent.workspace import agent_workspaces_root
+    from src.config import get_settings
+
+    monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path / "ws"))
+    get_settings.cache_clear()
+    monkeypatch.setattr(upload, "upload_revision",
+                        lambda name: "0" * 64 if name == "erp" else None)
+    try:
+        root = agent_workspaces_root() / "sess0001" / "repos"
+        _clone(root / "erp")
+        _clone(root / "svc")
+        names = _names(root)
+        assert {"erp/app.py", "svc/app.py"} <= names
+        assert not {"erp/.env", "svc/.env", "erp/deploy.pem"} & names
+
+        with pytest.raises(PermissionError):
+            sandbox._pack(_clone(tmp_path / "served" / "erp"))
+    finally:
+        get_settings.cache_clear()

@@ -63,13 +63,31 @@ def git_env() -> dict[str, str]:
 
 def git_allowed(root: Path) -> bool:
     """May git run in ``root`` at all? Only a clone's own, real ``.git``
-    directory, and never an uploaded tree, whatever it carries."""
+    directory, and never an uploaded tree, whatever it carries.
+
+    An agent session's workspace is the exception to the upload test, and only
+    to that one. Every ``.git`` in there is the session's own: a clone, or the
+    fresh ``git init`` an upload's copy is given (the archive's ``.git`` is
+    never copied). The upload record is looked up by directory name, and a
+    multi-repo session names each copy after its slug, so an upload's copy
+    looked like the upload itself and the verification run refused the whole
+    session.
+    """
     from src.repos.upload import upload_revision
 
     gitdir = root / ".git"
     if gitdir.is_symlink() or not gitdir.is_dir():
         return False
-    return upload_revision(root.name) is None
+    return _in_agent_workspace(root) or upload_revision(root.name) is None
+
+
+def _in_agent_workspace(root: Path) -> bool:
+    from src.agent.workspace import agent_workspaces_root
+
+    try:
+        return root.resolve().is_relative_to(agent_workspaces_root().resolve())
+    except (OSError, RuntimeError):
+        return False
 
 
 def run_git(root: Path, args: list[str], *, timeout: float) -> subprocess.CompletedProcess[str]:
