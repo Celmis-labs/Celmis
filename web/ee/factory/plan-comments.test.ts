@@ -2,7 +2,7 @@
 // see LICENSING.md and ee/README.md in the repository root.
 import { describe, expect, it } from "vitest";
 
-import { PLAN_COMMENTS_MAX, planCommentBatch } from "./factory-api";
+import { PLAN_COMMENTS_MAX, planCommentBatch, planLines } from "./factory-api";
 
 const PLAN = "1. Make the fetch retry twice.\n\n## Files\n\n- `app.py`\n- tests/test_app.py";
 
@@ -22,5 +22,13 @@ describe("planCommentBatch", () => {
     const many = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [i + 1, "c"]));
     const long = Array.from({ length: 80 }, (_, i) => `line ${i + 1}`).join("\n");
     expect(planCommentBatch(long, many)).toHaveLength(PLAN_COMMENTS_MAX);
+  });
+});
+
+describe("planLines", () => {
+  it("makes no empty last lines of the newlines at the plan's end", () => {
+    expect(planLines("1. One.\n2. Two.\n")).toEqual(["1. One.", "2. Two."]);
+    expect(planLines("1. One.\n\n2. Two.\n\n")).toEqual(["1. One.", "", "2. Two."]);
+    expect(planCommentBatch("1. One.\n2. Two.\n", { 3: "nothing here" })).toEqual([]);
   });
 });

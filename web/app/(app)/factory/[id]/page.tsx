@@ -11,7 +11,7 @@
  * (see EvidenceList).
  */
 
-import { use } from "react";
+import { use, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeftIcon, ExternalLinkIcon, ScrollTextIcon } from "lucide-react";
@@ -33,7 +33,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AcceptTask } from "@/ee/factory/accept-task";
 import { ClarifyAnswers } from "@/ee/factory/clarify-answers";
 import { EditTask } from "@/ee/factory/edit-task";
-import { PlanComments } from "@/ee/factory/plan-comments";
+import { canCommentOnPlan, PlanComments } from "@/ee/factory/plan-comments";
 import { ApiError } from "@/lib/api";
 import {
   authorKind, factoryApi, latestArtifact, safeHref, usd,
@@ -118,12 +118,12 @@ function TaskView({ id, status }: { id: string; status: FactoryStatusDoc }) {
       <LicenceBanner status={status} />
       <LocalModelNote runs={d.runs} />
       <WritebackNote artifacts={d.artifacts} />
+      <EndReason task={d} />
       {status.licensed && <AcceptTask task={d} status={status} />}
       {status.licensed && <EditTask task={d} status={status} />}
       {status.licensed && <ClarifyAnswers task={d} status={status} />}
-      {status.licensed && <PlanComments task={d} status={status} />}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <TaskTabs task={d} />
+        <TaskTabs task={d} status={status} />
         <SidePanel task={d} />
       </div>
     </Frame>
@@ -133,7 +133,17 @@ function TaskView({ id, status }: { id: string; status: FactoryStatusDoc }) {
 /** A task waiting at these opens on the Changes tab, where they are decided. */
 const CHANGES_GATES = ["awaiting_patch_approval", "awaiting_diff_review"];
 
-function TaskTabs({ task }: { task: FactoryTaskDetail }) {
+/** Why a task failed or was cancelled, in words, under its title. */
+function EndReason({ task }: { task: FactoryTaskDetail }) {
+  if (!task.status_reason || (task.status !== "failed" && task.status !== "cancelled")) return null;
+  return (
+    <Callout tone={task.status === "failed" ? "danger" : "warning"} variant="soft">
+      {task.status_reason}
+    </Callout>
+  );
+}
+
+function TaskTabs({ task, status }: { task: FactoryTaskDetail; status: FactoryStatusDoc }) {
   const t = useT();
   return (
     <Tabs defaultValue={CHANGES_GATES.includes(task.status) ? "changes" : "plan"}>
@@ -144,7 +154,7 @@ function TaskTabs({ task }: { task: FactoryTaskDetail }) {
         <TabsTrigger value="log">{t("factory.tab.log")}</TabsTrigger>
       </TabsList>
       <TabsContent value="plan">
-        <PlanTab task={task} />
+        <PlanTab task={task} status={status} />
       </TabsContent>
       <TabsContent value="changes">
         <ChangesTab task={task} />
@@ -167,8 +177,10 @@ function TaskTabs({ task }: { task: FactoryTaskDetail }) {
   );
 }
 
-function PlanTab({ task }: { task: FactoryTaskDetail }) {
+function PlanTab({ task, status }: { task: FactoryTaskDetail; status: FactoryStatusDoc }) {
   const t = useT();
+  const [commenting, setCommenting] = useState(false);
+  const comments = canCommentOnPlan(task, status);
   const plan = latestArtifact(task.artifacts, "plan");
   const brief = latestArtifact(task.artifacts, "brief");
   const approved = plan
@@ -203,9 +215,23 @@ function PlanTab({ task }: { task: FactoryTaskDetail }) {
                   })}
                 </Callout>
               )}
-              {/* A plan is written by an agent from text others wrote: images
-                  are shown as their alt text, never fetched. */}
-              <Markdown text={plan.content} images="alt" className="text-sm" />
+              {comments && (
+                <Button
+                  size="sm"
+                  variant={commenting ? "secondary" : "outline"}
+                  aria-pressed={commenting}
+                  onClick={() => setCommenting(!commenting)}
+                >
+                  {t("factory.planComments.title")}
+                </Button>
+              )}
+              {comments && commenting ? (
+                <PlanComments task={task} status={status} />
+              ) : (
+                /* A plan is written by an agent from text others wrote: images
+                   are shown as their alt text, never fetched. */
+                <Markdown text={plan.content} images="alt" className="text-sm" />
+              )}
               <PlanGate task={task} />
             </>
           ) : (

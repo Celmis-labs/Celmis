@@ -10,8 +10,10 @@
  * and sends them all at once. The agent then writes one new plan, whose
  * prompt has this plan and every comment (`planCommentBatch`).
  *
- * The lines are the plan's text, drawn as plain text: the agent wrote it.
- * Approving the plan is the gate's own button, elsewhere on the page.
+ * Drawn in the Plan tab in place of the rendered plan while the person
+ * comments, so the plan is on the page once. The lines are the plan's text,
+ * drawn as plain text: the agent wrote it. Approving the plan is the gate's
+ * own button, under the plan.
  */
 
 import { useState } from "react";
@@ -19,9 +21,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { factoryWriteApi, planCommentBatch } from "@/ee/factory/factory-api";
+import { factoryWriteApi, planCommentBatch, planLines } from "@/ee/factory/factory-api";
 import { latestArtifact, type FactoryStatusDoc, type FactoryTaskDetail } from "@/lib/factory";
 import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
@@ -45,14 +46,10 @@ export function PlanComments({ task, status }: { task: FactoryTaskDetail; status
     onError: (err) => toast.error(err.message || t("factory.loop.failed")),
   });
 
-  if (task.status !== "awaiting_plan_approval" || !status.has_access || !plan) return null;
-  const lines = plan.content.split("\n");
+  if (!canCommentOnPlan(task, status) || !plan) return null;
+  const lines = planLines(plan.content);
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("factory.planComments.title")}</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3 text-sm">
+      <div className="space-y-3 text-sm">
         <p>{t("factory.planComments.intro")}</p>
         <ol className="rounded-md border font-mono text-xs">
           {lines.map((text, i) => {
@@ -97,7 +94,11 @@ export function PlanComments({ task, status }: { task: FactoryTaskDetail; status
         >
           {t("factory.planComments.send", { count: batch.length })}
         </Button>
-      </CardContent>
-    </Card>
+      </div>
   );
+}
+
+/** Whether this person may comment on the task's plan now. */
+export function canCommentOnPlan(task: FactoryTaskDetail, status: FactoryStatusDoc): boolean {
+  return status.licensed && status.has_access && task.status === "awaiting_plan_approval";
 }

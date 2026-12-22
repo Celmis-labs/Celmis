@@ -233,6 +233,12 @@ const DIFF_LINE = /^(?:$|[ +\-\\@]|index |old mode |new mode |deleted file |new 
 
 
 
+/** The plan's lines as a person comments on them: the newlines at its end
+ *  make no empty last lines. */
+export function planLines(plan: string): string[] {
+  return plan.replace(/\n+$/, "").split("\n");
+}
+
 /** A comment on one line of the plan, as the server takes it. */
 export type PlanComment = { quote: string; line: number; text: string };
 
@@ -245,7 +251,7 @@ export const PLAN_COMMENTS_MAX = 50;
  * what the person wrote there.
  */
 export function planCommentBatch(plan: string, drafts: Record<number, string>): PlanComment[] {
-  const lines = plan.split("\n");
+  const lines = planLines(plan);
   return Object.entries(drafts)
     .map(([n, text]) => ({ line: Number(n), text: text.trim() }))
     .filter((c) => c.text && Number.isInteger(c.line) && c.line >= 1 && c.line <= lines.length)

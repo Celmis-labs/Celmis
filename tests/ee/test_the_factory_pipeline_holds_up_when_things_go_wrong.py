@@ -554,3 +554,19 @@ async def test_a_series_upload_is_refused_after_the_result_too_large_and_for_ano
         r = await w.client.put(url, content=b"y", headers={**bearer(w.runner_token), **lease})
         assert r.status_code == 409          # the run is over
         assert run_files.read(claimed["run_id"], f"patch/{A_REPO}") != b"y"
+
+
+async def test_a_task_that_names_no_repository_fails_in_words_a_person_reads(
+        tmp_path, monkeypatch):
+    from src.db.models import FactoryTask
+
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        task_id = await new_task(w)
+        with Session(w.engine) as s:
+            s.get(FactoryTask, task_id).repo_slugs = []
+            s.commit()
+        tick(w)
+        row = task(w, task_id)
+        assert row.status == "failed"
+        assert row.status_reason.endswith("cannot be made: the task names no repository")
+        assert runs(w, task_id) == []

@@ -498,6 +498,9 @@ def _make_run(session, task, stage: Stage, pol: policies.Policy, extra: dict[str
     base cannot be bundled. Commits."""
     from src.db.models import FactoryRun
 
+    if not task.repo_slugs:
+        raise ValueError("the task names no repository")
+
     attempt = max((r.attempt for r in _runs(session, task.id, stage.value)), default=0) + 1
     run_id = str(uuid.uuid4())
     try:
@@ -563,8 +566,8 @@ def _next_run(session, task, stage: Stage, extra: dict[str, Any]) -> None:  # no
         _make_run(session, task, stage, pol, extra, expected)
     except (ValueError, TypeError, clones.CloneError, run_files.RunFileError) as exc:
         session.rollback()
-        _fail(session, task, f"the next {stage.value} run cannot be made: {exc}"[:500],
-              expected=expected)
+        _fail(session, task, f"the next {stage.value} run cannot be made: "
+                             f"{runner_service._what_is_wrong(exc)}"[:500], expected=expected)
     except Exception as exc:  # noqa: BLE001 — a run nobody can make must not be retried forever
         session.rollback()
         logger.warning("factory_run_not_made task=%s", task.id, exc_info=True)
