@@ -234,3 +234,20 @@ describe("factory access", () => {
     expect(new Headers(fetch.mock.calls[0][1].headers).get("X-Workspace")).toBe("ws-b");
   });
 });
+
+describe("the engine of server runs", () => {
+  it("is read and set on the workspace's own route", async () => {
+    const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () =>
+      new Response(JSON.stringify({ engine: "opencode", model_source: "local_model" }),
+        { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetch);
+    await factoryWriteApi.setEngine("tok", { engine: "opencode", model_source: "local_model" });
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toMatch(/\/api\/factory\/engine$/);
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(String(init.body))).toEqual({ engine: "opencode", model_source: "local_model" });
+    await factoryWriteApi.engine("tok");
+    expect(fetch.mock.calls[1][0]).toMatch(/\/api\/factory\/engine$/);
+    expect(fetch.mock.calls[1][1].method ?? "GET").toBe("GET");
+  });
+});

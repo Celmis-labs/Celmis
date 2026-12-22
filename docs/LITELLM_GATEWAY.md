@@ -295,6 +295,14 @@ proxy fetch something for the agent (server tools, MCP, Gemini search tools,
 media by URL or file id, xAI and OpenRouter search fields), and the proxy
 itself fetches no image URL (`MAX_IMAGE_URL_DOWNLOAD_SIZE_MB=0`). Engines it
 does not serve (Codex, Gemini CLI, Antigravity) are refused on the server.
+The workspace's owner picks the engine on the Factory page: Claude Code or
+OpenCode on the agent model's API key (any provider LiteLLM speaks, or the
+workspace's own LiteLLM proxy), or OpenCode on a local model. An
+OpenAI-compatible agent profile (its base URL) becomes `openai/<model>` at that
+address: a public https server as it is, a private or plain-http one only when
+its host is in `CELMIS_FACTORY_MODEL_HOSTS` (never a link-local address); a
+local-model run needs such a profile, and its run and task pages carry the
+quality note.
 Run deployments a deletion missed are swept every ten minutes. It stands on one internal network in compose,
 `factory_llm_net`, where the proxy is its only neighbour; engine-host joins it
 to each run's own network, under the name `factory-forwarder`, for that run.

@@ -1373,7 +1373,8 @@ def get_config(
 
     keys_out: list[ProviderKeyOut] = []
     for prov in sorted({"google", "openai", "anthropic", "openrouter", "groq",
-                        "mistral", "dashscope", "moonshot", _LOCAL_PROVIDER, _LITELLM_PROVIDER}
+                        "mistral", "dashscope", "moonshot", "deepseek", "xai", _LOCAL_PROVIDER,
+                        _LITELLM_PROVIDER}
                        | used_providers):
         from src.llm.profiles import get_provider_key
         if prov == _LOCAL_PROVIDER:
@@ -3035,7 +3036,8 @@ def _provider_ping_client(endpoint: str, *, timeout: float):
     `endpoint` is one of the constants in _verify_url_for — never request
     data — so its host may extend the allowlist: api.openai.com,
     api.anthropic.com, openrouter.ai, api.groq.com, api.mistral.ai,
-    dashscope-intl.aliyuncs.com and api.moonshot.ai are not
+    dashscope-intl.aliyuncs.com, api.moonshot.ai, api.deepseek.com and
+    api.x.ai are not
     on the shipped public list, and without the exception the key ping would
     be refused by the very transport that now guards it.
     """
@@ -3081,6 +3083,14 @@ def _verify_url_for(provider: str, token: str) -> tuple[str, dict[str, str]]:
         }
     if provider == "moonshot":
         return "https://api.moonshot.ai/v1/models", {
+            "Authorization": f"Bearer {token}",
+        }
+    if provider == "deepseek":
+        return "https://api.deepseek.com/models", {
+            "Authorization": f"Bearer {token}",
+        }
+    if provider == "xai":
+        return "https://api.x.ai/v1/models", {
             "Authorization": f"Bearer {token}",
         }
     raise ValueError(f"unknown provider {provider!r}")

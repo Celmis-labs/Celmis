@@ -80,6 +80,7 @@ _ENV_FALLBACK: Final[dict[str, str]] = {
     # Qwen (Alibaba Cloud Model Studio) and Kimi, by LiteLLM's names for them.
     "dashscope": "DASHSCOPE_API_KEY",
     "moonshot": "MOONSHOT_API_KEY",
+    "xai": "XAI_API_KEY",
     # Self-hosted OpenAI-compatible server (vLLM, llama.cpp, LM Studio, …).
     # Same slug the embeddings side uses in src/config.py. The env var is for
     # servers started WITH auth (vLLM --api-key); a keyless server resolves to

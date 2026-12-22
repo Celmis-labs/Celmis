@@ -50,7 +50,7 @@ Every secret in these shapes (the runner token, the lease, the run's MCP
 token, the run's model key) is left out of ``repr``, so a model that reaches a
 log line or a traceback does not carry it there.
 
-A SERVER run on an API key reaches its model only through the model
+A SERVER run on an API key or a local model reaches its model only through the model
 forwarder (src/factory_forwarder), with a LiteLLM virtual key minted for that
 one run (src/factory/model_key.py): ``model_base_url``, ``model_key`` and
 ``model`` come together in its claim, and in no other claim. The key allows
@@ -343,8 +343,10 @@ class Claim(_Strict):
             raise ValueError("a server runner loads no settings files")
         endpoint = (self.model_base_url, self.model_key, self.model)
         if any(v is not None for v in endpoint):
-            if not (server and self.model_source is ModelSource.API_KEY):
-                raise ValueError("only a server run on an API key gets a model key")
+            if not (server and self.model_source in (ModelSource.API_KEY,
+                                                     ModelSource.LOCAL_MODEL)):
+                raise ValueError("only a server run on an API key or a local model gets a "
+                                 "model key")
             if any(v is None for v in endpoint):
                 raise ValueError("model_base_url, model_key and model come together")
             _forwarder_url(self.model_base_url or "")

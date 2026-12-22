@@ -233,6 +233,10 @@ def main():
         elif method == "session/new":
             _session["cwd"] = params["cwd"]
             send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": _session["id"]}})
+        elif method == "session/prompt" and SCENARIO == "badkey":
+            # What claude-agent-acp answers when the API refused its key.
+            send({"jsonrpc": "2.0", "id": rid,
+                  "error": {"code": -32000, "message": "Authentication required"}})
         elif method == "session/prompt":
             caps = _session.get("caps") or {}
             say("CAPS " + json.dumps(caps) + "\n")

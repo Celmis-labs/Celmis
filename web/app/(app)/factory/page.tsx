@@ -22,6 +22,7 @@ import {
   FactoryGate, LicenceBanner, Shell, TrialStrip,
 } from "@/app/(app)/factory/_components/states";
 import { TaskStatusPill } from "@/app/(app)/factory/_components/parts";
+import { EngineChoice } from "@/ee/factory/engine-choice";
 import { NewTaskDialog } from "@/ee/factory/new-task-dialog";
 import { TrackerSettings } from "@/ee/factory/tracker-settings";
 import { WorkspaceSwitch } from "@/ee/factory/workspace-switch";
@@ -97,6 +98,7 @@ function TaskList({ status }: { status: FactoryStatusDoc }) {
     >
       <LicenceBanner status={status} />
       <TrialStrip status={status} />
+      <EngineChoice status={status} />
 
       <div className="flex flex-wrap items-center gap-2">
         <Select

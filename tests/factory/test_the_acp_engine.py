@@ -372,6 +372,19 @@ async def test_an_engine_that_is_not_installed_fails_to_start(tree: Path) -> Non
 
 
 
+async def test_a_refused_model_key_says_who_fixes_it_not_to_sign_in(tree: Path) -> None:
+    """On the server there is no /login to run: the run's error names the
+    key and the settings page instead."""
+    from src.factory.acp_engine import KEY_REFUSED
+
+    engine = AcpEngine(_spec("badkey"))
+    session = await engine.start(EngineStart(claim=_claim(), workdir=tree, env=dict(GIVEN)))
+    events = await asyncio.wait_for(_drain(session), 30)
+    await session.stop()
+    [error] = [e for e in events if e.type is EventType.ERROR]
+    assert error.text.startswith(KEY_REFUSED) and "Authentication required" in error.text
+
+
 def test_the_plan_prompt_asks_for_the_files_section_the_pipeline_reads():
     """A plan without ``## Files`` gives the approved change an empty
     boundary: the plan stage's prompt asks for it, in the pipeline's words."""

@@ -353,6 +353,10 @@ services:
       # (http://factory-forwarder:4100 with the `factory` profile). Unset: a
       # Software Factory run on the server is refused with that reason.
       CELMIS_FACTORY_FORWARDER_URL: "${CELMIS_FACTORY_FORWARDER_URL:-}"
+      # Model hosts a server run may reach on a private address or over plain
+      # http (an OpenAI-compatible agent profile: Ollama, vLLM, LM Studio),
+      # comma-separated. Empty: only public https servers.
+      CELMIS_FACTORY_MODEL_HOSTS: "${CELMIS_FACTORY_MODEL_HOSTS:-}"
       # The URL LiteLLM signs in to Postgres with: the litellm service's own
       # DATABASE_URL, the same value by its anchor. Read only to know which
       # role the proxy really uses: while it is the main role (or postgres, or
