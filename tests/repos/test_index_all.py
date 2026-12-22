@@ -104,6 +104,13 @@ def _index_all_client(monkeypatch, slugs: list[str], workspace_id: str):
     monkeypatch.setattr(repos_router, "get_auto_review_store", lambda: SimpleNamespace(
         list_for_workspace=lambda ws: configs if ws == workspace_id else [],
     ))
+
+    async def every_one_readable(_user, _ws, slugs):
+        return set(slugs)
+
+    # No database here: the caller may read every repository of the fake store
+    # (what each one may be read by is tests/security's business).
+    monkeypatch.setattr(repos_router, "code_readable_repo_slugs", every_one_readable)
     app = FastAPI()
     app.include_router(repos_router.router)
     app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(

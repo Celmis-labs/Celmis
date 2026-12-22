@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.auto_review import RepoConfig, get_auto_review_store
 from src.api.deps import (
     client_ip,
+    code_readable_repo_slugs,
     current_workspace_id,
     get_current_user,
     is_workspace_admin,
@@ -1204,13 +1205,22 @@ def index_all(
 
     Repos that already have a graph are skipped unless `force`, so the button
     is safe to press twice.
+
+    "Every repository" is every one the caller may read, the rule
+    `POST /{slug}/index` applies one at a time: a repository their teams are
+    not granted is neither indexed nor named in the answer.
     """
+    import anyio.from_thread
+
     from src.config import get_settings
     from src.repos.indexing import index_dedup_key
     from src.sync.queue import KIND_INDEX_REPO_FULL, enqueue
 
     settings = get_settings()
     configs = get_auto_review_store().list_for_workspace(workspace_id)
+    readable = anyio.from_thread.run(
+        code_readable_repo_slugs, user, workspace_id, [c.repo_slug for c in configs])
+    configs = [c for c in configs if c.repo_slug in readable]
     queued, skipped, already = 0, 0, []
     skipped_repos: list[str] = []
     for cfg in configs:

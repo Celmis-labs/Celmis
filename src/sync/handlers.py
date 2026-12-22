@@ -676,7 +676,12 @@ async def handle_automation_plan(job: dict[str, Any]) -> None:
     streams, the human-readable sentence is written first (see
     `src.automation.chat.interpret`), and it lands on the row as it arrives.
     """
-    from src.automation.chat import add_ui_safety_net, interpret, resolve_scope
+    from src.automation.chat import (
+        add_ui_safety_net,
+        interpret,
+        plan_readable_slugs,
+        resolve_scope,
+    )
     from src.automation.tour import extract_tour
     from src.sync.queue import is_cancel_requested
 
@@ -709,7 +714,9 @@ async def handle_automation_plan(job: dict[str, Any]) -> None:
         plan = add_ui_safety_net(
             plan, p["message"], await _repos_for_net(plan, p))
         plan = resolve_scope(plan, workspace_id=workspace_id,
-                             caller=p.get("caller"))
+                             caller=p.get("caller"),
+                             readable=await plan_readable_slugs(
+                                 p.get("user_id", ""), workspace_id))
     except Exception as exc:  # noqa: BLE001
         # A model that cannot be reached is a failed reading, not a failed
         # job: retrying it would charge for the same sentence again, and the

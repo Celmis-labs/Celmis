@@ -230,3 +230,133 @@ async def test_a_rule_job_of_a_repository_not_granted_is_no_job(tmp_path, monkey
         admin = await w.client.get("/api/review-rules/jobs/rjob-hidden",
                                    headers=w.h("admin_a", "ws-a"))
         assert admin.status_code == 200
+
+
+# ─── the doors that take the repository in the body, or act on all of them ───
+
+# A repository named in the body: the editor's refusal for HIDDEN must be the
+# one for a slug that does not exist.
+BODY_WRITES = [
+    ("POST", "/api/review-rules", {"repo_slug": "{slug}", "title": "t", "instructions": "do x"}),
+    ("POST", "/api/review-rules/generate", {"repo_slug": "{slug}"}),
+    ("POST", "/api/review-rules/import", {"repo_slug": "{slug}"}),
+]
+
+
+def _fill(body: dict, slug: str) -> dict:
+    return {k: (v.format(slug=slug) if isinstance(v, str) else v) for k, v in body.items()}
+
+
+@pytest.mark.parametrize("method, path, body", BODY_WRITES)
+async def test_a_repository_named_in_the_body_and_not_granted_is_the_404_of_a_missing_one(
+        tmp_path, monkeypatch, method, path, body):
+    async with world(tmp_path, monkeypatch) as w:
+        await _seed(w)
+        h = w.h("editor_a", "ws-a")
+        hidden = await w.client.request(method, path, headers=h, json=_fill(body, HIDDEN))
+        missing = await w.client.request(method, path, headers=h, json=_fill(body, MISSING))
+        assert hidden.status_code == 404, hidden.text
+        assert (hidden.status_code, hidden.json()) == (missing.status_code, missing.json())
+
+
+@pytest.mark.parametrize("method, path, body", [
+    ("PATCH", "/api/review-rules/{rid}", {"status": "rejected"}),
+    ("DELETE", "/api/review-rules/{rid}", None),
+    ("POST", "/api/review-rules/bulk-status", {"ids": ["{rid}"], "status": "rejected"}),
+    ("POST", "/api/review-rules/bulk-delete", {"ids": ["{rid}"]}),
+])
+async def test_a_rule_of_a_repository_not_granted_is_no_rule(
+        tmp_path, monkeypatch, method, path, body):
+    def fill(rid: int):
+        if body is None:
+            return None
+        return {k: ([rid] if v == ["{rid}"] else v) for k, v in body.items()}
+
+    async with world(tmp_path, monkeypatch) as w:
+        await _seed(w)
+        h = w.h("editor_a", "ws-a")
+        hidden = await w.client.request(method, path.format(rid=701), headers=h, json=fill(701))
+        missing = await w.client.request(method, path.format(rid=99999), headers=h,
+                                         json=fill(99999))
+        assert hidden.status_code == 404, hidden.text
+        assert (hidden.status_code, hidden.json()) == (missing.status_code, missing.json())
+
+
+async def test_index_all_neither_names_nor_indexes_a_repository_not_granted(
+        tmp_path, monkeypatch):
+    import src.sync.queue as queue
+
+    queued: list[str] = []
+    monkeypatch.setattr(queue, "enqueue",
+                        lambda **kw: queued.append(kw["payload"]["repo_slug"]) or "job")
+    async with world(tmp_path, monkeypatch) as w:
+        await _seed(w)
+        r = await w.client.post("/api/repos/index-all?force=true",
+                                headers=w.h("member_a", "ws-a"))
+        assert r.status_code == 202, r.text
+        assert HIDDEN not in r.text and HIDDEN not in queued
+        assert A_REPO in queued
+        queued.clear()
+        r = await w.client.post("/api/repos/index-all?force=true",
+                                headers=w.h("admin_a", "ws-a"))
+        assert r.status_code == 202 and HIDDEN in queued
+
+
+@pytest.mark.parametrize("verb, args", [
+    ("set_auto_review", {"repo_slugs": ["{slug}"], "enabled": False}),
+    ("set_auto_review", {"repo_slugs": ["{slug}"], "branch": "evil"}),
+    ("generate_docs", {"repo_slugs": ["{slug}"]}),
+    ("start_dep_audit", {"repo_slugs": ["{slug}"]}),
+])
+async def test_the_agent_refuses_a_repository_not_granted_as_it_refuses_a_missing_one(
+        tmp_path, monkeypatch, verb, args):
+    """The agent (and MCP, and POST /api/docs/generate) reach the same
+    per-repository writes through `src.automation.actions`: the refusal for a
+    repository not granted is the one for a slug that does not exist."""
+    from src.api.auto_review import get_auto_review_store
+    from src.automation.actions import ActionError, Actor
+    from src.automation.chat import Plan, Step, execute
+
+    def fill(slug: str) -> dict:
+        return {k: ([slug] if v == ["{slug}"] else v) for k, v in args.items()}
+
+    async with world(tmp_path, monkeypatch) as w:
+        await _seed(w)
+        actor = Actor(user_id=w.uid("member_a"), email="member_a@x", workspace_id=w.ws["ws-a"],
+                      label="test")
+        said = {}
+        for slug in (HIDDEN, MISSING):
+            async with w.factory() as session:
+                with pytest.raises(ActionError) as exc:
+                    await execute(Plan(steps=[Step(action=verb, arguments=fill(slug))]),
+                                  actor, session)
+            said[slug] = str(exc.value).replace(slug, "<slug>")
+        assert said[HIDDEN] == said[MISSING]
+        cfg = get_auto_review_store().get_in_workspace(w.ws["ws-a"], HIDDEN)
+        assert cfg.enabled is True and cfg.branch is None
+
+
+async def test_all_of_them_is_every_repository_the_asker_may_read(tmp_path, monkeypatch):
+    """"Turn review off everywhere": the card's list and the press reach the
+    asker's repositories only; an admin's reach every one."""
+    from src.api.auto_review import get_auto_review_store
+    from src.automation.actions import Actor
+    from src.automation.chat import Plan, Step, execute, plan_readable_slugs, resolve_scope
+
+    async with world(tmp_path, monkeypatch) as w:
+        await _seed(w)
+        ws = w.ws["ws-a"]
+        for who, sees in (("member_a", False), ("admin_a", True)):
+            step = Step(action="set_auto_review", arguments={"enabled": True})
+            plan = resolve_scope(Plan(steps=[step]), workspace_id=ws,
+                                 readable=await plan_readable_slugs(w.uid(who), ws))
+            assert (HIDDEN in plan.steps[0].resolved_repos) is sees, who
+            assert A_REPO in plan.steps[0].resolved_repos
+        actor = Actor(user_id=w.uid("member_a"), email="m@x", workspace_id=ws, label="test")
+        async with w.factory() as session:
+            out = await execute(Plan(steps=[Step(action="set_auto_review",
+                                                 arguments={"enabled": False})]),
+                                actor, session)
+        assert HIDDEN not in repr(out)
+        assert get_auto_review_store().get_in_workspace(ws, HIDDEN).enabled is True
+        assert get_auto_review_store().get_in_workspace(ws, A_REPO).enabled is False

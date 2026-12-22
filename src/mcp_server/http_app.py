@@ -1283,7 +1283,7 @@ def _register_tools(mcp, legacy_tools) -> None:  # noqa: ANN001
 
         try:
             actor = _actor("mcp", writing=True)
-            return {"ok": True, **set_auto_review(
+            return {"ok": True, **await set_auto_review(
                 actor, repo_slugs=repo_slugs, owner=owner, enabled=enabled,
                 branch=branch, mode=mode,
             )}

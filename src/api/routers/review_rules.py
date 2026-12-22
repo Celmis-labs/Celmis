@@ -152,11 +152,11 @@ def _registered_slug(repo_slug: str, ws_id: str) -> str | None:
 
 async def _writable_repo(repo_slug: str, user: User, ws_id: str) -> str:
     """404 unless the repository is this workspace's, 403 unless the
-    caller's teams grant `review` on it; the registered slug."""
+    caller's teams grant `review` on it; the registered slug. An unknown slug
+    gets the 404 a repository the caller may not read gets, word for word."""
     slug = await asyncio.to_thread(_registered_slug, repo_slug.strip(), ws_id)
     if slug is None:
-        raise HTTPException(status_code=404,
-                            detail="Repository not registered in this workspace")
+        raise HTTPException(status_code=404, detail="Repo not registered")
     await enforce_repo_permission(slug, user, "review", ws_id)
     return slug
 
@@ -212,7 +212,15 @@ async def _rules_in_ws(ids: list[int], ws_id: str, user: User,
     if not rows:
         raise HTTPException(status_code=404, detail="No such rule in this workspace")
     for slug in sorted({r["repo_slug"] for r in rows if r["repo_slug"]}):
-        await enforce_repo_permission(slug, user, "review", ws_id)
+        try:
+            await enforce_repo_permission(slug, user, "review", ws_id)
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            # A rule of a repository the caller may not read is no rule: an id
+            # is a counter, and "Repo not registered" told which ids exist.
+            raise HTTPException(status_code=404,
+                                detail="No such rule in this workspace") from None
     return rows
 
 

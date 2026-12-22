@@ -77,6 +77,27 @@ def workspace_configs(actor: Actor) -> list[Any]:
             if match_any(actor.token_filter, c.repo_slug, getattr(c, "full_name", ""))]
 
 
+async def _readable_configs(actor: Actor, *, code: bool = True) -> list[Any]:
+    """`workspace_configs` less the repositories the person behind `actor` may
+    not read — owners and admins of the workspace read them all.
+
+    `code` (the default) is the rule `POST /api/repos/{slug}/index` and the
+    other per-repository writes apply (`require_repo_permission("read")`);
+    without it, the one that decides whether a repository may be NAMED to the
+    person (`GET /api/repos`). A repository outside it is one this workspace
+    does not have, for them: refused as not registered when named, and left
+    out of "all of them"."""
+    from src.api.deps import code_readable_repo_slugs, readable_repo_slugs
+
+    configs = workspace_configs(actor)
+    if not configs:
+        return configs
+    pick = code_readable_repo_slugs if code else readable_repo_slugs
+    allowed = await pick(_user_for(actor), actor.workspace_id,
+                         [c.repo_slug for c in configs])
+    return [c for c in configs if c.repo_slug in allowed]
+
+
 def _token_slugs(actor: Actor) -> set[str] | None:
     """The slugs an actor's token lists, or ``None`` when no token narrows it."""
     if actor.token_filter is None:
@@ -298,7 +319,9 @@ async def start_dep_audit(
         raise ActionError("report_engine must be none, api or claude_code.")
 
     if repo_slugs:
-        owned = {c.repo_slug for c in workspace_configs(actor)}
+        # The audit's own reads show each person the repositories they may
+        # see; one they may not is "not registered" when named, too.
+        owned = {c.repo_slug for c in await _readable_configs(actor, code=False)}
         unknown = [s for s in repo_slugs if s not in owned]
         if unknown:
             # Named and refused, not silently dropped — an audit that covers
@@ -513,7 +536,9 @@ async def generate_docs(
     from src.generation.doc_language import resolve_doc_engine, resolve_doc_language
     from src.sync.queue import KIND_GENERATE_VAULT, enqueue
 
-    registered = {c.repo_slug: c for c in workspace_configs(actor)}
+    # Only the repositories the person may read, as `POST /{slug}/generate-vault`
+    # asks one at a time: one their teams are not granted is not registered.
+    registered = {c.repo_slug: c for c in await _readable_configs(actor)}
 
     if repo_slugs:
         unknown = [s for s in repo_slugs if s not in registered]
@@ -597,7 +622,7 @@ async def generate_docs(
 MAX_AUTO_REVIEW_REPOS = 25
 
 
-def set_auto_review(
+async def set_auto_review(
     actor: Actor,
     *,
     repo_slugs: list[str] | None = None,
@@ -622,15 +647,18 @@ def set_auto_review(
     from src.api.routers.repos import _default_mode, restart_polling_cursor
 
     store = get_auto_review_store()
-    registered = {c.repo_slug: c for c in workspace_configs(actor)}
-    if not registered:
-        raise ActionError("No repositories are registered in this workspace.")
+    # Only the repositories the person may read, as `PATCH /{slug}/auto-review`
+    # and `/branch` ask one at a time: one their teams are not granted is not
+    # registered, and "all of them" does not reach it.
+    registered = {c.repo_slug: c for c in await _readable_configs(actor)}
 
     if repo_slugs:
         unknown = [s for s in repo_slugs if s not in registered]
         if unknown:
             raise _not_registered(actor, unknown)
         chosen = list(dict.fromkeys(repo_slugs))
+    elif not registered:
+        raise ActionError("No repositories are registered in this workspace.")
     else:
         chosen = sorted(registered)
         if owner:
