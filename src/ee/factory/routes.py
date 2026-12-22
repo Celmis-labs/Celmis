@@ -10,6 +10,9 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
+# `runner login` through the browser (a device code) and a person's runners.
+from src.ee.factory.device_flow import router as device_router
+
 # A person's decisions at the gates: the plan, the protected paths, the diff.
 # Importing it imports the pipeline; its result hook is registered when the
 # pipeline's worker starts, not here.
@@ -39,6 +42,7 @@ licensed_router = APIRouter()
 licensed_router.include_router(tasks_router)
 licensed_router.include_router(gates_router)
 licensed_router.include_router(runner_router)
+licensed_router.include_router(device_router)
 licensed_router.include_router(switch_router)
 licensed_router.include_router(tracker_webhook_router)
 licensed_router.include_router(tracker_router)

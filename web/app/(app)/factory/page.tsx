@@ -25,7 +25,7 @@ import { TaskStatusPill } from "@/app/(app)/factory/_components/parts";
 import { NewTaskDialog } from "@/ee/factory/new-task-dialog";
 import { TrackerSettings } from "@/ee/factory/tracker-settings";
 import { WorkspaceSwitch } from "@/ee/factory/workspace-switch";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -83,6 +83,9 @@ function TaskList({ status }: { status: FactoryStatusDoc }) {
         <div className="flex flex-wrap items-center gap-2">
           <TrackerSettings status={status} />
           <WorkspaceSwitch status={status} />
+          <Link href="/factory/runners" className={buttonVariants({ variant: "outline" })}>
+            {t("factory.runner.list.title")}
+          </Link>
           {canCreate && (
             <Button onClick={openNew}>
               <PlusIcon aria-hidden className="size-4" />

@@ -3115,6 +3115,29 @@ class FactoryAccess(Base):
     revoked_at: Mapped[datetime | None] = _ts()
 
 
+class FactoryDeviceCode(Base):
+    """One `runner login` in flight (src/ee/factory/device_flow.py): the
+    device code the companion polls with and the user code a person confirms
+    in the browser, both kept only as hashes. A confirmation fills in who and
+    where; the runner is registered, and its token shown, by the one poll
+    that marks the row delivered. Expired rows are deleted by later starts."""
+
+    __tablename__ = "factory_device_codes"
+
+    device_code_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_code_hash: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    #: The runner the companion asked for (protocol RegisterIn, as JSON).
+    request: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default="{}")
+    created_at: Mapped[datetime] = _ts(nullable=False, now=True)
+    expires_at: Mapped[datetime] = _ts(nullable=False)
+    workspace_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    confirmed_by: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: The asked repositories the confirming person may read, as slugs.
+    repo_slugs: Mapped[list] = mapped_column(JSONB, nullable=False, server_default="[]")
+    confirmed_at: Mapped[datetime | None] = _ts()
+    delivered_at: Mapped[datetime | None] = _ts()
+
+
 class TrackerDelivery(Base):
     """A webhook delivery already seen. Trackers redeliver (Jira up to five
     times), and dedup in process memory forgets on restart and is not shared

@@ -22,6 +22,16 @@
   `trial_used` once the installation took its trial; with no factory key in force the page shows
   "Buy the module" (the Celmis pricing page, `#factory`) instead of a second trial offer, and the
   banner of a factory licence that ended carries the same link.
+- **`runner login` registers a device through the browser.** The companion starts a device flow
+  with no session (`POST /api/factory/runner/device/start`) and gets a device code, a user code
+  and the path of the confirm page, `/factory/device?code=…` (16 languages). There a signed-in
+  person with Software Factory access confirms the code in their active workspace, and the
+  repositories are cut to those they may read. The companion's next poll
+  (`POST /api/factory/runner/device/token`) registers the local runner and answers its token,
+  once. Both codes are kept only as hashes and expire after ten minutes. The contract for the
+  desktop repository is in `docs/factory-device-flow.md`; one new table, `factory_device_codes`.
+- **My runners.** `/factory/runners` (linked from the Factory page) lists the person's own live
+  runners in the workspace (`GET /api/factory/runner/runners`), each with Revoke.
 
 ### Changed
 
@@ -33,6 +43,11 @@
 
 - **The navigation's note on the Factory grant says where it comes from** (the status document's
   `has_access`), no longer that the shell always passes false.
+
+- `runner login` hands no token to a person disabled between confirming and the poll, and its
+  start and confirm draw from the strict sign-in rate limit (`CELMIS_RL_AUTH`), so the short
+  user code cannot be guessed at the runner protocol's rate and one address cannot fill the
+  instance's live codes.
 
 ### Tests
 
@@ -48,3 +63,11 @@
   `buy_module`; the access switch is the owner's and the superadmin's only, and its calls name the
   workspace.
 - The list of AGPL web files that import `web/ee` names the gate buttons too.
+- The device flow: before confirmation a poll is pending; a member, an editor or an admin without
+  the grant cannot confirm; a code confirms once, expires, and gives its token to one poll only;
+  access lost before the poll spends the code and registers nothing; the runner takes the
+  repositories the person may read; the runner it registers takes its owner's run and leaves
+  another person's; only hashes are stored. My runners lists only the caller's and Revoke takes
+  one off. The migration matches the model and reverses.
+- A person disabled before the poll gets 403 and no runner; start and confirm are in the
+  strict rate-limit class and the poll is not.
