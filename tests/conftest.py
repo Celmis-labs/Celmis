@@ -241,6 +241,56 @@ def _review_model_preflight_off(monkeypatch):
     model_preflight.reset_cache()
 
 
+# ── internet names that resolve to the internet ──────────────────────────────
+# `is_private_destination` (src/security/egress.py) decides by RESOLVED address,
+# on purpose: a compose service called `ollama` must pass the private-network
+# switch. So a test asserting "the switch opens the LAN, not the internet" with
+# a real name depends on the resolver of the machine it runs on. Some GitHub
+# Actions runners resolve api.github.com, GitHub's own API, to a private
+# address that also answers; the guard then lets it through, as it should,
+# and the test fails with "DID NOT RAISE EgressBlockedError" on whichever
+# shard landed on that runner, whatever files ran before it.
+#
+# Tests that need such a name to be public ask for this fixture. It answers the
+# lookup for these names with a fixed public address, given as a literal IP so
+# no query leaves the machine; every other name (127.0.0.1, the local test
+# servers) goes to the real resolver. The rule under test runs unchanged.
+
+#: Public addresses of these services, so a request that slipped past the guard
+#: would go where it would go in production.
+PUBLIC_ADDRESSES = {
+    "api.github.com": "140.82.112.6",
+    "api.openai.com": "162.159.140.245",
+    "generativelanguage.googleapis.com": "142.250.74.10",
+}
+
+
+@pytest.fixture
+def internet_names_resolve_publicly(monkeypatch):
+    """Resolve the names in :data:`PUBLIC_ADDRESSES` to their public address.
+
+    Patched on the `socket` module, where `is_private_destination` and the
+    httpx connectors look names up, so the sync and async clients see the same
+    answer. `monkeypatch` puts the real resolver back after the test.
+    """
+    import ipaddress
+    import socket
+
+    # Worthless if one of these is not public: the tests would pass because the
+    # guard refused a private address, not because it refused the internet.
+    for name, ip in PUBLIC_ADDRESSES.items():
+        assert ipaddress.ip_address(ip).is_global, (name, ip)
+
+    real = socket.getaddrinfo
+
+    def resolve(host, port, *args, **kwargs):
+        name = host.decode() if isinstance(host, bytes) else host
+        return real(PUBLIC_ADDRESSES.get((name or "").lower(), host), port, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+    return PUBLIC_ADDRESSES
+
+
 # ── CI shards ────────────────────────────────────────────────────────────────
 # CELMIS_TEST_SHARD="i/n" (1-based) keeps only shard i of n and deselects the
 # rest, so CI runs the suite as n parallel jobs instead of one 40-minute job.

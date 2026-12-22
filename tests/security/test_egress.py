@@ -212,8 +212,13 @@ def test_private_network_passes_when_switched_on():
     )
 
 
+@pytest.mark.usefixtures("internet_names_resolve_publicly")
 def test_the_switch_does_not_open_the_internet():
-    """It opens the LAN. A public host stays refused with an empty allowlist."""
+    """It opens the LAN. A public host stays refused with an empty allowlist.
+
+    "Public" is pinned by the fixture (tests/conftest.py): the rule decides by
+    resolved address, so on a resolver that maps these names inward the test
+    would be about that resolver, not about the rule."""
     for url in ("https://api.openai.com/v1/embeddings",
                 "https://generativelanguage.googleapis.com/v1beta/models"):
         with pytest.raises(EgressBlockedError):
@@ -421,13 +426,16 @@ PRIVATE_NETWORK_CASES = [
     # ...and nothing else: link-local is excluded by name, because 169.254.169.254
     # is where instance credentials live and `ipaddress` calls it private.
     ("http://169.254.169.254/latest/meta-data/", True, EgressBlockedError),
-    # ...and it is not a way onto the internet with an empty allowlist.
+    # ...and it is not a way onto the internet with an empty allowlist. The
+    # name resolves to its public address through the fixture, not through the
+    # CI runner's resolver (some map api.github.com to a private address).
     ("https://api.github.com/zen", True, EgressBlockedError),
 ]
 
 
 @BOTH_FACTORIES
 @pytest.mark.parametrize("url, allow_private, outcome", PRIVATE_NETWORK_CASES)
+@pytest.mark.usefixtures("internet_names_resolve_publicly")
 async def test_the_private_network_rule_is_one_rule_for_both_clients(
     build, url, allow_private, outcome,
 ):
