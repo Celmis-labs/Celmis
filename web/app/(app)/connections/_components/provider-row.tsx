@@ -26,6 +26,7 @@ export function ProviderRow({
   extra,
   action,
   tour,
+  announce,
 }: {
   /** The one letter on the mark. */
   mark: string;
@@ -41,6 +42,10 @@ export function ProviderRow({
   /** The row's button and menu. */
   action?: ReactNode;
   tour?: string;
+  /** What a check the person asked for found, said aloud (the row's own
+   *  text changes silently). The region is always on the row, so a change
+   *  to it is spoken. */
+  announce?: string;
 }) {
   return (
     <li
@@ -67,6 +72,7 @@ export function ProviderRow({
         {extra && <div className="mt-1 text-xs text-[var(--color-muted-foreground)]">{extra}</div>}
       </div>
       {action && <div className="flex shrink-0 items-center gap-1 max-sm:ml-[3.25rem]">{action}</div>}
+      <p role="status" className="sr-only">{announce ?? ""}</p>
     </li>
   );
 }

@@ -12,7 +12,14 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
-from src.db.models import FactoryAccess, FactoryRun, FactoryRunner, WorkspaceMember
+from src.db.models import (
+    FactoryAccess,
+    FactoryRun,
+    FactoryRunner,
+    FactoryTask,
+    McpToken,
+    WorkspaceMember,
+)
 from src.factory import access
 from src.factory.access import AccessDenied, Actor, can_grant, has_access
 from src.users.roles import VALID_WORKSPACE_ROLES
@@ -55,7 +62,7 @@ def test_a_grant_does_not_survive_leaving_the_workspace() -> None:
 @pytest.fixture
 def session(tmp_path):
     engine = sa.create_engine(f"sqlite:///{tmp_path}/a.db")
-    for model in (WorkspaceMember, FactoryAccess, FactoryRunner, FactoryRun):
+    for model in (WorkspaceMember, FactoryAccess, FactoryRunner, FactoryTask, FactoryRun, McpToken):
         model.__table__.create(engine)
     with Session(engine) as s:
         for ws, uid, role in ((WS, "owner", "owner"), (WS, "admin", "admin"),

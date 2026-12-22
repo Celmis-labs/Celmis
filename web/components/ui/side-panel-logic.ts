@@ -43,3 +43,85 @@ export function pickReturnTarget<T extends { isConnected: boolean }>(
   for (const el of [named, opener]) if (el && el.isConnected && el !== body) return el;
   return null;
 }
+
+/** What `inertTargets` needs of an element: its children, and whether it
+ *  holds another one. */
+export type TreeLike<T> = { children: ArrayLike<T>; contains(other: T): boolean; tagName?: string };
+
+const NEVER_INERT = new Set(["SCRIPT", "STYLE", "TEMPLATE", "LINK", "META", "NOSCRIPT"]);
+
+/**
+ * On a phone the panel is a full-screen sheet, so it is modal there: the page
+ * under it must not take focus or clicks. These are the elements to mark
+ * `inert` for that: every sibling of each element in `keep` and of each of
+ * its ancestors up to `root`. Anything that holds a kept element (the page
+ * wrapper the panel sits in, the toaster's region) is walked into rather than
+ * made inert, so the panel and the toasts stay live.
+ */
+export function inertTargets<T extends TreeLike<T>>(root: T, keep: readonly T[]): T[] {
+  const out: T[] = [];
+  const walk = (parent: T) => {
+    for (const child of Array.from(parent.children)) {
+      if (keep.includes(child)) continue;
+      if (keep.some((k) => child.contains(k))) walk(child);
+      else if (!NEVER_INERT.has((child.tagName ?? "").toUpperCase())) out.push(child);
+    }
+  };
+  walk(root);
+  return out;
+}
+
+/** What `tabStops` needs to know of one element of the panel, in document
+ *  order. */
+export type StopCandidate<T> = {
+  node: T;
+  /** A control (a link, an enabled button or field, a `tabindex`), visible
+   *  and not inert. */
+  control: boolean;
+  /** Its `tabIndex`: -1 for the roving items of a tab list, radio group or
+   *  toggle group that are not the current one, which Tab skips. */
+  tabIndex: number;
+  /** A box that scrolls (overflow auto or scroll, with more to show) and has
+   *  no `tabindex` of its own. Chrome puts one in the Tab order when nothing
+   *  inside it can take focus. */
+  scroller: boolean;
+};
+
+/**
+ * The panel's Tab stops, in order: its controls that Tab reaches, and each
+ * scrolling box with no such control inside it. Only used to find where a
+ * wrap lands, and the panel moves focus there only if the browser accepts it,
+ * so a scroller Safari skips is passed over rather than trapping focus.
+ */
+export function tabStops<T>(nodes: readonly StopCandidate<T>[], contains: (outer: T, inner: T) => boolean): T[] {
+  const controls = nodes.filter((n) => n.control && n.tabIndex >= 0).map((n) => n.node);
+  return nodes
+    .filter((n) => (n.control ? n.tabIndex >= 0 : n.scroller && !controls.some((c) => contains(n.node, c))))
+    .map((n) => n.node);
+}
+
+/** Does a scrolling box hold more than it shows? */
+export function scrollsMore(box: {
+  overflowX: string;
+  overflowY: string;
+  scrollWidth: number;
+  clientWidth: number;
+  scrollHeight: number;
+  clientHeight: number;
+}): boolean {
+  const scrolls = (v: string) => v === "auto" || v === "scroll";
+  return (
+    (scrolls(box.overflowY) && box.scrollHeight > box.clientHeight) ||
+    (scrolls(box.overflowX) && box.scrollWidth > box.clientWidth)
+  );
+}
+
+/**
+ * Shift+Tab while the panel is modal: from its first stop, or from the panel
+ * itself, it goes round to the last stop instead of leaving the page. Every
+ * other Shift+Tab, and every Tab, is the browser's; a Tab past the last stop
+ * lands on the panel's end marker, which sends focus to the first.
+ */
+export function shiftTabWraps<T>(stops: readonly T[], active: T | null, panel: T): boolean {
+  return active === panel || stops.length === 0 || active === stops[0];
+}

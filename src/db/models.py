@@ -2839,6 +2839,13 @@ class KnowledgePackToken(Base):
 # licence grants "factory".
 
 
+#: The run statuses that hold a task (src/factory/states.py RUN_LIVE), as SQL
+#: for the partial unique index; the migration repeats it.
+FACTORY_RUN_LIVE_WHERE = "status IN ('pending', 'active', 'awaiting_input')"
+#: The statuses in which a runner holds a run (RUN_HELD): one per runner.
+FACTORY_RUN_HELD_WHERE = "status IN ('active', 'awaiting_input')"
+
+
 def _ts(*, nullable: bool = True, now: bool = False):
     return mapped_column(DateTime(timezone=True), nullable=nullable,
                          server_default=func.now() if now else None)
@@ -2966,7 +2973,22 @@ class FactoryRun(Base):
     no gaps, so a resent batch is harmless and a lost one is noticed. The
     placement × model source cell is checked again here: the database refuses
     a subscription on the server whatever wrote the row. Events, transcript and
-    SSE live in agent_sessions."""
+    SSE live in agent_sessions.
+
+    `repo_slugs` are the run's repositories, fixed when the run is made: the
+    run's MCP token reads exactly these, so a task edited while the run goes
+    on does not widen what its agent reads. `claim_spec` is the work as the
+    pipeline prepared it (checkouts, fragments, plan, boundary, commands,
+    deadline); the claim adds the run's identity from the columns and checks
+    the whole against the contract (src/factory/protocol.py Claim). `result`
+    is what the runner reported. `claim_nonce_hash` is the hash of the nonce
+    the runner sent with the claim that took the run: a retry of that same
+    claim (its answer was lost) is handed the run again, another process
+    with the same runner token is not, and only within one lease of
+    `claimed_at`, when that claim took the run (a redelivery moves
+    `started_at` and `heartbeat_at`, never `claimed_at`). At most one run of a task is live (pending,
+    active, awaiting_input), and a runner holds at most one run (active,
+    awaiting_input): partial unique indexes, not conventions."""
 
     __tablename__ = "factory_runs"
 
@@ -2983,6 +3005,7 @@ class FactoryRun(Base):
     engine_version: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     model_source: Mapped[str] = mapped_column(Text, nullable=False)
     lease_hash: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    claim_nonce_hash: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     last_seq: Mapped[int] = mapped_column(Integer, nullable=False, server_default="-1")
     agent_session_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
@@ -2994,14 +3017,24 @@ class FactoryRun(Base):
     spent_usd: Mapped[float] = mapped_column(Float, nullable=False, server_default="0")
     tokens_in: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
     tokens_out: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+    repo_slugs: Mapped[list] = mapped_column(JSONB, nullable=False, server_default="[]")
+    claim_spec: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default="{}")
+    result: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default="{}")
     created_at: Mapped[datetime] = _ts(nullable=False, now=True)
     heartbeat_at: Mapped[datetime | None] = _ts()
     started_at: Mapped[datetime | None] = _ts()
+    claimed_at: Mapped[datetime | None] = _ts()
     finished_at: Mapped[datetime | None] = _ts()
 
     __table_args__ = (
         Index("ix_factory_runs_task", "task_id"),
         Index("ix_factory_runs_ws_status", "workspace_id", "status"),
+        Index("uq_factory_runs_one_live_per_task", "task_id", unique=True,
+              postgresql_where=text(FACTORY_RUN_LIVE_WHERE),
+              sqlite_where=text(FACTORY_RUN_LIVE_WHERE)),
+        Index("uq_factory_runs_one_held_per_runner", "runner_id", unique=True,
+              postgresql_where=text(FACTORY_RUN_HELD_WHERE),
+              sqlite_where=text(FACTORY_RUN_HELD_WHERE)),
         UniqueConstraint("task_id", "stage", "attempt", name="uq_factory_runs_attempt"),
         CheckConstraint("placement IN ('local', 'server')", name="placement"),
         CheckConstraint("model_source IN ('subscription', 'api_key', 'local_model')",

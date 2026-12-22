@@ -172,7 +172,11 @@ export function ErrorState({
           {open && (
             <pre
               id={detailsId}
-              className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[var(--color-border)] bg-[var(--color-muted)] p-3 text-left font-mono text-xs text-[var(--color-muted-foreground)]"
+              // It scrolls (max-h-40), so the keyboard must be able to reach
+              // it; focusable, it needs a name.
+              tabIndex={0}
+              aria-label={t("ui.frame.error.details")}
+              className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[var(--color-border)] bg-[var(--color-muted)] p-3 text-left font-mono text-xs text-[var(--color-muted-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
             >
               {info.detail}
             </pre>

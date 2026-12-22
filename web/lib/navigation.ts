@@ -153,12 +153,17 @@ export const DESTINATIONS: readonly Destination[] = [
   {
     id: "factory",
     labelKey: "nav2.factory",
-    // One tab for now, on purpose (see SINGLE_TAB_DESTINATIONS). Inbox and
-    // Tasks are added here, one line each, through `factoryTab`: a new tab is
-    // for holders of the Factory grant only. Sessions is the page every
-    // member opens today and keeps exactly that rule, so it is written plain.
+    // Tasks is the task list, with its task and run pages under it. It is
+    // shown wherever the server has the factory, as the classic row shows it
+    // beside Sessions: a member without a licence or access opens a page that
+    // says what the factory is and whom to ask (design §7.2a). Inbox, for
+    // holders of the grant only, is added through `factoryTab`. Sessions is
+    // the page every member opens today and keeps exactly that rule.
+    // Sessions stays first, so Factory still opens on the page every member
+    // had there (the classic Agent section opens on it too); Tasks follows.
     tabs: [
       { href: "/claude", labelKey: "nav.sessions" },
+      { href: "/factory", labelKey: "nav2.tasks", requiresFeature: "software_factory" },
     ],
   },
   {
@@ -167,7 +172,8 @@ export const DESTINATIONS: readonly Destination[] = [
     tabs: [
       { href: "/alerts", labelKey: "nav2.alerts" },
       { href: "/admin/jobs", labelKey: "nav2.jobs" },
-      { href: "/admin/audit", labelKey: "nav.audit" },
+      // Like Usage: the page is locked for anyone who cannot manage the workspace.
+      { href: "/admin/audit", labelKey: "nav.audit", workspaceAdminOnly: true },
       { href: "/admin/usage", labelKey: "nav2.usage", workspaceAdminOnly: true },
     ],
   },
@@ -182,10 +188,11 @@ export function factoryTab(entry: Omit<NavEntry, "factoryOnly">): NavEntry {
   return { ...entry, factoryOnly: true };
 }
 
-/** Destinations allowed to hold a single tab, and why. Everything else has
+/** Destinations allowed to show a single tab (their tabs without the
+ *  factory's own), and why. Everything else has
  *  two or more: a row with one tab is a heading drawn twice. */
 export const SINGLE_TAB_DESTINATIONS: Partial<Record<DestinationId, string>> = {
-  factory: "Holds the agent sessions page until Inbox and Tasks arrive.",
+  factory: "Shows only the agent sessions page where the server has no factory.",
 };
 
 export const SETTINGS_LABEL_KEY = "nav.settings";
