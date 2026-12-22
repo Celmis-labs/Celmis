@@ -165,7 +165,8 @@ export const DESTINATIONS: readonly Destination[] = [
     tabs: [
       { href: "/alerts", labelKey: "nav2.alerts" },
       { href: "/admin/jobs", labelKey: "nav2.jobs" },
-      { href: "/admin/audit", labelKey: "nav.audit" },
+      // Like Usage: the page is locked for anyone who cannot manage the workspace.
+      { href: "/admin/audit", labelKey: "nav.audit", workspaceAdminOnly: true },
       { href: "/admin/usage", labelKey: "nav2.usage", workspaceAdminOnly: true },
     ],
   },

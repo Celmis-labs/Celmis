@@ -151,7 +151,8 @@ export const SECTION_TABS = {
     // billing page (there is no cost on it, that is Usage & cost) and there is
     // nothing on it to administer — it is read-only history, sitting beside
     // the server log tail it is the workspace-scoped counterpart of.
-    { href: "/admin/audit", labelKey: "nav.audit" },
+    // Locked for anyone who cannot manage the workspace, so it is not offered to them.
+    { href: "/admin/audit", labelKey: "nav.audit", workspaceAdminOnly: true },
     { href: "/admin/logs", labelKey: "nav.logs", adminOnly: true },
   ],
   settings: [

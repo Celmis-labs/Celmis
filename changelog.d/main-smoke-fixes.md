@@ -14,3 +14,7 @@
   the right edge still took up room, so /projects scrolled sideways by 78px at
   768px. A tooltip now takes no space until you hover or focus what it
   belongs to, and it still fades in and fades out.
+- **Operations offers Audit log only to the people it opens for.** A member or
+  an editor saw an Audit log tab that led to a locked page, while Usage and
+  cost, locked for them in the same way, was hidden. Both tabs now show only to
+  someone who can manage the workspace.
