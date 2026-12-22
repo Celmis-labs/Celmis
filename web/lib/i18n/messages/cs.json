@@ -6532,6 +6532,7 @@
   "factory.trackers.unlink": "Zrušit propojení",
   "factory.trackers.linked": "Propojeno.",
   "factory.trackers.unlinked": "Propojení zrušeno.",
+  "factory.task.writebackRefused": "Tracker odmítl token bota, takže Celmis nemohl zapsat do úkolu. Práce pokračuje; vlastník pracovního prostoru aktualizuje token v části „Trackery“ na stránce Software Factory.",
   "factory.localModel.title": "Tuto práci odvedl lokální model.",
   "factory.localModel.body": "Modely, které provozujete sami a které jsou dostupné přes proxy, jsou u vícekrokových úloh měnících několik souborů znatelně slabší než špičkové modely. Nejlépe se hodí pro malé úkoly; plán i diff podle toho kontrolujte.",
   "factory.trial.label": "Zkušební verze",

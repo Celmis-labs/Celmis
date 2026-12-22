@@ -11,7 +11,8 @@ import { RunStatePill } from "@/components/ui/run-state";
 import { formatDateTime } from "@/lib/format";
 import {
   TASK_STATUSES, attentionStatus, runStatus,
-  type EvidenceOutcome, type FactoryEvidence, type FactoryRun, type FactoryTask,
+  type EvidenceOutcome, type FactoryArtifact, type FactoryEvidence, type FactoryRun,
+  type FactoryTask,
 } from "@/lib/factory";
 import { useT } from "@/lib/i18n";
 
@@ -28,6 +29,18 @@ export function LocalModelNote({ runs }: { runs: Pick<FactoryRun, "model_source"
       {t("factory.localModel.body")}
     </Callout>
   );
+}
+
+/** The tracker refused the bot's latest write to the issue (a status
+ *  comment, a link back): the work goes on, and the owner fixes the token
+ *  (design §15.3). A later write that went through clears it. */
+export function WritebackNote({ artifacts }: { artifacts: Pick<FactoryArtifact, "kind" | "version" | "refused">[] }) {
+  const t = useT();
+  const writes = artifacts.filter((a) => a.kind === "tracker_writeback");
+  const last = writes.reduce<(typeof writes)[number] | undefined>(
+    (top, a) => (!top || a.version > top.version ? a : top), undefined);
+  if (!last?.refused) return null;
+  return <Callout tone="warning">{t("factory.task.writebackRefused")}</Callout>;
 }
 
 /** The task's status as its own word ("Plan awaiting approval"), coloured by

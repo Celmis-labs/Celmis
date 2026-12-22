@@ -6532,6 +6532,7 @@
   "factory.trackers.unlink": "取消关联",
   "factory.trackers.linked": "已关联。",
   "factory.trackers.unlinked": "已取消关联。",
+  "factory.task.writebackRefused": "跟踪器拒绝了机器人的令牌，因此 Celmis 无法写入该问题。工作仍在继续；工作区所有者可在 Software Factory 页面的“跟踪器”中更新令牌。",
   "factory.localModel.title": "此工作由本地模型完成。",
   "factory.localModel.body": "通过代理访问的自托管模型在需要修改多个文件的多步骤任务上明显弱于前沿模型，最适合小任务；请据此检查计划和差异。",
   "factory.trial.label": "试用",

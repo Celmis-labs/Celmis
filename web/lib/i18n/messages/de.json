@@ -6532,6 +6532,7 @@
   "factory.trackers.unlink": "Verknüpfung lösen",
   "factory.trackers.linked": "Verknüpft.",
   "factory.trackers.unlinked": "Verknüpfung gelöst.",
+  "factory.task.writebackRefused": "Der Tracker hat das Token des Bots abgelehnt, daher konnte Celmis nicht in das Issue schreiben. Die Arbeit geht weiter; der Inhaber des Workspaces aktualisiert das Token unter „Tracker“ auf der Software-Factory-Seite.",
   "factory.localModel.title": "Diese Arbeit hat ein lokales Modell erledigt.",
   "factory.localModel.body": "Modelle, die Sie selbst betreiben und über den Proxy erreichen, sind bei mehrschrittigen Aufgaben, die mehrere Dateien ändern, deutlich schwächer als Spitzenmodelle. Sie eignen sich am besten für kleine Aufgaben; prüfen Sie Plan und Diff entsprechend.",
   "factory.trial.label": "Testversion",

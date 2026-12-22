@@ -6532,6 +6532,7 @@
   "factory.trackers.unlink": "Disociază",
   "factory.trackers.linked": "Asociat.",
   "factory.trackers.unlinked": "Disociat.",
+  "factory.task.writebackRefused": "Trackerul a refuzat tokenul botului, așa că Celmis nu a putut scrie în tichet. Lucrul continuă; proprietarul spațiului de lucru actualizează tokenul la „Trackere” pe pagina Software Factory.",
   "factory.localModel.title": "Această lucrare a fost făcută de un model local.",
   "factory.localModel.body": "Modelele pe care le rulați singuri, accesate prin proxy, sunt vizibil mai slabe decât modelele de vârf la sarcinile în mai mulți pași care modifică mai multe fișiere. Se potrivesc cel mai bine sarcinilor mici; verificați planul și diff-ul ținând cont de asta.",
   "factory.trial.label": "Perioadă de probă",

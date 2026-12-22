@@ -6532,6 +6532,7 @@
   "factory.trackers.unlink": "Ontkoppelen",
   "factory.trackers.linked": "Gekoppeld.",
   "factory.trackers.unlinked": "Ontkoppeld.",
+  "factory.task.writebackRefused": "De tracker weigerde het token van de bot, dus Celmis kon niet naar het issue schrijven. Het werk gaat door; de eigenaar van de workspace werkt het token bij onder Trackers op de Software Factory-pagina.",
   "factory.localModel.title": "Dit werk is gedaan door een lokaal model.",
   "factory.localModel.body": "Modellen die u zelf draait en via de proxy bereikt, zijn bij taken in meerdere stappen die meerdere bestanden wijzigen merkbaar zwakker dan topmodellen. Ze passen het best bij kleine taken; controleer plan en diff met dat in gedachten.",
   "factory.trial.label": "Proefversie",

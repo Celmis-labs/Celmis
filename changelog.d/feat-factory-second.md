@@ -40,6 +40,14 @@
   never starts a finished one again; a webhook and the schedule seeing the same issue make one
   task.
 
+- **The bot writes the task's progress back to the issue.** Once a member has taken a tracker
+  task, the bot links the issue to the task in Celmis and comments when the plan is ready for
+  review, when a pull request is opened (and links it), and when the task is merged, failed or
+  cancelled, each once. It writes with the connection's token, which stays in Celmis. If the
+  tracker refuses the token, the task's page says so, the workspace is notified once and the
+  refusal is in the audit log; the work goes on, and nothing more is written to that task until
+  the connection is saved with a new token.
+
 ### Changed
 
 - **Stopped work is kept, not thrown away.** When a person's factory access is taken away, when
@@ -83,3 +91,7 @@
 - A polled Linear issue handed to the bot becomes one task that waits for a member; reading it
   again, a finished task, an issue no longer handed over and an unlicensed factory start nothing;
   a connection is read only when its interval has passed.
+- A tracker task is linked and told about its plan and its pull request once each; a task
+  nobody has taken is not written to; a refused token marks the task, which its page shows,
+  notifies the workspace once, is audited and leaves the work alone, and writing starts again
+  after the connection is saved.

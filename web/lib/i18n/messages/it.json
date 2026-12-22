@@ -6532,6 +6532,7 @@
   "factory.trackers.unlink": "Scollega",
   "factory.trackers.linked": "Collegato.",
   "factory.trackers.unlinked": "Scollegato.",
+  "factory.task.writebackRefused": "Il tracker ha rifiutato il token del bot, quindi Celmis non ha potuto scrivere nella issue. Il lavoro continua; il proprietario del workspace aggiorna il token in «Tracker» nella pagina Software Factory.",
   "factory.localModel.title": "Questo lavoro è stato svolto da un modello locale.",
   "factory.localModel.body": "I modelli che esegui in proprio, raggiunti tramite il proxy, sono nettamente più deboli dei modelli di punta nelle attività in più passaggi che modificano diversi file. Sono adatti soprattutto alle attività piccole; controlla piano e diff tenendone conto.",
   "factory.trial.label": "Prova",

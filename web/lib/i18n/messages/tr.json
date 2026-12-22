@@ -6532,6 +6532,7 @@
   "factory.trackers.unlink": "Bağlantıyı kaldır",
   "factory.trackers.linked": "Bağlandı.",
   "factory.trackers.unlinked": "Bağlantı kaldırıldı.",
+  "factory.task.writebackRefused": "Takipçi, botun belirtecini reddetti, bu yüzden Celmis kayda yazamadı. İş devam ediyor; çalışma alanının sahibi belirteci Software Factory sayfasındaki Takipçiler bölümünden günceller.",
   "factory.localModel.title": "Bu işi yerel bir model yaptı.",
   "factory.localModel.body": "Proxy üzerinden eriştiğiniz, kendi çalıştırdığınız modeller birden çok dosyayı değiştiren çok adımlı görevlerde öncü modellerden belirgin biçimde zayıftır. En iyi küçük görevlere uyarlar; planı ve diff'i bunu göz önünde tutarak denetleyin.",
   "factory.trial.label": "Deneme",

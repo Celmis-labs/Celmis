@@ -6532,6 +6532,7 @@
   "factory.trackers.unlink": "Dissocier",
   "factory.trackers.linked": "Associé.",
   "factory.trackers.unlinked": "Dissocié.",
+  "factory.task.writebackRefused": "Le tracker a refusé le jeton du bot, Celmis n'a donc pas pu écrire dans le ticket. Le travail continue ; le propriétaire de l'espace de travail met à jour le jeton sous « Trackers » sur la page Software Factory.",
   "factory.localModel.title": "Ce travail a été fait par un modèle local.",
   "factory.localModel.body": "Les modèles que vous exécutez vous-même, joints via le proxy, sont nettement plus faibles que les modèles de pointe sur les tâches en plusieurs étapes qui modifient plusieurs fichiers. Ils conviennent surtout aux petites tâches ; vérifiez le plan et le diff en conséquence.",
   "factory.trial.label": "Essai",

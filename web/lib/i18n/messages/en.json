@@ -6532,6 +6532,7 @@
   "factory.trackers.unlink": "Unlink",
   "factory.trackers.linked": "Linked.",
   "factory.trackers.unlinked": "Unlinked.",
+  "factory.task.writebackRefused": "The tracker refused the bot's token, so Celmis could not write to the issue. The work goes on; the workspace's owner updates the token under Trackers on the Software Factory page.",
   "factory.localModel.title": "A local model did this work.",
   "factory.localModel.body": "Models you run yourself, reached through the proxy, are noticeably weaker than frontier models on multi-step tasks that change several files. They suit small tasks best; check the plan and the diff with that in mind.",
   "factory.trial.label": "Trial",

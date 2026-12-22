@@ -115,6 +115,8 @@ export type FactoryArtifact = {
   sha256: string;
   created_at: string;
   content: string;
+  /** A tracker write-back the tracker refused (kind "tracker_writeback"). */
+  refused?: boolean;
 };
 
 export type FactoryApproval = {

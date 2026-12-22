@@ -17,7 +17,7 @@ import { ArrowLeftIcon, ExternalLinkIcon, FileDiffIcon, ScrollTextIcon } from "l
 
 import { FactoryGate, LicenceBanner, NotFound } from "@/app/(app)/factory/_components/states";
 import {
-  EvidenceList, LocalModelNote, Row, RunPill, TaskStatusPill, stageLabelKey,
+  EvidenceList, LocalModelNote, Row, RunPill, TaskStatusPill, WritebackNote, stageLabelKey,
 } from "@/app/(app)/factory/_components/parts";
 import { Markdown } from "@/components/markdown";
 import { PageHeader, PageShell } from "@/components/page-shell";
@@ -111,6 +111,7 @@ function TaskView({ id, status }: { id: string; status: FactoryStatusDoc }) {
     >
       <LicenceBanner status={status} />
       <LocalModelNote runs={d.runs} />
+      <WritebackNote artifacts={d.artifacts} />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <TaskTabs task={d} />
         <SidePanel task={d} />

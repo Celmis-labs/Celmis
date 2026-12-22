@@ -6532,6 +6532,7 @@
   "factory.trackers.unlink": "リンク解除",
   "factory.trackers.linked": "リンクしました。",
   "factory.trackers.unlinked": "リンクを解除しました。",
+  "factory.task.writebackRefused": "トラッカーがボットのトークンを拒否したため、Celmis は課題に書き込めませんでした。作業は続行されます。ワークスペースのオーナーが Software Factory ページの「トラッカー」でトークンを更新します。",
   "factory.localModel.title": "この作業はローカルモデルが行いました。",
   "factory.localModel.body": "プロキシ経由で使う自前のモデルは、複数のファイルを変更する多段階のタスクでは最先端のモデルより明らかに劣ります。小さなタスクに最も向いています。それを踏まえて計画と差分を確認してください。",
   "factory.trial.label": "トライアル",
