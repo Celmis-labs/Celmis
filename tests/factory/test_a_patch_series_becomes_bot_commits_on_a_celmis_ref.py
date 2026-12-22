@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import os
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -312,10 +312,16 @@ def test_every_name_git_treats_as_one_of_its_files_is_that_file(name, same_as):
     assert git_dotfile(name) == same_as
     for path in (name, f"sub/dir/{name}"):
         [item] = protected([FileChange(path=path, change="create", new_mode="100644")])
-        assert item.reasons[0].startswith(same_as), item
+        # Named in the reason when the path spells it another way; a path
+        # that is the name itself is not told its own name again.
+        if PurePosixPath(path).name == same_as:
+            assert item.reasons[0].startswith("git reads it as configuration"), item
+        else:
+            assert item.reasons[0].startswith(same_as), item
     # A symlink by such a name, the case git itself refuses, says both.
     [item] = protected([FileChange(path=name, change="create", new_mode="120000")])
-    assert "symlink" in item.reasons[0] and item.reasons[1].startswith(same_as)
+    assert "symlink" in item.reasons[0]
+    assert same_as in f"{name} {item.reasons[1]}" and "configuration" in item.reasons[1]
 
 
 @pytest.mark.parametrize("name", ["gitmodules.txt", "GITMOD~5", "GITMOD~", "gi7eba~0", "gi7eba",
@@ -648,6 +654,27 @@ def test_a_failed_push_says_so_without_the_token(world, tmp_path):
     text = f"{failed.value!s} {failed.value!r} {failed.value.__cause__!r} {failed.value.__context__!r}"
     assert TOKEN not in text
     assert "push failed" in str(failed.value)
+
+
+def test_a_refused_push_gives_the_host_s_reason_and_what_to_do_about_ci_files():
+    from src.factory.patches import WORKFLOW_SCOPE_HINT, push_refusal
+
+    stdout = (b"To https://github.com/acme/app.git\n"
+              b"!\tabc:refs/celmis/T-1-a1\t[remote rejected] (refusing to allow a Personal "
+              b"Access Token to create or update workflow `.github/workflows/ci.yml` without "
+              b"`workflow` scope)\nDone\n")
+    stderr = b"error: failed to push some refs to 'https://github.com/acme/app.git'\n"
+    said = push_refusal(stdout, stderr, [TOKEN])
+    assert said.startswith(WORKFLOW_SCOPE_HINT)
+    assert "[remote rejected] (refusing to allow a Personal Access Token" in said
+    assert "failed to push some refs" not in said
+
+    plain = push_refusal(b"", b"remote: Permission to acme/app.git denied to bot.\n"
+                              b"fatal: unable to access 'https://github.com/acme/app.git/': "
+                              b"The requested URL returned error: 403\n", [TOKEN])
+    assert plain.startswith("push failed: remote: Permission to acme/app.git denied to bot.")
+    assert "error: 403" in plain
+    assert push_refusal(b"", f"remote: {TOKEN}\n".encode(), [TOKEN]).count(TOKEN) == 0
 
 
 class _FailsWith:

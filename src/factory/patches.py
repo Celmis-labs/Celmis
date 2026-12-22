@@ -414,7 +414,9 @@ def _reasons(path: str, policy_extra: Sequence[str]) -> list[str]:
     parts = PurePosixPath(path).parts
     dotfile = git_dotfile(parts[-1] if parts else path)
     if dotfile is not None:
-        reasons.append(f"{dotfile}: {_DOTFILES[dotfile[1:]][1]}")
+        why = _DOTFILES[dotfile[1:]][1]
+        # Named only when the path spells it another way (".GITATT~1", case).
+        reasons.append(why if parts and parts[-1] == dotfile else f"{dotfile}: {why}")
     elif any(_is_git_name(part) for part in parts):
         reasons.append("under a .git* name: git metadata or CI configuration")
     for glob in policy_extra:
@@ -874,6 +876,33 @@ def _check_no_option_in_remote(url: str) -> None:
         raise RemoteRefused("a remote's host and user never start with '-'")
 
 
+#: What a host says when a token may not touch CI files, and what to do.
+_WORKFLOW_SCOPE = re.compile(r"workflow.{0,80}without .?workflow.? scope|"
+                             r"workflows? permission|`workflows` permission", re.I)
+WORKFLOW_SCOPE_HINT = ("the git host refused to change a CI workflow file with this token: the "
+                       "repository connection's token needs the Workflows permission (read and "
+                       "write; a classic token's `workflow` scope). Add it, then try again")
+
+
+def push_refusal(stdout: bytes | None, stderr: bytes | None,
+                 secrets: Iterable[str | None] = ()) -> str:
+    """Why a push failed, in the host's own words: the refused refs of
+    ``--porcelain`` (``!\t<ref>\t[remote rejected] (reason)``) and the
+    ``remote:`` lines, not git's closing "failed to push some refs"; with a
+    hint when the host wants a token allowed to change CI workflows."""
+    out = redact((stdout or b"").decode("utf-8", "replace"), secrets)
+    err = redact((stderr or b"").decode("utf-8", "replace"), secrets)
+    said = [line.split("\t")[-1].strip() for line in out.splitlines() if line.startswith("!")]
+    said += [line.strip() for line in err.splitlines()
+             if line.startswith("remote:") and line[7:].strip()]
+    said += [line.strip() for line in err.splitlines()
+             if line.startswith(("fatal:", "error:")) and "failed to push some refs" not in line]
+    text = "; ".join(dict.fromkeys(said))[:600] or stderr_tail(stderr, secrets) or "no reason given"
+    if _WORKFLOW_SCOPE.search(out + err):
+        return f"{WORKFLOW_SCOPE_HINT} ({text})"[:900]
+    return f"push failed: {text}"
+
+
 def push_commits(bare_repo: Path, remote_url: str, ref: str, expected_sha: str,
                  token: str | None, *, username: str = "x-access-token",
                  as_branch: bool = False, schemes: frozenset[str] = PUSH_SCHEMES,
@@ -904,11 +933,12 @@ def push_commits(bare_repo: Path, remote_url: str, ref: str, expected_sha: str,
     cred = [*NETWORK_ARGS, *(CREDENTIAL_ARGS if token else ())]
     env = credential_env(username, token) if token else None
     force = "+" if full_ref.startswith(REF_NAMESPACE) else ""
+    pushed = git.run([*cred, "push", "--porcelain", "--no-verify", "--recurse-submodules=no",
+                      "--", remote_url, f"{force}{expected_sha}:{full_ref}"],
+                     git_dir=bare_repo, env_extra=env, timeout=NETWORK_TIMEOUT)
+    if pushed.returncode != 0:
+        raise PushFailed(push_refusal(pushed.stdout, pushed.stderr, secrets))
     try:
-        run_checked(git, [*cred, "push", "--porcelain", "--no-verify", "--recurse-submodules=no",
-                          "--", remote_url, f"{force}{expected_sha}:{full_ref}"],
-                    git_dir=bare_repo, env_extra=env, timeout=NETWORK_TIMEOUT,
-                    what="push", secrets=secrets)
         listed = run_checked(git, [*cred, "ls-remote", "--", remote_url, full_ref],
                              git_dir=bare_repo, env_extra=env, timeout=NETWORK_TIMEOUT,
                              what="ls-remote", secrets=secrets)
@@ -941,6 +971,7 @@ __all__ = [
     "ProtectedChange",
     "ProtectedItem",
     "PushFailed",
+    "push_refusal",
     "PushNotVerified",
     "RemoteRefused",
     "approval_token",

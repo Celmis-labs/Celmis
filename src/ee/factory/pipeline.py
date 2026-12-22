@@ -1361,7 +1361,6 @@ def _hold_for_protected(session, task, run, held: dict[str, dict[str, Any]],  # 
             targets = "".join(f" (commit {n} points it at {t!r})"
                               for n, t in item["symlink_targets"])
             lines.append(f"  {item['path']}: {', '.join(item['reasons'])}{targets}")
-        lines.append(f"  approval token {info['approval_token']}")
         sections, missing = _protected_sections(info["series"],
                                                 {i["path"] for i in info["items"]})
         text, cut = clones.cut_sections(sections)

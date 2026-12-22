@@ -43,6 +43,17 @@ def test_the_managed_settings_in_the_image_are_the_generated_ones():
     assert settings["disableAllHooks"] is True
 
 
+def test_a_server_session_starts_in_the_default_mode_never_auto():
+    """Every action is asked of the runner's policy over ACP: auto mode, where
+    the pinned adapter starts when no mode is set, would let Claude Code's own
+    check decide, and behind the forwarder it writes a notice into the agent's
+    message, which became a task's clarification on the stand."""
+    permissions = json.loads(render_managed_settings())["permissions"]
+    assert permissions["defaultMode"] == "default"
+    assert permissions["disableAutoMode"] == "disable"
+    assert permissions["disableBypassPermissionsMode"] == "disable"
+
+
 def test_the_session_loads_no_setting_source_and_offers_no_web_tool():
     options = CLAUDE_CODE_SESSION_META["claudeCode"]["options"]
     assert options["settingSources"] == []

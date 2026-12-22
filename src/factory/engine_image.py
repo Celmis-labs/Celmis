@@ -67,6 +67,11 @@ def managed_settings() -> dict[str, Any]:
         "permissions": {
             "deny": list(DENIED_TOOLS),
             "disableBypassPermissionsMode": "disable",
+            # Every action is asked of the runner's permission policy over
+            # ACP. Auto mode would let Claude Code's own check decide instead,
+            # and behind a gateway it prints a notice into the agent's message.
+            "defaultMode": "default",
+            "disableAutoMode": "disable",
         },
         "disableAllHooks": True,
         "enableAllProjectMcpServers": False,

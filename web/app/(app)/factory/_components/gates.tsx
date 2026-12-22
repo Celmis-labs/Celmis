@@ -210,7 +210,11 @@ function Document({ task, artifact, gate }: {
         {gate && (
           <Callout tone="warning">
             {t(protectedPaths ? "factory.gates.protected.body" : "factory.gates.diff.body")}
-            {task.status_reason && <span className="mt-1 block text-xs">{task.status_reason}</span>}
+            {/* The protected gate's reason is the sentence above; the diff gate's
+                says why this diff waits (files outside the plan, say). */}
+            {!protectedPaths && task.status_reason && (
+              <span className="mt-1 block text-xs">{task.status_reason}</span>
+            )}
           </Callout>
         )}
         {/* Written by Celmis from the agent's series: plain text, never rendered. */}
