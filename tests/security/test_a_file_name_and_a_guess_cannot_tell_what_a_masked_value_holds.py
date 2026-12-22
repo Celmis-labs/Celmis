@@ -86,3 +86,25 @@ def test_a_guess_at_a_masked_value_does_not_move_a_file_in_the_ranking(two_files
 
 def test_the_ranking_still_counts_what_is_visible(two_files) -> None:
     assert _ranking(two_files, "retries password") == ["config.py", "other.py"]
+
+
+def test_a_key_among_many_repeated_lines_is_numbered_quickly(tmp_path) -> None:
+    """A general diff of the raw and the redacted lines was quadratic on a file
+    of repeated lines: seconds for 25 KB, minutes for the size the search reads."""
+    import time
+
+    filler = "x = 1\n" * 20000
+    (tmp_path / "big.py").write_text(f'{filler}KEY = """{PEM}"""\n{filler}marker_line = 2\n')
+    t0 = time.monotonic()
+    hits, complete = search_text(tmp_path, "marker_line")
+    assert time.monotonic() - t0 < 3
+    assert complete
+    assert [(h.path, h.line) for h in hits] == [("big.py", 40005)]
+
+
+def test_lines_around_a_one_line_mask_and_a_folded_key_keep_their_numbers() -> None:
+    from src.qa.text_search import _raw_line_numbers
+
+    raw = ["a", 'p = "[x]"', "KEY = '''---", "q1", "q2", "---'''", "b", "c"]
+    shown = ["a", 'p = "[REDACTED:literal]"', "KEY = '''[REDACTED:private-key]'''", "b", "c"]
+    assert _raw_line_numbers(raw, shown) == [1, 2, 3, 7, 8]

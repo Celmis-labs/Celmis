@@ -148,16 +148,36 @@ def _raw_line_numbers(raw_lines: list[str], shown_lines: list[str]) -> list[int]
 
     Redaction can fold a multi-line value (a PEM block) into one placeholder,
     which shifts every line after it; a redacted line that stands for several
-    raw ones gets the number of the first."""
+    raw ones gets the number of the first.
+
+    Near-linear: the redacted lines keep the order of the raw ones, so after a
+    line that redaction changed, the next line is looked up (an index of where
+    each raw line occurs) at most as many lines ahead as are folded away and not
+    yet placed. A general diff (``difflib``, ``autojunk`` off) took seconds on
+    25 KB of repeated lines around one key and minutes on a file of the size
+    this search reads, all inside the search's time budget for one file.
+    """
     if len(raw_lines) == len(shown_lines):
         return list(range(1, len(shown_lines) + 1))
-    import difflib
+    from bisect import bisect_left
 
-    numbers = [1] * len(shown_lines)
-    ops = difflib.SequenceMatcher(None, raw_lines, shown_lines, autojunk=False).get_opcodes()
-    for _tag, i1, i2, j1, j2 in ops:
-        for j in range(j1, j2):
-            numbers[j] = min(i1 + (j - j1), max(i1, i2 - 1)) + 1
+    where: dict[str, list[int]] = {}
+    for n, line in enumerate(raw_lines):
+        where.setdefault(line, []).append(n)
+    last = max(len(raw_lines) - 1, 0)
+    spare = max(len(raw_lines) - len(shown_lines), 0)  # folded raw lines not yet placed
+    numbers: list[int] = []
+    i = 0
+    for j, line in enumerate(shown_lines):
+        numbers.append(min(i, last) + 1)
+        changed = i > last or raw_lines[i] != line
+        i += 1
+        if changed and spare and j + 1 < len(shown_lines):
+            at = where.get(shown_lines[j + 1], [])
+            k = bisect_left(at, i)
+            if k < len(at) and at[k] - i <= spare:
+                spare -= at[k] - i
+                i = at[k]
     return numbers
 
 
