@@ -3815,7 +3815,7 @@
   "nav.more": "More",
   "nav.sectionTabs": "Section",
   "reviewSettings.title": "Code review settings",
-  "reviewSettings.description": "Workspace defaults and per-repository overrides for every review, in one place.",
+  "reviewSettings.description": "Predvolené hodnoty pracovného priestoru a výnimky pre repozitáre.",
   "reviewSettings.section.general": "General",
   "reviewSettings.section.categories": "Review categories",
   "reviewSettings.section.filters": "Review filters",

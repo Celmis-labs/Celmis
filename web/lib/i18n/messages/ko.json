@@ -3815,7 +3815,7 @@
   "nav.more": "More",
   "nav.sectionTabs": "Section",
   "reviewSettings.title": "Code review settings",
-  "reviewSettings.description": "Workspace defaults and per-repository overrides for every review, in one place.",
+  "reviewSettings.description": "워크스페이스 기본값과 저장소별 재정의.",
   "reviewSettings.section.general": "General",
   "reviewSettings.section.categories": "Review categories",
   "reviewSettings.section.filters": "Review filters",
