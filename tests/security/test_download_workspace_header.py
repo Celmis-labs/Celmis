@@ -74,7 +74,12 @@ def test_no_download_hand_rolls_its_headers():
 
 
 def test_both_export_downloads_use_it():
-    for page in ("app/(app)/dependencies/page.tsx", "app/(app)/docs/page.tsx"):
+    # The dependencies page's report download moved with its Export menu into
+    # a page-local component; the page itself no longer fetches anything.
+    for page in (
+        "app/(app)/dependencies/_components/export-menu.tsx",
+        "app/(app)/docs/page.tsx",
+    ):
         source = (WEB / page).read_text()
         assert "requestHeaders(token)" in source, f"{page} still hand-rolls headers"
         assert "requestHeaders" in source.split("\n@/lib/api")[0] or \
