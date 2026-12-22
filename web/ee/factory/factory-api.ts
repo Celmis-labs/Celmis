@@ -26,9 +26,19 @@ export type NewFactoryTask = {
   repo_slugs: string[];
 };
 
+export type FactorySwitchOut = {
+  on: boolean;
+  switched_off: { by: string; at: string } | null;
+  cancelled_run_ids: string[];
+  stopping_run_ids: string[];
+};
+
 export const factoryWriteApi = {
   createTask: (token: string, body: NewFactoryTask) =>
     api<FactoryTask>("/api/factory/tasks", { method: "POST", token, json: body }),
+  /** The workspace's switch: off stops every run there; owner or superadmin only. */
+  setSwitch: (token: string, on: boolean) =>
+    api<FactorySwitchOut>("/api/factory/switch", { method: "PUT", token, json: { on } }),
 };
 
 

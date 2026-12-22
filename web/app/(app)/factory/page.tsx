@@ -23,6 +23,7 @@ import {
 } from "@/app/(app)/factory/_components/states";
 import { TaskStatusPill } from "@/app/(app)/factory/_components/parts";
 import { NewTaskDialog } from "@/ee/factory/new-task-dialog";
+import { WorkspaceSwitch } from "@/ee/factory/workspace-switch";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Card, CardContent } from "@/components/ui/card";
@@ -78,12 +79,15 @@ function TaskList({ status }: { status: FactoryStatusDoc }) {
   return (
     <Shell
       actions={
-        canCreate ? (
-          <Button onClick={openNew}>
-            <PlusIcon aria-hidden className="size-4" />
-            {t("factory.new.button")}
-          </Button>
-        ) : undefined
+        <div className="flex flex-wrap items-center gap-2">
+          <WorkspaceSwitch status={status} />
+          {canCreate && (
+            <Button onClick={openNew}>
+              <PlusIcon aria-hidden className="size-4" />
+              {t("factory.new.button")}
+            </Button>
+          )}
+        </div>
       }
     >
       <LicenceBanner status={status} />

@@ -364,7 +364,9 @@ async def test_an_access_change_that_cancels_a_run_deletes_its_key(fw) -> None:
         changes = access.end_on_removal(s, user_id=fw.uid("editor_a"), workspace_ids=[WS_A],
                                         by="test")
         s.commit()
-    assert [c.run_ids for c in changes] == [(run_id,)]
+    # Held by the server runner: asked to stop and hand its work back, and
+    # its key deleted at once all the same.
+    assert [(c.run_ids, c.stopping_run_ids) for c in changes] == [((), (run_id,))]
     access.record_access_changes(changes)
     for t in threading.enumerate():
         if t.name == "factory-model-key-forget":

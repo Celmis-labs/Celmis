@@ -25,6 +25,7 @@ admin (the instance operator) passes every workspace check.
 | Deleting the workspace | no | no | no | no | yes |
 | Software Factory (needs the `factory` licence claim): use it | with a grant | with a grant | with a grant | with a grant | yes |
 | Software Factory: give or take away a person's access | no | no | no | no | yes |
+| Software Factory: switch it off or on in the workspace | no | no | no | no | yes |
 
 "Readable repositories" means the repositories the person may read through the
 workspace, a team grant or the provider itself. Owners and admins hold every
@@ -56,7 +57,17 @@ audit work: [MCP access](mcp-access.md).
   workspace. A grant does not outlive the membership: removing the person,
   deleting their account or deleting the workspace ends it with their runners
   and runs, and inviting them back brings nothing back. Every grant and revoke
-  is in the audit log with who made it.
+  is in the audit log with who made it. Taking access away stops the person's
+  running work with what it did kept: a run in the server sandbox is asked to
+  stop and hand back its work, which is pushed to the task's `refs/celmis/…`
+  ref (no branch, no pull request), and the task ends cancelled with a reason
+  that names the ref. Their own runners are revoked.
+- The workspace's owner (or the superadmin) can switch the Software Factory off
+  for one workspace (`PUT /api/factory/switch`, or the button on the Factory
+  page). Every run there stops the same way, with its work pushed, no new task
+  or run starts until it is switched on again, and both are in the audit log.
+  The operator's `CELMIS_FACTORY_ENABLED` switch is separate and covers the
+  whole instance.
 
 - Codebase packs have two layers. The role decides who may read the section at
   all (any role) and who may create a pack (editor and above). What a person

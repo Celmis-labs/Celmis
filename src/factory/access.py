@@ -11,6 +11,12 @@ everywhere else (src/users/roles.py).
 Assumption, to be confirmed with the product owner: the superadmin and the
 workspace's owner have access themselves without a grant row.
 
+Taking access away stops the person's work with what it did kept: a run a
+server runner holds for one of their tasks is asked to stop and hand back its
+work, which is pushed to the attempt's ``refs/celmis/…`` ref
+(src/factory/stops.py); their own runners are revoked and the runs on them
+cancelled.
+
 A grant ends with the membership. Removing somebody from the workspace,
 deleting their account or deleting the workspace revokes the grant and the
 person's runners in the same transaction, so re-inviting them later does not
@@ -57,9 +63,12 @@ class AccessChange:
     """One change to factory access, for the audit log and for the pipeline.
 
     ``runner_ids`` and ``run_ids`` are what the change revoked and cancelled
-    with it (the runs on the person's runners and the unfinished runs of the
-    tasks they answer for); the runner of such a run is refused on its next
-    call. ``token_ids`` are the run MCP tokens it revoked."""
+    with it (the runs on the person's runners, and the runs of the tasks they
+    answer for that no runner had claimed); the runner of such a run is
+    refused on its next call. ``stopping_run_ids`` are the runs of those tasks
+    that a server runner holds: they were asked to stop and hand back their
+    work, which is then pushed (src/factory/stops.py). ``token_ids`` are the
+    run MCP tokens it revoked."""
 
     action: str
     workspace_id: str
@@ -68,6 +77,7 @@ class AccessChange:
     runner_ids: tuple[str, ...] = ()
     run_ids: tuple[str, ...] = ()
     token_ids: tuple[str, ...] = ()
+    stopping_run_ids: tuple[str, ...] = ()
     detail: dict = field(default_factory=dict)
 
 
@@ -215,7 +225,7 @@ def _end(session, *, workspace_id: str, user_id: str, by: str, action: str,
     import sqlalchemy as sa
 
     from src.db.models import FactoryAccess, FactoryRun, FactoryRunner, FactoryTask
-    from src.factory import run_token
+    from src.factory import run_token, stops
     from src.factory.states import RUN_LIVE, RunStatus
     from src.factory.transitions import transition
 
@@ -242,23 +252,37 @@ def _end(session, *, workspace_id: str, user_id: str, by: str, action: str,
     reach = [FactoryRun.task_id.in_(theirs)]
     if runner_ids:
         reach.append(FactoryRun.runner_id.in_(runner_ids))
-    open_runs = session.execute(sa.select(FactoryRun.id, FactoryRun.status).where(
+    open_runs = session.execute(sa.select(FactoryRun.id, FactoryRun.runner_id).where(
         FactoryRun.workspace_id == workspace_id, sa.or_(*reach),
         FactoryRun.status.in_([s.value for s in RUN_LIVE]))).all()
     live = [s.value for s in RUN_LIVE]
-    for run_id, _status in open_runs:
+    revoked = set(runner_ids)
+    # A run on a runner that is not the person's (a server runner) is asked to
+    # stop and hand back what it did (src/factory/stops.py), so the work is
+    # pushed rather than lost; one on the person's own runner, revoked above,
+    # could not report anything and is cancelled now.
+    elsewhere = [run_id for run_id, runner_id in open_runs
+                 if runner_id is not None and runner_id not in revoked]
+    stopped = stops.request_stop(session, elsewhere, reason=ACCESS_ENDED, by=by, now=now)
+    run_ids.extend(stopped.cancelled)
+    stopping = list(stopped.asked)
+    for run_id, _runner_id in open_runs:
+        if run_id in elsewhere:
+            continue
         # Against every live status, not the one read above: a claim that
         # moved the run pending → active meanwhile must not keep it alive.
         if transition(session, FactoryRun, run_id, expected=live, target=RunStatus.CANCELLED,
                       values={"status_reason": ACCESS_ENDED}, now=now):
             run_ids.append(run_id)
-    token_ids = run_token.revoke_run_tokens(session, run_ids, by=by, now=now)
-    if not had_grant and not runner_ids and not run_ids:
+    token_ids = [*stopped.token_ids, *run_token.revoke_run_tokens(
+        session, [r for r in run_ids if r not in stopped.cancelled], by=by, now=now)]
+    if not had_grant and not runner_ids and not run_ids and not stopping:
         return None
     session.flush()
     return AccessChange(action, workspace_id, user_id, by,
                         runner_ids=tuple(runner_ids), run_ids=tuple(run_ids),
-                        token_ids=tuple(token_ids), detail={"had_grant": had_grant})
+                        token_ids=tuple(token_ids), stopping_run_ids=tuple(stopping),
+                        detail={"had_grant": had_grant})
 
 
 def record_access_changes(changes: Iterable[AccessChange | None], *, actor: str | None = None,
@@ -277,7 +301,8 @@ def record_access_changes(changes: Iterable[AccessChange | None], *, actor: str 
         from src.factory import model_key
 
         # On a thread: this runs on the event loop, and the keys expire anyway.
-        model_key.forget_run_keys([r for c in changes for r in c.run_ids], background=True)
+        model_key.forget_run_keys([r for c in changes for r in (*c.run_ids, *c.stopping_run_ids)],
+                                  background=True)
     except Exception:  # noqa: BLE001 - the keys expire at the runs' deadlines
         pass
     try:
@@ -290,7 +315,8 @@ def record_access_changes(changes: Iterable[AccessChange | None], *, actor: str 
                 action=change.action, actor=actor, actor_id=change.by,
                 workspace_id=change.workspace_id, target=f"user:{change.user_id}", ip=ip,
                 detail={"user_id": change.user_id, "runner_ids": list(change.runner_ids),
-                        "run_ids": list(change.run_ids), **change.detail,
+                        "run_ids": list(change.run_ids),
+                        "stopping_run_ids": list(change.stopping_run_ids), **change.detail,
                         **({"via": via} if via else {})},
             )
             for run_id in change.run_ids:

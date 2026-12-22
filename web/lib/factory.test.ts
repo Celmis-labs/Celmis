@@ -33,6 +33,11 @@ describe("factoryMode", () => {
     expect(factoryMode(s)).toBe("ended");
     expect(canCreateTask(s)).toBe(false);
   });
+  it("offers no new task while the workspace's factory is switched off", () => {
+    const s = doc({ licensed: true, switched_off: { by: null, at: "2026-12-22T10:00:00Z" } });
+    expect(factoryMode(s)).toBe("active");
+    expect(canCreateTask(s)).toBe(false);
+  });
   it("asks for access before showing history", () => {
     expect(factoryMode(doc({ licensed: true, has_access: false }))).toBe("no_access");
     expect(factoryMode(doc({ ended: true, has_access: false }))).toBe("no_access");

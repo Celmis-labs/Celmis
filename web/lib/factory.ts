@@ -41,6 +41,9 @@ export type FactoryStatusDoc = {
   /** Of those, the ones in this workspace the caller may read. */
   trial_repos: string[];
   installation_id: string | null;
+  /** The workspace's factory was switched off by its owner or the superadmin
+   *  (who and when): every run stopped, no new task starts here. */
+  switched_off?: { by: FactoryPerson | null; at: string } | null;
   /** The caller may use the factory in this workspace. */
   has_access: boolean;
   can_grant: boolean;
@@ -206,9 +209,10 @@ export function trialExhausted(s: FactoryStatusDoc): boolean {
   return s.licensed && s.trial && typeof cap === "number" && s.tasks_used >= cap;
 }
 
-/** May a new task be started from here? */
+/** May a new task be started from here? Not while the workspace's factory
+ *  is switched off (409 `factory_stopped`). */
 export function canCreateTask(s: FactoryStatusDoc): boolean {
-  return factoryMode(s) === "active" && !trialExhausted(s);
+  return factoryMode(s) === "active" && !trialExhausted(s) && !s.switched_off;
 }
 
 /**

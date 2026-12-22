@@ -1,6 +1,7 @@
 """Software Factory, the reads: what the page lists and shows (design §11.1, §16.7).
 
-    GET /api/factory/status          what the licence allows and what the caller may do here
+    GET /api/factory/status          what the licence allows, whether the workspace's factory
+                                     is switched off, and what the caller may do here
     GET /api/factory/tasks           the workspace's tasks, newest change first
     GET /api/factory/tasks/{id}      one task with its artifacts, approvals and runs
     GET /api/factory/runs/{id}       one run with its evidence
@@ -293,10 +294,13 @@ def factory_status(
 ) -> dict[str, Any]:
     """What the licence allows, and whether the caller may use the factory here.
     The one route that answers a person without access: it says whom to ask."""
-    from src.db.models import WorkspaceMember
+    from src.db.models import FactoryPolicy, WorkspaceMember
 
     ent = entitlement(request)
     with _session() as s:
+        policy = s.get(FactoryPolicy, workspace_id)
+        # The workspace's switch (src/ee/factory/winddown.py, POLICY_KEY).
+        off = (policy.policy or {}).get("stopped") if policy is not None else None
         actor = access.actor_for(s, user, workspace_id)
         has = access.has_access(actor, granted=access.is_granted(s, workspace_id, user.id))
         grantors: list[dict[str, str]] = []
@@ -323,6 +327,8 @@ def factory_status(
         "limits": limits, "repos_used": repos_used, "trial_repos": trial_repos,
         "tasks_used": int(ent.get("tasks_used") or 0),
         "installation_id": ent.get("installation_id"),
+        "switched_off": ({"by": _People(users).get(str(off.get("by") or "")),
+                          "at": off.get("at")} if isinstance(off, dict) else None),
         "has_access": has, "can_grant": access.can_grant(actor, workspace_id),
         "grantors": grantors,
     }

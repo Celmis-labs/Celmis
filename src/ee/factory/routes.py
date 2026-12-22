@@ -22,9 +22,13 @@ from src.ee.factory.router import router as tasks_router
 # and a server run's data plane (its bundles, patch series and transcript).
 from src.ee.factory.runner_api import router as runner_router
 
+# The workspace's switch: off stops every run there and starts none.
+from src.ee.factory.switch_routes import router as switch_router
+
 licensed_router = APIRouter()
 licensed_router.include_router(tasks_router)
 licensed_router.include_router(gates_router)
 licensed_router.include_router(runner_router)
+licensed_router.include_router(switch_router)
 
 __all__ = ["licensed_router"]

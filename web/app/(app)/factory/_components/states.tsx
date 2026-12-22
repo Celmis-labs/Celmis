@@ -120,6 +120,17 @@ export function LicenceBanner({ status }: { status: FactoryStatusDoc }) {
       </Callout>
     );
   }
+  if (status.switched_off) {
+    return (
+      <Callout tone="warning">
+        <span className="font-medium">{t("factory.switchedOff.title")}</span>{" "}
+        {t("factory.switchedOff.body", {
+          name: status.switched_off.by?.name ?? t("factory.switchedOff.someone"),
+          date: formatDate(status.switched_off.at),
+        })}
+      </Callout>
+    );
+  }
   if (trialExhausted(status)) {
     return (
       <Callout tone="warning">

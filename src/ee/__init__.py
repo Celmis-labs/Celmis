@@ -356,6 +356,13 @@ def _start_factory_pipeline_with(app: Any) -> None:
 
     async def start() -> None:
         try:
+            # First: its result hook runs before the pipeline's (winddown.py).
+            from src.ee.factory import winddown
+
+            winddown.start_worker(app)
+        except Exception as exc:  # noqa: BLE001 — the API runs without it
+            logger.warning("factory_wind_down_start_failed err=%s", type(exc).__name__)
+        try:
             from src.ee.factory import pipeline
 
             pipeline.start_worker(app)
@@ -363,9 +370,10 @@ def _start_factory_pipeline_with(app: Any) -> None:
             logger.warning("factory_pipeline_start_failed err=%s", type(exc).__name__)
 
     async def stop() -> None:
-        from src.ee.factory import pipeline
+        from src.ee.factory import pipeline, winddown
 
         pipeline.stop_worker()
+        winddown.stop_worker()
 
     app.router.add_event_handler("startup", start)
     app.router.add_event_handler("shutdown", stop)

@@ -88,6 +88,21 @@ def _iso(value: datetime) -> str:
     return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
+def ends_of(rt: Any) -> list[datetime]:
+    """The ends of every key in the set that grants ``factory``, in force or
+    lapsed; empty when none is or was in the set."""
+    lic = rt.license
+    ends: list[datetime] = []
+    if lic is not None:
+        ends += [k.expires_at for k in (lic.all_keys or (lic,)) if k.grants(FEATURE)]
+    # A key that was expired when it was read does not verify, so it is not in
+    # the licence; its (signature-checked) expiry is all that is known of it.
+    ends += [st.expires_at for st in rt.keys
+             if st.license is None and st.problem == "expired" and FEATURE in st.features
+             and st.expires_at is not None]
+    return ends
+
+
 def describe(rt: Any) -> dict[str, Any]:
     """The status of the licence in force in ``rt`` (the runtime), read per call.
 
@@ -102,14 +117,7 @@ def describe(rt: Any) -> dict[str, Any]:
     suspended = trial_problem(lic) if licensed else None
     if suspended is not None:
         licensed = False
-    ends: list[datetime] = []
-    if lic is not None:
-        ends += [k.expires_at for k in (lic.all_keys or (lic,)) if k.grants(FEATURE)]
-    # A key that was expired when it was read does not verify, so it is not in
-    # the licence; its (signature-checked) expiry is all that is known of it.
-    ends += [st.expires_at for st in rt.keys
-             if st.license is None and st.problem == "expired" and FEATURE in st.features
-             and st.expires_at is not None]
+    ends = ends_of(rt)
     return {
         "licensed": licensed,
         "trial": trial,

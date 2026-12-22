@@ -122,6 +122,13 @@ def create_task(
     from src.ee.factory.gates import require_review
 
     require_review(caller, payload.repo_slugs)
+    from src.ee.factory import winddown
+
+    with _session() as s:
+        stopped = winddown.refusal(s, caller.workspace_id)
+    if stopped is not None:
+        return JSONResponse(status_code=409, content={
+            "detail": f"No new task starts: {stopped}.", "code": "factory_stopped"})
     if limits is not None:
         try:
             installation.observe_clock()
