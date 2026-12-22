@@ -110,8 +110,10 @@ def test_the_send_button_has_a_name():
     """It is an icon alone. Without a label a screen reader announces
     "button", and a tooltip is the only thing that says Enter is not the only
     way to send."""
-    src = (APP / "(app)" / "claude" / "[id]" / "page.tsx").read_text()
+    # The composer moved out of the page into its own file; the button is
+    # still the one that calls the page's send.
+    src = (APP / "(app)" / "claude" / "_components" / "session-composer.tsx").read_text()
     # The button, not the textarea's Enter handler above it — both call
-    # sendDraft, and the first match is the wrong one.
-    button = src[src.rfind("<Button", 0, src.rfind("void sendDraft()")):]
+    # onSend, and the first match is the wrong one.
+    button = src[src.rfind("<Button", 0, src.rfind("void onSend()")):]
     assert "aria-label" in button[:600]

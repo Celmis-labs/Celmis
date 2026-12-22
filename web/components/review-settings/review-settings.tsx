@@ -526,20 +526,26 @@ function sameDraft(a: Draft, b: Draft, scope: Scope["kind"]): boolean {
 }
 
 function SectionSkeleton() {
+  const t = useT();
+  // The blocks are drawn for the eye only; a screen reader hears one
+  // "Loading…" while a scope or a section is fetched.
   return (
-    <div className="space-y-6" aria-hidden>
-      <div className="space-y-2">
-        <Skeleton className="h-6 w-48" />
-        <Skeleton className="h-4 w-96 max-w-full" />
-      </div>
-      {[0, 1].map((g) => (
-        <div key={g} className="space-y-2">
-          <Skeleton className="h-4 w-32" />
-          <div className="rounded-[var(--radius)] border border-[var(--color-border)] px-4">
-            <SkeletonRows rows={3} />
-          </div>
+    <div role="status">
+      <span className="sr-only">{t("common.loading")}</span>
+      <div className="space-y-6" aria-hidden>
+        <div className="space-y-2">
+          <Skeleton className="h-6 w-48" />
+          <Skeleton className="h-4 w-96 max-w-full" />
         </div>
-      ))}
+        {[0, 1].map((g) => (
+          <div key={g} className="space-y-2">
+            <Skeleton className="h-4 w-32" />
+            <div className="rounded-[var(--radius)] border border-[var(--color-border)] px-4">
+              <SkeletonRows rows={3} />
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

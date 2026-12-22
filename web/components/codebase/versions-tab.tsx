@@ -6,7 +6,7 @@
  * older version; nothing is lost, the server keeps the newest twenty.
  */
 
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DownloadIcon, GitCompareIcon, HistoryIcon, Undo2Icon } from "lucide-react";
 import { toast } from "sonner";
@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { Label } from "@/components/ui/label";
 import { QueryState } from "@/components/ui/query-state";
 import { Select } from "@/components/ui/select";
 import { SkeletonRows } from "@/components/ui/skeleton";
@@ -33,6 +34,18 @@ export function VersionsTab({ pack }: { pack: PackDetail }) {
   const { confirm, dialog } = useConfirm();
   const [compare, setCompare] = useState<number | null>(null);
   const [downloading, setDownloading] = useState<number | null>(null);
+  const baseId = useId();
+  const panelId = `${baseId}-diff`;
+  const compareId = (n: number) => `${baseId}-compare-${n}`;
+  // Closing the panel from its own Close button unmounts the focused control;
+  // hand focus back to the Compare button that opened it.
+  const closeCompare = () => {
+    const opener = compare;
+    setCompare(null);
+    if (opener !== null) {
+      requestAnimationFrame(() => document.getElementById(compareId(opener))?.focus());
+    }
+  };
 
   const versions = useQuery({
     queryKey: ["codebase", "versions", pack.id],
@@ -126,7 +139,10 @@ export function VersionsTab({ pack }: { pack: PackDetail }) {
                       <TD>
                         <div className="flex flex-wrap justify-end gap-1.5">
                           <Button
+                            id={compareId(row.number)}
                             size="xs" variant="outline"
+                            aria-expanded={compare === row.number}
+                            aria-controls={compare === row.number ? panelId : undefined}
                             disabled={data.versions.length < 2}
                             onClick={() => setCompare(compare === row.number ? null : row.number)}
                           >
@@ -156,10 +172,11 @@ export function VersionsTab({ pack }: { pack: PackDetail }) {
               </Table>
               {compare !== null && (
                 <DiffPanel
+                  id={panelId}
                   packId={pack.id}
                   number={compare}
                   numbers={data.versions.map((v) => v.number)}
-                  onClose={() => setCompare(null)}
+                  onClose={closeCompare}
                 />
               )}
             </>
@@ -174,10 +191,17 @@ export function VersionsTab({ pack }: { pack: PackDetail }) {
 /** Version `number` against another one (the previous retained version to
  *  begin with): files added, removed and changed. */
 function DiffPanel({
-  packId, number, numbers, onClose,
-}: { packId: string; number: number; numbers: number[]; onClose: () => void }) {
+  id, packId, number, numbers, onClose,
+}: { id: string; packId: string; number: number; numbers: number[]; onClose: () => void }) {
   const t = useT();
   const token = useToken();
+  const selectId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // The panel opens below the table, away from the Compare button that was
+  // pressed: take focus to its heading so the result is where the reader is.
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, [number]);
   const others = numbers.filter((n) => n !== number).sort((a, b) => b - a);
   const previous = others.find((n) => n < number) ?? others[0] ?? null;
   const [picked, setPicked] = useState<number | null>(null);
@@ -195,14 +219,17 @@ function DiffPanel({
     { key: "changed", variant: "warning", paths: diff.data.changed },
   ] as const : [];
   const total = lists.reduce((sum, l) => sum + l.paths.length, 0);
+  const loading = diff.isPending && against !== null && !diff.isError;
 
   return (
-    <div className="space-y-3 rounded-lg border border-[var(--color-border)] p-4">
+    <div id={id} className="space-y-3 rounded-lg border border-[var(--color-border)] p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-medium">
+        <h4 ref={headingRef} tabIndex={-1} className="text-sm font-medium focus-visible:outline-none">
           {t("codebase.diff.title", { number })}
-        </span>
+        </h4>
+        <Label htmlFor={selectId} className="sr-only">{t("codebase.diff.title", { number })}</Label>
         <Select
+          id={selectId}
           value={against !== null ? String(against) : ""}
           className="w-32"
           options={others.map((n) => ({ value: String(n), label: `v${n}` }))}
@@ -212,7 +239,10 @@ function DiffPanel({
           {t("codebase.diff.close")}
         </Button>
       </div>
-      {diff.isPending && against !== null && !diff.isError && <SkeletonRows rows={2} />}
+      {/* Mounted with the panel so the change to "Loading…" is announced;
+          SkeletonRows carries no text of its own. */}
+      <p role="status" className="sr-only">{loading ? t("common.loading") : ""}</p>
+      {loading && <SkeletonRows rows={2} />}
       {diff.isError && <Callout tone="danger">{(diff.error as Error).message}</Callout>}
       {diff.data && total === 0 && (
         <p className="text-sm text-[var(--color-muted-foreground)]">{t("codebase.diff.same")}</p>

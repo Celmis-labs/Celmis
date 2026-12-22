@@ -6,7 +6,7 @@ Coverage:
         1. user-scoped key — back-compat for rows saved before consolidation
         2. default-user key when user-specific missing (CLI fallback)
         3. env-var when nothing in store
-        4. all four missing → LLMCredentialError with Connections hint
+        4. all four missing → LLMCredentialError with a Models and providers hint
 
     Edge cases:
         5. Fernet decrypt failure → clean LLMCredentialError (not raw InvalidToken)
@@ -158,7 +158,8 @@ def test_env_placeholder_ignored(mock_store, monkeypatch):
     with pytest.raises(LLMCredentialError) as exc:
         resolve_api_key("openai")
     assert "OPENAI_API_KEY" in str(exc.value)
-    assert "Connections" in str(exc.value)
+    # Keys are kept on Settings › Models and providers, not the Connections page.
+    assert "Models and providers" in str(exc.value)
 
 
 # ─── All three missing → clean error ────────────────────────────────
@@ -170,7 +171,7 @@ def test_all_three_missing_raises(mock_store):
         resolve_api_key("google", user_id="ghost-user")
     msg = str(exc.value)
     assert "google" in msg
-    assert "Connections" in msg
+    assert "Models and providers" in msg
     assert "GEMINI_API_KEY" in msg  # the env var name for google
 
 

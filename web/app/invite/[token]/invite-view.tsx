@@ -69,6 +69,9 @@ export function InviteView({
   const [credMode, setCredMode] = useState<"login" | "signup">("login");
   const [credError, setCredError] = useState<string | null>(null);
   const [refused, setRefused] = useState<SeatLimitCode | null>(null);
+  // Signed in inside the card: the form that had focus is replaced by the
+  // "Join workspace" block, so the Join button takes focus when it appears.
+  const [signedInHere, setSignedInHere] = useState(false);
   const [signing, startSigning] = useTransition();
 
   useEffect(() => {
@@ -130,6 +133,7 @@ export function InviteView({
         return;
       }
       toast.success(credMode === "signup" ? t("login.accountCreated") : t("login.welcomeToast"));
+      setSignedInHere(true);
       router.refresh();
     });
   };
@@ -170,8 +174,9 @@ export function InviteView({
     // Not found, revoked, expired, used: one sentence (the reason) and the one
     // thing that can still be done.
     card = (
-      <div className="flex flex-col gap-5" role="alert">
-        <AuthHeading title={t("invite.invalid")} description={reasonText} />
+      <div className="flex flex-col gap-5">
+        {/* Only the reason is announced, not the whole card with its buttons. */}
+        <AuthHeading title={t("invite.invalid")} description={<span role="alert">{reasonText}</span>} />
         {signedIn ? (
           // A used email-bound link, opened again by the person it was for
           // (or by a Google/SSO newcomer who was joined at sign-in): the API
@@ -220,7 +225,7 @@ export function InviteView({
               {t("invite.signedInAs", { email: session?.user?.email ?? "" })}
             </p>
             {acceptError && <Callout tone="danger" variant="soft">{acceptError}</Callout>}
-            <Button className="w-full" onClick={accept} loading={busy}>
+            <Button className="w-full" onClick={accept} loading={busy} autoFocus={signedInHere}>
               <CheckIcon aria-hidden />
               {busy ? t("common.saving") : t("invite.accept")}
             </Button>

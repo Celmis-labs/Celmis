@@ -15,21 +15,29 @@ import { toast } from "sonner";
 import { ConfigPicker } from "@/components/onec-check/config-picker";
 import { ConnectMcpDialog } from "@/components/onec-check/connect-dialog";
 import { ReportView } from "@/components/onec-check/report-view";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Select, type SelectOption } from "@/components/ui/select";
+import { StatusPill, type RunStatus } from "@/components/ui/status";
 import { downloadWithAuth, onecReviewApi, type OnecConfig, type OnecFile, type OnecReport } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
 import { cn } from "@/lib/utils";
 
 const ACCEPT = ".erf,.epf,.bin";
-const LEVEL_VARIANT = { bad: "destructive", warn: "warning", good: "success", unknown: "outline" } as const;
+/** The report's verdict on the state scale: a word and an icon, never colour alone. */
+const LEVEL_STATUS: Record<OnecReport["level"], RunStatus> = {
+  bad: "failed", warn: "partial", good: "success", unknown: "skipped",
+};
 
-export function OnecCheckTab() {
+/**
+ * `page`: the check is the whole page (/claude/check), whose header already
+ * has the title and the one-line description, so the card does not repeat
+ * them. Without it (the Chats tab) the card carries both.
+ */
+export function OnecCheckTab({ page = false }: { page?: boolean } = {}) {
   const { t, locale } = useI18n();
   const token = useToken();
   const input = useRef<HTMLInputElement>(null);
@@ -103,10 +111,12 @@ export function OnecCheckTab() {
     <div className="space-y-4" data-testid="onec-check-tab">
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-3">
-          <div className="space-y-1">
-            <CardTitle className="text-base">{t("onecCheck.title")}</CardTitle>
-            <CardDescription>{t("onecCheck.description")}</CardDescription>
-          </div>
+          {page ? <div /> : (
+            <div className="space-y-1">
+              <CardTitle className="text-base">{t("onecCheck.title")}</CardTitle>
+              <CardDescription>{t("onecCheck.description")}</CardDescription>
+            </div>
+          )}
           <ConnectMcpDialog />
         </CardHeader>
         <CardContent className="space-y-4">
@@ -200,7 +210,7 @@ export function OnecCheckTab() {
         <Card data-testid="onec-result">
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant={LEVEL_VARIANT[report.level]}>{t(`onecCheck.level.${report.level}`)}</Badge>
+              <StatusPill status={LEVEL_STATUS[report.level]} label={t(`onecCheck.level.${report.level}`)} icon />
               {report.model.used && (
                 <span className="text-xs text-[var(--color-muted-foreground)]">
                   {t("onecCheck.modelUsed", { label: report.model.label })}

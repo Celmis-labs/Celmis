@@ -28,6 +28,9 @@ WEB = Path(__file__).resolve().parents[2] / "web"
 MESSAGES = WEB / "lib" / "i18n" / "messages"
 PAGE = WEB / "app" / "(app)" / "admin" / "sharing" / "page.tsx"
 TOKENS_PAGE = WEB / "app" / "(app)" / "admin" / "mcp-tokens" / "page.tsx"
+#: The page's tabs, dialogs and panel live next to it; they draw the sentences and
+#: make the calls the page used to hold in one file.
+TOKENS_PARTS = tuple(sorted((TOKENS_PAGE.parent / "_components").glob("*.tsx")))
 API = WEB / "lib" / "api.ts"
 RULES = WEB / "lib" / "sharing.ts"
 EE_DIALOGS = WEB / "ee" / "sharing" / "create-share-dialog.tsx"
@@ -37,6 +40,7 @@ SHARING_FILES = (
     RULES,
     PAGE,
     TOKENS_PAGE,
+    *TOKENS_PARTS,
     EE_DIALOGS,
     WEB / "components" / "sharing" / "narrow-dialog.tsx",
     WEB / "components" / "sharing" / "share-detail.tsx",
@@ -104,11 +108,15 @@ def test_the_sharing_page_asks_nothing_until_it_knows_the_role() -> None:
 def test_the_mcp_tokens_page_stays_for_superadmins_with_the_shared_tab_inside_the_gate() -> None:
     page = _code(TOKENS_PAGE)
     root = page[page.index("export default function McpTokensPage") :]
-    root = root[: root.index("\nfunction ")]
+    # The page is one function now (its tabs are components next to it).
+    if "\nfunction " in root:
+        root = root[: root.index("\nfunction ")]
     assert "Boolean(session?.isSuperadmin)" in root
     assert "session && !allowed" in root
-    assert root.index("mcpTokens.superadminOnly") < root.index("<SharedTab />")
-    assert root.index("mcpTokens.superadminOnly") < root.index("<TokensTab />")
+    # The refusal is the shared locked state (the page's header stays above it);
+    # the tabs sit in the other branch of the same condition.
+    assert root.index("<LockedState") < root.index("<SharedTab />")
+    assert root.index("<LockedState") < root.index("<TokensTab")
     assert "superadminOnly: true" in _tab("/admin/mcp-tokens")
 
 
@@ -243,7 +251,7 @@ def test_the_token_page_reads_the_shares_and_patches_them_on_the_token() -> None
     assert ("PATCH", "/api/admin/mcp-tokens/{}") in served
     api = _code(API)
     assert "/api/admin/mcp-shares?workspace=" in api
-    page = _code(TOKENS_PAGE)
+    page = "\n".join(_code(p) for p in (TOKENS_PAGE, *TOKENS_PARTS))
     # Editing a token's shares is the PATCH that replaces the list: no reissue.
     assert "sharesToSave(" in page
     assert "mcpTokensApi.patch(" in page

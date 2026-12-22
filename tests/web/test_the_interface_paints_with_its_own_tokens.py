@@ -90,7 +90,6 @@ NO_TOKEN_EXISTS = {
 #: so that work does not have to be rebased over a rename; the count is what
 #: they carry today and may only fall. Delete an entry when it reaches zero.
 NOT_YET: dict[str, int] = {
-    "app/(app)/claude/": 20,
     "components/section-tabs.tsx": 1,
 }
 
