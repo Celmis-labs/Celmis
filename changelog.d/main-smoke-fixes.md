@@ -39,3 +39,13 @@
   a label over the "Cl" mark, the account row is named by the name and email
   written on it, and the theme button by the word beside it ("Light" or
   "Dark"), so voice control and screen readers hear the words on screen.
+- **Escape in a menu on a phone closes the menu, not the drawer under it.**
+  With the drawer open, Escape in the workspace switcher or the account menu
+  closed the drawer and left the menu on the page with focus nowhere. It now
+  closes the menu and puts focus back on its button; the next Escape closes
+  the drawer.
+- **The workspace switcher is a menu even before its list arrives.** Opened
+  before the workspaces loaded, it held only the "no workspaces" text, which a
+  screen reader hears as a broken menu, and focus stayed on the button. That
+  text is now a row that cannot be chosen, the menu takes focus meanwhile, and
+  focus moves to the active workspace when the list comes in.

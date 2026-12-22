@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
 
-import { initialMenuItem, MENU_ITEM_SELECTOR, menuKeyTarget } from "./menu-keys";
+import { MENU_ITEM_SELECTOR, menuKeyTarget, menuTakesEscape, openingFocus } from "./menu-keys";
 
 /** The items of this menu, in order: not the items of a menu inside it (the
  *  account menu holds the language menu), and not a disabled one. */
@@ -30,22 +30,31 @@ function itemsOf(menu: HTMLElement): HTMLElement[] {
  * Focus goes back from an effect, after the closed menu has rendered: the
  * account button is drawn inside a tooltip only while its menu is closed, so
  * it is a new element by then and the old one is gone.
+ *
+ * The menu needs `tabIndex={-1}`: with no item yet it takes focus itself.
+ * `itemsKey` changes when its items do (the workspace list arriving after
+ * the panel opened), so focus then moves from the menu to the item.
  */
 export function useMenuKeyboard({
-  shown, menuRef, triggerRef, close,
+  shown, menuRef, triggerRef, close, itemsKey,
 }: {
   shown: boolean;
   menuRef: RefObject<HTMLElement | null>;
   triggerRef: RefObject<HTMLElement | null>;
   close: () => void;
+  itemsKey?: unknown;
 }): (e: KeyboardEvent<HTMLElement>) => void {
   const giveBack = useRef(false);
 
   useEffect(() => {
     const menu = menuRef.current;
     if (!shown || !menu) return;
-    initialMenuItem(itemsOf(menu))?.focus();
-  }, [shown, menuRef]);
+    // Already on one of its items: the list changed under the person's
+    // focus, which stays where they put it.
+    const active = document.activeElement;
+    if (active && active !== menu && menu.contains(active)) return;
+    openingFocus(itemsOf(menu), menu).focus();
+  }, [shown, menuRef, itemsKey]);
 
   useEffect(() => {
     if (shown || !giveBack.current) return;
@@ -54,18 +63,26 @@ export function useMenuKeyboard({
   }, [shown, triggerRef]);
 
   // Escape is heard on the document, so it also closes the menu when focus
-  // is somewhere else. A menu inside this one that handles Escape itself
-  // stops the event before it gets here (see language-switcher.tsx).
+  // is somewhere else, and in the capture phase, before the phone drawer
+  // both menus sit in hears it (lib/drawer-focus.ts, a bubbling listener
+  // registered first, since the drawer opens first). Taken, the press is
+  // marked done so the drawer leaves it: one Escape closes the menu, the
+  // next the drawer. Heard while bubbling, the drawer closed instead and the
+  // menu stayed on the page with focus nowhere. A press inside a menu of
+  // this one's (the language list) is left to that menu.
   useEffect(() => {
     if (!shown) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const target = e.target instanceof Element ? e.target : null;
+      const targetMenu = target?.closest('[role="menu"]') ?? null;
+      if (!menuTakesEscape(e.key, e.defaultPrevented, targetMenu, menuRef.current)) return;
+      e.preventDefault();
       giveBack.current = true;
       close();
     };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [shown, close]);
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [shown, close, menuRef]);
 
   return (e) => {
     const menu = menuRef.current;

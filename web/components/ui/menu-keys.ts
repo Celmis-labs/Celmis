@@ -47,3 +47,27 @@ export type MenuItemLike = { getAttribute: (name: string) => string | null };
 export function initialMenuItem<T extends MenuItemLike>(items: readonly T[]): T | null {
   return items.find((item) => item.getAttribute("aria-checked") === "true") ?? items[0] ?? null;
 }
+
+/**
+ * Whether an Escape press is this menu's to close. `targetMenu` is the
+ * nearest menu around where the key was pressed (null when focus is outside
+ * every menu: on the page, in the phone drawer, on the button), `menu` this
+ * one. A press inside another menu (the language list opened from the
+ * account menu) belongs to that menu; one already taken by something above
+ * (`defaultPrevented`) belongs to it. Everything else is this menu's, even
+ * with focus in the drawer the menu was opened from: the menu is drawn over
+ * the drawer, so it closes first and the drawer stays.
+ */
+export function menuTakesEscape<M>(
+  key: string, defaultPrevented: boolean, targetMenu: M | null, menu: M,
+): boolean {
+  if (key !== "Escape" || defaultPrevented) return false;
+  return targetMenu === null || targetMenu === menu;
+}
+
+/** What takes focus when the menu appears: its opening item, or the menu
+ *  itself when it has none yet (the workspace list has not arrived, or is
+ *  empty), so the keys still reach it instead of staying on the button. */
+export function openingFocus<T extends MenuItemLike, M>(items: readonly T[], menu: M): T | M {
+  return initialMenuItem(items) ?? menu;
+}

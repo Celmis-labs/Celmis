@@ -63,9 +63,9 @@ def test_the_account_menu_answers_the_keyboard() -> None:
 
 def test_focus_goes_in_and_comes_back() -> None:
     code = _code(HOOK)
-    assert "initialMenuItem(itemsOf(menu))?.focus();" in code
+    assert "openingFocus(itemsOf(menu), menu).focus();" in code
     assert "triggerRef.current?.focus();" in code
-    assert 'e.key !== "Escape"' in code
+    assert "menuTakesEscape(e.key, e.defaultPrevented, targetMenu, menuRef.current)" in code
     assert 'e.key === "Tab"' in code
     # The items of a menu inside this one (the language list) are its own.
     assert "el.closest('[role=\"menu\"]') === menu" in code
@@ -74,3 +74,36 @@ def test_focus_goes_in_and_comes_back() -> None:
 def test_the_keys_are_the_menu_pattern() -> None:
     for key in ('"ArrowDown"', '"ArrowUp"', '"Home"', '"End"'):
         assert key in KEYS
+
+
+def test_escape_in_a_menu_in_the_phone_drawer_closes_the_menu_not_the_drawer() -> None:
+    """Both menus sit in the drawer on a phone. The drawer hears Escape on the
+    document while it bubbles, registered first because it opens first, and
+    marks the press done. The menu listened the same way, saw the press done
+    and did nothing: the drawer closed and the menu stayed on the page with
+    focus nowhere. The menu now hears it first, in the capture phase, and
+    marks it done itself, so the drawer leaves it."""
+    code = _code(HOOK)
+    assert 'document.addEventListener("keydown", onKey, true);' in code
+    assert 'document.removeEventListener("keydown", onKey, true);' in code
+    i = code.index("const onKey = (e: globalThis.KeyboardEvent)")
+    handler = code[i:code.index("};", i)]
+    assert handler.index("menuTakesEscape(") < handler.index("e.preventDefault();") < handler.index("close();")
+    drawer = _code((WEB / "lib" / "drawer-focus.ts").read_text(encoding="utf-8"))
+    assert "if (e.defaultPrevented) return;" in drawer, "the drawer no longer leaves a press a menu took"
+    assert 'document.addEventListener("keydown", onKey);' in drawer, "the drawer moved to the capture phase"
+
+
+def test_a_menu_with_no_item_yet_is_still_a_menu_and_holds_focus() -> None:
+    """Opened before the workspace list arrived, the switcher had only the
+    "no workspaces" text: a menu with no item (axe aria-required-children),
+    and nothing to focus, so focus stayed on the button."""
+    body = _switcher()
+    i = body.index("list.length === 0 && (")
+    empty = body[i:body.index("{list.map(", i)]
+    assert 'role="menuitem"' in empty and 'aria-disabled="true"' in empty
+    assert "itemsKey: list.length," in body
+    for menu in (_switcher(), _account()):
+        j = menu.index('role="menu"')
+        assert "tabIndex={-1}" in menu[j:menu.index("onKeyDownCapture={onMenuKey}", j)]
+    assert "[shown, menuRef, itemsKey]" in _code(HOOK)

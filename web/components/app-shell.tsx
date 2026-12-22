@@ -225,6 +225,7 @@ export function WorkspaceSwitcher({
   // end of <body>, was some thirty Tab presses away and Escape did nothing.
   const onMenuKey = useMenuKeyboard({
     shown: open && anchor !== null, menuRef, triggerRef, close: () => setOpen(false),
+    itemsKey: list.length,
   });
 
   if (!jwt) return null;
@@ -336,13 +337,23 @@ export function WorkspaceSwitcher({
           id={menuId}
           role="menu"
           aria-label={t("shell.workspace")}
+          tabIndex={-1}
           onKeyDownCapture={onMenuKey}
           style={{ position: "fixed", top: anchor.top, right: anchor.right, left: anchor.left }}
-          className="z-50 max-h-[60dvh] w-64 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-lg border border-[var(--color-border)] bg-[var(--color-popover)] shadow-[var(--shadow-lg)]"
+          className="z-50 outline-none max-h-[60dvh] w-64 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-lg border border-[var(--color-border)] bg-[var(--color-popover)] shadow-[var(--shadow-lg)]"
         >
             <div className="max-h-64 overflow-y-auto p-1">
+              {/* An item that cannot be chosen, not bare text: a menu with
+                  no item in it is broken for a screen reader (axe
+                  aria-required-children). The menu itself holds focus
+                  meanwhile, and gives it to the active workspace when the
+                  list arrives (`itemsKey` above). */}
               {list.length === 0 && (
-                <div className="px-2 py-3 text-center text-xs text-[var(--color-muted-foreground)]">
+                <div
+                  role="menuitem"
+                  aria-disabled="true"
+                  className="px-2 py-3 text-center text-xs text-[var(--color-muted-foreground)]"
+                >
                   {t("shell.noWorkspaces")}
                 </div>
               )}
@@ -600,12 +611,13 @@ export function RailAccount({ expanded = false }: {
           id={menuId}
           role="menu"
           aria-label={t("shell.account")}
+          tabIndex={-1}
           onKeyDownCapture={onMenuKey}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.12 }}
           style={{ position: "fixed", bottom: anchor.bottom, left: anchor.left, width: anchor.width }}
-          className="z-50 w-60 rounded-lg border border-[var(--color-border)] bg-[var(--color-popover)] p-1 shadow-[var(--shadow-lg)]"
+          className="z-50 w-60 rounded-lg outline-none border border-[var(--color-border)] bg-[var(--color-popover)] p-1 shadow-[var(--shadow-lg)]"
         >
           <div className="px-2.5 py-2 text-xs">
             <div className="truncate font-medium text-[var(--color-foreground)]">
