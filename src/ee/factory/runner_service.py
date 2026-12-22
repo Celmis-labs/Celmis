@@ -430,6 +430,15 @@ NO_READ = "the person accountable for the task may not read every repository of 
 NO_REPOS = "a run with no repository"
 NOT_A_MEMBER = "the person accountable for the task is not a member of this workspace"
 PEOPLE_GONE = "the person the run works for no longer has Software Factory access"
+#: A pending server run on an engine no server runner of its workspace offers.
+ENGINE_NOT_OFFERED = ("no server runner of this workspace offers the {engine} engine "
+                      "(CELMIS_FACTORY_RUNNER_ENGINES on the runner): add it there, or set the "
+                      "factory policy's engine to one a runner offers")
+#: How recent a server runner's claim must be for the engines it named to
+#: count as offered; a runner that is up claims every few seconds.
+OFFER_FRESH_SECONDS = 300
+#: How often a server runner's offer is written again while it is unchanged.
+_OFFER_REWRITE_SECONDS = 60
 
 
 def untakeable(people: People, run, task) -> str | None:
@@ -583,6 +592,79 @@ def retire_untakeable(session, workspace_id: str, placement: str, now: datetime,
             retired.setdefault(reason, []).append(run.id)
     session.commit()
     for reason, ids in retired.items():
+        audit_cancelled(workspace_id, ids, reason, by)
+    return [r for ids in retired.values() for r in ids]
+
+
+def _offered_at(capabilities: dict) -> datetime | None:
+    try:
+        at = datetime.fromisoformat(str(capabilities.get("offered_at") or ""))
+    except ValueError:
+        return None
+    return at if at.tzinfo is not None else at.replace(tzinfo=UTC)
+
+
+def record_offer(session, runner: RunnerRef, ready: tuple[str, ...], now: datetime) -> None:
+    """Keep the engines a SERVER runner's claim names, and when, on its row
+    (``capabilities.engines_ready``, ``offered_at``): what
+    :func:`retire_not_offered` reads. Written when they change, and at most
+    once a minute otherwise. Commits what it changes."""
+    from src.db.models import FactoryRunner
+
+    if runner.placement != Placement.SERVER.value or not ready:
+        return
+    row = session.get(FactoryRunner, runner.id)
+    if row is None or row.revoked_at is not None:
+        return
+    caps = dict(row.capabilities or {})
+    at = _offered_at(caps)
+    if (caps.get("engines_ready") == list(ready) and at is not None
+            and (now - at).total_seconds() < _OFFER_REWRITE_SECONDS):
+        return
+    caps["engines_ready"], caps["offered_at"] = list(ready), now.isoformat()
+    row.capabilities = caps
+    session.commit()
+
+
+def retire_not_offered(session, workspace_id: str, now: datetime, *,
+                       by: str = "factory") -> list[str]:
+    """Cancel the pending SERVER runs of this workspace whose engine no live
+    server runner offers (:data:`ENGINE_NOT_OFFERED`), so a runner set up
+    without the policy's engine fails the task with the reason instead of
+    leaving it pending for ever. Only once some server runner has claimed in
+    the last :data:`OFFER_FRESH_SECONDS` (with none up, nothing is known);
+    an engine this build does not know is left alone. At most once per
+    :data:`RETIRE_EVERY_SECONDS` per workspace in one process. Commits."""
+    from src.db.models import FactoryRun, FactoryRunner
+
+    if not _retire_due((workspace_id, "offered")):
+        return []
+    offered: set[str] = set()
+    for caps in session.scalars(sa.select(FactoryRunner.capabilities).where(
+            FactoryRunner.workspace_id == workspace_id,
+            FactoryRunner.placement == Placement.SERVER.value,
+            FactoryRunner.revoked_at.is_(None))):
+        at = _offered_at(caps or {})
+        if at is not None and (now - at).total_seconds() <= OFFER_FRESH_SECONDS:
+            offered.update(str(e) for e in (caps or {}).get("engines_ready") or [])
+    if not offered:
+        return []
+    runs = session.scalars(
+        sa.select(FactoryRun)
+        .where(FactoryRun.workspace_id == workspace_id,
+               FactoryRun.status == RunStatus.PENDING.value, FactoryRun.runner_id.is_(None),
+               FactoryRun.placement == Placement.SERVER.value,
+               FactoryRun.engine.in_(list(engines.ENGINES)),
+               FactoryRun.engine.not_in(sorted(offered)))
+        .order_by(FactoryRun.created_at, FactoryRun.id).limit(RETIRE_BATCH)).all()
+    retired: dict[str, list[str]] = {}
+    for run in runs:
+        reason = ENGINE_NOT_OFFERED.format(engine=run.engine)
+        if _cancel_pending(session, run.id, reason, now):
+            retired.setdefault(reason, []).append(run.id)
+    session.commit()
+    for reason, ids in retired.items():
+        logger.warning("factory_run_engine_not_offered ws=%s runs=%d", workspace_id, len(ids))
         audit_cancelled(workspace_id, ids, reason, by)
     return [r for ids in retired.values() for r in ids]
 
@@ -820,6 +902,9 @@ def try_claim(session, runner: RunnerRef, engines_ready: list[str], *, nonce: st
     ready = tuple(sorted({str(e) for e in engines_ready if e}))
     if not ready:
         return None
+    if runner.placement == Placement.SERVER.value:
+        record_offer(session, runner, ready, now)
+        retire_not_offered(session, runner.workspace_id, now, by=f"runner:{runner.id}")
     base = (sa.select(FactoryRun, FactoryTask)
             .join(FactoryTask, FactoryTask.id == FactoryRun.task_id)
             .where(FactoryRun.workspace_id == runner.workspace_id,
@@ -1205,6 +1290,7 @@ def store_result(session, runner: RunnerRef, run_id: str,
 
 
 __all__ = [
+    "ENGINE_NOT_OFFERED", "OFFER_FRESH_SECONDS", "record_offer", "retire_not_offered",
     "MAX_PATCH_BYTES", "MAX_RUNNERS_PER_PERSON", "MAX_TRANSCRIPT_BYTES", "NOT_YOURS", "OPERATOR",
     "TOKEN_PREFIX", "People", "Refused",
     "Revoked", "RunnerRef", "Unsure", "audit_cancelled", "authenticate", "build_claim",
