@@ -223,10 +223,16 @@ def test_a_rejected_attachment_does_not_orphan_the_accepted_ones():
 def test_onboarding_does_not_tick_a_step_that_read_nothing():
     """The auditor writes status done even when every repository failed to
     clone. Step 7's own card says so — while the header ticked complete and
-    counted toward allDone above it."""
-    page = (WEB / "app" / "(app)" / "onboarding" / "page.tsx").read_text(encoding="utf-8")
-    assert "repos_scanned" in page
-    assert "proofScanned" in page
+    counted toward allDone above it. The step state now lives in the Setup
+    progress hook, which the page reads its ticks from."""
+    onboarding = WEB / "app" / "(app)" / "onboarding"
+    page = (onboarding / "page.tsx").read_text(encoding="utf-8")
+    progress = (onboarding / "_components" / "use-setup-progress.ts").read_text(encoding="utf-8")
+    assert "useSetupProgress" in page
+    assert "repos_scanned" in progress
+    assert "proofScanned" in progress
+    assert 'proofDone = depsRun.data?.status === "done" && proofScanned' in progress
+    assert "proofDone];" in progress, "the audit tick must be one of the counted steps"
 
 
 def test_the_index_all_toast_is_not_a_raw_key():

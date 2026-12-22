@@ -37,7 +37,7 @@ def test_the_create_form_renders_only_for_the_superadmin():
     form = step.find("workspacesApi.create")
     assert form > 0
     # The form's JSX block is guarded by the flag.
-    assert re.search(r"\{!done && isSuperadmin && \(\s*<div", step), (
+    assert re.search(r"\{!done && isSuperadmin && \(\s*<form", step), (
         "the create form is drawn without checking isSuperadmin")
 
 
