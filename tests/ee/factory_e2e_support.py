@@ -68,10 +68,12 @@ needs_integration = pytest.mark.skipif(
     not HAS_PIPELINE, reason="needs the factory pipeline of the integration branch")
 
 
-def gap(reason: str):  # noqa: ANN201
+def gap(reason: str, *, raises=None):  # noqa: ANN001, ANN201
     """An item of the plan nothing implements yet, on this branch or the
-    integration one. Strict: the day it passes, the marker must go."""
-    return pytest.mark.xfail(strict=True, reason=f"not implemented: {reason}")
+    integration one. Strict: the day it passes, the marker must go.
+    ``raises`` narrows the expected failure to the exception that says what is
+    missing, so a test that breaks for another reason fails outright."""
+    return pytest.mark.xfail(strict=True, reason=f"not implemented: {reason}", raises=raises)
 
 
 API = "/api/factory"
@@ -343,8 +345,10 @@ class FakeRunner:
         return r
 
     async def work(self, engine_for: Callable[[Any], Any], *, answer: Answerer | None = None,
-                   keep_tree: bool = False, finish: bool = True) -> Worked:
-        """Claim one run and work it to its result."""
+                   keep_tree: bool = False, finish: bool = True,
+                   env_for: Callable[[Any, Path], dict[str, str]] | None = None) -> Worked:
+        """Claim one run and work it to its result. ``env_for(claim, home)``
+        builds the engine's whole environment (default: PATH, HOME, LC_ALL)."""
         from src.factory.engines import EngineStart
         from src.factory.protocol import Claim, EventType
 
@@ -357,7 +361,8 @@ class FakeRunner:
         self.w.host.checkout(workdir, repo.base_sha)
         home = self.w.tmp / f"home-{claim.run_id}"
         home.mkdir()
-        env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "LC_ALL": "C"}
+        env = (env_for(claim, home) if env_for is not None
+               else {"PATH": "/usr/bin:/bin", "HOME": str(home), "LC_ALL": "C"})
         session = await engine_for(claim).start(EngineStart(claim=claim, workdir=workdir, env=env))
         seen: list[Any] = []
         pending: list[Any] = []
