@@ -196,13 +196,28 @@ def test_a_rejected_attachment_does_not_orphan_the_accepted_ones():
     file threw past it and discarded the id the SUCCESSFUL uploads were minted
     under. Their badges stayed on screen, createSession sent staging_id: null,
     and the agent never saw them."""
-    page = (WEB / "app" / "(app)" / "claude" / "page.tsx").read_text(encoding="utf-8")
-    loop = page[page.index("for (const f of files)"):]
-    body = loop[:loop.index("} catch")]
-    assert "setStagingId(id);" in body, (
-        "the staging id is recorded after the loop again, so one rejected file "
-        "discards the uploads that succeeded"
+    claude = WEB / "app" / "(app)" / "claude"
+    page = (claude / "page.tsx").read_text(encoding="utf-8")
+    # Attaching moved into the start dialog, one file per upload call. The
+    # page must not grow its own upload loop back.
+    assert "stageAttachment" not in page
+    dialog = (claude / "_components" / "start-session-dialog.tsx").read_text(encoding="utf-8")
+    assert dialog.count("stageAttachment(") == 1
+    assert "for (const f of files)" not in dialog, (
+        "a multi-file loop is back: record the id inside it, per file"
     )
+    start = dialog.index("const stage = async")
+    upload = dialog.index("stageAttachment(", start)
+    body = dialog[upload:dialog.index("} catch", upload)]
+    assert "setStagingId(r.staging_id);" in body, (
+        "the staging id is no longer recorded as soon as its upload succeeds, "
+        "so one rejected file discards the uploads that succeeded"
+    )
+    # The next file joins the same staging directory, not a fresh one.
+    assert "stageAttachment(token, file, stagingId)" in dialog
+    # Nothing after the catch may reset the id the successful uploads hold.
+    after = dialog[dialog.index("} catch", upload):dialog.index("const create = useMutation", upload)]
+    assert "setStagingId" not in after
 
 
 def test_onboarding_does_not_tick_a_step_that_read_nothing():
