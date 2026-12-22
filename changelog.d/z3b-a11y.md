@@ -16,3 +16,6 @@
 - **Nothing hides under the top bar.** A focused control or a jump to an anchor stops below the sticky top bar.
 - **Insights views are links.** Reviews and Delivery are two links, so an arrow key no longer leaves the page.
 - **The assistant button stays off chat pages**, where it covered the send button.
+- **Review settings keep focus and name their fields.** Removing a keyword or label chip moves focus to the next
+  one; Pick in Jira fields focuses the field list it opens; errors are tied to their fields; the fallback model
+  says when it equals the primary; remove buttons and placeholder chips are at least 24px.

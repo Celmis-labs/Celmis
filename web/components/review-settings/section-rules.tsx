@@ -13,7 +13,7 @@ import { ArrowRightIcon, ScrollTextIcon } from "lucide-react";
 import { reviewRulesApi } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSettings } from "@/components/review-settings/context";
@@ -76,26 +76,30 @@ export function RulesSection() {
           </div>
           <p className="mt-3 text-xs text-[var(--color-muted-foreground)]">
             {t("reviewSettings.rules.howTheyApply")}{" "}
-            <button
+            <Button
               type="button"
+              variant="link"
+              size="xs"
               onClick={() => goTo("filters")}
-              className="font-medium text-[var(--color-primary)] underline-offset-4 hover:underline"
+              className="whitespace-normal text-[length:inherit]"
             >
               {t("reviewSettings.filters.applyToRules")}
-            </button>
+            </Button>
           </p>
         </div>
       </Group>
       {repo && legacy > 0 && (
         <Callout tone="warning">
           {t("reviewSettings.rules.legacyNotice", { count: legacy })}{" "}
-          <button
+          <Button
             type="button"
+            variant="link"
+            size="xs"
             onClick={() => goTo("advanced")}
-            className="font-medium underline underline-offset-4"
+            className="whitespace-normal text-[length:inherit] text-inherit underline"
           >
             {t("reviewSettings.section.advanced")}
-          </button>
+          </Button>
         </Callout>
       )}
     </SectionFrame>
