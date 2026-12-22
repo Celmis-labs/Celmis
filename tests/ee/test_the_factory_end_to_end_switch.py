@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.ee.factory_e2e_support import API, FACTORY_SWITCH, RUNNER, e2e_world
+from tests.ee.factory_e2e_support import API, RUNNER, e2e_world
 from tests.ee.factory_runner_support import bearer, server_runner
 
 ROUTES = (
