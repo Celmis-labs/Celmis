@@ -2,7 +2,9 @@
 
 tests/api/rbac_world.py: two workspaces, a cast of roles, B's data marked.
 
-  * members read both layers; only owner / admin write the workspace layer,
+  * members read the workspace layer, and a repository's layer only when
+    their teams are granted it (404 otherwise); only owner / admin write the
+    workspace layer,
     and a repository's layer keeps the gate it had (editor+ with a `review`
     grant) — a member or viewer cannot write either;
   * every new key round-trips at both layers with *_effective, sources and
@@ -86,9 +88,14 @@ async def _put(w, url: str, who: str, body: dict, ws: str = "ws-a"):
 
 
 @pytest.mark.parametrize("who", ["viewer_a", "member_a", "editor_a", "admin_a", "owner_a"])
-async def test_every_member_reads_both_layers_with_the_builtins(tmp_path, monkeypatch, who):
+async def test_every_member_reads_the_workspace_layer_and_a_granted_repo_layer(tmp_path, monkeypatch, who):
     async with world(tmp_path, monkeypatch) as w:
         d = await _get(w, DEFAULTS, who)
+        if who in ("viewer_a", "member_a"):
+            # No team of theirs is granted A_REPO: its layer reads as missing.
+            r = await w.client.get(POLICY, headers=w.h(who, "ws-a"))
+            assert r.status_code == 404, r.text
+            who = "editor_a"
         p = await _get(w, POLICY, who)
         for name, builtin in BUILTINS.items():
             assert d[name] is None, name
@@ -139,7 +146,7 @@ async def test_every_key_round_trips_on_the_workspace_and_reaches_the_repo(
         assert d["agent_participation_effective"]["business_logic"] is True
 
         # The repository inherits every one, and says from where.
-        p = await _get(w, POLICY, "member_a")
+        p = await _get(w, POLICY, "editor_a")
         for name, value in VALUES.items():
             assert p[name] is None, name
             assert p[f"{name}_effective"] == value, name
@@ -210,7 +217,7 @@ async def test_the_repo_layer_keeps_its_gate(tmp_path, monkeypatch, who, status)
     async with world(tmp_path, monkeypatch) as w:
         r = await _put(w, POLICY, who, {"approve_when_clean": True})
         assert r.status_code == status, r.text
-        p = await _get(w, POLICY, "member_a")
+        p = await _get(w, POLICY, "editor_a")
         assert p["approve_when_clean"] == (True if status == 200 else None)
 
 

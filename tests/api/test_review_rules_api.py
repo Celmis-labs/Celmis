@@ -1,8 +1,10 @@
 """/api/review-rules — the rules library, through the real routers, the real
 role checks and the real workspace resolution (tests/api/rbac_world.py).
 
-  * every member reads; editor, admin and owner write; viewers and members
-    do not;
+  * every member reads the workspace's rules, and a repository's rules only
+    when their teams are granted it (otherwise 404, see
+    tests/security/test_a_repository_outside_a_member_s_grants_reads_as_missing.py);
+    editor, admin and owner write; viewers and members do not;
   * a repository's rules need the repository to be this workspace's and the
     caller's teams to grant `review` on it;
   * bulk approve / reject / delete act on this workspace's rules only;
@@ -74,7 +76,7 @@ async def test_a_repo_rule_needs_the_repo_and_review_on_it(tmp_path, monkeypatch
         # An admin of ANOTHER workspace holds nothing here.
         r = await _create(w, "admin_b", repo_slug=A_REPO, title="z")
         assert r.status_code in (403, 404), r.text
-        body = await _list(w, repo=A_REPO)
+        body = await _list(w, "editor_a", repo=A_REPO)
         assert sorted(x["title"] for x in body["rules"]) == ["Do not ignore exceptions", "y"]
 
 
@@ -169,7 +171,7 @@ async def test_the_library_adds_once(tmp_path, monkeypatch):
         again = await w.client.post(f"{URL}/library/add", headers=h, json=body)
         assert again.json() == {"created": [], "skipped": 2}
 
-        rules = (await _list(w, repo=A_REPO))["rules"]
+        rules = (await _list(w, "editor_a", repo=A_REPO))["rules"]
         assert {(r["origin"], r["status"]) for r in rules} == {("library", "pending")}
         assert {r["source_ref"] for r in rules} == {
             "library:general.no-ignored-exceptions", "library:sql.uniqueness-constraints"}
@@ -212,7 +214,7 @@ async def test_generate_and_import_run_as_jobs(tmp_path, monkeypatch):
         job = (await w.client.get(f"{URL}/jobs/{r.json()['id']}", headers=h)).json()
         assert job["status"] == "completed" and job["result"]["files"] == ["CONTRIBUTING.md"]
 
-        body = await _list(w, repo=A_REPO, status="pending")
+        body = await _list(w, "editor_a", repo=A_REPO, status="pending")
         assert {r["origin"] for r in body["rules"]} == {"generated", "imported"}
         assert body["counts"]["pending"] == 2
         listed = (await w.client.get(f"{URL}/jobs", headers=h)).json()
@@ -240,7 +242,7 @@ async def test_folder_rules_keep_working_beside_review_rules(tmp_path, monkeypat
         p = (await w.client.get(policy_url, headers=h)).json()
         assert [(f["pattern"], f["prompt"]) for f in p["folder_rules"]] == [
             ("src/*", "Legacy rule text")]
-        body = await _list(w, repo=A_REPO)
+        body = await _list(w, "editor_a", repo=A_REPO)
         assert body["legacy_folder_rules"][0]["prompt"] == "Legacy rule text"
 
         preview = (await w.client.get(f"{policy_url}/prompt-preview?agent=defect",

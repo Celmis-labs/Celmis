@@ -137,6 +137,12 @@ def client(workspace_dir, store, queue, monkeypatch) -> TestClient:
         return set(slugs)
 
     monkeypatch.setattr("src.api.deps.readable_repo_slugs", _everyone)
+
+    # …nor who may act on one repository (the by-slug routes' grant gate).
+    async def _holds_it(_slug, _user, _ws=None):
+        return "admin", True
+
+    monkeypatch.setattr("src.api.deps._effective_repo_permission", _holds_it)
     app = FastAPI()
     app.include_router(repos_router.router)
     app.dependency_overrides[get_current_user] = lambda: USER

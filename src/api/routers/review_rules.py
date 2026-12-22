@@ -52,6 +52,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import (
     client_ip,
+    code_readable_repo_slugs,
     current_workspace_id,
     enforce_repo_permission,
     get_current_user,
@@ -160,6 +161,22 @@ async def _writable_repo(repo_slug: str, user: User, ws_id: str) -> str:
     return slug
 
 
+async def _require_readable_repo(repo_slug: str, user: User, ws_id: str) -> None:
+    """404 unless the caller may read `repo_slug` — a repository their teams
+    are not granted reads as missing, the answer the per-repo routes give.
+    Owners and admins of the workspace read every repository of it."""
+    if not await code_readable_repo_slugs(user, ws_id, [repo_slug]):
+        raise HTTPException(status_code=404, detail="Repo not registered")
+
+
+async def _drop_unreadable(rows: list[dict], user: User, ws_id: str) -> list[dict]:
+    """`rows` without those of a repository the caller may not read; rows of
+    no repository (workspace-wide) stay."""
+    slugs = sorted({r["repo_slug"] for r in rows if r.get("repo_slug")})
+    readable = await code_readable_repo_slugs(user, ws_id, slugs) if slugs else set()
+    return [r for r in rows if not r.get("repo_slug") or r["repo_slug"] in readable]
+
+
 async def _can_edit(user: User, ws_id: str) -> bool:
     if user.is_admin:
         return True
@@ -235,10 +252,12 @@ async def list_review_rules(
     scope_arg = None if scope == "all" else scope
     if repo_slug:
         scope_arg = "repo"
-    rules = await store.list_rules(
-        ws_id, repo_slug, status_, scope=scope_arg, origin=origin, q=q, session=session)
-    everything = await store.list_rules(
-        ws_id, repo_slug, scope=scope_arg, session=session)
+        await _require_readable_repo(repo_slug, user, ws_id)
+    rules = await _drop_unreadable(await store.list_rules(
+        ws_id, repo_slug, status_, scope=scope_arg, origin=origin, q=q, session=session),
+        user, ws_id)
+    everything = await _drop_unreadable(await store.list_rules(
+        ws_id, repo_slug, scope=scope_arg, session=session), user, ws_id)
     counts = {"all": len(everything), "active": 0, "pending": 0, "rejected": 0}
     for r in everything:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
@@ -338,7 +357,7 @@ async def library(
     tag: str | None = Query(default=None, max_length=32),
     repo: str | None = Query(default=None, max_length=300),
     session: AsyncSession = Depends(get_async_session),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     ws_id: str = Depends(current_workspace_id),
 ) -> dict[str, Any]:
     """The built-in library. `added` marks the entries the chosen scope (the
@@ -346,6 +365,8 @@ async def library(
     from src.review.rules_library import LANGUAGES, TAGS, search_library
 
     repo_slug = (repo or "").strip() or None
+    if repo_slug:
+        await _require_readable_repo(repo_slug, user, ws_id)
     scope_rules = await store.list_rules(
         ws_id, repo_slug, scope="repo" if repo_slug else "workspace", session=session)
     have = {" ".join(r["title"].split()).casefold() for r in scope_rules}
@@ -439,24 +460,28 @@ async def generate_from_history(
 async def jobs(
     repo: str | None = Query(default=None, max_length=300),
     limit: int = Query(default=10, ge=1, le=50),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     ws_id: str = Depends(current_workspace_id),
 ) -> list[dict[str, Any]]:
     from src.review.rules_generate import list_jobs
 
-    return await list_jobs(ws_id, (repo or "").strip() or None, limit=limit)
+    repo_slug = (repo or "").strip() or None
+    if repo_slug:
+        await _require_readable_repo(repo_slug, user, ws_id)
+    return await _drop_unreadable(
+        await list_jobs(ws_id, repo_slug, limit=limit), user, ws_id)
 
 
 @router.get("/jobs/{job_id}")
 async def job_status(
     job_id: str,
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     ws_id: str = Depends(current_workspace_id),
 ) -> dict[str, Any]:
     from src.review.rules_generate import get_job
 
     job = await get_job(ws_id, job_id)
-    if job is None:
+    if job is None or not await _drop_unreadable([job], user, ws_id):
         raise HTTPException(status_code=404, detail="No such job in this workspace")
     return job
 

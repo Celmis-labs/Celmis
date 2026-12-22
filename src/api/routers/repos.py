@@ -1071,6 +1071,8 @@ def trigger_index(
     slug: str,
     user: User = Depends(get_current_user),
     workspace_id: str = Depends(current_workspace_id),
+    # Not granted reads as missing: the same 404 as an unknown slug.
+    _perm: User = Depends(require_repo_permission("read")),
 ) -> RepoOut:
     """Clone + tree-sitter index a repo. Synchronous (~5-60s for small repos).
 
@@ -1148,6 +1150,8 @@ def check_freshness(
     reindex: bool = Query(default=True),
     user: User = Depends(get_current_user),
     workspace_id: str = Depends(current_workspace_id),
+    # Not granted reads as missing: the same 404 as an unknown slug.
+    _perm: User = Depends(require_repo_permission("read")),
 ) -> FreshnessOut:
     """Ask the remote now, and re-index if the branch moved.
 
@@ -1296,6 +1300,8 @@ def trigger_generate_vault(
     payload: GenerateVaultIn | None = None,
     user: User = Depends(get_current_user),
     workspace_id: str = Depends(current_workspace_id),
+    # Not granted reads as missing: the same 404 as an unknown slug.
+    _perm: User = Depends(require_repo_permission("read")),
 ) -> dict:
     """Queue full vault generation (LLM notes + Qdrant embeddings) for a repo.
 
@@ -1394,6 +1400,8 @@ def toggle_auto_review(
     req: AutoReviewToggle,
     user: User = Depends(get_current_user),
     workspace_id: str = Depends(current_workspace_id),
+    # Not granted reads as missing: the same 404 as an unknown slug.
+    _perm: User = Depends(require_repo_permission("read")),
 ) -> RepoOut:
     store = get_auto_review_store()
     cfg = store.get_in_workspace(workspace_id, slug)
@@ -1422,6 +1430,8 @@ def set_repo_branch(
     req: RepoBranchUpdate,
     user: User = Depends(get_current_user),
     workspace_id: str = Depends(current_workspace_id),
+    # Not granted reads as missing: the same 404 as an unknown slug.
+    _perm: User = Depends(require_repo_permission("read")),
 ) -> RepoOut:
     """Change the branch this repo is cloned/indexed from.
 
@@ -2314,6 +2324,10 @@ def list_branches(
     limit: int = Query(default=100, ge=1, le=1000),
     user: User = Depends(get_current_user),
     workspace_id: str = Depends(current_workspace_id),
+    # Not granted reads as missing. Without it a member's probe told an
+    # unknown slug (404) from a registered one it may not read (200
+    # `no_credential`).
+    _perm: User = Depends(require_repo_permission("read")),
 ) -> RepoBranchesOut:
     """Branches of a registered repo, for the branch pickers.
 
@@ -2540,6 +2554,9 @@ def get_repo_webhook(
     live: bool = Query(True, description="Ask the provider (false: last known state)"),
     user: User = Depends(get_current_user),
     workspace_id: str = Depends(current_workspace_id),
+    # Not granted reads as missing. Without it a member's probe told an
+    # unknown slug (404) from an uploaded one (400) or a git one (200).
+    _perm: User = Depends(require_repo_permission("read")),
 ) -> RepoWebhookOut:
     """Is our webhook on the provider, with which events, and — where the
     provider says — how did the last delivery go."""

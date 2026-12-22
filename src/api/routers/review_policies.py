@@ -1089,10 +1089,14 @@ async def list_policies(
     department: str | None = Query(default=None, max_length=128),
     search: str | None = Query(default=None, max_length=128),
     session: AsyncSession = Depends(get_async_session),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     ws_id: str = Depends(current_workspace_id),
 ) -> list[ReviewPolicyListItem]:
-    """List existing policies + filter by department / fuzzy slug search."""
+    """List existing policies + filter by department / fuzzy slug search.
+
+    Only the repositories the caller may read (the rule `GET /{slug}` applies):
+    a repository their teams are not granted is not named here either."""
+    from src.api.deps import code_readable_repo_slugs
     stmt = (
         select(RepoReviewPolicy)
         .where(RepoReviewPolicy.workspace_id == ws_id)
@@ -1110,7 +1114,8 @@ async def list_policies(
         )
     ws_defaults = await _load_workspace_defaults(session, ws_id)
     rows = (await session.scalars(stmt)).all()
-    return [_row_to_list_item(r, ws_defaults) for r in rows]
+    readable = await code_readable_repo_slugs(user, ws_id, [r.repo_slug for r in rows])
+    return [_row_to_list_item(r, ws_defaults) for r in rows if r.repo_slug in readable]
 
 
 # NOTE: routes with `{repo_slug:path}` are greedy — `/foo/branches` would
@@ -1229,6 +1234,9 @@ async def prompt_preview(
     session: AsyncSession = Depends(get_async_session),
     user: User = Depends(get_current_user),
     ws_id: str = Depends(current_workspace_id),
+    # The preview carries the repository's own prompt template and folder
+    # rules: a repository the caller's teams are not granted reads as missing.
+    _perm: User = Depends(require_repo_permission("read")),
 ) -> dict[str, Any]:
     """Dry-run: compose the effective system_prompt + user_prompt_template
     for `agent` on `repo_slug`, exactly as the review runtime would build it.
@@ -1527,6 +1535,9 @@ async def list_branches(
     ws_id: str = Depends(current_workspace_id),
     q: str = Query(default="", max_length=200),
     limit: int = Query(default=100, ge=1, le=1000),
+    # A registered repository the caller's teams are not granted is the same
+    # 404 as one that does not exist (the gate /api/repos/{slug}/pulls uses).
+    _perm: User = Depends(require_repo_permission("read")),
 ) -> RepoBranchesOut:
     """Branches for the 'target branches' picker.
 
@@ -1596,10 +1607,13 @@ async def get_policy(
     session: AsyncSession = Depends(get_async_session),
     _user: User = Depends(get_current_user),
     ws_id: str = Depends(current_workspace_id),
+    # The policy is the repository's prompts and rules: a repository the
+    # caller's teams are not granted answers 404, like one that does not exist.
+    _perm: User = Depends(require_repo_permission("read")),
 ) -> ReviewPolicyOut:
     """Return the policy for `repo_slug` in the caller's workspace. If no row
-    exists (or it belongs to another tenant) — synthesize defaults so the UI can
-    render the form without disclosing another workspace's config."""
+    exists — synthesize defaults so the UI can render the form. A repository
+    of another tenant, or one the caller may not read, is a 404."""
     ws_defaults = await _load_workspace_defaults(session, ws_id)
     row = await session.get(RepoReviewPolicy, RepoReviewPolicy.key(ws_id, repo_slug))
     ws_language = await asyncio.to_thread(_workspace_review_language_layer, ws_id)
