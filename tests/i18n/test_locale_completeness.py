@@ -21,7 +21,12 @@ from pathlib import Path
 import pytest
 
 MESSAGES = Path(__file__).resolve().parents[2] / "web" / "lib" / "i18n" / "messages"
-PLACEHOLDER = re.compile(r"\{(\w+)\}")
+#: A value's name, as `{name}` or as the head of a plural block
+#: (`{name, plural, one {…} other {…}}`). A translation may pluralise a
+#: different value than English does, so the forms themselves are not
+#: compared here; `web/lib/i18n/format.test.ts` holds every block to the
+#: plural categories of its own language.
+PLACEHOLDER = re.compile(r"\{(\w+)(?=\}|\s*,\s*plural\s*,)")
 
 BASE = "en"
 
