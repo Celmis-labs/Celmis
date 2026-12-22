@@ -46,6 +46,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+import { FactoryAccessToggle, canGrantFactory } from "@/ee/factory/access-toggle";
 
 
 /**
@@ -184,6 +185,9 @@ function WorkspaceCard({ ws, activeId, isSuperadmin, myId }: {
   const grantable = grantableRoles(isSuperadmin, ws.role);
   const canManage = grantable.length > 0;
   const canDelete = ws.slug !== "default" && (isSuperadmin || ws.role === "owner");
+  // The Software Factory grant: the owner here, the superadmin anywhere (never
+  // an admin); drawn only when the factory answers for this workspace.
+  const grantsFactory = canGrantFactory(isSuperadmin, ws.role);
   const [pickRole, setPickRole] = useState(
     grantable.includes("member") ? "member" : (grantable[0] ?? "member"));
 
@@ -295,6 +299,10 @@ function WorkspaceCard({ ws, activeId, isSuperadmin, myId }: {
                       <Badge variant="outline">{roleLabel(t, m.role)}</Badge>
                     )}
                   </span>
+                  <div className="flex items-center gap-2">
+                  {grantsFactory && (
+                    <FactoryAccessToggle workspace={ws.slug} userId={m.user_id} email={m.email || emailById(m.user_id)} />
+                  )}
                   {canChangeMember(isSuperadmin, ws.role, m.role, null) && (
                   <div className="flex items-center">
                     <ResetLinkButton wsId={ws.id} userId={m.user_id} email={m.email || emailById(m.user_id)} />
@@ -315,6 +323,7 @@ function WorkspaceCard({ ws, activeId, isSuperadmin, myId }: {
                     </Button>
                   </div>
                   )}
+                  </div>
                 </div>
               ))}
               {members.data?.length === 0 && (

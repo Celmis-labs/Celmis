@@ -9,6 +9,8 @@
  *                 the banner a lapsed licence or an exhausted trial needs
  *   NoLicence     what the factory does, the stages, what a trial covers, and
  *                 the installation id a trial key is issued for
+ *   BuyModule     the same place once the installation has used its trial:
+ *                 the module is offered instead of a second trial
  *   NoAccess      who can give access
  *   NotEnabled    the operator has not turned the factory on (nothing under
  *                 /api/factory is served, so its status answers 404)
@@ -33,7 +35,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import {
-  STAGES, factoryMode, trialExhausted, useFactoryStatus, type FactoryStatusDoc,
+  FACTORY_PRICING_URL, STAGES, factoryMode, trialExhausted, useFactoryStatus,
+  type FactoryStatusDoc,
 } from "@/lib/factory";
 import { useT } from "@/lib/i18n";
 
@@ -72,6 +75,7 @@ export function FactoryGate({
   const s = status.data;
   const mode = factoryMode(s);
   if (mode === "no_licence") return <NoLicence status={s} />;
+  if (mode === "buy_module") return <BuyModule />;
   if (mode === "no_access") return <NoAccess status={s} />;
   return <>{children(s)}</>;
 }
@@ -116,6 +120,7 @@ export function LicenceBanner({ status }: { status: FactoryStatusDoc }) {
       <Callout tone="warning">
         <span className="font-medium">{t("factory.ended.title")}</span>{" "}
         {t("factory.ended.body", { date: formatDate(status.expires_at) })}{" "}
+        {status.trial_used && <><BuyLink />{" · "}</>}
         <PasteKeyLink />
       </Callout>
     );
@@ -232,6 +237,21 @@ export function PasteKeyLink({ asButton = false }: { asButton?: boolean }) {
   );
 }
 
+/** "Buy the module": the Software Factory on the Celmis site's pricing page. */
+function BuyLink({ asButton = false }: { asButton?: boolean }) {
+  const t = useT();
+  return (
+    <a
+      href={FACTORY_PRICING_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={asButton ? buttonVariants() : "font-medium underline underline-offset-2"}
+    >
+      {t("factory.licence.buy")}
+    </a>
+  );
+}
+
 /** Where the key goes, in the words of the navigation: Administration ›
  *  System status › Edition. */
 function licencePath(t: ReturnType<typeof useT>): string {
@@ -340,6 +360,26 @@ function NoKeyHint({ status }: { status: FactoryStatusDoc }) {
         </>
       )}
     </>
+  );
+}
+
+/** No key grants the factory and this installation already used its trial:
+ *  a second trial would be refused, so the module is offered instead. */
+function BuyModule() {
+  const t = useT();
+  return (
+    <Shell>
+      <Card>
+        <CardContent>
+          <EmptyState
+            icon={FactoryIcon}
+            title={t("factory.licence.buyTitle")}
+            description={t("factory.licence.buyBody")}
+            action={<><BuyLink asButton /><PasteKeyLink asButton /></>}
+          />
+        </CardContent>
+      </Card>
+    </Shell>
   );
 }
 

@@ -90,7 +90,15 @@ export type FactoryPerson = {
   email: string;
   role: string;
   has_access: boolean;
+  /** Who gave the grant; null when there is none (the owner and the
+   *  superadmin have access by role, nobody else without a grant). */
+  granted_by?: { id: string; name: string } | null;
+  granted_at?: string | null;
 };
+
+/** The access routes act on the workspace the request names, so a page that
+ *  lists several workspaces names each one rather than the active one. */
+const inWorkspace = (slug: string) => ({ "X-Workspace": slug });
 
 export const factoryWriteApi = {
   createTask: (token: string, body: NewFactoryTask) =>
@@ -112,7 +120,16 @@ export const factoryWriteApi = {
     api<unknown>("/api/factory/tracker-links", { method: "PUT", token, json: body }),
   unlink: (token: string, body: LinkIn) =>
     api<unknown>("/api/factory/tracker-links", { method: "DELETE", token, json: body }),
-  people: (token: string) => api<{ people: FactoryPerson[] }>("/api/factory/access", { token }),
+  people: (token: string, workspace?: string) =>
+    api<{ people: FactoryPerson[] }>("/api/factory/access",
+      { token, headers: workspace ? inWorkspace(workspace) : undefined }),
+  /** Owner (own workspace) or superadmin only; each change is audited. */
+  grantAccess: (token: string, workspace: string, userId: string) =>
+    api<void>(`/api/factory/access/${encodeURIComponent(userId)}`,
+      { method: "PUT", token, headers: inWorkspace(workspace) }),
+  revokeAccess: (token: string, workspace: string, userId: string) =>
+    api<void>(`/api/factory/access/${encodeURIComponent(userId)}`,
+      { method: "DELETE", token, headers: inWorkspace(workspace) }),
   /** A member takes a tracker task that waits for one (`awaiting_task_approval`,
    *  `needs_triage`), pinned to the text they were shown. */
   acceptTask: (token: string, taskId: string, sha256: string) =>

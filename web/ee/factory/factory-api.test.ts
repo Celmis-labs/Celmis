@@ -8,6 +8,7 @@ import {
   factoryWriteApi, gateRefusal, openGate, planApproval, repoPickable, seenApproval,
   splitDocument, trialReposOver, withinTrialRepos, type Gate, type GateBody,
 } from "./factory-api";
+import { canGrantFactory } from "./access-toggle";
 
 const base: FactoryStatusDoc = {
   licensed: true, trial: false, expires_at: null, ended: false, limits: null,
@@ -200,5 +201,36 @@ describe("splitDocument", () => {
     expect(diff).toContain("+y");
     expect(diff).toContain("+z");
     expect(diff).not.toContain("Every file");
+  });
+});
+
+describe("factory access", () => {
+  it("is given by the workspace's owner and the superadmin, never an admin", () => {
+    expect(canGrantFactory(false, "admin")).toBe(false);
+    expect(canGrantFactory(false, "editor")).toBe(false);
+    expect(canGrantFactory(false, "member")).toBe(false);
+    expect(canGrantFactory(false, null)).toBe(false);
+    expect(canGrantFactory(false, "owner")).toBe(true);
+    expect(canGrantFactory(true, null)).toBe(true);
+    expect(canGrantFactory(true, "member")).toBe(true);
+  });
+
+  it.each([
+    ["grantAccess", "PUT"], ["revokeAccess", "DELETE"],
+  ] as const)("%s sends %s for the named workspace, not the active one", async (call, method) => {
+    const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () =>
+      new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetch);
+    await factoryWriteApi[call]("tok", "ws-b", "u/1");
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toMatch(/\/api\/factory\/access\/u%2F1$/);
+    expect(init.method).toBe(method);
+    expect(new Headers(init.headers).get("X-Workspace")).toBe("ws-b");
+  });
+
+  it("lists the people of the named workspace", async () => {
+    const fetch = answer(200, { people: [] });
+    await factoryWriteApi.people("tok", "ws-b");
+    expect(new Headers(fetch.mock.calls[0][1].headers).get("X-Workspace")).toBe("ws-b");
   });
 });

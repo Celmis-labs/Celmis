@@ -84,6 +84,11 @@ from the token. Anything else signed with it is refused:
     jti             its id
     limits          exactly the names of :data:`TRIAL_MAX_LIMITS`, each a whole
                     number no larger than that: {"tasks": 2, "repos": 1}
+    nothing else    a claim outside :data:`TRIAL_CLAIMS` (``seats``, say) is
+                    refused, not ignored: the schema is closed
+    iat             no later than the last day of its ``kid``
+                    (:data:`TRIAL_KEY_LAST_DAY`): each trial issuer key signs
+                    trials for 12 months, then a new kid ships in a new build
 
 (The design document draft names the installation claim ``inst`` and the
 limits ``factory_limits``; this verifier, and the mint script's trial mode
@@ -178,6 +183,13 @@ MCowBQYDK2VwAyEA9FpDvU194+6nXkKqjsBZIaauu8Ln+TpiNKEKdu3tddg=
 """,
 }
 
+#: The last day each trial kid signs a trial on (its ``iat``), 12 months
+#: after the key was made; a kid not named here signs none. A trial it signed
+#: on that day still runs out by its own ``exp``, at most 14 days later.
+TRIAL_KEY_LAST_DAY: dict[str, datetime] = {
+    "trial-2027-1": datetime(2027, 12, 22, tzinfo=UTC),
+}
+
 #: The ``kid`` prefix that marks a trial key.
 TRIAL_KID_PREFIX = "trial-"
 #: The ``kid`` scripts/ee_mint_license.py writes on every paid key. Any kid
@@ -190,6 +202,10 @@ MAIN_KID = "celmis-main-1"
 TRIAL_FEATURES: frozenset[str] = frozenset({"factory"})
 TRIAL_MAX_DAYS = 14
 TRIAL_MAX_LIMITS: dict[str, int] = {"tasks": 2, "repos": 1}
+#: Every claim a trial key may carry; any other one refuses the key.
+TRIAL_CLAIMS: frozenset[str] = frozenset({
+    "iss", "sub", "iat", "exp", "nbf", "jti", "trial", "features", "installation_id", "limits",
+})
 
 #: A paid key without a ``seats`` claim is unlimited only when it was issued
 #: before this date AND carries no ``kid`` — i.e. it was minted before keys
@@ -534,6 +550,14 @@ def verify(token: str, *, installation_id: str | None = None) -> License:
 
     if jti is None:
         raise LicenseError("a trial key without an id (jti)")
+    extra = sorted(set(claims) - TRIAL_CLAIMS)
+    if extra:
+        raise LicenseError("a trial key may not carry " + ", ".join(extra))
+    last_day = TRIAL_KEY_LAST_DAY.get(kid)
+    # The whole of the last day still signs: compare days, not instants.
+    if last_day is None or issued_at.date() > last_day.date():
+        raise LicenseError(f"the trial issuer key {kid} signs no trial issued after "
+                           + (last_day.date().isoformat() if last_day else "its last day"))
     # What the trial signing key may sign is pinned here, not taken from the
     # token: a leaked issuer key must not be a year of every module.
     if set(raw) != TRIAL_FEATURES:
