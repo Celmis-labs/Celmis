@@ -8,9 +8,13 @@ and the session ends when the turn does.
 WHERE THE BOUNDARY IS (design §15.5)
 ------------------------------------
 ACP has no hooks. What an ACP agent may touch is held in two places: where it
-runs (in server mode, inside the sandbox container, with the worktree as its
-only volume and no secrets) and what this client answers when the agent asks
-for something. The agent asks for four things, and each has a rule here:
+runs (in server mode, inside the run's own engine container, with the worktree
+as its only volume and no secrets: :class:`src.factory.engine_container.
+ContainerLauncher`, design §17.3) and what this client answers when the agent
+asks for something. Where the agent, its files and its commands are is the
+:class:`~src.factory.engine_launch.EngineLauncher`'s: this module never starts
+a program or opens a file itself. The agent asks for four things, and each has
+a rule here:
 
 ``session/request_permission``
     Two hard rules first, whatever the policy says: in a read-only stage
@@ -21,17 +25,20 @@ for something. The agent asks for four things, and each has a rule here:
     the call waits for :meth:`AcpSession.answer`.
 ``fs/read_text_file`` / ``fs/write_text_file``
     Served only inside the working tree. A path with ``..`` is refused before
-    anything else; the rest is resolved (symlinks included) and must land
-    inside; the file is then opened component by component from the tree's own
-    directory with ``O_NOFOLLOW``, so a symlink swapped in after the check is
-    refused rather than followed. Only regular files with one link; nothing is
-    written under ``.git``; nothing is written at all in a read-only stage.
+    anything else; locally the rest is resolved (symlinks included) and must
+    land inside, and the file is then opened component by component from the
+    tree's own directory with ``O_NOFOLLOW``, so a symlink swapped in after the
+    check is refused rather than followed; in the engine container the path is
+    held to the run volume lexically and the read or write happens there.
+    Only regular files with one link; nothing is written under ``.git``;
+    nothing is written at all in a read-only stage.
 ``terminal/create``
     Refused unless the :data:`CommandPolicy` callable allows the exact argv
     (default: no policy, so every command is refused; :func:`allow_commands`
     also refuses in a read-only stage unless told otherwise). An allowed command runs
     with the run's environment (``EngineStart.env``, nothing the agent asks to
-    add), in its own process group, with a timeout and bounded output.
+    add), in its own process group, with a timeout and bounded output, where
+    the launcher runs things (the engine container in server mode).
 
 The engine process itself gets ``EngineStart.env`` as its WHOLE environment.
 """
@@ -41,13 +48,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import os
 import signal
-import stat
-from collections.abc import AsyncIterator, Callable, Iterable, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import PurePath
 from typing import Any, Literal
 
 from src.factory.acp import (
@@ -61,6 +66,15 @@ from src.factory.acp import (
     RemoteError,
     RpcRefusal,
 )
+from src.factory.engine_launch import (
+    MAX_READ_BYTES,
+    MAX_WRITE_BYTES,
+    EngineLauncher,
+    EngineProcess,
+    EngineTree,
+    LocalLauncher,
+    LocalTree,
+)
 from src.factory.engines import EngineSpec, EngineStart
 from src.factory.protocol import MAX_SHORT, MAX_TEXT, Claim, Event, EventType
 
@@ -68,10 +82,6 @@ Decision = Literal["allow", "deny"]
 
 #: ACP tool kinds that change the tree.
 WRITE_KINDS: frozenset[str] = frozenset({"edit", "delete", "move"})
-#: Largest file served to ``fs/read_text_file``.
-MAX_READ_BYTES = 4 * 1024 * 1024
-#: Largest content accepted by ``fs/write_text_file``.
-MAX_WRITE_BYTES = 4 * 1024 * 1024
 #: Output kept per terminal, whatever the agent asks for.
 MAX_TERMINAL_OUTPUT = 1024 * 1024
 #: Terminals open at once.
@@ -107,7 +117,9 @@ class CommandAsk:
 
     command: str
     args: tuple[str, ...]
-    cwd: Path
+    #: Where it would run, as the agent's tree names it (the engine
+    #: container's path in server mode).
+    cwd: PurePath
     read_only: bool
 
     @property
@@ -186,99 +198,15 @@ def default_prompt(claim: Claim) -> str:
 
 # ─── the working tree ────────────────────────────────────────────────
 
-
-class _Tree:
-    """Paths the agent names, held to the working tree."""
-
-    def __init__(self, workdir: Path) -> None:
-        self.root = Path(os.path.realpath(workdir))
-
-    def locate(self, raw: Any) -> Path:
-        """The path relative to the tree, or :class:`RpcRefusal`."""
-        if not isinstance(raw, str) or not raw or "\x00" in raw:
-            raise RpcRefusal("not a path", INVALID_PARAMS)
-        path = Path(raw)
-        if ".." in path.parts:
-            raise RpcRefusal("refused: a path with '..'")
-        if not path.is_absolute():
-            path = self.root / path
-        real = Path(os.path.realpath(path))
-        if real != self.root and not real.is_relative_to(self.root):
-            raise RpcRefusal("refused: outside the working tree")
-        return real.relative_to(self.root)
-
-    def inside(self, raw: Any) -> bool:
-        try:
-            self.locate(raw)
-        except RpcRefusal:
-            return False
-        return True
-
-    def open(self, rel: Path, *, write: bool) -> int:
-        """Open ``rel`` from the tree's own directory, one component at a time,
-        following no symlink. Returns a file descriptor."""
-        parts = rel.parts
-        if not parts:
-            raise RpcRefusal("refused: a directory")
-        if write and ".git" in parts:
-            raise RpcRefusal("refused: nothing is written under .git")
-        dirflags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-        dfd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
-        try:
-            for name in parts[:-1]:
-                try:
-                    nfd = os.open(name, dirflags, dir_fd=dfd)
-                except FileNotFoundError:
-                    if not write:
-                        raise
-                    os.mkdir(name, 0o755, dir_fd=dfd)
-                    nfd = os.open(name, dirflags, dir_fd=dfd)
-                os.close(dfd)
-                dfd = nfd
-            flags = os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
-            flags |= (os.O_WRONLY | os.O_CREAT) if write else os.O_RDONLY
-            fd = os.open(parts[-1], flags, 0o644, dir_fd=dfd)
-        except OSError as exc:
-            if isinstance(exc, FileNotFoundError):
-                raise RpcRefusal("no such file", INVALID_PARAMS) from exc
-            raise RpcRefusal("refused: not a plain path inside the working tree") from exc
-        finally:
-            os.close(dfd)
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
-            os.close(fd)
-            raise RpcRefusal("refused: not a regular file with a single link")
-        os.set_blocking(fd, True)
-        return fd
-
-    def read(self, rel: Path, line: int | None, limit: int | None) -> str:
-        fd = self.open(rel, write=False)
-        with os.fdopen(fd, "rb") as fh:
-            if os.fstat(fh.fileno()).st_size > MAX_READ_BYTES:
-                raise RpcRefusal(f"refused: larger than {MAX_READ_BYTES} bytes")
-            text = fh.read(MAX_READ_BYTES + 1).decode("utf-8", "replace")
-        if line is None and limit is None:
-            return text
-        lines = text.splitlines(keepends=True)
-        start = max((line or 1) - 1, 0)
-        end = start + limit if limit is not None else None
-        return "".join(lines[start:end])
-
-    def write(self, rel: Path, content: str) -> None:
-        data = content.encode("utf-8")
-        if len(data) > MAX_WRITE_BYTES:
-            raise RpcRefusal(f"refused: larger than {MAX_WRITE_BYTES} bytes")
-        fd = self.open(rel, write=True)
-        with os.fdopen(fd, "wb") as fh:
-            fh.truncate(0)
-            fh.write(data)
+#: The local tree, kept by its old name (src.factory.engine_launch.LocalTree).
+_Tree = LocalTree
 
 
 # ─── terminals ───────────────────────────────────────────────────────
 
 
 class _Terminal:
-    def __init__(self, tid: str, argv: tuple[str, ...], proc: asyncio.subprocess.Process,
+    def __init__(self, tid: str, argv: tuple[str, ...], proc: EngineProcess,
                  limit: int, timeout: float) -> None:
         self.tid, self.argv, self.proc, self.limit = tid, argv, proc, limit
         self.output = bytearray()
@@ -291,7 +219,7 @@ class _Terminal:
             await asyncio.wait_for(self._pump(), timeout)
         except TimeoutError:
             self.timed_out = True
-            self.kill()
+            await self.kill()
         await self.proc.wait()
 
     async def _pump(self) -> None:
@@ -305,11 +233,11 @@ class _Terminal:
                 self.truncated = True
         await self.proc.wait()
 
-    def kill(self, *, group: bool = False) -> None:
+    async def kill(self, *, group: bool = False) -> None:
         """Kill the command; with ``group``, also whatever it left running."""
         if self.proc.returncode is None or group:
-            with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.killpg(self.proc.pid, signal.SIGKILL)
+            with contextlib.suppress(Exception):
+                await self.proc.kill()
 
     def text(self) -> str:
         # Cutting from the start may split a character; drop the broken head.
@@ -345,6 +273,9 @@ class AcpEngine:
         command_timeout: float = 300.0,
         max_line: int = MAX_LINE,
         offer_terminal: bool = True,
+        launcher: EngineLauncher | None = None,
+        session_meta: Mapping[str, Any] | None = None,
+        mcp_servers: Sequence[Mapping[str, Any]] = (),
     ) -> None:
         if not spec.acp_command:
             raise ValueError(f"{spec.title} has no ACP command")
@@ -357,6 +288,13 @@ class AcpEngine:
         self.command_timeout = command_timeout
         self.max_line = max_line
         self.offer_terminal = offer_terminal
+        #: Where the agent, its files and its commands are (default: here).
+        self.launcher: EngineLauncher = launcher if launcher is not None else LocalLauncher()
+        #: ``_meta`` of ``session/new``: an engine's own settings (for Claude
+        #: Code's adapter, CLAUDE_CODE_SESSION_META in engine_registry).
+        self.session_meta = dict(session_meta) if session_meta else None
+        #: ``mcpServers`` of ``session/new``.
+        self.mcp_servers = [dict(m) for m in mcp_servers]
 
     async def start(self, start: EngineStart) -> AcpSession:
         claim = start.claim
@@ -366,9 +304,9 @@ class AcpEngine:
             raise AcpError(f"the claim is for {claim.engine!r}, not {self.name!r}")
         if not start.workdir.is_dir():
             raise AcpError(f"no working tree at {start.workdir}")
-        tree = _Tree(start.workdir)
+        tree = self.launcher.tree(start.workdir)
         conn = await AcpConnection.spawn(self.spec.acp_command, env=start.env, cwd=tree.root,
-                                         max_line=self.max_line)
+                                         max_line=self.max_line, launcher=self.launcher)
         session = AcpSession(self, start, conn, tree)
         try:
             await session._open()
@@ -382,7 +320,7 @@ class AcpSession:
     """One run of an ACP engine. Single consumer of :meth:`events`."""
 
     def __init__(self, engine: AcpEngine, start: EngineStart, conn: AcpConnection,
-                 tree: _Tree) -> None:
+                 tree: EngineTree) -> None:
         self._engine = engine
         self._start = start
         self._conn = conn
@@ -417,8 +355,8 @@ class AcpSession:
         conn.on_notification(self._on_notification)
 
     @property
-    def pid(self) -> int:
-        """The engine process (and its process group)."""
+    def pid(self) -> int | None:
+        """The engine process (and its process group), where it runs."""
         return self._conn.pid
 
     # ── the Engine contract ───────────────────────────────────────
@@ -484,9 +422,11 @@ class AcpSession:
         if version != PROTOCOL_VERSION:
             raise AcpError(f"{self._engine.spec.title} speaks ACP {version!r}, "
                            f"not {PROTOCOL_VERSION}")
-        new = await self._conn.request("session/new", {
-            "cwd": str(self._tree.root), "mcpServers": [],
-        }, timeout=timeout)
+        params: dict[str, Any] = {"cwd": str(self._tree.root),
+                                  "mcpServers": list(self._engine.mcp_servers)}
+        if self._engine.session_meta:
+            params["_meta"] = self._engine.session_meta
+        new = await self._conn.request("session/new", params, timeout=timeout)
         sid = new.get("sessionId") if isinstance(new, dict) else None
         if not isinstance(sid, str) or not sid:
             raise AcpError("session/new returned no sessionId")
@@ -529,7 +469,7 @@ class AcpSession:
         self._finished = True
         self._cancel_waiting()
         for terminal in self._all_terminals:
-            terminal.kill(group=True)
+            await terminal.kill(group=True)
         for terminal in self._all_terminals:
             with contextlib.suppress(BaseException):
                 await terminal.task
@@ -717,7 +657,7 @@ class AcpSession:
             raise RpcRefusal("line and limit are integers", INVALID_PARAMS)
         try:
             rel = self._tree.locate(raw)
-            content = await asyncio.to_thread(self._tree.read, rel, line, limit)
+            content = await self._tree.read_text(rel, line, limit)
         except RpcRefusal as exc:
             self._refused("fs/read_text_file", raw, exc.message)
             raise
@@ -732,7 +672,7 @@ class AcpSession:
             if not isinstance(content, str):
                 raise RpcRefusal("content is a string", INVALID_PARAMS)
             rel = self._tree.locate(raw)
-            await asyncio.to_thread(self._tree.write, rel, content)
+            await self._tree.write_text(rel, content)
         except RpcRefusal as exc:
             self._refused("fs/write_text_file", raw, exc.message)
             raise
@@ -764,10 +704,8 @@ class AcpSession:
         limit = min(limit, MAX_TERMINAL_OUTPUT) if isinstance(limit, int) and limit >= 0 \
             else MAX_TERMINAL_OUTPUT
         try:
-            proc = await asyncio.create_subprocess_exec(
-                *argv, env=dict(self._start.env), cwd=str(cwd),
-                stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT, start_new_session=True)
+            proc = await self._engine.launcher.start_terminal(
+                list(argv), env=dict(self._start.env), cwd=cwd)
         except OSError as exc:
             self._refused("terminal/create", shown, "could not start")
             raise RpcRefusal(f"could not start: {type(exc).__name__}") from exc
@@ -804,12 +742,12 @@ class AcpSession:
         return terminal.exit_status() or {"exitCode": None, "signal": None}
 
     async def _on_terminal_kill(self, params: dict[str, Any]) -> dict[str, Any]:
-        self._terminal(params).kill()
+        await self._terminal(params).kill()
         return {}
 
     async def _on_terminal_release(self, params: dict[str, Any]) -> dict[str, Any]:
         terminal = self._terminal(params)
-        terminal.kill()
+        await terminal.kill()
         self._terminals.pop(terminal.tid, None)
         return {}
 
@@ -862,6 +800,7 @@ def _num(value: Any) -> int | float | None:
 
 __all__ = [
     "MAX_READ_BYTES",
+    "MAX_WRITE_BYTES",
     "WRITE_KINDS",
     "AcpEngine",
     "AcpSession",

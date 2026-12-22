@@ -1,0 +1,8 @@
+{
+  "name": "celmis-engine",
+  "private": true,
+  "description": "The ACP adapter for Claude Code in the Celmis engine image (Dockerfile.engine).",
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.119.0"
+  }
+}

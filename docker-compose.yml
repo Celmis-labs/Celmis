@@ -984,6 +984,8 @@ services:
       HOME: /tmp
     networks:
       - factory_net
+      # engine-host, never the Docker socket (design §17.3).
+      - factory_engine_host_net
     volumes:
       # The claim nonce, kept across a restart so a claim whose answer was
       # lost is handed the same run again (src/factory/runner_client.py).
@@ -1006,6 +1008,83 @@ services:
     pids_limit: 512
     mem_limit: 2g
 
+  # ─── engine-host — one container per factory run (design §17.3) ─────────
+  #
+  # Off by default: only `--profile factory` (or COMPOSE_PROFILES=factory)
+  # creates it, and nothing else in this file depends on it. A box without the
+  # factory behaves exactly as before.
+  #
+  # THE ONLY SERVICE WITH THE DOCKER SOCKET, and the socket is root on the
+  # host, so this service has one job and one network: on a request from the
+  # factory runner (shared secret + the run's lease) it creates a run's
+  # container from ONE image (CELMIS_ENGINE_IMAGE, built from
+  # Dockerfile.engine), with the run's worktree as its only volume, uid 30000
+  # (not the runner's 1000, not the sandbox's 20000-20063), no capabilities, a
+  # read-only root and fixed limits, on an INTERNAL network of its own whose
+  # only other member is the forwarder (connected by engine-host, by its
+  # container name, under the alias `factory-forwarder`). Those per-run
+  # networks are made by engine-host, not declared here: a shared one would
+  # let one run's container reach another's. The runner itself never gets the
+  # socket; it joins `factory_engine_host_net` to reach this service.
+  #
+  # CELMIS_DOCKER_GID is the group that owns /var/run/docker.sock on the host
+  # (`stat -c %g /var/run/docker.sock`). engine-host says so and exits when it
+  # cannot use the socket.
+  #
+  # The shared secret is created on first start in the named volume below; the
+  # runner mounts the same volume read-only at the same path.
+  engine-host:
+    image: ${CELMIS_REGISTRY:-ghcr.io/celmis-labs}/celmis-api:${CELMIS_TAG:-latest}
+    container_name: celmis-engine-host
+    logging: *default-logging
+    restart: unless-stopped
+    profiles: ["factory"]
+    command: ["python", "-m", "src.engine_host"]
+    group_add:
+      - "${CELMIS_DOCKER_GID:-0}"
+    environment:
+      CELMIS_ENGINE_IMAGE: "${CELMIS_ENGINE_IMAGE:-celmis-engine:local}"
+      CELMIS_ENGINE_HOST_SECRET_FILE: /workspace/engine-host/secret
+      CELMIS_ENGINE_HOST_PORT: "${CELMIS_ENGINE_HOST_PORT:-8910}"
+      CELMIS_ENGINE_HOST_ID: "${CELMIS_ENGINE_HOST_ID:-default}"
+      CELMIS_ENGINE_FORWARDER_CONTAINER: "${CELMIS_ENGINE_FORWARDER_CONTAINER:-celmis-factory-forwarder}"
+      CELMIS_ENGINE_FORWARDER_ALIAS: factory-forwarder
+      CELMIS_ENGINE_MEMORY_MB: "${CELMIS_ENGINE_MEMORY_MB:-2048}"
+      CELMIS_ENGINE_CPUS: "${CELMIS_ENGINE_CPUS:-1.0}"
+      CELMIS_ENGINE_PIDS: "${CELMIS_ENGINE_PIDS:-512}"
+      CELMIS_ENGINE_MAX_RUNS: "${CELMIS_ENGINE_MAX_RUNS:-2}"
+      CELMIS_ENGINE_MAX_RUN_SECONDS: "${CELMIS_ENGINE_MAX_RUN_SECONDS:-14400}"
+      # A worktree crosses in as a tar spooled in /tmp below, twice over (as
+      # sent, then re-owned to the engine's uid), one tree at a time. A tar
+      # of a tree of N MB takes up to N + 391 MB (200,000 members' headers),
+      # so keep the tmpfs at 2 x (MAX_TREE_MB + 391) or more: 3000m for 1024.
+      CELMIS_ENGINE_MAX_TREE_MB: "${CELMIS_ENGINE_MAX_TREE_MB:-1024}"
+      # The run volume is a tmpfs of this size (RAM, not the host's disk),
+      # at least MAX_TREE_MB: all an agent can write in /work.
+      CELMIS_ENGINE_VOLUME_MB: "${CELMIS_ENGINE_VOLUME_MB:-4096}"
+      # off: a run network's bridge has no address on the host, so nothing
+      # the host serves on its own addresses (sshd, a local model server) is
+      # in reach of an engine. on: Docker's usual gateway address.
+      CELMIS_ENGINE_NETWORK_HOST_ADDRESS: "${CELMIS_ENGINE_NETWORK_HOST_ADDRESS:-off}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - factory_engine_host_secret:/workspace/engine-host
+    networks:
+      - factory_engine_host_net
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=3000m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import os,pathlib,urllib.request as u;s=pathlib.Path(os.environ['CELMIS_ENGINE_HOST_SECRET_FILE']).read_text().strip();u.urlopen(u.Request('http://localhost:'+os.environ.get('CELMIS_ENGINE_HOST_PORT','8910')+'/v1/health',headers={'Authorization':'Bearer '+s}),timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
 volumes:
   postgres_data:
     driver: local
@@ -1021,6 +1100,10 @@ volumes:
     driver: local
   # The factory-runner's own state (the claim nonce); nothing of the api's.
   factory_runner_state:
+    driver: local
+  # engine-host's shared secret (written once, 0600, by engine-host); the
+  # factory runner mounts it read-only. Profile `factory` only.
+  factory_engine_host_secret:
     driver: local
 
 networks:
@@ -1092,5 +1175,12 @@ networks:
   # gateway). A run's model traffic is to go through a forwarder on this
   # network (design §17.4 item 5), which does not exist yet.
   factory_net:
+    driver: bridge
+    internal: true
+  # The factory runner and engine-host, and nothing else: internal, so neither
+  # reaches the internet through it. The runner reaches the API and the
+  # forwarder on networks of their own (factory_net); engine containers are
+  # on per-run networks engine-host creates, never on this one.
+  factory_engine_host_net:
     driver: bridge
     internal: true

@@ -18,10 +18,11 @@ may import only
   (c) a module of ALLOWED_SRC, only the names listed for it, or a package of
       ALLOWED_THIRD_PARTY; each entry says why it starts nothing,
   (d) for the few modules of OWN_STDLIB, the standard-library modules listed
-      for that file alone, with the reason. The ACP engine's two modules are
-      there because starting the engine's agent program is what they are for
-      (design §5, §17.2: SafeGit is the factory's git, not its only process);
-      every other rule, the git command line included, still holds for them.
+      for that file alone, with the reason. The local engine launcher is there
+      because starting the engine's agent program and the commands it was
+      allowed is what it is for (design §5, §17.2: SafeGit is the factory's
+      git, not its only process); every other rule, the git command line
+      included, still holds for it.
 
 Imports are resolved the way Python resolves them: relative ones from the
 module's package, and ``from package import name`` to the submodule when
@@ -138,12 +139,28 @@ ALLOWED_SRC: dict[str, Allowed] = {
 #: Standard-library modules one factory file may import beyond SAFE_STDLIB,
 #: by its path under src/factory/, with the reason.
 OWN_STDLIB: dict[str, tuple[frozenset[str], str]] = {
-    "acp.py": (frozenset({"asyncio", "asyncio.subprocess", "os", "posixpath", "signal"}),
-               "starts the engine's ACP agent program and stops its process group"),
-    "acp_engine.py": (frozenset({"asyncio", "asyncio.subprocess", "os", "posixpath", "signal",
-                                 "stat"}),
-                      "starts a terminal command the agent asks for, once the engine's command "
-                      "policy allows it, in the run's workspace, and stops its process group"),
+    "acp.py": (frozenset({"asyncio"}),
+               "reads and writes the ACP agent's stdio streams; the program itself is started "
+               "and stopped by the launcher (engine_launch.py)"),
+    "acp_engine.py": (frozenset({"asyncio", "signal"}),
+                      "awaits the agent's turn and its terminals and names a signal an exit "
+                      "status carries; every program and file goes through the launcher"),
+    "engine_launch.py": (frozenset({"asyncio", "asyncio.subprocess", "os", "posixpath",
+                                    "signal", "stat"}),
+                         "the local launcher: STARTS the engine's ACP agent program and the "
+                         "terminal commands its command policy allowed, each in its own "
+                         "process group with exactly the environment given, stops those "
+                         "groups, and opens files in the working tree without following a "
+                         "symlink"),
+    "engine_container.py": (frozenset({"asyncio"}),
+                            "the container launcher: carries the engine's stdio, files and "
+                            "commands over HTTP to engine-host and its tar to and from a "
+                            "thread; starts no program (the run's container does, through "
+                            "engine-host)"),
+    "worktree_tar.py": (frozenset({"os", "posixpath", "stat", "tarfile"}),
+                        "packs the runner's worktree into a tar and unpacks the engine "
+                        "container's into a new directory, member by member, opening every "
+                        "directory without following a symlink; starts no program"),
     "engine_registry.py": (frozenset({"os", "posixpath"}),
                            "reads the environment an engine keeps and writes its 0600 file"),
     "model_key.py": (frozenset({"os", "threading"}),

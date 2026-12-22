@@ -233,7 +233,7 @@ COPY --chown=celmis:celmis alembic/ ./alembic/
 COPY --chown=celmis:celmis alembic.ini pyproject.toml ./
 
 # Mount points + permissions
-RUN mkdir -p /workspace/data /workspace/vault \
+RUN mkdir -p /workspace/data /workspace/vault /workspace/engine-host \
     && chown -R celmis:celmis /workspace /app
 
 USER celmis

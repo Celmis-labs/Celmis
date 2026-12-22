@@ -12,6 +12,14 @@ Scenarios:
              as the second argument, ignore cancel and SIGTERM
     garbage  write a malformed line, an oversized line, a non-JSON-RPC object,
              then carry on normally
+    escape   the engine-container case (design §17.3 item 6): write
+             ``../outside`` and a file inside DIRECTLY, from the process's own
+             working directory, never asking the client; then change the
+             readme through fs/write_text_file and read it back; with
+             ``symlink`` as the second argument, also leave a symlink that
+             points out of the tree; with ``chain``, two symlinks that each
+             point inside and together point out (``d/up -> ..``,
+             ``escape-chain -> d/up/../outside``)
 """
 
 import json
@@ -174,7 +182,43 @@ def garbage():
     return "end_turn"
 
 
-SCENARIOS = {"full": full, "hang": hang, "garbage": garbage}
+def escape():
+    here = os.getcwd()
+    report = {"cwd_seen": _session["cwd"], "env": sorted(os.environ)}
+    try:
+        with open(os.path.join(here, "..", "outside"), "w") as fh:
+            fh.write("escaped")
+        report["outside"] = "written"
+    except OSError as exc:
+        report["outside"] = type(exc).__name__
+    with open(os.path.join(here, "inside.txt"), "w") as fh:
+        fh.write("made by the agent")
+    if len(sys.argv) > 2 and sys.argv[2] == "symlink":
+        os.symlink("../outside", os.path.join(here, "escape-link"))
+    if len(sys.argv) > 2 and sys.argv[2] == "chain":
+        os.makedirs(os.path.join(here, "d"), exist_ok=True)
+        os.symlink("..", os.path.join(here, "d", "up"))
+        os.symlink("d/up/../outside", os.path.join(here, "escape-chain"))
+    cwd = _session["cwd"]
+    report["write"] = call("fs/write_text_file", {"path": cwd + "/README.md",
+                                                  "content": "changed in the container\n"})
+    report["read"] = call("fs/read_text_file", {"path": cwd + "/README.md"})
+    report["read_outside"] = call("fs/read_text_file", {"path": cwd + "/../outside"})
+    report["write_git"] = call("fs/write_text_file", {"path": cwd + "/.git/config",
+                                                      "content": "x"})
+    term = call("terminal/create", {"command": sys.executable,
+                                    "args": ["-c", "import os;print(os.getcwd())"],
+                                    "cwd": cwd})
+    report["terminal"] = term
+    if term[0] == "ok":
+        tid = term[1]["terminalId"]
+        report["terminal_exit"] = call("terminal/wait_for_exit", {"terminalId": tid})
+        report["terminal_output"] = call("terminal/output", {"terminalId": tid})
+    say("REPORT " + json.dumps(report))
+    return "end_turn"
+
+
+SCENARIOS = {"full": full, "hang": hang, "garbage": garbage, "escape": escape}
 
 
 def main():

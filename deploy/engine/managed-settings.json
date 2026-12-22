@@ -1,0 +1,11 @@
+{
+  "disableAllHooks": true,
+  "enableAllProjectMcpServers": false,
+  "permissions": {
+    "deny": [
+      "WebFetch",
+      "WebSearch"
+    ],
+    "disableBypassPermissionsMode": "disable"
+  }
+}

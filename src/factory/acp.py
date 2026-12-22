@@ -12,7 +12,9 @@ messages mean is :mod:`src.factory.acp_engine`.
 What it promises:
 
 * the child gets EXACTLY the environment passed in (no inheritance from the
-  runner), in its own process group, with ``cwd`` as given;
+  runner), in its own process group, with ``cwd`` as given; WHERE it runs is
+  the launcher's (:mod:`src.factory.engine_launch`): a local process by
+  default, the run's engine container in server mode;
 * a line longer than ``max_line`` is discarded up to its newline, and a line
   that is not a JSON-RPC message is skipped; neither stops the connection;
 * a request waits at most its timeout; when the agent exits, every waiting
@@ -26,12 +28,13 @@ import asyncio
 import contextlib
 import json
 import logging
-import os
-import signal
 from collections import deque
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from pathlib import Path
-from typing import Any
+from pathlib import PurePath
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from src.factory.engine_launch import EngineLauncher, EngineProcess
 
 log = logging.getLogger(__name__)
 
@@ -44,8 +47,6 @@ MAX_LINE = 4 * 1024 * 1024
 STDERR_TAIL = 16_000
 #: Seconds between SIGTERM to the agent's process group and SIGKILL.
 TERMINATE_GRACE = 3.0
-#: Requests from the agent served at once; past this the agent gets an error.
-MAX_IN_FLIGHT = 64
 #: Requests from the agent served at once; past this the agent gets an error.
 MAX_IN_FLIGHT = 64
 
@@ -95,7 +96,7 @@ class RpcRefusal(Exception):  # noqa: N818 — raised by a handler, becomes an e
 class AcpConnection:
     """One agent process and the JSON-RPC conversation with it."""
 
-    def __init__(self, process: asyncio.subprocess.Process, *, max_line: int = MAX_LINE) -> None:
+    def __init__(self, process: EngineProcess, *, max_line: int = MAX_LINE) -> None:
         self._proc = process
         self._max_line = max_line
         self._next_id = 0
@@ -116,25 +117,24 @@ class AcpConnection:
     # ── start / stop ──────────────────────────────────────────────
 
     @classmethod
-    async def spawn(cls, argv: Sequence[str], *, env: Mapping[str, str], cwd: Path,
-                    max_line: int = MAX_LINE) -> AcpConnection:
+    async def spawn(cls, argv: Sequence[str], *, env: Mapping[str, str], cwd: PurePath,
+                    max_line: int = MAX_LINE,
+                    launcher: EngineLauncher | None = None) -> AcpConnection:
         """Start ``argv`` with ``env`` as its WHOLE environment and talk ACP to it.
 
-        ``argv[0]`` is looked up on the ``PATH`` in ``env``, not the runner's."""
+        ``launcher`` decides where (default: a local process, whose ``argv[0]``
+        is looked up on the ``PATH`` in ``env``, not the runner's)."""
         if not argv:
             raise AcpError("no command to start")
+        if launcher is None:
+            from src.factory.engine_launch import LocalLauncher
+            launcher = LocalLauncher()
         env = {str(k): str(v) for k, v in env.items()}
-        process = await asyncio.create_subprocess_exec(
-            *argv, env=env, cwd=str(cwd),
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            # Its own group: closing kills what the agent started, too.
-            start_new_session=True,
-        )
+        process = await launcher.start_agent(list(argv), env=env, cwd=cwd)
         return cls(process, max_line=max_line)
 
     @property
-    def pid(self) -> int:
+    def pid(self) -> int | None:
         return self._proc.pid
 
     @property
@@ -162,14 +162,18 @@ class AcpConnection:
             if self._proc.stdin and not self._proc.stdin.is_closing():
                 self._proc.stdin.close()
         if self._proc.returncode is None:
-            _signal_group(self._proc.pid, signal.SIGTERM)
+            with contextlib.suppress(Exception):
+                await self._proc.terminate()
             try:
                 await asyncio.wait_for(self._proc.wait(), grace)
             except TimeoutError:
-                _signal_group(self._proc.pid, signal.SIGKILL)
-                await self._proc.wait()
+                with contextlib.suppress(Exception):
+                    await self._proc.kill()
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(self._proc.wait(), max(grace, 5.0))
         # Whatever the agent left behind in its group goes too.
-        _signal_group(self._proc.pid, signal.SIGKILL)
+        with contextlib.suppress(Exception):
+            await self._proc.kill()
         me = asyncio.current_task()
         tasks = [t for t in (self._reader, self._err_reader, *self._tasks) if t is not me]
         for task in tasks:
@@ -367,11 +371,6 @@ class AcpConnection:
             await self._send({"jsonrpc": "2.0", "id": rid,
                               "error": {"code": code, "message": message}})
 
-    async def _reply_error(self, rid: Any, code: int, message: str) -> None:
-        with contextlib.suppress(AcpClosed):
-            await self._send({"jsonrpc": "2.0", "id": rid,
-                              "error": {"code": code, "message": message}})
-
     def _spawn(self, coro: Awaitable[Any]) -> None:
         task = asyncio.ensure_future(coro)
         self._tasks.add(task)
@@ -381,11 +380,6 @@ class AcpConnection:
         for future in self._pending.values():
             if not future.done():
                 future.set_exception(exc)
-
-
-def _signal_group(pid: int, sig: int) -> None:
-    with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(pid, sig)
 
 
 __all__ = [

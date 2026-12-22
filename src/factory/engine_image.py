@@ -1,0 +1,74 @@
+"""What Celmis fixes for Claude Code in the engine container (design §17.3 item 3).
+
+The analogue of ``setting_sources=[]`` for the ACP adapter
+(``@agentclientprotocol/claude-agent-acp``, built on the Agent SDK), in two
+layers, both generated here:
+
+:data:`CLAUDE_CODE_SESSION_META`
+    the ``_meta`` of ``session/new`` (``AcpEngine(session_meta=…)``): no
+    setting source at all, so the repository's ``.claude/settings*.json``,
+    ``CLAUDE.md`` and ``.mcp.json`` are not loaded and its hooks never run;
+    the web tools are not offered. The adapter spreads
+    ``_meta.claudeCode.options`` over its own defaults (it sets
+    ``settingSources: ["user", "project", "local"]`` first and lets the
+    client's options win), checked in its 0.119.0 source.
+:func:`managed_settings`
+    ``/etc/claude-code/managed-settings.json`` in the image (Dockerfile.engine
+    copies deploy/engine/managed-settings.json, which a test holds equal to
+    this): the managed policy tier, which no setting source and no project
+    file overrides. Web tools denied, hooks off, project MCP servers not
+    enabled, bypass-permissions mode unavailable.
+
+The engine's HOME and ``CLAUDE_CONFIG_DIR`` are a fresh tmpfs per run in the
+image, so no sign-in, history or setting survives from anywhere; the model key
+comes with the agent's environment (``ANTHROPIC_BASE_URL`` = the forwarder,
+``ANTHROPIC_API_KEY`` = the run's key) and lives only in its exec.
+
+Starts no program.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+#: Tools Claude Code must not offer in a factory run: the network is the
+#: forwarder's alone, and a fetch is a way to carry the tree out.
+DENIED_TOOLS: tuple[str, ...] = ("WebFetch", "WebSearch")
+
+#: The ``_meta`` of ``session/new`` for claude-agent-acp.
+CLAUDE_CODE_SESSION_META: dict[str, Any] = {
+    "claudeCode": {
+        "options": {
+            "settingSources": [],
+            "disallowedTools": list(DENIED_TOOLS),
+        },
+    },
+}
+
+#: The ACP adapter's command in the engine image.
+CLAUDE_CODE_ACP_COMMAND: tuple[str, ...] = ("claude-agent-acp",)
+
+
+def managed_settings() -> dict[str, Any]:
+    return {
+        "permissions": {
+            "deny": list(DENIED_TOOLS),
+            "disableBypassPermissionsMode": "disable",
+        },
+        "disableAllHooks": True,
+        "enableAllProjectMcpServers": False,
+    }
+
+
+def render_managed_settings() -> str:
+    return json.dumps(managed_settings(), indent=2, sort_keys=True) + "\n"
+
+
+__all__ = [
+    "CLAUDE_CODE_ACP_COMMAND",
+    "CLAUDE_CODE_SESSION_META",
+    "DENIED_TOOLS",
+    "managed_settings",
+    "render_managed_settings",
+]
