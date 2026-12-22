@@ -1,0 +1,165 @@
+"use client";
+
+/** Small pieces the three factory pages share: the task and run pills and the
+ *  evidence list, with the agent's own claims kept apart from checks. */
+
+import { BotIcon } from "lucide-react";
+
+import { OriginTag, StatusPill, type RunStatus } from "@/components/ui/status";
+import { RunStatePill } from "@/components/ui/run-state";
+import { formatDateTime } from "@/lib/format";
+import {
+  TASK_STATUSES, attentionStatus, runStatus,
+  type EvidenceOutcome, type FactoryEvidence, type FactoryRun, type FactoryTask,
+} from "@/lib/factory";
+import { useT } from "@/lib/i18n";
+
+/** The task's status as its own word ("Plan awaiting approval"), coloured by
+ *  what it needs from a person. A status this build has no word for is shown
+ *  as the server spelled it. */
+export function TaskStatusPill({ task }: { task: Pick<FactoryTask, "status" | "attention" | "status_reason"> }) {
+  const t = useT();
+  const known = (TASK_STATUSES as readonly string[]).includes(task.status);
+  return (
+    <StatusPill
+      status={attentionStatus(task.attention)}
+      label={known ? t(`factory.status.${task.status}`) : task.status}
+      title={task.status_reason || undefined}
+      icon
+    />
+  );
+}
+
+/** A run's status in the fixed words every page uses for run states. */
+export function RunPill({ run }: { run: Pick<FactoryRun, "status" | "status_reason"> }) {
+  return <RunStatePill state={runStatus(run.status)} title={run.status_reason || undefined} />;
+}
+
+export function stageLabelKey(stage: string): string {
+  return `factory.stage.${stage}`;
+}
+
+const OUTCOME_STATUS: Record<EvidenceOutcome, RunStatus> = {
+  passed: "success",
+  failed: "failed",
+  not_run: "skipped",
+};
+
+const OUTCOME_KEY: Record<EvidenceOutcome, string> = {
+  passed: "factory.evidence.passed",
+  failed: "factory.evidence.failed",
+  not_run: "factory.evidence.notRun",
+};
+
+/** A result the harness or a review produced, as a pill. An outcome this build
+ *  does not know is read as not run, never as passed. */
+function outcomeOf(o: string): EvidenceOutcome {
+  return o === "passed" || o === "failed" ? o : "not_run";
+}
+
+function detailText(e: FactoryEvidence): string | null {
+  const d = e.detail ?? {};
+  for (const key of ["summary", "message", "output"]) {
+    const v = d[key];
+    if (typeof v === "string" && v.trim()) return v.trim();
+  }
+  return null;
+}
+
+/**
+ * Evidence of one run (design §4.3).
+ *
+ * What a check or a review found is one list; what the agent SAYS it did is
+ * another, below it, in its own frame. A claim is never drawn as a result:
+ * no pill, no green, however it is worded, because nothing ran to back it.
+ */
+export function EvidenceList({ evidence }: { evidence: readonly FactoryEvidence[] }) {
+  const t = useT();
+  const claims = evidence.filter((e) => e.source === "agent_claim");
+  const results = evidence.filter((e) => e.source !== "agent_claim");
+
+  if (evidence.length === 0) {
+    return (
+      <p className="py-6 text-center text-sm text-[var(--color-muted-foreground)]">
+        {t("factory.evidence.none")}
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-6">
+      <section aria-labelledby="factory-evidence-results" className="space-y-2">
+        <h3 id="factory-evidence-results" className="text-sm font-semibold">
+          {t("factory.evidence.resultsTitle")}
+        </h3>
+        {results.length === 0 ? (
+          <p className="text-sm text-[var(--color-muted-foreground)]">
+            {t("factory.evidence.noResults")}
+          </p>
+        ) : (
+          <ul className="divide-y divide-[var(--color-border)] rounded-lg border border-[var(--color-border)]">
+            {results.map((e) => {
+              const o = outcomeOf(e.outcome);
+              const text = detailText(e);
+              return (
+                <li key={e.id} className="flex flex-wrap items-start gap-3 px-3 py-2.5">
+                  <StatusPill status={OUTCOME_STATUS[o]} label={t(OUTCOME_KEY[o])} icon />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-medium">{e.title}</div>
+                    <div className="text-xs text-[var(--color-muted-foreground)]">
+                      {t(`factory.evidence.source.${e.source}`)}
+                      {" · "}
+                      {e.kind}
+                      {" · "}
+                      {formatDateTime(e.created_at)}
+                    </div>
+                    {text && (
+                      <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-[var(--color-muted)] p-2 text-xs">
+                        {text}
+                      </pre>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      {claims.length > 0 && (
+        <section
+          aria-labelledby="factory-evidence-claims"
+          className="space-y-2 rounded-lg border border-dashed border-[var(--color-border-strong)] p-3"
+        >
+          <h3 id="factory-evidence-claims" className="flex items-center gap-2 text-sm font-semibold">
+            <BotIcon aria-hidden className="size-4 text-[var(--color-muted-foreground)]" />
+            {t("factory.evidence.claimsTitle")}
+          </h3>
+          <p className="text-xs text-[var(--color-muted-foreground)]">
+            {t("factory.evidence.claimsNote")}
+          </p>
+          <ul className="space-y-1.5">
+            {claims.map((e) => (
+              <li key={e.id} className="flex flex-wrap items-center gap-2 text-sm">
+                <OriginTag origin="agent" label={t("factory.evidence.source.agent_claim")} />
+                <span className="min-w-0 flex-1">{e.title}</span>
+                <span className="text-xs italic text-[var(--color-muted-foreground)]">
+                  {t(`factory.evidence.claim.${outcomeOf(e.outcome)}`)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+/** One labelled line of a details panel. */
+export function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2">
+      <dt className="text-[var(--color-muted-foreground)]">{label}</dt>
+      <dd className="min-w-0">{children}</dd>
+    </div>
+  );
+}

@@ -52,6 +52,8 @@ export function FilterBar({
       const textInput = el instanceof HTMLInputElement
         && !["checkbox", "radio", "button", "submit", "reset", "range", "color", "file", "image"].includes(el.type);
       if (el && (el.isContentEditable || textInput || /^(TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      // A dialog or menu on top owns the keyboard; the page behind it does not.
+      if (e.defaultPrevented || el?.closest("[role=dialog],[role=menu],[role=listbox]")) return;
       e.preventDefault();
       ref.current?.focus();
     };

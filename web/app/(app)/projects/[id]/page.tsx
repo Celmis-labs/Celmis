@@ -404,7 +404,8 @@ export default function ProjectDetailPage({
           </Tabs>
 
           {isSuperadmin && (
-            <section id="editor-access" aria-label={t("projects.ask.editorAccess")}>
+            // scroll-mt: the rail's link jumps here; the sticky top bar must not cover it.
+            <section id="editor-access" aria-label={t("projects.ask.editorAccess")} className="scroll-mt-16">
               <ProjectMcpTokens projectId={id} />
             </section>
           )}
@@ -442,14 +443,17 @@ function ProjectRail({
     [t("projects.ask.railChats"), project.chats_count],
     [t("projects.ask.railCreated"), formatDateTime(project.created_at)],
   ];
+  // The link sits after the list, not in it: a <dl> holds only term and value pairs.
   return (
-    <dl className="divide-y divide-[var(--color-border)] rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] text-sm">
-      {rows.map(([k, v]) => (
-        <div key={k} className="flex items-center justify-between gap-3 px-4 py-2.5">
-          <dt className="text-[var(--color-muted-foreground)]">{k}</dt>
-          <dd className="text-right tabular-nums">{v}</dd>
-        </div>
-      ))}
+    <div className="divide-y divide-[var(--color-border)] rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] text-sm">
+      <dl className="divide-y divide-[var(--color-border)]">
+        {rows.map(([k, v]) => (
+          <div key={k} className="flex items-center justify-between gap-3 px-4 py-2.5">
+            <dt className="text-[var(--color-muted-foreground)]">{k}</dt>
+            <dd className="text-right tabular-nums">{v}</dd>
+          </div>
+        ))}
+      </dl>
       {showEditorAccess && (
         <div className="px-4 py-2.5">
           <a href="#editor-access" className="font-medium text-[var(--color-primary)] underline underline-offset-2">
@@ -457,7 +461,7 @@ function ProjectRail({
           </a>
         </div>
       )}
-    </dl>
+    </div>
   );
 }
 

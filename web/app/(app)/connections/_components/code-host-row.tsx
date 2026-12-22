@@ -125,6 +125,8 @@ export function CodeHostRow({
   const { check, state } = useRowState(provider, current);
   const [open, setOpen] = useState(false);
   const focus = useReturnFocus(open);
+  // A failed Verify is shown on the row, not toasted; this says it aloud.
+  const [said, setSaid] = useState("");
   const webhooks = useWebhookSetups();
   const webhook = (webhooks.data ?? []).find((w) => w.provider === provider);
 
@@ -146,8 +148,10 @@ export function CodeHostRow({
         method: "POST",
         token,
       }),
+    onMutate: () => setSaid(""),
     onSuccess: (res) => {
       qc.setQueryData(["connection-check", provider, current?.updated_at ?? null], res);
+      if (!res.ok) setSaid(verifyErrorSentence(t, info.name, res.error));
       if (res.ok && res.missing_scopes?.length) {
         toast.warning(
           t("connections.scopesMissingToast", {
@@ -217,15 +221,25 @@ export function CodeHostRow({
         statusLabel={state.label}
         detail={detail}
         extra={webhookLine}
+        announce={said}
         action={
           <>
             {!connected && (
-              <Button variant={primary ? "default" : "outline"} onClick={() => setOpen(true)}>
+              <Button
+                variant={primary ? "default" : "outline"}
+                // Three rows each have a Connect: the name says which.
+                aria-label={`${t("connections.connect")}: ${info.name}`}
+                onClick={() => setOpen(true)}
+              >
                 {t("connections.connect")}
               </Button>
             )}
             {connected && state.failed && (
-              <Button variant="outline" onClick={() => setOpen(true)}>
+              <Button
+                variant="outline"
+                aria-label={`${t("connections.replaceToken")}: ${info.name}`}
+                onClick={() => setOpen(true)}
+              >
                 {t("connections.replaceToken")}
               </Button>
             )}
@@ -481,7 +495,7 @@ function ConnectForm({
                 placeholder="https://gitlab.com"
                 defaultValue={gitlabUrl}
                 autoComplete="off"
-                aria-describedby="gitlab-url-hint gitlab-url-error"
+                aria-describedby={urlError ? "gitlab-url-hint gitlab-url-error" : "gitlab-url-hint"}
                 aria-invalid={urlError ? true : undefined}
               />
             </Field>
@@ -494,8 +508,8 @@ function ConnectForm({
               type="password"
               placeholder={connected ? t("connections.replaceTokenPlaceholder") : info.placeholder}
               autoComplete="off"
-              aria-describedby={`${provider}-token-error`}
-              aria-invalid={formError ? true : undefined}
+              aria-describedby={formError === null ? undefined : `${provider}-token-error`}
+              aria-invalid={formError !== null ? true : undefined}
               required
             />
           </Field>

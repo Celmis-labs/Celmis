@@ -87,7 +87,7 @@ export function TagInput({
           <span
             key={tag}
             className={cn(
-              "inline-flex max-w-full items-center gap-1 rounded-sm bg-[var(--color-muted)] py-0.5 pl-2 pr-0.5 text-xs text-[var(--color-foreground)] ring-1 ring-inset ring-[var(--color-border)]",
+              "inline-flex max-w-full items-center gap-1 rounded-sm bg-[var(--color-muted)] pl-2 text-xs text-[var(--color-foreground)] ring-1 ring-inset ring-[var(--color-border)]",
               mono && "font-mono",
             )}
           >
@@ -97,7 +97,7 @@ export function TagInput({
               disabled={disabled}
               aria-label={t("ui.forms.tags.removeNamed", { tag })}
               onClick={(e) => { e.stopPropagation(); drop(tag); }}
-              className="grid size-5 shrink-0 place-items-center rounded-sm text-[var(--color-muted-foreground)] hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] disabled:pointer-events-none"
+              className="grid size-6 shrink-0 place-items-center rounded-sm text-[var(--color-muted-foreground)] hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] disabled:pointer-events-none"
             >
               <XIcon aria-hidden className="size-3" />
             </button>
@@ -151,7 +151,7 @@ export function TagInput({
               onClick={() => { commit(p); box.current?.focus(); }}
               className={cn("border border-dashed border-[var(--color-border-strong)]", mono && "font-mono")}
             >
-              <PlusIcon />
+              <PlusIcon aria-hidden />
               {p}
             </Button>
           ))}

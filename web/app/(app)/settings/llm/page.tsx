@@ -16,7 +16,7 @@
  */
 
 import Link from "next/link";
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
@@ -287,6 +287,7 @@ export default function LLMConfigPage() {
       )}
       {config.isLoading && (
         <div role="status" aria-busy="true" className="space-y-3">
+          <span className="sr-only">{t("common.loading")}</span>
           <Skeleton className="h-9 w-80 max-w-full" />
           <Skeleton className="h-16 w-full" />
           <Skeleton className="h-16 w-full" />
@@ -403,6 +404,7 @@ function VectorStoreCard({ globalAdmin }: { globalAdmin: boolean }) {
     save: async () => { await save.mutateAsync(); },
     discard: () => { setType(""); setUrl(savedUrl); setKey(""); },
   });
+  const uid = useId();
   const test = useMutation({
     mutationFn: () => vectorStoreApi.test(token!, { type: effType, url, api_key: key }),
     onSuccess: (r) => (r.ok ? toast.success(r.detail) : toast.error(r.detail)),
@@ -430,7 +432,8 @@ function VectorStoreCard({ globalAdmin }: { globalAdmin: boolean }) {
         {globalAdmin ? (
           <>
             <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
-              <Select className="w-full" value={effType} onChange={(v) => setType(v)}
+              <Label htmlFor={`${uid}-type`} className="sr-only">{t("settings.vs.title")}</Label>
+              <Select id={`${uid}-type`} className="w-full" value={effType} onChange={(v) => setType(v)}
                 options={[
                   { value: "local", label: t("settings.vs.local") },
                   { value: "qdrant", label: t("settings.vs.qdrant") },
@@ -439,6 +442,7 @@ function VectorStoreCard({ globalAdmin }: { globalAdmin: boolean }) {
                 ]} />
               {effType === "qdrant" ? (
                 <Input placeholder="https://xyz.cloud.qdrant.io  /  http://qdrant:6333"
+                  aria-label={t("settings.vs.urlLabel")} autoComplete="off"
                   value={url} onChange={(e) => setUrl(e.target.value)} />
               ) : <div className="flex items-center text-xs text-[var(--color-muted-foreground)]">
                     {effType === "local"
@@ -448,10 +452,11 @@ function VectorStoreCard({ globalAdmin }: { globalAdmin: boolean }) {
             </div>
             {effType === "qdrant" && (
               <Input type="password" placeholder={t("settings.vs.keyPlaceholder")}
+                aria-label={t("settings.vs.keyPlaceholder")} autoComplete="off"
                 value={key} onChange={(e) => setKey(e.target.value)} />
             )}
             <div className="flex gap-2">
-              <Button size="sm" variant="outline" disabled={test.isPending}
+              <Button size="sm" variant="outline" loading={test.isPending}
                 onClick={() => test.mutate()}>{t("settings.llm.testButton")}</Button>
             </div>
             <p className="text-xs text-[var(--color-muted-foreground)]">{t("settings.vs.note")}</p>
@@ -492,6 +497,9 @@ function ProfileCard({
   // nothing reads; now they get it read-only, with the reason.
   const isAdmin = embeddings ? Boolean(config.embeddings_editable) : workspaceAdmin;
   const prof: LLMProfile = config.profiles[surface];
+  // Ids that bind each label to its control (several cards share this code).
+  const uid = useId();
+  const fid = (name: string) => `${uid}-${name}`;
   // Every field is a draft that follows ITS saved value, so a partial save
   // (the profile went through, the language did not) keeps what is unsaved.
   const [provider, setProvider] = useSyncedState(prof.provider);
@@ -729,8 +737,8 @@ function ProfileCard({
         {isChat && (
           <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
             <div>
-              <Label>{t("settings.llm.docsLanguageLabel")}</Label>
-              <Select className="w-full" value={docsLanguage} disabled={!isAdmin}
+              <Label htmlFor={fid("docs-language")}>{t("settings.llm.docsLanguageLabel")}</Label>
+              <Select id={fid("docs-language")} className="w-full" value={docsLanguage} disabled={!isAdmin}
                 onChange={(v) => setDocsLanguage(v)}
                 options={REVIEW_LANGS} />
             </div>
@@ -742,8 +750,8 @@ function ProfileCard({
         {isChat && (
           <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
             <div>
-              <Label>{t("settings.llm.docsEngineLabel")}</Label>
-              <Select className="w-full" value={docsEngine} disabled={!isAdmin}
+              <Label htmlFor={fid("docs-engine")}>{t("settings.llm.docsEngineLabel")}</Label>
+              <Select id={fid("docs-engine")} className="w-full" value={docsEngine} disabled={!isAdmin}
                 onChange={(v) => setDocsEngine(v)}
                 options={[
                   { value: "api", label: t("settings.llm.docsEngineApi") },
@@ -768,7 +776,7 @@ function ProfileCard({
           </div>
         )}
         {eff && (
-          <div className="space-y-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)]/30 px-3 py-3">
+          <div className="flex flex-col gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)]/30 px-3 py-3">
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <Badge variant="outline">{t("settings.llm.effectiveEmbeddingsBadge")}</Badge>
               <Badge variant="brand">{eff.provider}</Badge>
@@ -786,12 +794,12 @@ function ProfileCard({
             )}
             <p className="text-xs text-[var(--color-muted-foreground)]">{t("settings.llm.effectiveEmbeddingsHint")}</p>
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" disabled={!isAdmin || testEffective.isPending}
+              <Button size="sm" variant="outline" disabled={!isAdmin} loading={testEffective.isPending}
                 onClick={() => testEffective.mutate()}>
-                {testEffective.isPending ? "…" : t("settings.llm.testConnection")}
+                {t("settings.llm.testConnection")}
               </Button>
-              <Button size="sm" variant="outline" onClick={() => reindex.mutate()} disabled={!isAdmin || reindex.isPending}>
-                <RefreshCwIcon className="h-3.5 w-3.5 mr-1" /> {reindex.isPending ? "…" : t("settings.llm.reindexAll")}
+              <Button size="sm" variant="outline" onClick={() => reindex.mutate()} disabled={!isAdmin} loading={reindex.isPending}>
+                <RefreshCwIcon aria-hidden className="h-3.5 w-3.5 mr-1" /> {t("settings.llm.reindexAll")}
               </Button>
             </div>
             <TestResultPanel outcome={effTest} />
@@ -800,23 +808,29 @@ function ProfileCard({
         {envManaged ? null : (
         <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
           <div>
-            <Label>{t("settings.llm.providerLabel")}</Label>
-            <Select className="w-full" options={providerOptions}
+            <Label htmlFor={fid("provider")}>{t("settings.llm.providerLabel")}</Label>
+            <Select id={fid("provider")} className="w-full" options={providerOptions}
               value={provider} disabled={!isAdmin} onChange={(v) => { setProvider(v); setModel(""); }} />
           </div>
           {isEmbeddingsInfo ? <div /> : (
           <div>
-            <Label>{t("settings.llm.modelLabel")} {!isLocal && !keyConnected && <span className="text-[var(--color-warning)]">{sharedLitellm ? t("llm.litellm.embeddingsNotConnected") : isLitellm ? t("llm.litellm.notConfigured") : (
-              <Button type="button" variant="link" size="xs" className="text-[var(--color-warning)]"
-                onClick={goProviders}>
-                {t("settings.llm.hub.addKeyOnProviders")}
-              </Button>
-            )}</span>}</Label>
+            {/* The warning sits beside the label, not inside it: a button
+                inside a label becomes part of the select's name. */}
+            <div>
+              <Label htmlFor={fid("model")}>{t("settings.llm.modelLabel")}</Label>
+              {" "}
+              {!isLocal && !keyConnected && <span className="text-sm font-medium leading-none text-[var(--color-warning)]">{sharedLitellm ? t("llm.litellm.embeddingsNotConnected") : isLitellm ? t("llm.litellm.notConfigured") : (
+                <Button type="button" variant="link" size="xs" className="text-[var(--color-warning)]"
+                  onClick={goProviders}>
+                  {t("settings.llm.hub.addKeyOnProviders")}
+                </Button>
+              )}</span>}
+            </div>
             {isLocal ? (
               // Free text, not the catalog dropdown: the names a local server
               // serves exist nowhere but on that server, and an empty vendor
               // /models list must not block choosing one.
-              <Input value={model} disabled={!isAdmin}
+              <Input id={fid("model")} value={model} disabled={!isAdmin}
                 placeholder={t("settings.llm.selfHostedModelPlaceholder")}
                 onChange={(e) => setModel(e.target.value)} />
             ) : (() => {
@@ -825,7 +839,7 @@ function ProfileCard({
                 ...options.map((m) => ({ value: m, label: m })),
               ];
               return (
-                <Select className="w-full"
+                <Select id={fid("model")} className="w-full"
                   value={model} disabled={!isAdmin || selectOptions.length === 0}
                   onChange={(v) => setModel(v)}
                   placeholder={options.length ? t("settings.llm.selectModel") : (models.isLoading ? t("settings.llm.loadingModels") : t("settings.llm.noModels"))}
@@ -865,40 +879,41 @@ function ProfileCard({
             defaultOpen={isEmbeddingsInfo}
           />
         {isLocal && (
-          <>
+          <div className="flex flex-col gap-3">
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <Label>{t("settings.llm.selfHostedBaseUrlLabel")}</Label>
-                <Input placeholder="http://host.docker.internal:11434/v1"
+                <Label htmlFor={fid("base-url")}>{t("settings.llm.selfHostedBaseUrlLabel")}</Label>
+                <Input id={fid("base-url")} placeholder="http://host.docker.internal:11434/v1"
                   value={baseUrl} disabled={!isAdmin}
                   onChange={(e) => setBaseUrl(e.target.value)} />
               </div>
               <div>
-                <Label>{t("settings.llm.selfHostedKeyLabel")}</Label>
-                <Input type="password" value={localKey} disabled={!isAdmin}
+                <Label htmlFor={fid("local-key")}>{t("settings.llm.selfHostedKeyLabel")}</Label>
+                <Input id={fid("local-key")} type="password" value={localKey} disabled={!isAdmin}
+                  autoComplete="off" aria-describedby={fid("local-key-hint")}
                   placeholder={localKeyStatus?.connected ? t("settings.llm.savedMasked", { masked: localKeyStatus.masked }) : ""}
                   onChange={(e) => setLocalKey(e.target.value)} />
-                <p className="mt-1 text-2xs text-[var(--color-muted-foreground)]">{t("settings.llm.selfHostedKeyHint")}</p>
+                <p id={fid("local-key-hint")} className="mt-1 text-2xs text-[var(--color-muted-foreground)]">{t("settings.llm.selfHostedKeyHint")}</p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" variant="outline"
-                disabled={!isAdmin || testLocal.isPending || !baseUrl.trim()}
+                disabled={!isAdmin || !baseUrl.trim()} loading={testLocal.isPending}
                 onClick={() => testLocal.mutate()}>
-                {testLocal.isPending ? "…" : t("settings.llm.testConnection")}
+                {t("settings.llm.testConnection")}
               </Button>
             </div>
             <TestResultPanel outcome={localTest} />
-          </>
+          </div>
         )}
         {embeddings && !envManaged && !isEmbeddingsInfo && (
           <div className="grid gap-3 sm:grid-cols-[1fr_auto] items-end">
             <div>
-              <Label>{t("settings.llm.dimensionsLabel")}</Label>
-              <Input type="number" min={128} max={3072} value={dims} disabled={!isAdmin} onChange={(e) => setDims(e.target.value)} />
+              <Label htmlFor={fid("dims")}>{t("settings.llm.dimensionsLabel")}</Label>
+              <Input id={fid("dims")} type="number" min={128} max={3072} value={dims} disabled={!isAdmin} onChange={(e) => setDims(e.target.value)} />
             </div>
-            <Button variant="outline" onClick={() => reindex.mutate()} disabled={!isAdmin || reindex.isPending}>
-              <RefreshCwIcon className="h-3.5 w-3.5 mr-1" /> {reindex.isPending ? "…" : t("settings.llm.reindexAll")}
+            <Button variant="outline" onClick={() => reindex.mutate()} disabled={!isAdmin} loading={reindex.isPending}>
+              <RefreshCwIcon aria-hidden className="h-3.5 w-3.5 mr-1" /> {t("settings.llm.reindexAll")}
             </Button>
           </div>
         )}
@@ -912,8 +927,8 @@ function ProfileCard({
               <Input type="password" aria-label={t("llm.litellm.keyLabel")} autoComplete="off"
                 placeholder={t("llm.litellm.keyPlaceholder")} value={embProxyKey}
                 onChange={(e) => setEmbProxyKey(e.target.value)} />
-              <Button size="sm" variant="outline"
-                disabled={!embProxyUrl.trim() || !embProxyKey.trim() || connectEmbProxy.isPending}
+              <Button size="sm" variant="outline" loading={connectEmbProxy.isPending}
+                disabled={!embProxyUrl.trim() || !embProxyKey.trim()}
                 onClick={() => { setEmbProxyError(null); connectEmbProxy.mutate(); }}>
                 {connectEmbProxy.isPending ? t("llm.litellm.verifying") : t("llm.litellm.embeddingsConnect")}
               </Button>
@@ -922,20 +937,20 @@ function ProfileCard({
           </div>
         )}
         {embeddings && isLitellm && !envManaged && (
-          <>
+          <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" variant="outline"
-                disabled={!isAdmin || testProxyEmbeddings.isPending || !model || !keyConnected}
+                disabled={!isAdmin || !model || !keyConnected} loading={testProxyEmbeddings.isPending}
                 onClick={() => testProxyEmbeddings.mutate()}>
-                {testProxyEmbeddings.isPending ? "…" : t("settings.llm.testConnection")}
+                {t("settings.llm.testConnection")}
               </Button>
             </div>
             <TestResultPanel outcome={proxyEmbTest} />
-          </>
+          </div>
         )}
         {embeddings && config.embeddings_reindex_needed && (
           <div className="flex items-center gap-2 rounded-md border border-[var(--color-warning)]/40 bg-[var(--color-warning-soft)] px-3 py-2 text-xs text-[var(--color-warning)]">
-            <RefreshCwIcon className="h-3.5 w-3.5" /> {t("settings.llm.reindexNeeded")}
+            <RefreshCwIcon aria-hidden className="h-3.5 w-3.5" /> {t("settings.llm.reindexNeeded")}
           </div>
         )}
       </CardContent>

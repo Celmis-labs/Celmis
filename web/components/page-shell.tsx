@@ -238,7 +238,11 @@ function CurrentPageHeader({
               {backHref && (
                 <Link
                   href={backHref}
-                  className="-ml-1 inline-flex min-w-0 items-center gap-1 rounded-md px-1 hover:text-[var(--color-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
+                  // 24px tall at least (WCAG 2.5.8): the line is 20px, so
+                  // the link would otherwise be the smallest target on the
+                  // page. On a phone an invisible extension takes the
+                  // target to 44px without moving the title.
+                  className="relative -ml-1 inline-flex min-h-6 min-w-0 items-center gap-1 rounded-md px-1 hover:text-[var(--color-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-2.5 max-md:after:content-['']"
                 >
                   <ArrowLeftIcon aria-hidden className="size-3.5 shrink-0" />
                   <span className="truncate">{backLabel ?? t("ui.frame.header.back")}</span>
@@ -268,10 +272,11 @@ function CurrentPageHeader({
             // Hidden on a phone. Between 768 and 1279px the header buttons
             // leave the description little room, so it may take two lines
             // there; from 1280px it is one line, cut with an ellipsis, and
-            // the full text is in the tooltip.
+            // the full text is in the tooltip. On a phone it is kept for a
+            // screen reader (sr-only, not display:none).
             <p
               title={typeof description === "string" ? description : undefined}
-              className="hidden text-sm leading-5 text-[var(--color-muted-foreground)] md:line-clamp-2 xl:block xl:truncate"
+              className="max-md:sr-only text-sm leading-5 text-[var(--color-muted-foreground)] md:line-clamp-2 xl:block xl:truncate"
             >
               {description}
             </p>

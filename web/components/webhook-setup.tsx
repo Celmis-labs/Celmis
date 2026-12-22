@@ -32,6 +32,7 @@ import { useT } from "@/lib/i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
+import { copyText } from "@/components/ui/copy-text";
 import { StatusPill } from "@/components/ui/status";
 import {
   Card, CardContent, CardDescription, CardHeader, CardTitle,
@@ -67,8 +68,30 @@ const FIELD: Record<string, string> = {
   bitbucket: "Secret",
 };
 
+/** Copies `value`, and says whether it worked: the tick on the button is
+ *  not seen by everyone, so the result is also put in a live region. */
+function useCopy(value: string) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  const copy = async () => {
+    const ok = await copyText(value);
+    setState(ok ? "copied" : "failed");
+    setTimeout(() => setState("idle"), ok ? 1500 : 4000);
+  };
+  return { copied: state === "copied", failed: state === "failed", copy };
+}
+
+/** Always on the page, so a change to it is spoken. */
+function CopyStatus({ copied, failed }: { copied: boolean; failed: boolean }) {
+  const t = useT();
+  return (
+    <span role="status" className="sr-only">
+      {copied ? t("ui.forms.code.copied") : failed ? t("ui.forms.code.failed") : ""}
+    </span>
+  );
+}
+
 function Copyable({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
+  const { copied, failed, copy } = useCopy(value);
   return (
     <div className="flex items-center gap-2">
       <code className="min-w-0 flex-1 truncate rounded-md border border-[var(--color-border)] bg-[var(--color-muted)]/30 px-2 py-1.5 text-xs">
@@ -77,14 +100,11 @@ function Copyable({ value, label }: { value: string; label: string }) {
       <Button
         size="sm" variant="outline" className="h-8 shrink-0"
         title={label} aria-label={label}
-        onClick={() => {
-          void navigator.clipboard.writeText(value);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1500);
-        }}
+        onClick={() => void copy()}
       >
-        {copied ? <CheckIcon className="h-3.5 w-3.5" /> : <CopyIcon className="h-3.5 w-3.5" />}
+        {copied ? <CheckIcon aria-hidden className="h-3.5 w-3.5" /> : <CopyIcon aria-hidden className="h-3.5 w-3.5" />}
       </Button>
+      <CopyStatus copied={copied} failed={failed} />
     </div>
   );
 }
@@ -103,7 +123,7 @@ export function useWebhookSetups() {
 /** A value that is to be pasted somewhere else: wraps instead of cutting off,
  *  and copies with one press. */
 function CodeBlock({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
+  const { copied, failed, copy } = useCopy(value);
   return (
     <div className="flex items-start gap-2">
       <code className="min-w-0 flex-1 break-all rounded-md border border-[var(--color-border)] bg-[var(--color-muted)] px-2.5 py-2 text-xs leading-5">
@@ -112,14 +132,11 @@ function CodeBlock({ value, label }: { value: string; label: string }) {
       <Button
         size="icon-sm" variant="outline" className="shrink-0"
         title={label} aria-label={label}
-        onClick={() => {
-          void navigator.clipboard.writeText(value);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1500);
-        }}
+        onClick={() => void copy()}
       >
-        {copied ? <CheckIcon /> : <CopyIcon />}
+        {copied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
       </Button>
+      <CopyStatus copied={copied} failed={failed} />
     </div>
   );
 }
@@ -180,7 +197,7 @@ export function WebhookPanel({ provider }: { provider: string }) {
     );
   }
   if (!s) {
-    return <p className="text-sm text-[var(--color-muted-foreground)]">{t("common.loading")}</p>;
+    return <p role="status" className="text-sm text-[var(--color-muted-foreground)]">{t("common.loading")}</p>;
   }
 
   return (
@@ -364,7 +381,7 @@ export function WebhookSetup() {
                       {/* Shown once, and saying so is the difference between
                           copying it now and generating a second one later. */}
                       <p className="mt-1 flex items-start gap-1.5 text-xs text-[var(--color-warning)]">
-                        <TriangleAlertIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        <TriangleAlertIcon aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         {t("webhooks.shownOnce")}
                       </p>
                     </>
