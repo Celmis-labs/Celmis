@@ -169,6 +169,10 @@ OWN_STDLIB: dict[str, tuple[frozenset[str], str]] = {
                         "packs the runner's worktree into a tar and unpacks the engine "
                         "container's into a new directory, member by member, opening every "
                         "directory without following a symlink; starts no program"),
+    "issue_events.py": (frozenset({"asyncio"}),
+                        "hands a verified issue delivery from the review webhook to the "
+                        "registered factory handler on a thread and keeps the pending "
+                        "future; starts no program"),
     "engine_registry.py": (frozenset({"os", "posixpath"}),
                            "reads the environment an engine keeps and writes its 0600 file"),
     "model_key.py": (frozenset({"os", "threading"}),
