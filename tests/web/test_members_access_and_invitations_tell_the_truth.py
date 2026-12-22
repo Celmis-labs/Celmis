@@ -134,6 +134,24 @@ def test_deleting_a_team_does_not_ask_for_the_deleted_team_again() -> None:
     assert 'invalidateQueries({ queryKey: ["teams"] })' not in remove
 
 
+def test_the_unruled_count_is_asked_only_for_owners_and_admins() -> None:
+    # GET /api/access/unruled is `require_workspace_admin`: the Teams tab, which
+    # members and editors may read, called the hook for them too and got a 403.
+    # The hook reads the role itself, so no caller can send it for them.
+    notice = _code(APP / "admin" / "access" / "_components" / "unruled-notice.tsx")
+    hook = _after(notice, "export function useUnruled()")
+    hook = hook[:hook.index("});")]
+    assert "useCanManageWorkspace()" in hook
+    assert "enabled: asksForUnruled(token, canManage)" in hook
+    assert "enabled: !!token," not in hook
+    rule = _after(notice, "export function asksForUnruled(")
+    rule = rule[:rule.index("}")]
+    assert "canManage === true" in rule
+    teams = _code(APP / "admin" / "teams" / "page.tsx")
+    assert "useUnruled()" in teams
+    assert "{canManage && unruled.data && (" in teams
+
+
 # ─── Sharing ─────────────────────────────────────────────────────────
 
 

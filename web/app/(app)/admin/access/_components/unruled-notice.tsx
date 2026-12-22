@@ -8,17 +8,28 @@ import { useQuery } from "@tanstack/react-query";
 import { unruledApi } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
+import { useCanManageWorkspace } from "@/lib/use-workspace-role";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 
-/** Repositories nobody but the administrators can see: no rule and no team grant. */
+/**
+ * Is GET /api/access/unruled asked? Only for an owner or admin of the workspace
+ * (or a global admin): the API answers anybody else 403, and while the role is
+ * still loading (`undefined`) nothing is asked either.
+ */
+export function asksForUnruled(token: string | null, canManage: boolean | undefined): boolean {
+  return !!token && canManage === true;
+}
+
+/** Repositories nobody but the administrators can see: no rule and no team grant.
+ *  Reads the role itself, so no caller can send it for a member or an editor. */
 export function useUnruled() {
   const token = useToken();
+  const canManage = useCanManageWorkspace();
   return useQuery({
     queryKey: ["access", "unruled"],
     queryFn: () => unruledApi.list(token!),
-    enabled: !!token,
-    // Only workspace administrators are answered; a refusal is no notice.
+    enabled: asksForUnruled(token, canManage),
     retry: false,
   });
 }

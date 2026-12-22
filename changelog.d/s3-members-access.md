@@ -44,3 +44,7 @@
   there.** In a build without the licence module the generic line stays, and when the licence is
   set by `CELMIS_LICENSE_KEY` or `CELMIS_LICENSE_FILE` the page says to put the key there and
   restart the API, with no button to a page that has no form.
+- **The Teams tab asks the server nothing it refuses a member or editor.** It asked every visitor
+  for the repositories without a code access rule, which only owners and admins are answered, so a
+  member or editor got a 403 in the console on each visit. The request is now sent only once the
+  role is known to be owner or admin, wherever the notice is used.
