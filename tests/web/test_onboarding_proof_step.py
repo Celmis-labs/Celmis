@@ -237,9 +237,15 @@ def test_the_subtitle_agrees_with_the_step_count():
     start = page.find("const steps = [")
     count = page[start:page.find("];", start)].count(",") + 1
     assert count == 7, f"the step list has {count} entries"
+    # The Setup header renders this key and states the count; checking a key
+    # nothing renders would let the shown text go stale unguarded.
+    rendered = "onboarding.setup.description"
+    assert f't("{rendered}")' in _strip_comments(ONBOARDING), (
+        f"the Setup header no longer renders {rendered}; point this test at what it shows"
+    )
     for locale in LOCALES:
         data = json.loads((MESSAGES / f"{locale}.json").read_text(encoding="utf-8"))
-        subtitle = data["onboarding.wizardSubtitle"].lower()
+        subtitle = data[rendered].lower()
         for stale in ("six steps", "шість крок", "sechs schritte", "六步",
                       "sei passi", "seis pasos", "sept étapes".replace("sept", "six")):
             assert stale not in subtitle, f"{locale} still promises six steps"
