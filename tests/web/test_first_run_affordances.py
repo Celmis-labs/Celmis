@@ -33,7 +33,13 @@ STRIP = (WEB / "app" / "(app)" / "dashboard" / "_components" / "setup-strip.tsx"
 WAITING = (WEB / "app" / "(app)" / "dashboard" / "_components" / "waiting-list.tsx").read_text()
 PROGRESS = (WEB / "app" / "(app)" / "onboarding" / "_components" / "use-setup-progress.ts").read_text()
 SETUP_LOGIC = (WEB / "app" / "(app)" / "onboarding" / "_components" / "setup-logic.ts").read_text()
-DEPENDENCIES = (WEB / "app" / "(app)" / "dependencies" / "page.tsx").read_text()
+DEPENDENCIES = (
+    "\n".join(
+        p.read_text()
+        for p in [WEB / "app" / "(app)" / "dependencies" / "page.tsx",
+                  *sorted((WEB / "app" / "(app)" / "dependencies" / "_components").glob("*.ts*"))]
+    )
+)  # the page is split into page-local components; read them as one
 MESSAGES = WEB / "lib" / "i18n" / "messages"
 EN = json.loads((MESSAGES / "en.json").read_text(encoding="utf-8"))
 

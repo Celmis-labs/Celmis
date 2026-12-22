@@ -43,7 +43,7 @@ export function LanguageSwitcher({ direction = "up" }: { direction?: "up" | "dow
             type="button"
             title={t("shell.language")}
             aria-label={`${t("shell.language")}: ${LOCALE_NAMES[locale]}`}
-            className="flex items-center gap-1.5 min-h-11 rounded px-2 py-0.5 text-xs text-[var(--color-muted-foreground)] sm:min-h-0 sm:px-1.5 sm:text-2xs transition-colors hover:bg-[var(--color-accent)]"
+            className="flex items-center gap-1.5 min-h-11 rounded px-2 py-0.5 text-xs text-[var(--color-muted-foreground)] sm:min-h-6 sm:px-1.5 sm:text-2xs transition-colors hover:bg-[var(--color-accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)]"
           >
             <GlobeIcon aria-hidden className="h-3.5 w-3.5" />
             {LOCALE_NAMES[locale]}

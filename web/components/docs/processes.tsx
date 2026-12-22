@@ -155,12 +155,14 @@ export function ProcessesPanel({ token, slug, onOpen }: {
           {shown.map((d) => {
             const s: ProcessRow | undefined = byId.get(d.id);
             const note = s?.note;
+            // Every row has the same controls: the process's name tells them apart.
+            const named = d.name.trim();
             return (
               <div key={d.key} className="space-y-2 rounded-md border border-[var(--color-border)] p-3"
                    data-testid="proc-row">
                 <div className="flex flex-wrap items-center gap-2">
                   {s && (
-                    <Checkbox checked={picked.has(d.id)} aria-label={t("proc.select")}
+                    <Checkbox checked={picked.has(d.id)} aria-label={named ? t("proc.selectNamed", { name: named }) : t("proc.select")}
                               onChange={(e) => setPicked((p) => {
                                 const n = new Set(p);
                                 if (e.target.checked) n.add(d.id); else n.delete(d.id);
@@ -181,7 +183,7 @@ export function ProcessesPanel({ token, slug, onOpen }: {
                   {s?.result?.status === "failed" && (
                     <Badge variant="destructive" title={s.result.error}>{t("proc.failed")}</Badge>
                   )}
-                  <Button size="sm" variant="ghost" onClick={() => drop(d)} aria-label={t("proc.remove")}
+                  <Button size="sm" variant="ghost" onClick={() => drop(d)} aria-label={named ? t("proc.removeNamed", { name: named }) : t("proc.remove")}
                           data-testid="proc-remove">
                     <Trash2Icon className="h-3.5 w-3.5" />
                   </Button>
@@ -259,9 +261,12 @@ export function ProcessesPanel({ token, slug, onOpen }: {
         </div>
         {dirty && <p className="text-xs text-[var(--color-muted-foreground)]">{t("proc.saveFirst")}</p>}
 
+        {/* Always there, so the start and the end of a run are announced; while
+            empty it takes back the gap the card's spacing gives it. */}
+        <div role="status" className="empty:-mt-4">
         {running && (
           <p className="flex items-center gap-2 text-xs" data-testid="proc-running">
-            <Loader2Icon className="h-3.5 w-3.5 animate-spin" /> {t("proc.running")}
+            <Loader2Icon className="h-3.5 w-3.5 animate-spin" aria-hidden /> {t("proc.running")}
           </p>
         )}
         {run?.finished_at && !running && (
@@ -273,6 +278,7 @@ export function ProcessesPanel({ token, slug, onOpen }: {
             })}
           </p>
         )}
+        </div>
       </CardContent>
     </Card>
   );

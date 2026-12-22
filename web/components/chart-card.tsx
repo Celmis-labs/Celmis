@@ -4,6 +4,7 @@ import * as React from "react";
 
 import { ErrorState } from "@/components/ui/error-state";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 /**
@@ -22,7 +23,8 @@ import { cn } from "@/lib/utils";
  *
  * The body is exactly one of four things:
  *
- *   loading      a Skeleton the height of the chart, so nothing jumps
+ *   loading      a Skeleton the height of the chart, so nothing jumps, and
+ *                "Loading…" said once through a status region
  *   error        an ErrorState (a sentence, Retry, details) when `error` is set
  *   empty        the frame stays, drawn as a quiet baseline with
  *                `emptyMessage` in it ("No runs in this period"): the page
@@ -67,6 +69,7 @@ export function ChartCard({
   className?: string;
   children?: React.ReactNode;
 }) {
+  const t = useT();
   const titleId = React.useId();
   const Heading = headingLevel === 3 ? "h3" : "h2";
   const failed = error !== undefined && error !== null && error !== false;
@@ -98,7 +101,10 @@ export function ChartCard({
         {failed ? (
           <ErrorState error={error} onRetry={onRetry} retrying={retrying} className="py-6" />
         ) : loading ? (
-          <Skeleton className="h-40 w-full rounded-lg" />
+          <div role="status">
+            <Skeleton className="h-40 w-full rounded-lg" />
+            <span className="sr-only">{t("common.loading")}</span>
+          </div>
         ) : empty ? (
           <EmptyFrame message={emptyMessage} />
         ) : (

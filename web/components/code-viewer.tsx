@@ -101,7 +101,7 @@ export function CodeViewer({
       </figcaption>
       <pre
         tabIndex={0}
-        aria-label={path ?? label}
+        aria-label={path ?? label ?? t("ui.forms.code.block")}
         className={cn(
           "m-0 overflow-auto py-2 font-mono text-dense leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-ring)]",
           maxHeightClass,
@@ -130,6 +130,12 @@ export function CodeViewer({
                 >
                   {number}
                 </span>
+                {/* The ground and the bar are not read out, and the numbers are
+                    hidden: say which lines are marked. Not selectable, so a
+                    copied block is still just the code. */}
+                {marked.has(number) && (
+                  <span className="sr-only select-none">{t("ui.forms.code.highlightedLine", { line: number })}</span>
+                )}
                 <span className={cn("min-w-0 flex-1 px-2", wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre")}>
                   {tokenizeLine(text, lang).map((tok, k) => (
                     <span key={k} className={KIND_CLASS[tok.kind]}>{tok.text}</span>

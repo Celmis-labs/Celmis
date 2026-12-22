@@ -270,16 +270,26 @@ export function ScopeNav({
   // ── the full-name bubble ──
   const tipId = `${uid}-fullname`;
   const [tip, setTip] = useState<(TipBox & { slug: string; text: string }) | null>(null);
+  // Leaving the row hides the bubble after a moment, so the pointer can cross
+  // to it and stay on it (WCAG 1.4.13: hoverable).
+  const hideTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(hideTimer.current), []);
   useEffect(() => {
     if (!tip) return;
     // The bubble is placed in viewport coordinates; once the panel or the
     // page scrolls it would point at the wrong row.
     const hide = () => setTip(null);
+    // Escape dismisses it without moving focus or the pointer (1.4.13).
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") hide();
+    };
     window.addEventListener("scroll", hide, true);
     window.addEventListener("resize", hide);
+    document.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("scroll", hide, true);
       window.removeEventListener("resize", hide);
+      document.removeEventListener("keydown", onKey);
     };
   }, [tip]);
   const showTip = (
@@ -288,6 +298,7 @@ export function ScopeNav({
     text: string,
   ) => {
     if ("pointerType" in e && e.pointerType === "touch") return;
+    window.clearTimeout(hideTimer.current);
     const label = e.currentTarget.querySelector<HTMLElement>("[data-label]");
     const row = e.currentTarget.parentElement?.getBoundingClientRect();
     const nav = navRef.current;
@@ -303,7 +314,14 @@ export function ScopeNav({
     });
     setTip(box ? { ...box, slug, text } : null);
   };
-  const hideTip = () => setTip(null);
+  const hideTip = () => {
+    window.clearTimeout(hideTimer.current);
+    setTip(null);
+  };
+  const hideTipSoon = () => {
+    window.clearTimeout(hideTimer.current);
+    hideTimer.current = window.setTimeout(() => setTip(null), 300);
+  };
 
   // ── keyboard: tree semantics on top of ordinary links and buttons ──
   const onTreeKeyDown = (e: React.KeyboardEvent<HTMLUListElement>) => {
@@ -543,7 +561,7 @@ export function ScopeNav({
                             if (active) setOpen(key, true);
                           }}
                           onPointerEnter={(e) => showTip(e, r.repo_slug, r.full_name)}
-                          onPointerLeave={hideTip}
+                          onPointerLeave={hideTipSoon}
                           onFocus={(e) => showTip(e, r.repo_slug, r.full_name)}
                           onBlur={hideTip}
                           className={ROW_LINK}
@@ -579,7 +597,9 @@ export function ScopeNav({
         // `x` on the same box would overwrite the centring translate.
         <span
           style={{ position: "fixed", top: tip.top, left: tip.left, maxWidth: tip.maxWidth }}
-          className="pointer-events-none z-50 -translate-y-1/2"
+          className="z-50 -translate-y-1/2"
+          onPointerEnter={() => window.clearTimeout(hideTimer.current)}
+          onPointerLeave={hideTipSoon}
         >
           <m.span
             id={tipId}

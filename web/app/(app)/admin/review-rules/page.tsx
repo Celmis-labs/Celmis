@@ -67,6 +67,7 @@ import { ErrorState } from "@/components/ui/error-state";
 import { Field, TextareaField, TextField } from "@/components/ui/field";
 import { FormDialog } from "@/components/ui/form-dialog";
 import { KeyValueList } from "@/components/ui/key-value";
+import { Label } from "@/components/ui/label";
 import { OptionCard } from "@/components/ui/option-card";
 import { ProgressLine } from "@/components/ui/progress";
 import { SearchField } from "@/components/ui/search-field";
@@ -584,8 +585,10 @@ function JobBanner({ job, onClose }: { job: ReviewRuleJob; onClose: () => void }
     );
   }
   const failed = job.status === "failed";
+  // The end of a background job is announced: politely when it is done, at
+  // once when it failed.
   return (
-    <Callout tone={failed ? "danger" : "success"}>
+    <Callout tone={failed ? "danger" : "success"} role={failed ? "alert" : "status"}>
       <div className="flex items-start justify-between gap-2">
         <span>
           {failed
@@ -888,7 +891,11 @@ function LibraryDialog({
               shortcut={false}
             />
           </div>
+          <Label htmlFor="library-language" className="sr-only">
+            {t("admin.reviewRules.libraryLanguage")}
+          </Label>
           <Select
+            id="library-language"
             className="sm:w-44"
             value={language}
             onChange={setLanguage}
@@ -935,7 +942,11 @@ function LibraryDialog({
           )}
         </div>
         <DialogFooter className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center">
+          <Label htmlFor="library-add-status" className="sr-only">
+            {t("admin.reviewRules.libraryAddStatus")}
+          </Label>
           <Select
+            id="library-add-status"
             className="sm:w-48"
             value={status}
             onChange={(v) => setStatus(v as "active" | "pending")}

@@ -222,6 +222,20 @@ function IssuesMaxLlmRow() {
 }
 
 /**
+ * A chip's remove button goes with its chip, and focus with it. Hand focus to
+ * the next chip's remove button, else the previous one, else the box that
+ * adds entries — after the render, when that box may no longer be disabled.
+ */
+function focusAfterRemove(button: HTMLElement, inputId: string) {
+  const li = button.closest("li");
+  const sibling = (li?.nextElementSibling ?? li?.previousElementSibling)
+    ?.querySelector<HTMLElement>("button");
+  requestAnimationFrame(() => {
+    (sibling?.isConnected ? sibling : document.getElementById(inputId))?.focus();
+  });
+}
+
+/**
  * Target branches: names, globs and `!` exclusions (the gate's rule, in
  * lib/branch-patterns.ts). A repository can pick names from its provider;
  * anything can be typed — a branch that does not exist yet, a pattern.
@@ -264,9 +278,12 @@ function TargetBranchesRow() {
         <button
           type="button"
           disabled={!canEdit}
-          onClick={() => remove(entry)}
+          onClick={(e) => {
+            focusAfterRemove(e.currentTarget, inputId);
+            remove(entry);
+          }}
           aria-label={t("reviewSettings.branches.remove", { entry })}
-          className="grid size-5 place-items-center rounded opacity-70 hover:bg-[var(--color-accent)] hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] disabled:pointer-events-none"
+          className="grid size-6 place-items-center rounded opacity-70 hover:bg-[var(--color-accent)] hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] disabled:pointer-events-none"
         >
           <XIcon className="h-3 w-3" aria-hidden />
         </button>
@@ -614,9 +631,12 @@ function TitleKeywordsRow() {
                     <button
                       type="button"
                       disabled={!canEdit}
-                      onClick={() => remove(entry)}
+                      onClick={(e) => {
+                        focusAfterRemove(e.currentTarget, inputId);
+                        remove(entry);
+                      }}
                       aria-label={t("reviewSettings.titleKeywords.remove", { entry })}
-                      className="grid size-5 place-items-center rounded opacity-70 hover:bg-[var(--color-accent)] hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] disabled:pointer-events-none"
+                      className="grid size-6 place-items-center rounded opacity-70 hover:bg-[var(--color-accent)] hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] disabled:pointer-events-none"
                     >
                       <XIcon className="h-3 w-3" aria-hidden />
                     </button>
@@ -634,6 +654,7 @@ function TitleKeywordsRow() {
               maxLength={TITLE_KEYWORD_MAX_CHARS * 5}
               disabled={!canEdit || full}
               aria-invalid={tooLong ? true : undefined}
+              aria-describedby={tooLong || full ? `${inputId}-error` : undefined}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
@@ -653,7 +674,7 @@ function TitleKeywordsRow() {
             </Button>
           </div>
           {(tooLong || full) && (
-            <p className="text-xs text-[var(--color-destructive)]" role="alert">
+            <p id={`${inputId}-error`} className="text-xs text-[var(--color-destructive)]" role="alert">
               {tooLong
                 ? t("reviewSettings.titleKeywords.tooLong", { max: TITLE_KEYWORD_MAX_CHARS })
                 : t("reviewSettings.titleKeywords.full", { max: TITLE_KEYWORDS_MAX })}

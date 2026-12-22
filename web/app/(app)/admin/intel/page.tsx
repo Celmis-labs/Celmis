@@ -26,6 +26,7 @@ import { SectionTabs } from "@/components/section-tabs";
 import { Tag } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
+import { Label } from "@/components/ui/label";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
@@ -112,16 +113,20 @@ export default function IntelPage() {
   ) : null;
 
   const repoSelect = (
-    <Select
-      value={slug}
-      onChange={setSlug}
-      placeholder={t("admin.intel.selectPlaceholder")}
-      className="w-full min-w-[12rem] sm:w-64"
-      options={repoList.map((r) => ({
-        value: r.slug,
-        label: r.indexed ? r.full_name : `${r.full_name} · ${t("admin.intel.notIndexedSuffix")}`,
-      }))}
-    />
+    <>
+      <Label htmlFor="intel-repo" className="sr-only">{t("admin.intel.repoLabel")}</Label>
+      <Select
+        id="intel-repo"
+        value={slug}
+        onChange={setSlug}
+        placeholder={t("admin.intel.selectPlaceholder")}
+        className="w-full min-w-[12rem] sm:w-64"
+        options={repoList.map((r) => ({
+          value: r.slug,
+          label: r.indexed ? r.full_name : `${r.full_name} · ${t("admin.intel.notIndexedSuffix")}`,
+        }))}
+      />
+    </>
   );
 
   return (
@@ -173,7 +178,7 @@ export default function IntelPage() {
           )}
 
           {repos.isPending || (!slug && repoList.length > 0) ? (
-            <div className="space-y-2" aria-busy="true"><Skeleton className="h-5 w-64" /><Skeleton className="h-5 w-full" /><Skeleton className="h-5 w-5/6" /></div>
+            <div className="space-y-2" role="status"><span className="sr-only">{t("admin.intel.loading")}</span><Skeleton className="h-5 w-64" /><Skeleton className="h-5 w-full" /><Skeleton className="h-5 w-5/6" /></div>
           ) : view === "summary" ? (
             <SummaryView
               arch={arch}
@@ -200,7 +205,7 @@ function SummaryView({
   }
   if (arch.isError) return <ErrorState error={arch.error} onRetry={() => void arch.refetch()} retrying={arch.isFetching} />;
   if (arch.isPending) {
-    return <div className="space-y-2" aria-busy="true"><Skeleton className="h-5 w-48" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-5/6" /><Skeleton className="h-4 w-2/3" /></div>;
+    return <div className="space-y-2" role="status"><span className="sr-only">{t("admin.intel.loading")}</span><Skeleton className="h-5 w-48" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-5/6" /><Skeleton className="h-4 w-2/3" /></div>;
   }
   if (!arch.data?.summary_md) {
     return (
@@ -221,7 +226,7 @@ function SummaryView({
           {arch.data.model_used ? ` · ${arch.data.model_used}` : ""}
         </p>
       )}
-      <Markdown text={arch.data.summary_md} />
+      <Markdown text={arch.data.summary_md} baseLevel={2} />
     </div>
   );
 }

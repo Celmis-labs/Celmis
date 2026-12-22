@@ -220,7 +220,11 @@ function PeopleCard({ pack }: { pack: PackDetail }) {
               placeholder={t("codebase.sharing.personPlaceholder")}
             />
           </div>
+          <Label htmlFor="pack-person-permission" className="sr-only">
+            {t("codebase.sharing.personPermission")}
+          </Label>
           <Select
+            id="pack-person-permission"
             value={permission} className="w-36"
             options={PACK_PERMISSIONS.map((p) => ({ value: p, label: t(`codebase.permission.${p}`) }))}
             onChange={(p) => setPermission(p as PackPermission)}

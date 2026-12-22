@@ -33,6 +33,7 @@ import { LocalSetupGuidePanel } from "@/components/local-setup-guide";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { ErrorState } from "@/components/ui/error-state";
+import { fieldIds } from "@/components/ui/field-logic";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -65,6 +66,7 @@ export function ModelsSection() {
         </div>
       ) : (
         <div role="status" aria-busy="true" className="min-w-0 max-w-[45rem] space-y-3">
+          <span className="sr-only">{t("common.loading")}</span>
           <Skeleton className="h-16 w-full" />
           <Skeleton className="h-16 w-full" />
           <Skeleton className="h-16 w-full" />
@@ -201,6 +203,12 @@ function ModelsForm({ config, rl }: { config: LLMConfig; rl: ReviewLLMDraft }) {
 
   const agentsEditable = canEdit && !claudeEngine;
 
+  // The fallback picked is the review model itself. SettingRow's Field draws
+  // the hint as `${fallbackId}-hint`; the error below is tied to the box with
+  // it, as on the old Models and providers page.
+  const fallbackSame = !!rl.fallbackModel.trim() && rl.fallbackModel.trim() === rl.model.trim();
+  const fallbackIds = fieldIds(fallbackId, { hint: true, error: fallbackSame });
+
   // Reasoning boxes that are read-only because the model's capabilities could
   // not be looked up: their saved value is kept unchanged on Save. A lookup
   // still in flight is left out (it answers in a moment).
@@ -328,13 +336,14 @@ function ModelsForm({ config, rl }: { config: LLMConfig; rl: ReviewLLMDraft }) {
                     className="mt-1.5"
                     type="password"
                     autoComplete="off"
+                    aria-describedby={`${keyId}-hint`}
                     value={rl.localKey}
                     disabled={!canEdit}
                     placeholder={localKeyStatus?.connected
                       ? t("settings.llm.savedMasked", { masked: localKeyStatus.masked }) : ""}
                     onChange={(e) => set({ localKey: e.target.value })}
                   />
-                  <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">
+                  <p id={`${keyId}-hint`} className="mt-1 text-xs text-[var(--color-muted-foreground)]">
                     {t("settings.llm.selfHostedKeyHint")}
                   </p>
                 </div>
@@ -342,10 +351,11 @@ function ModelsForm({ config, rl }: { config: LLMConfig; rl: ReviewLLMDraft }) {
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   type="button" size="sm" variant="outline"
-                  disabled={!canEdit || testLocal.isPending || !rl.baseUrl.trim()}
+                  disabled={!canEdit || !rl.baseUrl.trim()}
+                  loading={testLocal.isPending}
                   onClick={() => testLocal.mutate()}
                 >
-                  {testLocal.isPending ? "…" : t("settings.llm.testConnection")}
+                  {t("settings.llm.testConnection")}
                 </Button>
               </div>
               <TestResultPanel outcome={localTest} />
@@ -369,6 +379,8 @@ function ModelsForm({ config, rl }: { config: LLMConfig; rl: ReviewLLMDraft }) {
                   value={rl.fallbackModel}
                   disabled={!canEdit}
                   placeholder={t("settings.llm.selfHostedModelPlaceholder")}
+                  aria-describedby={fallbackIds.describedBy}
+                  aria-invalid={fallbackSame || undefined}
                   onChange={(e) => set({ fallbackModel: e.target.value })}
                 />
               ) : (
@@ -389,8 +401,8 @@ function ModelsForm({ config, rl }: { config: LLMConfig; rl: ReviewLLMDraft }) {
                   ]}
                 />
               )}
-              extra={rl.fallbackModel.trim() && rl.fallbackModel.trim() === rl.model.trim() ? (
-                <p role="alert" className="mt-2 text-xs text-[var(--color-destructive)]">
+              extra={fallbackSame ? (
+                <p id={fallbackIds.error} role="alert" className="mt-2 text-xs text-[var(--color-destructive)]">
                   {t("settings.llm.fallbackSameAsPrimary")}
                 </p>
               ) : undefined}

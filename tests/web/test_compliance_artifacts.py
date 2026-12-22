@@ -22,7 +22,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "web"
 CARD = (WEB / "components" / "compliance-artifacts.tsx").read_text()
-DEPS = (WEB / "app" / "(app)" / "dependencies" / "page.tsx").read_text()
+PAGE = (WEB / "app" / "(app)" / "dependencies" / "page.tsx").read_text()
 SCENARIOS = (WEB / "components" / "scenario-cards.tsx").read_text()
 MESSAGES = WEB / "lib" / "i18n" / "messages"
 EN = json.loads((MESSAGES / "en.json").read_text(encoding="utf-8"))
@@ -39,15 +39,18 @@ def _strip_comments(source: str) -> str:
 # ─── where it sits ───────────────────────────────────────────────────
 
 
-def test_the_card_is_above_the_audit_not_below_it():
+def test_the_exports_are_in_the_header_not_below_the_audit():
     """At the bottom of a long page, under a divider, after three other export
-    buttons, is indistinguishable from absent."""
-    body = _strip_comments(DEPS)
-    card = body.index("<ComplianceArtifacts")
-    scope = body.index('t("deps.scopeTitle")')
-    findings = body.index('t("deps.hygieneTitle")')
-    assert card < scope, "the artefacts card sank below the scope card"
-    assert card < findings
+    buttons, is indistinguishable from absent. The three artefacts are the
+    page header's "Export" menu now, above the table."""
+    body = _strip_comments(PAGE)
+    assert "<ComplianceArtifacts" not in body
+    assert body.index("<ExportMenu") < body.index("<DataTable"), (
+        "the export menu sank below the table"
+    )
+    menu = _strip_comments((WEB / "app" / "(app)" / "dependencies" / "_components" / "export-menu.tsx").read_text())
+    for key in ("deps.downloadSbom", "deps.downloadEvidence", "deps.artifactsOpenVault"):
+        assert key in menu, f"{key} is not in the export menu"
 
 
 def test_the_vault_is_presented_as_the_third_artefact():
