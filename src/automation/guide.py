@@ -31,6 +31,7 @@ GUIDE = """\
 - [Code review](/reviews): past and running PR reviews; trigger a review by PR URL. [Issues](/issues): findings followed across a PR's pushes (open, fixed, dismissed). [Pull requests](/pull-requests): the reviewed PRs and their state. [Review rules](/admin/review-rules) (rules library: add, generate, import, approve pending). [Memories](/memories) (facts the team taught the reviewers: add, approve pending, per repository or directory; owners, admins and editors only). [Settings](/review-settings): every review setting, Global and per repository. [Analytics](/analytics): review trends for owners, admins and editors (enterprise licence). [Productivity](/productivity): cycle time, deployments and delivery stability for owners and admins (enterprise licence). Under "More": [Compliance](/admin/compliance), [Deprecations](/admin/deprecations).
 - [Ask the code](/projects): a project groups indexed repositories so one question searches all of them. [All chats](/chats), [Code search](/search).
 - [Claude agent](/claude): connect a Claude subscription token, then run coding sessions against a repository.
+- [Software Factory](/factory): tasks the factory takes from a tracker or that you type in, each with its plan, changes, evidence and runs; needs a licence or a trial key that grants the factory, and access given by the workspace owner.
 - [Celmis agent](/automation): this conversation as a full page, with the list of past chats. Also opened from the round button at the bottom right of every page.
 - Monitoring: [Alerts](/alerts) (Grafana or any webhook), [Notifications](/admin/notifications) (Slack, Discord, Google Chat or webhook channels), [Job queue](/admin/jobs), [Audit log](/admin/audit) (every LLM call).
 - [Usage & cost](/admin/usage): spend per workspace and the budget cap.
@@ -158,11 +159,11 @@ GUIDE_ROUTES: frozenset[str] = _routes(GUIDE) | _knowledge_routes()
 
 
 #: Named routes whose children are real pages addressed by a name or an id:
-#: `/projects/<id>`, `/claude/<id>`. Listed rather
+#: `/projects/<id>`, `/claude/<id>`, `/factory/<id>`. Listed rather
 #: than inferred from "any child of a known route", because `/settings` is
 #: known and `/settings/github` is a 404.
 _PARENTS_OF_DETAIL_PAGES = frozenset({
-    "/projects", "/claude", "/codebase/packs",
+    "/projects", "/claude", "/codebase/packs", "/factory",
 })
 
 

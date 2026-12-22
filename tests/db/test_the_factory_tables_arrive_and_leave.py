@@ -53,6 +53,27 @@ def _run(engine, direction: str) -> None:
         getattr(module, direction)()
 
 
+#: What a later revision added to these tables (e5c1a9d47b23, the runner
+#: protocol): this revision is held to the models minus that.
+LATER_COLUMNS = {"factory_runs": {"repo_slugs", "claim_spec", "result", "claim_nonce_hash",
+                                  "claimed_at"}}
+LATER_INDEXES = {"uq_factory_runs_one_live_per_task", "uq_factory_runs_one_held_per_runner"}
+
+
+def _with_the_later_columns(engine) -> None:
+    """This revision, then the one that added run columns, so the ORM (which
+    maps every column the model has) can write runs."""
+    _run(engine, "upgrade")
+    later = (Path(__file__).resolve().parents[2] / "alembic" / "versions"
+             / "e5c1a9d47b23_factory_runner_protocol.py")
+    spec = importlib.util.spec_from_file_location("migration_e5c1a9d47b23", later)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with engine.begin() as conn:
+        module.op = Operations(MigrationContext.configure(conn))
+        module.upgrade()
+
+
 def _models():
     from src.db import models as m
 
@@ -78,7 +99,8 @@ def test_every_table_arrives_with_exactly_the_columns_the_model_maps(engine) -> 
         table = model.__tablename__
         assert inspector.has_table(table), table
         assert ({c["name"] for c in inspector.get_columns(table)}
-                == {c.name for c in model.__table__.columns}), table
+                == {c.name for c in model.__table__.columns} - LATER_COLUMNS.get(table, set())
+                ), table
 
 
 def test_the_keys_the_models_declare_arrive_on_the_same_columns(engine) -> None:
@@ -90,6 +112,8 @@ def test_the_keys_the_models_declare_arrive_on_the_same_columns(engine) -> None:
         table = model.__tablename__
         have = {i["name"]: i["column_names"] for i in inspector.get_indexes(table)}
         for index in model.__table__.indexes:
+            if index.name in LATER_INDEXES:
+                continue
             assert have.get(index.name) == [c.name for c in index.columns], (table, index.name)
         uniques = {u["name"]: u["column_names"] for u in inspector.get_unique_constraints(table)}
         for c in model.__table__.constraints:
@@ -106,7 +130,7 @@ def test_the_keys_the_models_declare_arrive_on_the_same_columns(engine) -> None:
 def test_the_orm_writes_through_the_migrated_tables_with_their_defaults(engine) -> None:
     from src.db.models import FactoryRun, FactoryTask
 
-    _run(engine, "upgrade")
+    _with_the_later_columns(engine)
     with Session(engine) as s:
         task = FactoryTask(workspace_id="ws", source="jira_cloud", site="x.atlassian.net",
                            external_id="10001", title="Fix the thing")
@@ -164,7 +188,7 @@ def test_the_database_refuses_a_run_the_contract_refuses(engine, placement, sour
     """Whatever wrote the row: no subscription on the server, no unknown cell."""
     from src.db.models import FactoryRun
 
-    _run(engine, "upgrade")
+    _with_the_later_columns(engine)
     with Session(engine) as s:
         task = _task(s)
         s.add(FactoryRun(workspace_id="ws", task_id=task.id, stage="plan", placement=placement,
@@ -176,12 +200,15 @@ def test_the_database_refuses_a_run_the_contract_refuses(engine, placement, sour
 def test_two_triggers_cannot_make_the_same_attempt_twice(engine) -> None:
     from src.db.models import FactoryRun
 
-    _run(engine, "upgrade")
+    _with_the_later_columns(engine)
     with Session(engine) as s:
         task = _task(s)
         for _ in range(2):
+            # Finished, so only the attempt key can refuse the second (one LIVE
+            # run per task is a later revision's index).
             s.add(FactoryRun(workspace_id="ws", task_id=task.id, stage="implement", attempt=2,
-                             placement="local", engine="claude-code", model_source="api_key"))
+                             status="error", placement="local", engine="claude-code",
+                             model_source="api_key"))
         with pytest.raises(sa.exc.IntegrityError):
             s.commit()
 

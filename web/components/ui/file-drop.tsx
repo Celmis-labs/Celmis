@@ -117,7 +117,7 @@ export function FileDrop({
             aria-invalid={invalid ?? (message ? true : undefined)}
             onClick={open}
           >
-            <PaperclipIcon />
+            <PaperclipIcon aria-hidden />
             {value ? t("ui.forms.file.replace") : t("ui.forms.file.attach")}
           </Button>
           {value && (
@@ -132,7 +132,7 @@ export function FileDrop({
                 aria-label={t("ui.forms.file.removeNamed", { name: value.name })}
                 onClick={clear}
               >
-                <XIcon />
+                <XIcon aria-hidden />
               </Button>
             </span>
           )}
@@ -180,6 +180,7 @@ export function FileDrop({
               id={id}
               disabled={disabled}
               aria-describedby={described}
+              aria-invalid={invalid ?? (message ? true : undefined)}
               onClick={open}
             >
               {t("ui.forms.file.replace")}
@@ -192,7 +193,7 @@ export function FileDrop({
               aria-label={t("ui.forms.file.removeNamed", { name: value.name })}
               onClick={clear}
             >
-              <XIcon />
+              <XIcon aria-hidden />
             </Button>
           </div>
         ) : (

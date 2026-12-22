@@ -17,6 +17,7 @@ Run:
 from __future__ import annotations
 
 import logging
+import math
 import os
 import secrets
 from typing import Any
@@ -206,9 +207,15 @@ _SECRET_FIELD_MARKERS = (
 )
 
 
+#: Field names matched whole (a substring would also hide `release`): the
+#: lease a Software Factory runner reports with and the nonce it claims with
+#: (src/factory/protocol.py).
+_SECRET_FIELD_NAMES = frozenset({"lease", "nonce"})
+
+
 def _looks_secret(name: object) -> bool:
     n = str(name).lower()
-    return any(marker in n for marker in _SECRET_FIELD_MARKERS)
+    return n in _SECRET_FIELD_NAMES or any(marker in n for marker in _SECRET_FIELD_MARKERS)
 
 
 def _redact(value: object, *, key: object = None) -> object:
@@ -251,6 +258,12 @@ def _install_validation_redaction(app) -> None:
         errors = []
         for err in exc.errors():
             e = dict(err)
+            if e.get("type") in _UNSTORABLE_TEXT_ERRORS:
+                # The value is text that cannot be stored or encoded (a NUL, a
+                # lone surrogate). Naming the field is enough; echoing it would
+                # put it back in every log that saw the response.
+                e.pop("input", None)
+                e.pop("ctx", None)
             if "input" in e:
                 loc = e.get("loc") or ()
                 last = loc[-1] if loc else None
@@ -277,7 +290,11 @@ def _install_validation_redaction(app) -> None:
                     k: _jsonable(_redact(v, key=k)) for k, v in ctx.items()
                 }
             errors.append(e)
-        return JSONResponse(status_code=422, content={"detail": errors})
+        # A lone surrogate anywhere else in the body (a key in `loc`, a field
+        # of a missing-field error's `input`) cannot be encoded as UTF-8, and
+        # `JSONResponse` raised UnicodeEncodeError here: the 422 became a bare
+        # 500. Each one is replaced with U+FFFD on the way out.
+        return JSONResponse(status_code=422, content={"detail": _encodable(errors)})
 
     # A repo slug that is not one safe path segment (src/config.py) is refused
     # by the path helpers themselves, deep inside whatever handler took it.
@@ -289,6 +306,35 @@ def _install_validation_redaction(app) -> None:
     async def _invalid_repo_slug(request, exc):  # noqa: ANN001, ARG001
         return JSONResponse(status_code=404, content={"detail": "Repo not found"})
 
+
+
+#: Validation errors whose `input` is text that cannot be stored or encoded:
+#: ours (src/api/validators.py) and pydantic's own for a lone surrogate.
+_UNSTORABLE_TEXT_ERRORS = frozenset({"text_not_storable", "string_unicode"})
+
+
+def _encodable(value):
+    """`value` with every surrogate code point in its strings, keys included,
+    replaced by U+FFFD, so that it encodes as UTF-8, and every float JSON has
+    no number for (NaN, Infinity, 1e999 as parsed) as its text, so that
+    `JSONResponse`, which refuses them, can encode it."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, str):
+        return value.encode("utf-8", "replace").decode("utf-8") if _has_surrogate(value) else value
+    if isinstance(value, (list, tuple)):
+        return [_encodable(v) for v in value]
+    if isinstance(value, dict):
+        return {_encodable(k): _encodable(v) for k, v in value.items()}
+    return value
+
+
+def _has_surrogate(value: str) -> bool:
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return True
+    return False
 
 
 def _jsonable(value):
@@ -484,6 +530,14 @@ def build_app() -> FastAPI:
     from src.api.cache_headers import NoStoreMiddleware
     app.add_middleware(NoStoreMiddleware)
 
+    # Outside every other middleware but the sandbox guard below: an exception
+    # nothing handled becomes a JSON 500 on a connection that stays usable.
+    # Without it uvicorn closed the connection after Starlette's 500, and the
+    # next POST through the proxy got a 502. The guard stays outermost: it
+    # must answer before anything else runs.
+    from src.api.server_errors import UnhandledErrorMiddleware
+    app.add_middleware(UnhandledErrorMiddleware)
+
     # Registered LAST so it runs FIRST — reverse order, as above. The point of
     # the guard is to answer before routing, because the route it closes is
     # /healthz, which has no dependencies to hang a check on.
@@ -615,6 +669,10 @@ def build_app() -> FastAPI:
     app.include_router(sharing_router.router)
     from src.api.routers import automation as automation_router
     app.include_router(automation_router.router)
+    # Software Factory reads (list, task, run, status): free in every build. Creating
+    # a task and giving access are Enterprise (src/ee/factory), mounted below.
+    from src.api.routers import factory as factory_router
+    app.include_router(factory_router.router)
     # Public, unauthenticated download of the code plugin for Codex, Cursor and
     # Agent Plugins clients, built for this server's own address. Public content only.
     from src.client_plugins import router as client_plugins_router
@@ -866,6 +924,16 @@ def build_app() -> FastAPI:
                 start_sampler()
             except Exception as exc:  # noqa: BLE001
                 logger.warning("resource_sampler_start_failed err=%s", exc)
+
+        # Software Factory lease sweeper: every 30 s, a run whose runner stopped
+        # sending heartbeats is marked stale and its MCP token revoked
+        # (src/factory/sweeper.py). A no-op on an installation with no runs.
+        if os.environ.get("CELMIS_DISABLE_FACTORY_SWEEPER", "").strip() != "1":
+            try:
+                from src.factory.sweeper import start_lease_sweeper
+                start_lease_sweeper()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("factory_lease_sweeper_start_failed err=%s", exc)
 
         # Embedded Claude Code agent: mark stale-heartbeat sessions as orphaned
         # (deploy-safe — live sessions on another instance keep heartbeating)

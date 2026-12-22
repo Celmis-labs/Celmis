@@ -73,6 +73,7 @@ export function CreateProjectDialog({
           <Label htmlFor="proj-name">{t("projects.nameLabel")}</Label>
           <Input
             id="proj-name"
+            aria-required="true"
             placeholder={t("projects.namePlaceholder")}
             value={name}
             onChange={(e) => setName(e.target.value)}

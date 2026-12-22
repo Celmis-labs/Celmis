@@ -48,7 +48,9 @@ export function QueryState<T>({
 
   if (query.isError) {
     return (
-      <Callout tone="danger">
+      // Said when it replaces the content: the load failed after the page
+      // was already on screen.
+      <Callout tone="danger" role="alert">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span>
             {t("common.loadError")}

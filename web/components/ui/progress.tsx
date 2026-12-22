@@ -65,7 +65,7 @@ export function ProgressLine({
             {link && (
               <Link
                 href={link.href}
-                className="rounded-sm text-[var(--color-primary)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
+                className="inline-flex min-h-6 items-center rounded-sm text-[var(--color-primary)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
               >
                 {link.label}
               </Link>

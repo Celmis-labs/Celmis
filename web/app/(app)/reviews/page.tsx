@@ -284,11 +284,21 @@ function Runs() {
       ) : (
         <div className="space-y-2">
           <RunTable runs={filtered} isAdmin={isAdmin} prs={prs} />
-          <p className="text-xs text-[var(--color-muted-foreground)]" aria-live="polite">
+          <p className="text-xs text-[var(--color-muted-foreground)]">
             {t("reviews.runs.count", { shown: filtered.length, total: runs.length })}
           </p>
         </div>
       )}
+
+      {/* One status that outlives the branches above, so narrowing the list
+          to nothing is said as clearly as narrowing it to three. */}
+      <p role="status" className="sr-only">
+        {runs && runs.length > 0 && canClear
+          ? (filtered.length === 0
+            ? t("reviews.runs.noMatch")
+            : t("reviews.runs.count", { shown: filtered.length, total: runs.length }))
+          : ""}
+      </p>
 
       <RunReviewDialog open={runOpen} onOpenChange={setRunOpen} returnFocusTo={opener} />
       <AutoReviewDialog open={autoOpen} onOpenChange={setAutoOpen} returnFocusTo={opener} />

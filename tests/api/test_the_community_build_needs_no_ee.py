@@ -160,6 +160,9 @@ WEB_IMPORTERS = {
     # Making a share and giving more of one is the licensed `sharing` feature; the
     # page draws its dialogs only when /api/capabilities says the routes are mounted.
     "app/(app)/admin/sharing/page.tsx",
+    # The Software Factory list draws the EE new-task dialog only when
+    # canCreateTask(status) holds: a licence in force, access, tasks left.
+    "app/(app)/factory/page.tsx",
 }
 
 _IMPORT_EE = re.compile(r"""^\s*(?:import|export)\b[^;]*?from\s+["']@/ee/""", re.M | re.S)

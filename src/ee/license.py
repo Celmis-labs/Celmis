@@ -195,7 +195,7 @@ ALGORITHM = "EdDSA"
 
 #: Enterprise features this build knows. A licence may name others (a newer
 #: licence on an older build); they are ignored, not refused. A known feature
-#: with nothing to mount yet (``factory``) is granted and mounts nothing.
+#: with nothing to mount yet (``factory_outcomes``) is granted and mounts nothing.
 KNOWN_FEATURES: tuple[str, ...] = ("sso", "analytics", "sharing", "factory",
                                    "factory_outcomes")
 
@@ -264,6 +264,10 @@ class License:
     feature_expiry: tuple[tuple[str, datetime], ...] = ()
     #: The aggregate only: the valid PAID keys its seats come from.
     paid_keys: tuple[License, ...] | None = None
+    #: The aggregate only: every valid key, paid or trial, so what depends on
+    #: the keys in force NOW (a key can lapse while the process runs) is decided
+    #: per request from them and not from this snapshot.
+    all_keys: tuple[License, ...] | None = None
 
     def grants(self, feature: str) -> bool:
         return feature in self.features
@@ -274,6 +278,23 @@ class License:
     def expires_for(self, feature: str) -> datetime:
         """When `feature` lapses: on the aggregate, with the last key granting it."""
         return dict(self.feature_expiry).get(feature, self.expires_at)
+
+    def factory_terms(self, now: datetime | None = None) -> tuple[bool, bool, dict[str, int] | None]:
+        """``(in_force, trial, limits)`` for the Software Factory at ``now``.
+
+        Decided per feature from the keys that are live now and grant ``factory``:
+        a PAID key that grants it lifts the trial's limits; a paid key for another
+        module (sharing, sso) does not, and one that has lapsed does not either. A
+        factory that only trial keys grant is held to the trial's ``limits``."""
+        now = now or datetime.now(UTC)
+        live = [k for k in (self.all_keys if self.all_keys is not None else (self,))
+                if k.grants("factory") and not k.expired(now)]
+        if not live:
+            return False, False, None
+        if any(not k.trial for k in live):
+            return True, False, None
+        trial = next(k for k in live)
+        return True, True, (dict(trial.limits) if trial.limits else None)
 
     def seat_sources(self) -> tuple[License, ...]:
         """The keys whose seat claims count: the paid keys of an aggregate,
@@ -296,6 +317,12 @@ class License:
             "features": sorted(self.features),
             "seats": self.seats,
             "sso_seats": self.sso_seats,
+            # What the Software Factory status needs: a trial is only a trial
+            # (its limits are not enforced on a paid licence) and a feature
+            # lapses with its own last key, which is not the aggregate's expiry.
+            "trial": self.factory_terms()[1],
+            "limits": self.factory_terms()[2],
+            "feature_expires": {f: self.expires_for(f).isoformat() for f in sorted(self.features)},
         }
 
     def sso_allowance(self, free: int) -> int | None:
@@ -563,9 +590,11 @@ def combine(keys: Sequence[License]) -> License | None:
         seats=seats,
         sso_seats=sso_seats,
         trial=not paid,
+        limits=next((k.limits for k in keys if k.trial), ()),
         feature_expiry=tuple(sorted(
             (f, max(k.expires_at for k in keys if f in k.features)) for f in features)),
         paid_keys=paid,
+        all_keys=tuple(keys),
     )
 
 
@@ -633,6 +662,10 @@ class KeyState:
     kind: str = "paid"
     customer: str | None = None
     expires_at: datetime | None = None
+    #: The features the key claims, read without verifying; set only for a key
+    #: that did not verify. A hint for the page ("a factory key ended"), never
+    #: a grant.
+    features: tuple[str, ...] = ()
 
 
 def _unverified_state(token: str, problem: str) -> KeyState:
@@ -640,8 +673,12 @@ def _unverified_state(token: str, problem: str) -> KeyState:
     says it is a trial, and the customer and expiry it claims."""
     customer: str | None = None
     expires_at: datetime | None = None
+    features: tuple[str, ...] = ()
     try:
         claims = jwt.decode(token, options={"verify_signature": False})
+        raw = claims.get("features")
+        if isinstance(raw, list):
+            features = tuple(f for f in raw if isinstance(f, str))[:20]
         sub = claims.get("sub")
         if isinstance(sub, str) and sub.strip():
             customer = sub.strip()[:200]
@@ -651,7 +688,7 @@ def _unverified_state(token: str, problem: str) -> KeyState:
         pass
     return KeyState(key_id(token), None, problem,
                     kind="trial" if is_trial_token(token) else "paid",
-                    customer=customer, expires_at=expires_at)
+                    customer=customer, expires_at=expires_at, features=features)
 
 
 @dataclass(frozen=True)

@@ -47,14 +47,19 @@ describe("PageHeader, current look", () => {
     expect(out).toMatch(/font-mono[^>]*>acme\/billing/);
   });
 
+  it("makes the back link a 24px target at least", () => {
+    const out = current({ backHref: "/repositories", backLabel: "Repositories" });
+    expect(out).toMatch(/<a [^>]*class="[^"]*min-h-6[^"]*"[^>]*href="\/repositories"|<a [^>]*href="\/repositories"[^>]*class="[^"]*min-h-6/);
+  });
+
   it("puts the status pill after the title", () => {
     const out = current({ status: span("STATUS") });
     expect(out.indexOf("billing")).toBeLessThan(out.indexOf("STATUS"));
   });
 
-  it("hides the description below 768px, allows two lines to 1279px, one from 1280px", () => {
+  it("hides the description below 768px (but not from a screen reader), allows two lines to 1279px, one from 1280px", () => {
     const out = current({ description: "One line" });
-    expect(out).toMatch(/class="hidden [^"]*md:line-clamp-2 xl:block xl:truncate[^"]*"[^>]*>One line/);
+    expect(out).toMatch(/class="max-md:sr-only [^"]*md:line-clamp-2 xl:block xl:truncate[^"]*"[^>]*>One line/);
     expect(out).toContain('title="One line"');
   });
 
@@ -99,6 +104,7 @@ describe("QueryState", () => {
     const out = render(failed(new Error("Internal Server Error")));
     expect(out).toContain("Failed to load: Internal Server Error");
     expect(out).not.toContain('data-state="error"');
+    expect(out).toContain('role="alert"');
   });
 
   it("shows ErrorState instead when asked", () => {
