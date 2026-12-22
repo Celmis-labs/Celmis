@@ -35,7 +35,7 @@ GUIDE = """\
 - Monitoring: [Alerts](/alerts) (Grafana or any webhook), [Notifications](/admin/notifications) (Slack, Discord, Google Chat or webhook channels), [Job queue](/admin/jobs), [Audit log](/admin/audit) (every LLM call).
 - [Usage & cost](/admin/usage): spend per workspace and the budget cap.
 - Team: [Workspaces & members](/admin/workspaces) (invite people, set roles), [Teams](/admin/teams), [Code access](/admin/access), [Repository sharing](/admin/sharing) (let another workspace read one of your repositories for a limited time; owners and admins only, enterprise licence).
-- Settings: [Account](/settings), [Appearance and language](/settings/appearance) (theme and language), [Notifications to me](/settings/notifications) (browser push when a session or review you started finishes), [LLM keys & models](/settings/llm), [Model catalog](/settings/models), [Git connections](/connections), [MCP for your editor](/settings/mcp).
+- Settings: [Account](/settings), [Appearance and language](/settings/appearance) (theme and language), [Notifications to me](/settings/notifications) (browser push when a session or review you started finishes), [Models and providers](/settings/llm), [Model catalog](/settings/models), [Git connections](/connections), [MCP for your editor](/settings/mcp).
 
 ## Connecting GitHub, GitLab or Bitbucket
 
@@ -97,16 +97,21 @@ card below it. Or ask this agent to switch review on for a set.
   wins over the built-in prompt; rules and the base instruction are added
   on top.
 
-## LLM keys and models
+## Models and providers, and the review models
 
-- [LLM keys & models](/settings/llm): provider keys (Google Gemini, Anthropic,
+- [Models and providers](/settings/llm): provider keys (Google Gemini, Anthropic,
   OpenAI, OpenRouter, Groq, Mistral) — paste, Save, then Test. Embeddings use
   the key of the embeddings provider chosen there (Google, OpenAI or
   Mistral). The same page holds a LiteLLM proxy (an OpenAI-compatible
-  gateway: its URL and key) and the model profile for each
-  surface: chat, review and agent. A self-hosted server (Ollama,
-  vLLM, LM Studio) is picked there as the "Self-hosted (OpenAI-compatible)"
-  provider.
+  gateway: its URL and key) and, on its "Model choices" tab, the models for
+  chat, the agent and embeddings.
+- The review models are not there: the review engine, the review model, its
+  fallback, the base reasoning ("Apply to all agents") and each review
+  agent's model are set in [Code review settings](/review-settings), section
+  "Models" (link: `/review-settings?section=models`; workspace-wide only).
+- A self-hosted server (Ollama, vLLM, LM Studio) is picked as the
+  "Self-hosted (OpenAI-compatible)" provider, for chat and the agent on
+  "Model choices", for reviews in that "Models" section.
 - Embeddings are installation-wide (one model for every workspace): only a
   global admin changes them, on the same page; changing the model or
   dimension needs "Reindex everything".
