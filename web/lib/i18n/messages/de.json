@@ -6502,6 +6502,8 @@
   "factory.switchedOff.title": "In diesem Arbeitsbereich ausgeschaltet.",
   "factory.switchedOff.body": "{name} hat Software Factory hier am {date} ausgeschaltet. Die Läufe wurden gestoppt und ihre Arbeit gepusht; der Verlauf ist schreibgeschützt und keine neue Aufgabe beginnt, bis sie wieder eingeschaltet wird.",
   "factory.switchedOff.someone": "Jemand",
+  "factory.localModel.title": "Diese Arbeit hat ein lokales Modell erledigt.",
+  "factory.localModel.body": "Modelle, die Sie selbst betreiben und über den Proxy erreichen, sind bei mehrschrittigen Aufgaben, die mehrere Dateien ändern, deutlich schwächer als Spitzenmodelle. Sie eignen sich am besten für kleine Aufgaben; prüfen Sie Plan und Diff entsprechend.",
   "factory.trial.label": "Testversion",
   "factory.trial.tasks": "{used} von {limit, plural, one {# Aufgabe} other {# Aufgaben}} verbraucht",
   "factory.trial.repos": "{used} von {limit, plural, one {# Repository} other {# Repositories}} belegt",

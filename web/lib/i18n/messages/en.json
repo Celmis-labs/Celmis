@@ -6502,6 +6502,8 @@
   "factory.switchedOff.title": "Switched off in this workspace.",
   "factory.switchedOff.body": "{name} switched the Software Factory off here on {date}. Its runs were stopped with their work pushed; history is read-only and no new task starts until it is switched on again.",
   "factory.switchedOff.someone": "Someone",
+  "factory.localModel.title": "A local model did this work.",
+  "factory.localModel.body": "Models you run yourself, reached through the proxy, are noticeably weaker than frontier models on multi-step tasks that change several files. They suit small tasks best; check the plan and the diff with that in mind.",
   "factory.trial.label": "Trial",
   "factory.trial.tasks": "{used} of {limit, plural, one {# task} other {# tasks}} used",
   "factory.trial.repos": "{used} of {limit, plural, one {# repository} other {# repositories}} in use",

@@ -6502,6 +6502,8 @@
   "factory.switchedOff.title": "Oprită în acest spațiu de lucru.",
   "factory.switchedOff.body": "{name} a oprit Software Factory aici pe {date}. Rulările au fost oprite, iar munca lor a fost împinsă; istoricul este doar pentru citire și nicio sarcină nouă nu pornește până la repornire.",
   "factory.switchedOff.someone": "Cineva",
+  "factory.localModel.title": "Această lucrare a fost făcută de un model local.",
+  "factory.localModel.body": "Modelele pe care le rulați singuri, accesate prin proxy, sunt vizibil mai slabe decât modelele de vârf la sarcinile în mai mulți pași care modifică mai multe fișiere. Se potrivesc cel mai bine sarcinilor mici; verificați planul și diff-ul ținând cont de asta.",
   "factory.trial.label": "Perioadă de probă",
   "factory.trial.tasks": "{used} din {limit, plural, one {# sarcină folosită} few {# sarcini folosite} other {# de sarcini folosite}}",
   "factory.trial.repos": "{used} din {limit, plural, one {# depozit folosit} few {# depozite folosite} other {# de depozite folosite}}",

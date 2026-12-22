@@ -5,6 +5,7 @@
 
 import { BotIcon } from "lucide-react";
 
+import { Callout } from "@/components/ui/callout";
 import { OriginTag, StatusPill, type RunStatus } from "@/components/ui/status";
 import { RunStatePill } from "@/components/ui/run-state";
 import { formatDateTime } from "@/lib/format";
@@ -13,6 +14,21 @@ import {
   type EvidenceOutcome, type FactoryEvidence, type FactoryRun, type FactoryTask,
 } from "@/lib/factory";
 import { useT } from "@/lib/i18n";
+
+/** A run on a local model (`model_source: "local_model"`, a model the
+ *  customer runs behind the proxy) is not shown as equal to a frontier one
+ *  (design §5.4 "Honest about quality"): it is said plainly, beside the run
+ *  and on its task, wherever one of its runs used such a model. */
+export function LocalModelNote({ runs }: { runs: Pick<FactoryRun, "model_source">[] }) {
+  const t = useT();
+  if (!runs.some((r) => r.model_source === "local_model")) return null;
+  return (
+    <Callout tone="info">
+      <span className="font-medium">{t("factory.localModel.title")}</span>{" "}
+      {t("factory.localModel.body")}
+    </Callout>
+  );
+}
 
 /** The task's status as its own word ("Plan awaiting approval"), coloured by
  *  what it needs from a person. A status this build has no word for is shown

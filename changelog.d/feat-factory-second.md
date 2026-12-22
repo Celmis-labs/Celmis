@@ -6,6 +6,10 @@
   it is switched on again; the page says who switched it off and when. Both changes are in the
   audit log. The operator's instance-wide switch is unchanged.
 
+- **A run on a local model carries a quality note.** When an engine ran on a model you host
+  yourself, reached through the proxy, the run's page and its task's page say plainly that such
+  models are noticeably weaker on multi-step tasks over several files and suit small tasks best.
+
 ### Changed
 
 - **Stopped work is kept, not thrown away.** When a person's factory access is taken away, when
@@ -32,3 +36,5 @@
   with its work pushed to its `refs/celmis/…` ref and the task cancelled with the reason; only
   the owner or the superadmin switches the factory; a run not handed back in time is cancelled;
   a runner told to stop by the instance hands back its series, and one that stops itself does not.
+- The local-model quality note is drawn for the server's local-model source on the run and the
+  task page, in every language.

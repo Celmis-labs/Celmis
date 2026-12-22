@@ -6502,6 +6502,8 @@
   "factory.switchedOff.title": "Wyłączona w tym obszarze roboczym.",
   "factory.switchedOff.body": "{name} wyłączył(a) tu Software Factory {date}. Uruchomienia zatrzymano, a ich pracę wypchnięto; historia jest tylko do odczytu i żadne nowe zadanie nie ruszy, dopóki nie zostanie ponownie włączona.",
   "factory.switchedOff.someone": "Ktoś",
+  "factory.localModel.title": "Tę pracę wykonał model lokalny.",
+  "factory.localModel.body": "Modele uruchamiane samodzielnie, dostępne przez proxy, są wyraźnie słabsze od czołowych modeli w wieloetapowych zadaniach zmieniających kilka plików. Najlepiej sprawdzają się w małych zadaniach; sprawdzaj plan i diff, mając to na uwadze.",
   "factory.trial.label": "Wersja próbna",
   "factory.trial.tasks": "wykorzystano {used} z {limit, plural, one {# zadania} few {# zadań} many {# zadań} other {# zadania}}",
   "factory.trial.repos": "w użyciu {used} z {limit, plural, one {# repozytorium} few {# repozytoriów} many {# repozytoriów} other {# repozytorium}}",

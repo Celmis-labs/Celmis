@@ -6502,6 +6502,8 @@
   "factory.switchedOff.title": "이 워크스페이스에서 꺼져 있습니다.",
   "factory.switchedOff.body": "{name}님이 {date}에 이곳의 Software Factory를 껐습니다. 실행은 중지되었고 작업 내용은 푸시되었습니다. 다시 켤 때까지 기록은 읽기 전용이며 새 작업은 시작되지 않습니다.",
   "factory.switchedOff.someone": "누군가",
+  "factory.localModel.title": "이 작업은 로컬 모델이 수행했습니다.",
+  "factory.localModel.body": "프록시를 통해 사용하는 자체 운영 모델은 여러 파일을 바꾸는 다단계 작업에서 최첨단 모델보다 눈에 띄게 약합니다. 작은 작업에 가장 적합하니 이를 염두에 두고 계획과 diff를 확인하세요.",
   "factory.trial.label": "체험판",
   "factory.trial.tasks": "작업 {limit, plural, other {#개}} 중 {used}개 사용",
   "factory.trial.repos": "저장소 {limit, plural, other {#개}} 중 {used}개 사용 중",

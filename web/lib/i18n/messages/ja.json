@@ -6502,6 +6502,8 @@
   "factory.switchedOff.title": "このワークスペースでは停止中です。",
   "factory.switchedOff.body": "{name} が {date} にここで Software Factory を停止しました。実行は停止され、作業内容はプッシュ済みです。再開するまで履歴は読み取り専用で、新しいタスクは始まりません。",
   "factory.switchedOff.someone": "誰か",
+  "factory.localModel.title": "この作業はローカルモデルが行いました。",
+  "factory.localModel.body": "プロキシ経由で使う自前のモデルは、複数のファイルを変更する多段階のタスクでは最先端のモデルより明らかに劣ります。小さなタスクに最も向いています。それを踏まえて計画と差分を確認してください。",
   "factory.trial.label": "トライアル",
   "factory.trial.tasks": "タスク {limit, plural, other {# 件}}中 {used} 件使用済み",
   "factory.trial.repos": "リポジトリ {limit, plural, other {# 件}}中 {used} 件使用中",

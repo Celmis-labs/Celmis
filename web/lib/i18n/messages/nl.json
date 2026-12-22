@@ -6502,6 +6502,8 @@
   "factory.switchedOff.title": "Uitgeschakeld in deze werkruimte.",
   "factory.switchedOff.body": "{name} heeft Software Factory hier op {date} uitgeschakeld. De runs zijn gestopt en hun werk is gepusht; de geschiedenis is alleen-lezen en er start geen nieuwe taak tot hij weer aan staat.",
   "factory.switchedOff.someone": "Iemand",
+  "factory.localModel.title": "Dit werk is gedaan door een lokaal model.",
+  "factory.localModel.body": "Modellen die u zelf draait en via de proxy bereikt, zijn bij taken in meerdere stappen die meerdere bestanden wijzigen merkbaar zwakker dan topmodellen. Ze passen het best bij kleine taken; controleer plan en diff met dat in gedachten.",
   "factory.trial.label": "Proefversie",
   "factory.trial.tasks": "{used} van {limit, plural, one {# taak} other {# taken}} gebruikt",
   "factory.trial.repos": "{used} van {limit, plural, one {# repository} other {# repository’s}} in gebruik",

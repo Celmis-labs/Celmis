@@ -6502,6 +6502,8 @@
   "factory.switchedOff.title": "Disattivata in questo spazio di lavoro.",
   "factory.switchedOff.body": "{name} ha disattivato Software Factory qui il {date}. Le esecuzioni sono state fermate e il loro lavoro inviato; la cronologia è in sola lettura e nessuna nuova attività parte finché non viene riattivata.",
   "factory.switchedOff.someone": "Qualcuno",
+  "factory.localModel.title": "Questo lavoro è stato svolto da un modello locale.",
+  "factory.localModel.body": "I modelli che esegui in proprio, raggiunti tramite il proxy, sono nettamente più deboli dei modelli di punta nelle attività in più passaggi che modificano diversi file. Sono adatti soprattutto alle attività piccole; controlla piano e diff tenendone conto.",
   "factory.trial.label": "Prova",
   "factory.trial.tasks": "{used} di {limit, plural, one {# attività usata} many {# di attività usate} other {# attività usate}}",
   "factory.trial.repos": "{used} di {limit, plural, one {# repository in uso} many {# di repository in uso} other {# repository in uso}}",

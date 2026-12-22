@@ -6502,6 +6502,8 @@
   "factory.switchedOff.title": "此工作区已关闭。",
   "factory.switchedOff.body": "{name} 于 {date} 在此关闭了 Software Factory。运行已停止，已完成的工作已推送；在重新开启之前，历史记录为只读，不会开始新任务。",
   "factory.switchedOff.someone": "某人",
+  "factory.localModel.title": "此工作由本地模型完成。",
+  "factory.localModel.body": "通过代理访问的自托管模型在需要修改多个文件的多步骤任务上明显弱于前沿模型，最适合小任务；请据此检查计划和差异。",
   "factory.trial.label": "试用",
   "factory.trial.tasks": "已使用 {used}/{limit, plural, other {# 个任务}}",
   "factory.trial.repos": "已使用 {used}/{limit, plural, other {# 个仓库}}",

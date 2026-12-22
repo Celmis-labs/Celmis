@@ -6502,6 +6502,8 @@
   "factory.switchedOff.title": "Vypnuté v tomto pracovnom priestore.",
   "factory.switchedOff.body": "{name} tu vypol(-la) Software Factory dňa {date}. Spustenia boli zastavené a ich práca odoslaná; história je len na čítanie a žiadna nová úloha sa nezačne, kým sa znova nezapne.",
   "factory.switchedOff.someone": "Niekto",
+  "factory.localModel.title": "Túto prácu urobil lokálny model.",
+  "factory.localModel.body": "Modely, ktoré prevádzkujete sami a ktoré sú dostupné cez proxy, sú pri viackrokových úlohách meniacich niekoľko súborov citeľne slabšie ako špičkové modely. Najlepšie sa hodia na malé úlohy; plán aj diff podľa toho kontrolujte.",
   "factory.trial.label": "Skúšobná verzia",
   "factory.trial.tasks": "využité {used} z {limit, plural, one {# úlohy} few {# úloh} many {# úlohy} other {# úloh}}",
   "factory.trial.repos": "používa sa {used} z {limit, plural, one {# repozitára} few {# repozitárov} many {# repozitára} other {# repozitárov}}",

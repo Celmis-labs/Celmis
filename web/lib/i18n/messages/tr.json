@@ -6502,6 +6502,8 @@
   "factory.switchedOff.title": "Bu çalışma alanında kapalı.",
   "factory.switchedOff.body": "{name}, Software Factory'yi burada {date} tarihinde kapattı. Çalıştırmalar durduruldu ve yaptıkları gönderildi; yeniden açılana kadar geçmiş salt okunurdur ve yeni görev başlamaz.",
   "factory.switchedOff.someone": "Biri",
+  "factory.localModel.title": "Bu işi yerel bir model yaptı.",
+  "factory.localModel.body": "Proxy üzerinden eriştiğiniz, kendi çalıştırdığınız modeller birden çok dosyayı değiştiren çok adımlı görevlerde öncü modellerden belirgin biçimde zayıftır. En iyi küçük görevlere uyarlar; planı ve diff'i bunu göz önünde tutarak denetleyin.",
   "factory.trial.label": "Deneme",
   "factory.trial.tasks": "{limit, plural, one {# görevden} other {# görevden}} {used} tanesi kullanıldı",
   "factory.trial.repos": "{limit, plural, one {# depodan} other {# depodan}} {used} tanesi kullanımda",
