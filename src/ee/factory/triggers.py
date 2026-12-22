@@ -91,9 +91,13 @@ NO_READ = "the person who did it may not read every repository the tracker is ro
 GONE = "the issue is no longer there"
 NO_LONGER = "the issue no longer shows the trigger"
 UNFINISHED = "the issue already has a task that is not finished"
+ENDED = "the issue's task has ended; a new trigger in the tracker starts it again"
 TRIAL_TASKS = "the trial's tasks are used"
 TRIAL_REPOS = "the trial does not cover these repositories"
 TRIAL_UNRECORDED = "this trial is not recorded on this installation"
+#: The task's status_reason when the tracker did not say who handed it over.
+NEEDS_PERSON = ("the tracker did not say who handed this issue to the bot: a member with "
+                "Software Factory access takes it in Celmis")
 #: The task's status_reason when its description is not by a linked member.
 NEEDS_APPROVAL = ("the issue's description is not by a linked member of this workspace: "
                   "a member approves it before an agent reads it")
@@ -136,8 +140,18 @@ def _session():  # noqa: ANN202
 
 
 def handle(adapter: TrackerAdapter, delivery: Delivery, route: Route, *, lic: Any,
-           now: datetime | None = None) -> Outcome:
+           now: datetime | None = None, polled: bool = False) -> Outcome:
     """Decide ``delivery`` from ``adapter``'s tracker for ``route``'s workspace.
+
+    ``polled``: the delivery was made up by the poller for an issue handed to
+    the bot (src/ee/factory/tracker_poll.py). It is not recorded (the next poll
+    decides again; one task per issue keeps it to one), counts when the issue
+    is assigned to the bot OR carries the label, never starts a finished task
+    again, and names nobody: its task waits for a member to take it.
+
+    A delivery that names nobody (``actor_id`` empty: the tracker did not say
+    who) makes a task in ``needs_triage``, which a member takes in Celmis
+    (design §17.10 item 2); it starts nothing on its own.
 
     Raises :class:`Undecided` when the tracker could not be read or a rule
     could not be read; the delivery is then not recorded."""
@@ -148,49 +162,52 @@ def handle(adapter: TrackerAdapter, delivery: Delivery, route: Route, *, lic: An
 
     now = now or datetime.now(UTC)
     ws = route.workspace_id
+    rec = not polled
+    person, user_id = None, None
     with _session() as s:
-        if _seen(s, delivery):
+        if rec and _seen(s, delivery):
             return Outcome(False, reason=DUPLICATE)
         if delivery.is_bot_itself:
-            return _ignored(s, delivery, ws, OWN_EVENT)
+            return _ignored(s, delivery, ws, OWN_EVENT, rec)
         if delivery.trigger not in STARTING:
-            return _ignored(s, delivery, ws, NOT_A_TRIGGER)
+            return _ignored(s, delivery, ws, NOT_A_TRIGGER, rec)
         if not entitlement.in_force(lic, now):
-            return _ignored(s, delivery, ws, NOT_LICENSED)
+            return _ignored(s, delivery, ws, NOT_LICENSED, rec)
         stopped = winddown.refusal(s, ws)
         if stopped is not None:
-            return _ignored(s, delivery, ws, stopped)
+            return _ignored(s, delivery, ws, stopped, rec)
         slugs = sorted({str(x) for x in route.repo_slugs if str(x).strip()})
         if not slugs:
-            return _ignored(s, delivery, ws, NO_REPOS)
-        user_id = tracker_links.linked_user(s, ws, delivery.source.value, delivery.site,
-                                            delivery.actor_id)
-        if user_id is None:
-            return _ignored(s, delivery, ws, NOT_LINKED)
-        people = People(s, ws)
-        try:
-            if not people.may_run(user_id):
-                return _ignored(s, delivery, ws, NO_ACCESS)
-            if not people.reads_all(user_id, slugs):
-                return _ignored(s, delivery, ws, NO_READ)
-        except Unsure as exc:
-            s.rollback()
-            raise Undecided(str(exc)) from None
-        person = people.user(user_id)
+            return _ignored(s, delivery, ws, NO_REPOS, rec)
+        if delivery.actor_id and not polled:
+            user_id = tracker_links.linked_user(s, ws, delivery.source.value, delivery.site,
+                                                delivery.actor_id)
+            if user_id is None:
+                return _ignored(s, delivery, ws, NOT_LINKED, rec)
+            people = People(s, ws)
+            try:
+                if not people.may_run(user_id):
+                    return _ignored(s, delivery, ws, NO_ACCESS, rec)
+                if not people.reads_all(user_id, slugs):
+                    return _ignored(s, delivery, ws, NO_READ, rec)
+            except Unsure as exc:
+                s.rollback()
+                raise Undecided(str(exc)) from None
+            person = people.user(user_id)
         s.rollback()            # nothing is held while the tracker is read
 
     try:
         issue = adapter.fetch(delivery.external_id)
     except TrackerIssueGone:
         with _session() as s:
-            return _ignored(s, delivery, ws, GONE)
+            return _ignored(s, delivery, ws, GONE, rec)
     except TrackerAPIError as exc:
         raise Undecided(str(exc)) from None
-    if not _still_triggered(issue, delivery.trigger, adapter, route):
+    if not _still_triggered(issue, delivery.trigger, adapter, route, either=polled):
         with _session() as s:
-            return _ignored(s, delivery, ws, NO_LONGER)
+            return _ignored(s, delivery, ws, NO_LONGER, rec)
 
-    outcome = _start(delivery, route, issue, slugs, user_id, lic, now)
+    outcome = _start(delivery, route, issue, slugs, user_id, lic, now, polled=polled)
     if outcome.started:
         from src.ee.factory import pipeline
         from src.security.audit import record_action
@@ -199,7 +216,8 @@ def handle(adapter: TrackerAdapter, delivery: Delivery, route: Route, *, lic: An
             action="factory.task_created", actor=getattr(person, "email", None),
             actor_id=user_id, workspace_id=ws, target=f"task:{outcome.task_id}",
             detail={"source": delivery.source.value, "trigger": delivery.trigger.value,
-                    "issue": issue.key, "repo_slugs": slugs})
+                    "issue": issue.key, "repo_slugs": slugs, "polled": polled,
+                    "needs_triage": user_id is None})
         pipeline.kick()
     logger.info("factory_trigger ws=%s source=%s delivery=%s started=%s reason=%s", ws,
                 delivery.source.value, delivery.delivery_id, outcome.started, outcome.reason)
@@ -221,10 +239,13 @@ def _record(session, delivery: Delivery, workspace_id: str) -> None:  # noqa: AN
     session.flush()
 
 
-def _ignored(session, delivery: Delivery, workspace_id: str, reason: str) -> Outcome:  # noqa: ANN001
-    """Record the delivery as decided, with nothing started."""
+def _ignored(session, delivery: Delivery, workspace_id: str, reason: str,  # noqa: ANN001
+             record: bool = True) -> Outcome:
+    """Record the delivery as decided (unless ``record`` is False: a poll's),
+    with nothing started."""
     try:
-        _record(session, delivery, workspace_id)
+        if record:
+            _record(session, delivery, workspace_id)
         session.commit()
     except IntegrityError:
         session.rollback()
@@ -241,13 +262,18 @@ def _bot_ids(adapter: TrackerAdapter) -> frozenset[str]:
 
 
 def _still_triggered(issue: TrackerIssue, trigger: TriggerKind, adapter: TrackerAdapter,
-                     route: Route) -> bool:
-    """What the delivery said, checked against the issue as it is now."""
+                     route: Route, *, either: bool = False) -> bool:
+    """What the delivery said, checked against the issue as it is now.
+    ``either``: assigned to the bot or labelled, whichever (a poll's)."""
+    assigned = bool(issue.assignee_id) and issue.assignee_id in _bot_ids(adapter)
+    wanted = route.trigger_label.casefold()
+    labelled = bool(wanted) and any(label.casefold() == wanted for label in issue.labels)
+    if either:
+        return assigned or labelled
     if trigger is TriggerKind.ASSIGNED_TO_BOT:
-        return bool(issue.assignee_id) and issue.assignee_id in _bot_ids(adapter)
+        return assigned
     if trigger is TriggerKind.LABELLED:
-        wanted = route.trigger_label.casefold()
-        return bool(wanted) and any(label.casefold() == wanted for label in issue.labels)
+        return labelled
     # A mention or an agent session is an act, not a state: the issue being
     # readable is what is left to check.
     return True
@@ -265,7 +291,7 @@ def _description_trusted(issue: TrackerIssue, approved) -> bool:  # noqa: ANN001
 
 
 def _start(delivery: Delivery, route: Route, issue: TrackerIssue, slugs: list[str],
-           user_id: str, lic: Any, now: datetime) -> Outcome:
+           user_id: str | None, lic: Any, now: datetime, *, polled: bool = False) -> Outcome:
     """Make the issue's task, or start its finished one again, with the
     delivery recorded in the same transaction; on a trial under the ledger's
     lock, counted as one of its tasks."""
@@ -282,17 +308,21 @@ def _start(delivery: Delivery, route: Route, issue: TrackerIssue, slugs: list[st
     try:
         gate = installation.locked_trial() if limits is not None else contextlib.nullcontext(None)
         with gate as ledger, _session() as s:
+            rec = not polled
             existing = _task(s, *key)
             if existing is not None and T(existing.status) not in TASK_FINISHED:
                 found = existing.id
-                out = _ignored(s, delivery, ws, UNFINISHED)
+                out = _ignored(s, delivery, ws, UNFINISHED, rec)
                 return Outcome(False, found if out.reason == UNFINISHED else None, out.reason)
+            if existing is not None and polled:
+                return _ignored(s, delivery, ws, ENDED, rec)
             if limits is not None:
                 refused = _over_trial(ledger, limits, installation_repos(s), slugs)
                 if refused is not None:
-                    return _ignored(s, delivery, ws, refused)
+                    return _ignored(s, delivery, ws, refused, rec)
             try:
-                _record(s, delivery, ws)
+                if rec:
+                    _record(s, delivery, ws)
                 task = _make(s, existing, delivery, route, issue, slugs, user_id, now)
             except IntegrityError:
                 # The same delivery, or another trigger on the issue, got
@@ -301,7 +331,7 @@ def _start(delivery: Delivery, route: Route, issue: TrackerIssue, slugs: list[st
                 return Outcome(False, reason=DUPLICATE)
             if task is None:
                 s.rollback()
-                return _ignored(s, delivery, ws, UNFINISHED)
+                return _ignored(s, delivery, ws, UNFINISHED, rec)
             task_id = task.id
             if ledger is not None:
                 ledger.count_one()
@@ -331,7 +361,7 @@ def _task(session, workspace_id: str, source: str, site: str, external_id: str):
 
 
 def _make(session, existing, delivery: Delivery, route: Route, issue: TrackerIssue,  # noqa: ANN001, ANN202
-          slugs: list[str], user_id: str, now: datetime):
+          slugs: list[str], user_id: str | None, now: datetime):
     """The new task, or ``existing`` moved back to NEW; None when another
     trigger moved it first. Writes the brief. Does not commit."""
     from src.db.models import FactoryArtifact, FactoryTask
@@ -339,18 +369,22 @@ def _make(session, existing, delivery: Delivery, route: Route, issue: TrackerIss
 
     approved = dict(existing.approved_fragments or {}) if existing is not None else {}
     trusted = _description_trusted(issue, approved)
+    if user_id is None:
+        waiting, reason = T.NEEDS_TRIAGE, NEEDS_PERSON
+    elif not trusted:
+        waiting, reason = T.AWAITING_TASK_APPROVAL, NEEDS_APPROVAL
+    else:
+        waiting, reason = None, ""
     values = {
         "title": issue.title[:500] or issue.key, "external_key": issue.key,
         "external_url": issue.url, "accountable_user_id": user_id, "repo_slugs": slugs,
-        "snapshot_hash": issue.snapshot_hash(),
-        "status_reason": "" if trusted else NEEDS_APPROVAL,
+        "snapshot_hash": issue.snapshot_hash(), "status_reason": reason,
     }
     if existing is None:
         task = FactoryTask(id=str(uuid.uuid4()), workspace_id=route.workspace_id,
                            source=delivery.source.value, site=delivery.site,
                            external_id=delivery.external_id,
-                           status=(T.NEW if trusted else T.AWAITING_TASK_APPROVAL).value,
-                           **values)
+                           status=(waiting or T.NEW).value, **values)
         session.add(task)
         session.flush()
     else:
@@ -358,11 +392,14 @@ def _make(session, existing, delivery: Delivery, route: Route, issue: TrackerIss
         if not transition(session, FactoryTask, existing.id, expected=finished,
                           target=T.NEW.value, values=values, now=now):
             return None
-        if not trusted and not transition(session, FactoryTask, existing.id,
-                                          expected=T.NEW.value,
-                                          target=T.AWAITING_TASK_APPROVAL.value, now=now):
+        if waiting is not None and not transition(session, FactoryTask, existing.id,
+                                                  expected=T.NEW.value, target=waiting.value,
+                                                  now=now):
             return None
         task = existing
+    held = issue.held_back(approved)
+    if waiting is not None or held:
+        _add_held_back(session, task, route.workspace_id, held, delivery.source.value)
     brief = _brief(issue, approved)
     if brief:
         version = (session.scalar(sa.select(sa.func.max(FactoryArtifact.version)).where(
@@ -374,6 +411,29 @@ def _make(session, existing, delivery: Delivery, route: Route, issue: TrackerIss
             author=f"tracker:{delivery.source.value}"))
     session.flush()
     return task
+
+
+def held_back_content(fragments) -> str:  # noqa: ANN001
+    """The held-back fragments as the artifact stores them: what a member is
+    shown before taking the task, and what their approval pins."""
+    import json
+
+    return json.dumps([{"kind": f.kind, "id": f.fragment_id, "author": f.author_id,
+                        "trust": f.trust.value, "text": f.text[:MAX_BRIEF],
+                        "hash": f.content_hash()} for f in fragments],
+                      ensure_ascii=False, sort_keys=True)
+
+
+def _add_held_back(session, task, workspace_id: str, fragments, source: str) -> None:  # noqa: ANN001
+    from src.db.models import FactoryArtifact
+
+    content = held_back_content(fragments)
+    version = (session.scalar(sa.select(sa.func.max(FactoryArtifact.version)).where(
+        FactoryArtifact.task_id == task.id, FactoryArtifact.kind == "held_back")) or 0) + 1
+    session.add(FactoryArtifact(
+        id=str(uuid.uuid4()), workspace_id=workspace_id, task_id=task.id, kind="held_back",
+        version=version, content=content,
+        sha256=hashlib.sha256(content.encode("utf-8")).hexdigest(), author=f"tracker:{source}"))
 
 
 __all__ = [

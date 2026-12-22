@@ -32,6 +32,14 @@
   place they link each person's tracker account to a member of the workspace. Every change is in
   the audit log.
 
+- **Trackers without a webhook are read on a schedule.** A Linear, Jira Cloud or Jira Data Center
+  connection with a polling interval is read that often for the issues handed to the bot, so a
+  tracker Celmis cannot receive webhooks from still starts tasks. A tracker does not say who
+  handed an issue over when it is only read, so such a task waits on the Factory page until a
+  member with factory access takes it. Reading an issue again never makes a second task and
+  never starts a finished one again; a webhook and the schedule seeing the same issue make one
+  task.
+
 ### Changed
 
 - **Stopped work is kept, not thrown away.** When a person's factory access is taken away, when
@@ -72,3 +80,6 @@
 - Only the owner or the superadmin reads or changes tracker connections and links; no secret
   comes back in a response or an audit row; a stored token is not moved to another site; a link
   names a member of the workspace.
+- A polled Linear issue handed to the bot becomes one task that waits for a member; reading it
+  again, a finished task, an issue no longer handed over and an unlicensed factory start nothing;
+  a connection is read only when its interval has passed.

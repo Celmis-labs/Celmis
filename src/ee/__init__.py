@@ -370,6 +370,13 @@ def _start_factory_pipeline_with(app: Any) -> None:
         except Exception as exc:  # noqa: BLE001 — the API runs without it
             logger.warning("factory_issue_events_not_taken err=%s", type(exc).__name__)
         try:
+            # Trackers with a polling interval, read that often.
+            from src.ee.factory import tracker_poll
+
+            tracker_poll.start_worker(app)
+        except Exception as exc:  # noqa: BLE001 — the API runs without it
+            logger.warning("factory_tracker_poll_start_failed err=%s", type(exc).__name__)
+        try:
             from src.ee.factory import pipeline
 
             pipeline.start_worker(app)
@@ -381,9 +388,10 @@ def _start_factory_pipeline_with(app: Any) -> None:
 
         pipeline.stop_worker()
         winddown.stop_worker()
-        from src.ee.factory import tracker_webhooks
+        from src.ee.factory import tracker_poll, tracker_webhooks
 
         tracker_webhooks.uninstall()
+        tracker_poll.stop_worker()
 
     app.router.add_event_handler("startup", start)
     app.router.add_event_handler("shutdown", stop)
