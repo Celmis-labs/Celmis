@@ -33,6 +33,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useSettings } from "@/components/review-settings/context";
@@ -469,6 +470,7 @@ function ProjectKeysRow({ disabled, connected }: { disabled: boolean; connected:
             disabled={!canEdit || disabled}
             placeholder={own === null && inherited.length ? inherited.join(", ") : "PROJ, AIR"}
             aria-invalid={bad.length ? true : undefined}
+            aria-describedby={bad.length ? `${id}-error` : undefined}
             onChange={(e) => {
               setText(e.target.value);
               setOwn("task_project_keys", e.target.value.trim() ? parseProjectKeys(e.target.value) : []);
@@ -482,7 +484,7 @@ function ProjectKeysRow({ disabled, connected }: { disabled: boolean; connected:
             </datalist>
           )}
           {bad.length > 0 && (
-            <p role="alert" className="text-xs text-[var(--color-destructive)]">
+            <p id={`${id}-error`} role="alert" className="text-xs text-[var(--color-destructive)]">
               {t("reviewSettings.jira.projectsInvalid", { keys: bad.join(", ") })}
             </p>
           )}
@@ -525,28 +527,43 @@ function AcceptanceFieldRow({ disabled, connected }: { disabled: boolean; connec
             disabled={!canEdit || disabled}
             placeholder={inherited || "customfield_10042"}
             aria-invalid={invalid ? true : undefined}
+            aria-describedby={invalid ? `${id}-error` : undefined}
             onChange={(e) => setOwn("task_acceptance_field", e.target.value.trim() || null)}
           />
           {invalid && (
-            <p role="alert" className="text-xs text-[var(--color-destructive)]">
+            <p id={`${id}-error`} role="alert" className="text-xs text-[var(--color-destructive)]">
               {t("reviewSettings.jira.fieldInvalid")}
             </p>
           )}
           {connected && canEdit && !disabled && (
             pick ? (
-              <Select
-                value={own ?? ""}
-                onChange={(v) => setOwn("task_acceptance_field", v || null)}
-                className="max-w-md"
-                placeholder={fields.isError
-                  ? t("reviewSettings.jira.fieldsFailed")
-                  : t("reviewSettings.jira.fieldsLoading")}
-                options={(fields.data ?? []).map((f) => ({
-                  value: f.id, label: f.name, hint: f.id,
-                }))}
-              />
+              <div>
+                {/* Named by what the Pick button said: the list replaces it. */}
+                <Label htmlFor={`${id}-pick`} className="sr-only">{t("reviewSettings.jira.fieldPick")}</Label>
+                <Select
+                  id={`${id}-pick`}
+                  value={own ?? ""}
+                  onChange={(v) => setOwn("task_acceptance_field", v || null)}
+                  className="max-w-md"
+                  placeholder={fields.isError
+                    ? t("reviewSettings.jira.fieldsFailed")
+                    : t("reviewSettings.jira.fieldsLoading")}
+                  options={(fields.data ?? []).map((f) => ({
+                    value: f.id, label: f.name, hint: f.id,
+                  }))}
+                />
+              </div>
             ) : (
-              <Button type="button" variant="ghost" size="sm" onClick={() => setPick(true)}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setPick(true);
+                  // The button is replaced by the list: keep focus on it.
+                  requestAnimationFrame(() => document.getElementById(`${id}-pick`)?.focus());
+                }}
+              >
                 {t("reviewSettings.jira.fieldPick")}
               </Button>
             )

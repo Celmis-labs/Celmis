@@ -153,7 +153,8 @@ export function TokensTable({
               rowId={(r) => r.id}
               rowLabel={tokenName}
               rowDetail={detail}
-              className="opacity-80"
+              // Not dimmed: the State column's pill already says expired or
+              // revoked, and faded muted text fell below 4.5:1.
             />
           )}
         </div>

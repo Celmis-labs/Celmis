@@ -14,7 +14,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { isDeadResetToken, isRefusedPassword, publicErrorKey } from "./reset-logic";
+import { firstInvalidResetField, isDeadResetToken, isRefusedPassword, publicErrorKey } from "./reset-logic";
 
 function ResetForm() {
   const t = useT();
@@ -37,8 +37,18 @@ function ResetForm() {
     setTried(true);
     setFailure(null);
     // Nothing is disabled: a button that will not press says nothing about
-    // why. Each missing thing is named next to its field instead.
-    if (!token.trim() || !password || problems.length > 0 || confirm !== password) return;
+    // why. Each missing thing is named next to its field instead, and focus
+    // goes to the first of them.
+    const invalid = firstInvalidResetField({
+      needsToken: !linkToken, token, password, passwordWeak: problems.length > 0, confirm,
+    });
+    if (invalid || !token.trim()) {
+      const field = e.currentTarget instanceof HTMLFormElement
+        ? e.currentTarget.elements.namedItem(invalid ?? "token")
+        : null;
+      if (field instanceof HTMLElement) field.focus();
+      return;
+    }
     setBusy(true);
     try {
       await authApi.resetPassword(token.trim(), password);
@@ -56,8 +66,9 @@ function ResetForm() {
   if (dead) {
     return (
       <AuthCard>
-        <div className="flex flex-col gap-5" role="alert">
-          <AuthHeading title={t("auth.resetExpiredTitle")} description={t("auth.resetExpired")} />
+        <div className="flex flex-col gap-5">
+          {/* The form is gone: focus starts on this title, which reads it out. */}
+          <AuthHeading title={t("auth.resetExpiredTitle")} description={t("auth.resetExpired")} focusTitle />
           <Link href="/forgot-password" className={buttonVariants({ variant: "default" }) + " w-full"}>
             {t("auth.requestNewLink")}
           </Link>

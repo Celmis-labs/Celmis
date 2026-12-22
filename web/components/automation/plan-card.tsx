@@ -25,6 +25,7 @@ export function PlanCard({
   plain,
   title,
   state,
+  headingRef,
   children,
 }: {
   plan: boolean;
@@ -33,6 +34,9 @@ export function PlanCard({
   /** Plan only: what the plan does, in one line. */
   title?: React.ReactNode;
   state?: RunStatus | null;
+  /** Plan only: the heading, focusable by script (`tabIndex=-1`), where focus
+   *  goes once Cancel or Run plan is pressed and taken off the screen. */
+  headingRef?: React.Ref<HTMLHeadingElement>;
   children: React.ReactNode;
 }) {
   if (plan) {
@@ -43,7 +47,7 @@ export function PlanCard({
       >
         <div className="flex flex-wrap items-center gap-2">
           <ListChecksIcon aria-hidden className="size-4 shrink-0 text-[var(--color-primary)]" />
-          <h3 className="min-w-0 flex-1 text-sm font-semibold leading-5">{title}</h3>
+          <h3 ref={headingRef} tabIndex={-1} className="min-w-0 flex-1 text-sm font-semibold leading-5 outline-none">{title}</h3>
           {state && <RunStatePill state={state} />}
         </div>
         {children}

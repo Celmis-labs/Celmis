@@ -96,7 +96,8 @@ export default function SettingsPage() {
             {data ? (
               <KeyValueList items={profile} />
             ) : (
-              <div aria-hidden className="space-y-2">
+              <div role="status" aria-busy="true" className="space-y-2">
+                <span className="sr-only">{t("common.loading")}</span>
                 <Skeleton className="h-4 w-2/3" />
                 <Skeleton className="h-4 w-1/2" />
               </div>
