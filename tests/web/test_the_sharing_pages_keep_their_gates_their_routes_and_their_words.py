@@ -90,13 +90,13 @@ def test_the_capability_keys_the_web_reads_are_the_ones_the_server_publishes() -
 
 def test_the_sharing_page_asks_nothing_until_it_knows_the_role() -> None:
     page = _code(PAGE)
-    assert "useCanManageWorkspace()" in page
+    assert "useWorkspaceManageState()" in page
     # The hooks that fetch live in the inner view, which is not rendered for a
     # refused role or while the membership loads.
     gate, inner = page[page.index("export default function SharingPage") :].split(
         "function SharingView()"
     )
-    assert "canManage === undefined || canManage === false" in gate
+    assert "role.canManage !== true" in gate
     assert "return <SharingView />" in gate
     assert "useQuery" not in gate
     assert "sharingApi.list" in inner
@@ -145,8 +145,11 @@ def test_the_licensed_dialogs_are_drawn_only_when_the_routes_are_mounted() -> No
     assert "const canGrant = caps.data?.features?.repo_sharing_grant?.available === true" in page
     assert re.search(r"\{canGrant && \(\s*<CreateShareDialog", page)
     assert "{canGrant && extending && (" in page
-    # The button that opens the dialog is behind the same flag.
-    assert "actions={canGrant ?" in page
+    # The button that opens the dialog is behind the same flag (the header's
+    # primary action, drawn once there is a share to list: the empty state
+    # carries the same button before that).
+    assert "primary={canGrant && shares.length > 0 ?" in page
+    assert "action={canGrant ? shareButton : undefined}" in page
     # The note about the licence is for a build that SAYS it is off, not one that is silent.
     assert 'featureOff(caps.data, "repo_sharing_grant")' in page
 
@@ -290,7 +293,9 @@ def test_the_sharing_sentences_are_translated_not_copied() -> None:
         if path.stem == "en":
             continue
         loc = json.loads(path.read_text(encoding="utf-8"))
-        same = [k for k in ours if loc[k] == en[k]]
+        # A sentence added for English and Ukrainian only is filled into the
+        # other languages by the locale pass, not by the page that added it.
+        same = [k for k in ours if k in loc and loc[k] == en[k]]
         # A few stay as they are on purpose (the "Q&A" column, "{count} / {max}").
         assert len(same) <= len(ours) * 0.15, (path.stem, same)
         for key in (
@@ -326,13 +331,17 @@ def test_a_build_with_the_licence_is_not_told_that_narrowing_or_blocking_needs_o
         assert "licence" not in en[key].lower()
 
 
-@pytest.mark.parametrize("path", [PAGE, DETAIL], ids=["shares", "readers"])
+@pytest.mark.parametrize("path", [DETAIL], ids=["readers"])
 def test_the_lists_of_people_and_shares_are_cards_on_a_phone(path: Path) -> None:
     """A nine-column table does not fit a phone: the table is drawn from the medium
-    breakpoint up and a list of cards below it, each carrying every column."""
+    breakpoint up and a list of cards below it, each carrying every column. The list
+    of shares is a DataTable, which makes the same switch itself below 768px."""
     code = _code(path)
-    assert 'className="hidden md:block"' in code
-    assert re.search(r'<ul className="[^"]*\bmd:hidden', code)
+    # The detail sits in a 30rem side panel, so the switch is on the width of the
+    # panel's content (a container query), not on the viewport: at 768px the
+    # panel is still narrow.
+    assert 'className="hidden @[36rem]:block"' in code
+    assert re.search(r'<ul className="[^"]*@\[36rem\]:hidden', code)
 
 
 def test_the_create_dialog_binds_every_label_and_scolds_only_after_a_change() -> None:

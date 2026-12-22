@@ -113,6 +113,25 @@ export function refusalKey(status: number, message: string, licensed = false): s
 
 // ─── words that depend on the licence ────────────────────────────────
 
+/**
+ * What the sharing page tells a global admin whose build lacks the sharing
+ * licence, as an i18n key; null keeps the generic "ask your administrator".
+ *
+ * System status (/admin/health) takes a key only where the licence routes are
+ * mounted (`license` not reported off: a build without src/ee has none) and
+ * the licence is not set in the API's environment (CELMIS_LICENSE_KEY / _FILE:
+ * the card offers no form and PUT answers 409). Until GET /api/license has
+ * answered, nothing is promised.
+ */
+export function licenceHintKey(
+  isAdmin: boolean,
+  licenceRoutes: boolean,
+  managedByEnv: boolean | undefined,
+): "sharing.licenceAddYourself" | "sharing.licenceInEnv" | null {
+  if (!isAdmin || !licenceRoutes || managedByEnv === undefined) return null;
+  return managedByEnv ? "sharing.licenceInEnv" : "sharing.licenceAddYourself";
+}
+
 /** The sentence that opens the narrow dialog. Where the licensed routes are mounted
  *  it points at Extend; where they are not, it says what giving more would need. A
  *  build with the licence is not told it lacks one. */

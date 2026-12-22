@@ -13,10 +13,11 @@
  * for the people who act on them, pending access requests and rule proposals.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
+import { toast } from "sonner";
 import { CircleAlertIcon, TriangleAlertIcon } from "lucide-react";
 
 import {
@@ -26,6 +27,7 @@ import { useToken } from "@/lib/use-token";
 import { useStoredString } from "@/lib/use-stored-string";
 import { useI18n } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/format";
+import { takeFlash } from "@/lib/flash-toast";
 import { startMainTour } from "@/lib/tour";
 import { useCanManageWorkspace } from "@/lib/use-workspace-role";
 import { useCanEditPrompts } from "@/lib/use-analytics-access";
@@ -59,6 +61,12 @@ export default function DashboardPage() {
   const canManage = useCanManageWorkspace();
   const canEditRules = useCanEditPrompts();
   const setup = useSetupProgress();
+
+  // "Joined Acme as Member": kept by the invitation page across its full load.
+  useEffect(() => {
+    const message = takeFlash(window.sessionStorage);
+    if (message) toast.success(message);
+  }, []);
 
   // Same entry as Review › Runs, so arriving from either costs one request.
   const history = useQuery({
