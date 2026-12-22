@@ -96,6 +96,21 @@ export type FactoryPerson = {
   granted_at?: string | null;
 };
 
+/** One of the person's own live runners (src/ee/factory/device_flow.py). */
+export type MyRunner = {
+  id: string;
+  name: string;
+  placement: string;
+  os: string;
+  engines: string[];
+  repo_slugs: string[];
+  created_at: string | null;
+  last_seen_at: string | null;
+};
+
+/** What a confirmed `runner login` registers once the terminal polls. */
+export type DeviceConfirmed = { name: string; os: string; repo_slugs: string[] };
+
 /** The access routes act on the workspace the request names, so a page that
  *  lists several workspaces names each one rather than the active one. */
 const inWorkspace = (slug: string) => ({ "X-Workspace": slug });
@@ -135,6 +150,15 @@ export const factoryWriteApi = {
   acceptTask: (token: string, taskId: string, sha256: string) =>
     api<unknown>(`/api/factory/tasks/${encodeURIComponent(taskId)}/accept`,
       { method: "POST", token, json: { sha256 } }),
+  /** `runner login`: the signed-in person confirms the code the terminal shows. */
+  confirmDevice: (token: string, userCode: string) =>
+    api<DeviceConfirmed>("/api/factory/runner/device/confirm",
+      { method: "POST", token, json: { user_code: userCode } }),
+  myRunners: (token: string) =>
+    api<{ runners: MyRunner[] }>("/api/factory/runner/runners", { token }),
+  revokeRunner: (token: string, runnerId: string) =>
+    api<void>(`/api/factory/runner/runners/${encodeURIComponent(runnerId)}/revoke`,
+      { method: "POST", token }),
   /** A person's decision at a gate (src/ee/factory/gates.py), naming the
    *  sha256 of exactly the artifact shown. Answers the task as it now is. */
   decide: (token: string, taskId: string, gate: Gate, verb: "approve" | "reject", body: GateBody) =>

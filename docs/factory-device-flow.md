@@ -1,0 +1,92 @@
+# Software Factory: `runner login` device flow (API contract)
+
+For the companion (`celmis runner login` in the celmis-desktop repository).
+Server side: `src/ee/factory/device_flow.py`. The routes exist only while the
+instance runs the factory (`CELMIS_FACTORY_ENABLED=1`) and a licence grants
+`factory`; otherwise every path below answers 404.
+
+Every request from the companion carries `Celmis-Runner-Protocol: 1`. If it
+is missing or unsupported, the answer is 426 with
+`{"detail": {"message": …, "supported": {"min": 1, "max": 1}}}`. Every answer
+here says `Cache-Control: no-store`. Errors are FastAPI's
+`{"detail": "…sentence…"}`.
+
+## 1. Start (no session)
+
+`POST /api/factory/runner/device/start`
+
+```json
+{
+  "name": "kostia-mbp",
+  "os": "darwin",
+  "engines": [{"name": "claude-code", "version": "2.1.0"}],
+  "repo_slugs": ["acme/app"]
+}
+```
+
+The body is the runner protocol's `RegisterIn` (src/factory/protocol.py).
+`placement` may be left out; it can only be `"local"`. An empty
+`repo_slugs` asks for every repository of the workspace the person may read.
+
+200:
+
+```json
+{
+  "device_code": "cfd_…",
+  "user_code": "BCDF-GHJK",
+  "verification_path": "/factory/device",
+  "verification_path_complete": "/factory/device?code=BCDF-GHJK",
+  "verification_uri": "https://celmis.example.com/factory/device",
+  "expires_in": 600,
+  "interval": 5
+}
+```
+
+`verification_uri` is `null` when the operator has not set
+`PUBLIC_BASE_URL`. The companion opens **its own pinned instance address**
+plus `verification_path_complete`, shows `user_code` in the terminal, and
+keeps `device_code` to itself. 429 means too many logins are in flight on
+the instance.
+
+## 2. The person confirms (browser, signed in)
+
+The page `/factory/device?code=…` (16 languages) asks the signed-in person to
+confirm the code in their active workspace. It calls
+`POST /api/factory/runner/device/confirm` with `{"user_code": "BCDF-GHJK"}`
+(case, spaces and dashes do not matter). 403 means no Software Factory access
+in that workspace. 404 means the code is unknown, expired or already
+confirmed. 422 means none of the asked repositories is one the person may
+read. 200 is `{"name", "os", "repo_slugs"}`, with the repositories cut down
+to those the person may read.
+
+## 3. Poll (no session)
+
+`POST /api/factory/runner/device/token` with `{"device_code": "cfd_…"}`,
+every `interval` seconds:
+
+| Status | Body | Meaning |
+|---|---|---|
+| 202 | `{"status": "pending"}` | not confirmed yet; poll again |
+| 201 | `{"runner_id": "…", "token": "cfr_…", "protocol": 1}` | the runner is registered; **the token is in this answer only** |
+| 410 | `{"detail": "…"}` | expired, already handed out, or never issued; start again |
+| 403 | `{"detail": "…"}` | the person who confirmed has lost factory access; the code is spent |
+| 409 | `{"detail": "…"}` | the person already has 20 live runners here |
+
+The token goes straight into the OS key store. Afterwards it is sent as
+`Authorization: Bearer cfr_…` on `/api/factory/runner/claim` and the rest of
+the runner protocol. A claim with a revoked token is 401.
+
+## 4. My runners (browser, signed in)
+
+`GET /api/factory/runner/runners` lists the person's live runners in the
+active workspace: `{"runners": [{"id", "name", "placement", "os", "engines",
+"repo_slugs", "created_at", "last_seen_at"}]}`. The Runners page
+(`/factory/runners`) shows them. Revoke is the existing
+`POST /api/factory/runner/runners/{id}/revoke` (204). After it, the
+companion's next call with that token is 401.
+
+## Which runs a companion takes
+
+A local runner is handed only runs of tasks its owner is accountable for, that
+is, runs its owner started. A run started by someone else is never handed to
+it (`runner_service.unfit`: "another person's task").
