@@ -197,4 +197,5 @@ def test_broken_output_is_failed_not_checked(tmp_path) -> None:
     result = audit_repo(tmp_path, declared=[], runner=runner)
     pypi = [c for c in result.checks if c.ecosystem == "PyPI"]
     assert pypi and pypi[0].status == "failed"
-    assert "could not resolve" in pypi[0].reason
+    assert "server log" in pypi[0].reason
+    assert "could not resolve" not in pypi[0].reason, "stderr is not a reason"
