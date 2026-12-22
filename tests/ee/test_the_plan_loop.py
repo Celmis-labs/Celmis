@@ -33,6 +33,7 @@ from tests.ee.factory_pipeline_support import (
     task,
     tick,
     to_plan_gate,
+    work_on,
 )
 from tests.ee.factory_runner_support import BASE, add_run, bearer
 from tests.ee.test_a_task_follows_its_issue import jira_task, set_status, task_row
@@ -235,6 +236,33 @@ async def test_an_edit_during_implement_cancels_the_run(tmp_path, monkeypatch):
         assert r.status_code >= 400
         assert not [ref for ref in remote_refs(w) if ref.startswith("refs/celmis/")]
         assert (await take(w))["stage"] == "plan"
+
+
+async def test_an_implementation_finished_but_not_applied_before_an_edit_is_never_applied(
+        tmp_path, monkeypatch):
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        task_id = await new_task(w)
+        sha = await to_plan_gate(w, task_id)
+        await decide(w, task_id, "plan", "approve", sha256=sha)
+        old = await take(w)
+        # The run reports its series; the worker has not applied it yet.
+        await work_on(w, old, tmp_path, {"app.py": "def fetch():\n    return 2\n"})
+        assert task(w, task_id).status == "implementing"
+
+        r = await _edit(w, task_id, "Retry the fetch, but only on a timeout.")
+        assert r.status_code == 200 and r.json()["status"] == "planning", r.text
+        await report(w, await take(w), summary=PLAN)
+        plan = artifact(w, task_id, "plan")
+        r = await decide(w, task_id, "plan", "approve", sha256=plan.sha256)
+        assert r.status_code == 200 and r.json()["status"] == "implementing", r.text
+        tick(w)
+        # The series made for the old text is not applied or pushed: a new
+        # implementation run is made from the new plan.
+        assert task(w, task_id).status == "implementing"
+        assert not [ref for ref in remote_refs(w) if ref.startswith("refs/celmis/")]
+        new = await take(w)
+        assert new["stage"] == "implement" and new["run_id"] != old["run_id"]
+        assert "on a timeout" in prompt(new)
 
 
 async def test_an_edit_while_the_plan_is_written_makes_a_new_plan_run(tmp_path, monkeypatch):

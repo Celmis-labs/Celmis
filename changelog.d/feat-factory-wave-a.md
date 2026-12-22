@@ -16,8 +16,9 @@
   audited (`factory.task_edited`). While a plan waits for approval, or after it was approved
   and before Celmis applies the change, saving sends the plan back. A live implementation run
   is cancelled, and nothing it wrote is pushed. A new plan for the new text then waits for
-  approval, so the old approval builds nothing. A plan or clarify run that was made from the old
-  text is not used, and another run is made.
+  approval, so the old approval builds nothing. An implementation that finished before the
+  edit but was not applied yet is never applied; a new one is made from the new plan. A plan
+  or clarify run that was made from the old text is not used, and another run is made.
 - **An issue edited in its tracker after the plan was approved sends the plan back.** A
   description edit or a new comment from a linked member changes the task's text, and the task
   goes back to plan approval the same way as a manual edit (`factory.task_text_changed`). A
@@ -28,4 +29,6 @@
 - `tests/ee/test_the_plan_loop.py` covers each step of that loop over the real routes, with a
   server runner played by the test. It also checks that a member's comment on a Jira issue
   after the approval sends the plan back and that an unlinked person's comment changes nothing.
-  The batch composer has its own vitest.
+  The batch composer has its own vitest. Another test checks that an implementation which
+  finished but was not applied before an edit is not applied or pushed after the new plan's
+  approval.

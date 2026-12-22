@@ -806,6 +806,8 @@ def advance(session, task, *, heavy: bool = True, now: datetime | None = None) -
                 _on_plan(session, task, latest)
                 return
             # Its plan was rejected: on to the next plan run.
+        elif evidence is None and _stale(session, task, latest):
+            pass    # made for text that changed before it was applied: never applied
         elif evidence is None:
             if heavy:
                 claim_and_apply(session, task, latest)
