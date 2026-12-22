@@ -38,6 +38,14 @@ describe("factoryMode", () => {
     expect(factoryMode(s)).toBe("active");
     expect(canCreateTask(s)).toBe(false);
   });
+  it("offers to buy the module, not a second trial, once the trial was used", () => {
+    expect(factoryMode(doc({ trial_used: true }))).toBe("buy_module");
+    // A paid key without factory beside a trial that ran out: history stays
+    // readable (ended), and the banner offers the module.
+    const s = doc({ ended: true, trial_used: true, expires_at: "2026-12-01T00:00:00Z" });
+    expect(factoryMode(s)).toBe("ended");
+    expect(canCreateTask(s)).toBe(false);
+  });
   it("asks for access before showing history", () => {
     expect(factoryMode(doc({ licensed: true, has_access: false }))).toBe("no_access");
     expect(factoryMode(doc({ ended: true, has_access: false }))).toBe("no_access");

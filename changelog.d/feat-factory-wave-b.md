@@ -12,6 +12,22 @@
   again and reads it. The buttons appear only with a licence in force and the review or admin
   permission on every repository of the task: `GET /api/factory/tasks/{id}` now says
   `can_review`.
+- **Software Factory access is given from the members lists.** On /admin/workspaces each member
+  of a workspace has a Software Factory switch, drawn for the workspace's owner and the
+  superadmin (never an admin), and on Instance › Users each of a person's workspaces has one for
+  the superadmin. Both ask first; giving and taking away are audited as before
+  (`factory.access_granted`, `factory.access_revoked`). A person with access by role shows a
+  switch that cannot be moved. Without a licence or with the factory off nothing is drawn.
+- **After the trial, the Factory page offers to buy the module.** The status document says
+  `trial_used` once the installation took its trial; with no factory key in force the page shows
+  "Buy the module" (the Celmis pricing page, `#factory`) instead of a second trial offer, and the
+  banner of a factory licence that ended carries the same link.
+
+### Changed
+
+- **A trial key is a closed format.** A claim outside those a trial carries (`seats`, say) refuses
+  the key with the claim's name, and each trial issuer key id signs trials only up to its built-in
+  last day (`trial-2027-1`: 22 December 2027).
 
 ### Fixed
 
@@ -24,3 +40,11 @@
   and nothing else, read as "read the task again"; the protected-paths document keeps its paths and
   symlink targets apart from its diff; a reader without the review permission is told
   `can_review: false` and the owner `true`; a page pin holds the buttons behind `can_review`.
+- One matrix: a member, an editor and an admin without the grant get 403 from creating a task,
+  taking a tracker task, approving a plan, registering a runner, and a claim by their runner.
+- A trial with `seats`, `sso_seats` or another unknown claim is refused; a trial kid past its last
+  day, or without one, signs nothing; a paid key without factory beside a trial that ran out (and
+  with it removed) reads `trial_used` with the paid seats unchanged; `factoryMode` is
+  `buy_module`; the access switch is the owner's and the superadmin's only, and its calls name the
+  workspace.
+- The list of AGPL web files that import `web/ee` names the gate buttons too.

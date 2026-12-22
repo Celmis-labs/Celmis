@@ -111,7 +111,9 @@ def describe(rt: Any) -> dict[str, Any]:
     is in the set but none is in force now (it lapsed, or the trial ran out by
     date); a key that was removed leaves no trace and is not "ended".
     ``suspended`` is why a trial in force is paused (:func:`trial_problem`):
-    ``licensed`` is then false, and nothing of the trial is used up."""
+    ``licensed`` is then false, and nothing of the trial is used up.
+    ``trial_used`` says this installation has taken its one trial, so the page
+    offers to buy the module instead of a second trial."""
     lic = rt.license
     licensed, trial, limits = lic.factory_terms() if lic is not None else (False, False, None)
     suspended = trial_problem(lic) if licensed else None
@@ -127,7 +129,15 @@ def describe(rt: Any) -> dict[str, Any]:
         "limits": limits,
         "tasks_used": installation.tasks_used() if limits is not None else 0,
         "installation_id": installation.try_installation_id(),
+        "trial_used": _trial_used(),
     }
+
+
+def _trial_used() -> bool:
+    try:
+        return bool(installation.trials_used())
+    except Exception:  # noqa: BLE001 - a status page must not 500 on the ledger
+        return False
 
 
 def publish(app: Any, runtime: Any) -> None:

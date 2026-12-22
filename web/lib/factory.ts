@@ -41,6 +41,9 @@ export type FactoryStatusDoc = {
   /** Of those, the ones in this workspace the caller may read. */
   trial_repos: string[];
   installation_id: string | null;
+  /** This installation has taken its one trial: the page offers to buy the
+   *  module, never a second trial. */
+  trial_used?: boolean;
   /** The workspace's factory was switched off by its owner or the superadmin
    *  (who and when): every run stopped, no new task starts here. */
   switched_off?: { by: FactoryPerson | null; at: string } | null;
@@ -191,22 +194,28 @@ export function useFactoryStatus({ enabled = true }: { enabled?: boolean } = {})
   });
 }
 
+/** Where "buy the module" and "trial ended" send a person: the Software
+ *  Factory on the Celmis site's pricing page (one constant for the build). */
+export const FACTORY_PRICING_URL = "https://celmis.app/pricing/#factory";
+
 /**
  * What the factory pages show, from the status document alone.
  *
  *   no_licence  no key grants the factory (and none ever did): the page
  *               explains it and how to get a key. A licence for SSO only
  *               lands here too: `expires_at` is null and `ended` false.
+ *   buy_module  the same, on an installation that already used its trial:
+ *               the page offers to buy the module instead of a trial
  *   no_access   a licence exists (in force or ended) but this person has not
  *               been given the factory in this workspace
  *   ended       a key granting the factory is in the set and none is in
  *               force: history stays readable, nothing new starts
  *   active      a licence in force and access
  */
-export type FactoryMode = "no_licence" | "no_access" | "ended" | "active";
+export type FactoryMode = "no_licence" | "buy_module" | "no_access" | "ended" | "active";
 
 export function factoryMode(s: FactoryStatusDoc): FactoryMode {
-  if (!s.licensed && !s.ended && !s.suspended) return "no_licence";
+  if (!s.licensed && !s.ended && !s.suspended) return s.trial_used ? "buy_module" : "no_licence";
   if (!s.has_access) return "no_access";
   if (!s.licensed) return "ended";
   return "active";
