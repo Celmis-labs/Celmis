@@ -72,3 +72,36 @@ def test_install_wires_it_once():
         assert gitops.get_safe_git() is mine
     finally:
         gitops.set_safe_git(previous)
+
+
+def test_a_git_directory_that_does_not_exist_yet_runs_from_its_parent(tmp_path, monkeypatch):
+    seen = {}
+
+    def spy(argv, **kw):
+        seen["cwd"] = kw["cwd"]
+        return subprocess.CompletedProcess(argv, 0, b"", b"")
+
+    monkeypatch.setattr(subprocess, "run", spy)
+    monkeypatch.setattr(gitops, "check_args", lambda args: None)
+    FactoryGit().run(["init", "--quiet"], git_dir=tmp_path / "new.git",
+                     work_tree=tmp_path / "work", timeout=30)
+    assert seen["cwd"] == tmp_path
+
+
+def test_a_git_directory_with_no_parent_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(gitops, "check_args", lambda args: None)
+    with pytest.raises(ValueError):
+        FactoryGit().run(["init", "--quiet"], git_dir=tmp_path / "missing" / "new.git",
+                         timeout=30)
+
+
+def test_installing_twice_keeps_the_first():
+    previous = gitops.set_safe_git(None)
+    try:
+        install_factory_git()
+        first = gitops.get_safe_git()
+        install_factory_git()
+        assert gitops.get_safe_git() is first
+        assert isinstance(first, FactoryGit)
+    finally:
+        gitops.set_safe_git(previous)

@@ -135,10 +135,17 @@ class FactoryGit:
         # REQUIRED_ENV last, so a caller's extras cannot override it.
         env = {**git_env(), **dict(env_extra or {}), **gitops.REQUIRED_ENV}
         # From the git directory, never the API's own working directory, so no
-        # repository is discovered by walking up.
+        # repository is discovered by walking up. ``git init`` names a git
+        # directory that does not exist yet: it runs from that directory's
+        # parent, which must exist (--git-dir is explicit either way).
+        cwd = Path(git_dir)
+        if not cwd.is_dir():
+            cwd = cwd.parent
+            if not cwd.is_dir():
+                raise ValueError("factory git: neither the git directory nor its parent exists")
         return subprocess.run(  # noqa: S603 - fixed argv, no shell
             argv, input=input, capture_output=True, timeout=timeout, env=env,
-            cwd=git_dir, check=False)
+            cwd=cwd, check=False)
 
 
 def install_factory_git() -> None:
