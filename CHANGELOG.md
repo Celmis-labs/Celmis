@@ -257,9 +257,73 @@ derives it from there.
   Claude Code on its own path rather than ACP, and on the server points each engine at the LiteLLM
   proxy with the run's virtual key. Its docstring lists which of those settings each vendor's
   documentation confirms and which are still to be checked on a real install.
+- **A new navigation, on by default, and the classic one a click away.** It replaces the eleven
+  sidebar sections with seven places (Home, Code, Ask, Review, Factory, Operations, Settings);
+  Settings opens its own sidebar in three groups (Personal, Workspace, Instance) with a way back.
+  "Back to the classic navigation" is in the account menu, and "Try the new navigation" in the
+  classic one's. The choice is remembered per browser in the `celmis-ui-v2` cookie. An operator who
+  wants the classic navigation for everyone sets `CELMIS_UI_V2=0` in `.env` and restarts web, and a
+  person's own choice still wins. No address changed: every page is where it was, bookmarks and
+  links keep working, and each person sees exactly the pages they saw before
+  (`web/lib/navigation.test.ts` compares the two navigations for every combination of roles and
+  switched-off features). The new navigation uses the names Review, Findings, Ask, Operations,
+  Editor access, Models and providers and Connections; the classic one keeps its labels, and so do
+  the page headings for now. The workspace switcher is at the top of the new sidebar. The row under
+  it opens the command palette (⌘K / Ctrl+K), which finds every page you can open. A tab added to
+  Factory can be marked as needing the Software Factory grant (`factoryTab` in
+  `web/lib/navigation.ts`); nothing reads a grant yet, so such a tab stays hidden, and the Sessions
+  page is open to whoever could open it before.
+- **Linear, GitHub issues and GitLab issues as factory trackers, not wired to any route yet.**
+  `src/factory/linear.py` speaks to Linear as the customer's own OAuth app (`actor=app`,
+  `app:assignable`, `app:mentionable`): it verifies `Linear-Signature`, refuses a delivery more
+  than a minute old, deduplicates on `Linear-Delivery`, and turns agent sessions, delegation,
+  assignment, the trigger label, mentions, updates and removals into signals.
+  `src/factory/issues_github.py` and `src/factory/issues_gitlab.py` reuse review's signature
+  checks and provider clients and key an issue by the numeric repository or project id plus
+  its number, so a rename keeps the key. Each adapter reads the issue again before anything is
+  decided, marks every fragment as member, external or unknown by an explicit account link
+  (never an e-mail address), drops the bot's own comments, polls for instances with no public
+  webhook address, and comments and links back as the bot. Linear trusts a description only
+  when its creator and everybody who edited it are linked members. All five adapters, Jira's
+  included, raise the same errors from `src/factory/trackers.py`: `WriteBackRejected` for a
+  refused comment or link, `TrackerAuthError` for a refused token on a read, `TrackerIssueGone`,
+  `TrackerRateLimited` with `retry_after`, and `TrackerAPIError` with no status when no answer
+  came, none of them quoting the token or the tracker's answer.
+- **Software Factory: a server runner's patch series becomes bot commits and a pushed ref, not
+  mounted yet.** `src/factory/patches.py` reads the series with `git apply --numstat --summary`
+  against the API's bare clone, and refuses one that touches a symlink, a submodule,
+  `.gitmodules`, `.gitattributes`, `.lfsconfig`, anything under a `.git*` name or a path the
+  policy protects, naming each file and why (with a symlink's target), unless a person approved
+  that exact series by its hash. It then builds one commit per patch without a working tree (a
+  temporary index, `apply --cached`, `write-tree`, `commit-tree`) and reads modes and symlink
+  targets back from the objects it wrote. Author and committer are the agent bot, the subject is
+  fixed, the agent's own words are quoted with `Fixes #N` and its relatives, `[skip ci]` and its
+  relatives, `Signed-off-by`, `Co-authored-by` and Jira smart-commit commands taken out, and the
+  last line is `Agent-Run: <id>`. `push_commits` pushes to `refs/celmis/<key>-a<N>` (a branch
+  `celmis/<key>-a<N>` only when asked, and never forced), with the token in the environment for
+  the existing credential helper and never in argv or the URL, and believes the push only once
+  `ls-remote` shows the expected commit. Every factory git call goes through one interface,
+  `src/factory/gitops.py`, which states the environment any implementation must apply (no
+  system or user config, no hooks, no fsmonitor, no attributes file outside the repository, LFS
+  smudge off, https and ssh only); this build ships no implementation, so a factory call to git
+  refuses until one is injected, and a test fails the build on any factory module that imports
+  `subprocess` or builds a git command line of its own.
 
 ### Fixed
 
+- **A section opens with its own tab in view.** On a phone the section tab strip is wider than the
+  screen, and a page past the first few tabs (Dependencies, for one) opened with its tab hidden off
+  to the right. The strip now scrolls itself so the current tab shows; the page does not move.
+- **The new sidebar keeps its parts inside it.** On the collapsed rail each link is the rail's width
+  and its tooltip sits next to the icon, instead of an invisible link reaching over the page and a
+  tooltip far to the right. The account menu is as wide as the account row and no longer sticks out
+  past the sidebar. On a phone, Search in the drawer closes the drawer and opens the command palette
+  in its place, and the button that opens the drawer is called Main navigation rather than Expand
+  sidebar.
+- **The sidebar drawer on a phone behaves like a modal panel.** Opening it moves focus into it, Tab
+  and Shift+Tab stay inside it, Escape closes it, and focus goes back to the menu button instead
+  of falling to the page. Screen readers hear it as a dialog while it is open. This holds for the
+  new and the classic navigation alike.
 - **Tabs can be used from the keyboard.** The shared `Tabs` had the roles and nothing else. Left
   and Right now move between tabs and wrap, Home and End jump to the ends, the list is one stop in
   the Tab order (the selected tab, or the first when none is), and a tab and its panel name each

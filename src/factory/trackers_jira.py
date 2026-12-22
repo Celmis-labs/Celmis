@@ -71,11 +71,15 @@ hides it for most accounts, and an address is a hint, not an identity
 
 Errors
 ------
-Every failure is a :class:`JiraAdapterError` whose sentence names the host
-and the status code, never the token or the body. A 401 or 403 while writing
-back (a comment, a remote link) is :class:`WriteBackRejected`, which the
+The errors every tracker adapter raises (:mod:`src.factory.trackers`), each
+with a ``kind`` and a sentence that names the host and the status code, never
+the token or the body: 401/403 on a read is ``TrackerAuthError``, and while
+writing back (a comment, a remote link) ``WriteBackRejected``, which the
 pipeline turns into a notice on the task and an alert to the admin without
-stopping the run (design §15.3).
+stopping the run (design §15.3); 404 is ``TrackerIssueGone``, 429
+``TrackerRateLimited`` with ``retry_after``; a timeout, an unreachable or
+blocked host is ``TrackerAPIError`` with ``status`` None. ``JiraAdapterError``
+is the old name of ``TrackerAPIError`` and still catches all of them.
 """
 
 from __future__ import annotations
@@ -97,11 +101,16 @@ import httpx
 from src.factory.trackers import (
     Delivery,
     Fragment,
+    TrackerAPIError,
+    TrackerAuthError,
     TrackerIssue,
+    TrackerIssueGone,
+    TrackerRateLimited,
     TrackerSource,
     TriggerKind,
     Trust,
     WebhookRejected,
+    WriteBackRejected,
 )
 from src.review.task_context.adf import adf_to_text, clean_text
 from src.sync.jira_instance import JiraInstance, UnsafeJiraURL, is_cloud_host
@@ -142,24 +151,9 @@ class WebhookAuth(StrEnum):
     URL_TOKEN = "url_token"
 
 
-class JiraAdapterError(Exception):
-    """Jira could not be read or written. ``kind`` in a word, ``sentence`` in a
-    line safe to show: host and status code at most."""
-
-    def __init__(self, kind: str, sentence: str, *, retry_after: float | None = None) -> None:
-        super().__init__(sentence)
-        self.kind = kind
-        self.sentence = sentence
-        #: Seconds Jira asked to wait (429), when it said.
-        self.retry_after = retry_after
-
-    def __str__(self) -> str:
-        return self.sentence
-
-
-class WriteBackRejected(JiraAdapterError):
-    """Jira refused the bot's comment or remote link (401/403). The run goes
-    on; the task gets a "write-back failed" notice and the admin an alert."""
+#: The name this module used before every adapter shared one set of errors.
+#: The same class: ``except JiraAdapterError`` catches every tracker error.
+JiraAdapterError = TrackerAPIError
 
 
 MemberLookup = Callable[[str], bool] | Collection[str]
@@ -378,9 +372,9 @@ class _JiraAdapter:
                           params={"fields": ",".join(_ISSUE_FIELDS), "expand": "changelog"})
         fields = data.get("fields") if isinstance(data, dict) else None
         if not isinstance(fields, dict) or str(data.get("id") or "") != str(external_id):
-            raise JiraAdapterError(
-                "error", f"Jira at {self.instance.host} returned something unexpected "
-                f"for issue {external_id}")
+            raise TrackerAPIError(f"Jira at {self.instance.host}", 200, sentence=(
+                f"Jira at {self.instance.host} returned something unexpected "
+                f"for issue {external_id}"))
         key = str(data.get("key") or "")
         fragments: list[Fragment] = []
         description = self._description(external_id, data, fields)
@@ -520,8 +514,8 @@ class _JiraAdapter:
                           json={"body": self._comment_body(clean_text(text))}, write=True)
         cid = str(data.get("id") or "") if isinstance(data, dict) else ""
         if not cid:
-            raise JiraAdapterError(
-                "error", f"Jira at {self.instance.host} did not return the comment's id")
+            raise TrackerAPIError(f"Jira at {self.instance.host}", 200, sentence=(
+                f"Jira at {self.instance.host} did not return the comment's id"))
         return cid
 
     def link(self, external_id: str, url: str, title: str) -> None:
@@ -548,7 +542,7 @@ class _JiraAdapter:
                     **self.instance.http_kwargs(),
                 )
             except UnsafeJiraURL as exc:
-                raise JiraAdapterError("blocked", f"Jira: {exc}") from None
+                raise TrackerAPIError("Jira", kind="blocked", sentence=f"Jira: {exc}") from None
         return self._client
 
     def _call(
@@ -558,54 +552,51 @@ class _JiraAdapter:
         from src.security.egress import EgressBlockedError
 
         host = self.instance.host
+        what = f"Jira at {host}"
         client = self._http()
         headers = {"Accept": "application/json", **self._auth_headers()}
         try:
             resp = client.request(method, f"{self._api_root}{path}", params=params,
                                   json=json, headers=headers)
         except EgressBlockedError:
-            raise JiraAdapterError(
-                "blocked", f"Jira at {host}: outbound connections to this host are "
-                "blocked by the server's egress policy") from None
+            raise TrackerAPIError(what, kind="blocked", sentence=(
+                f"Jira at {host}: outbound connections to this host are "
+                "blocked by the server's egress policy")) from None
         except httpx.TimeoutException:
-            raise JiraAdapterError(
-                "timeout", f"Jira at {host} did not answer within {self.timeout:g} seconds"
-            ) from None
+            raise TrackerAPIError(what, kind="timeout", sentence=(
+                f"Jira at {host} did not answer within {self.timeout:g} seconds")) from None
         except httpx.HTTPError as exc:
-            raise JiraAdapterError(
-                "unreachable", f"Jira at {host}: could not connect ({type(exc).__name__})"
-            ) from None
+            raise TrackerAPIError(what, kind="unreachable", sentence=(
+                f"Jira at {host}: could not connect ({type(exc).__name__})")) from None
         status = resp.status_code
         if 300 <= status < 400:
-            raise JiraAdapterError(
-                "error", f"Jira at {host} answered a redirect ({status}); redirects are "
-                "not followed, check the site URL")
+            raise TrackerAPIError(what, status, sentence=(
+                f"Jira at {host} answered a redirect ({status}); redirects are "
+                "not followed, check the site URL"))
         if status in (401, 403):
             kind = "auth" if status == 401 else "forbidden"
             sentence = (f"Jira at {host} rejected the bot's token ({status}); it may have "
                         "expired or been revoked" if status == 401 else
                         f"Jira at {host} returned 403: the bot may not do that")
-            if write:
-                raise WriteBackRejected(kind, sentence)
-            raise JiraAdapterError(kind, sentence)
+            refused = WriteBackRejected if write else TrackerAuthError
+            raise refused(what, status, kind=kind, sentence=sentence)
         if status == 404:
-            raise JiraAdapterError(
-                "not_found", f"Jira at {host} returned 404: the issue is gone, or the bot "
-                "cannot see it")
+            raise TrackerIssueGone(what, status, sentence=(
+                f"Jira at {host} returned 404: the issue is gone, or the bot "
+                "cannot see it"))
         if status == 429:
-            raise JiraAdapterError(
-                "rate_limited", f"Jira at {host} is rate limiting requests (429)",
+            raise TrackerRateLimited(
+                what, status, sentence=f"Jira at {host} is rate limiting requests (429)",
                 retry_after=_retry_after(resp.headers.get("Retry-After")))
         if status >= 400:
-            raise JiraAdapterError("error", f"Jira at {host} returned {status}")
+            raise TrackerAPIError(what, status, sentence=f"Jira at {host} returned {status}")
         if not resp.content:
             return {}
         try:
             return resp.json()
         except ValueError:
-            raise JiraAdapterError(
-                "error", f"Jira at {host} did not answer like Jira, check the site URL"
-            ) from None
+            raise TrackerAPIError(what, status, sentence=(
+                f"Jira at {host} did not answer like Jira, check the site URL")) from None
 
 
 class JiraCloudAdapter(_JiraAdapter):
@@ -774,7 +765,7 @@ def _mentioned_ids(body: Any) -> set[str]:
 
 def _check_id(external_id: str) -> None:
     if not _ISSUE_ID.match(str(external_id)):
-        raise JiraAdapterError("not_found", "that is not a Jira issue id")
+        raise TrackerIssueGone("Jira", sentence="that is not a Jira issue id")
 
 
 def _retry_after(value: str | None) -> float | None:

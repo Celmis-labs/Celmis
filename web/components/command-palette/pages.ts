@@ -20,6 +20,9 @@
  */
 
 import { SECTION_TABS, type SectionKey, type TabDef } from "@/components/section-tabs";
+import {
+  DESTINATIONS, isEntryVisible, SETTINGS_GROUPS, SETTINGS_LABEL_KEY, type NavAccess,
+} from "@/lib/navigation";
 
 /** What is known about the person and the installation. Each field is the
  *  value the tab row computes for the same purpose. */
@@ -86,6 +89,9 @@ export type PageEntry = {
   /** The page the sidebar entry itself opens: the section's first tab this
    *  person may see. Shown before anything is typed. */
   landing: boolean;
+  /** Only in the new navigation's Settings: the group the page sits in
+   *  (Personal, Workspace, Instance), shown after the section's name. */
+  groupLabelKey?: string;
 };
 
 /** Every page this person may open, in sidebar order, then tab order. A
@@ -110,4 +116,58 @@ export function pageEntries(
     }
   }
   return out;
+}
+
+/**
+ * The same list under the NEW navigation's names: a destination (Home, Code,
+ * Ask, Review, Factory, Operations) with its tabs, then Settings with its
+ * three groups, read from `lib/navigation.ts` so a tab added there is
+ * searchable the same day. The filter is the model's own `isEntryVisible`
+ * (the rule the new sidebar and tab row apply), fed from the palette's access
+ * with no Software Factory grant, as `useFactoryAccess` reports today.
+ */
+export function pageEntriesV2(access: PaletteAccess): PageEntry[] {
+  const nav: NavAccess = {
+    isAdmin: access.isAdmin,
+    isSuperadmin: access.isSuperadmin,
+    canViewAnalytics: access.canAnalytics,
+    canEdit: access.canEditor,
+    canManageWorkspace: access.canManage,
+    hasFactoryAccess: false,
+    featureOff: access.featureOff,
+  };
+  const seen = new Set<string>();
+  const out: PageEntry[] = [];
+  const add = (
+    entries: readonly NavEntryLike[], sectionLabelKey: string, groupLabelKey: string | undefined,
+    first: { value: boolean },
+  ) => {
+    for (const entry of entries) {
+      if (!isEntryVisible(entry, nav) || seen.has(entry.href)) continue;
+      seen.add(entry.href);
+      out.push({
+        href: entry.href, labelKey: entry.labelKey, sectionLabelKey, landing: first.value,
+        ...(groupLabelKey ? { groupLabelKey } : {}),
+      });
+      first.value = false;
+    }
+  };
+  for (const destination of DESTINATIONS) {
+    add(destination.tabs, destination.labelKey, undefined, { value: true });
+  }
+  // Settings opens on its first page; the groups after it are not landings.
+  const settingsFirst = { value: true };
+  for (const group of SETTINGS_GROUPS) {
+    add(group.pages, SETTINGS_LABEL_KEY, group.labelKey, settingsFirst);
+  }
+  return out;
+}
+
+type NavEntryLike = (typeof DESTINATIONS)[number]["tabs"][number];
+
+/** The muted text after a page's name: its section, with the group after it
+ *  in Settings; nothing when it would only repeat the page's own name. */
+export function paletteHint(section: string, group: string | undefined, label: string): string | undefined {
+  const full = group ? `${section} · ${group}` : section;
+  return full === label ? undefined : full;
 }

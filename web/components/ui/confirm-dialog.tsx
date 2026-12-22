@@ -3,7 +3,7 @@
 import { useCallback, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { typedConfirmationMatches } from "@/components/ui/confirm-logic";
+import { confirmInitialFocus, typedConfirmationMatches } from "@/components/ui/confirm-logic";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
@@ -42,6 +42,7 @@ function ConfirmBody({
   const typedId = useId();
   const needsTyping = options?.typedConfirmation !== undefined;
   const ready = typedConfirmationMatches(typed, options?.typedConfirmation);
+  const focus = confirmInitialFocus(options, inline);
   return (
     <>
       <DialogHeader>
@@ -69,7 +70,7 @@ function ConfirmBody({
           <Input
             id={typedId}
             value={typed}
-            autoFocus={!inline}
+            autoFocus={focus === "typed"}
             autoComplete="off"
             autoCapitalize="off"
             spellCheck={false}
@@ -79,11 +80,11 @@ function ConfirmBody({
         </form>
       )}
       <DialogFooter>
-        <Button variant="ghost" onClick={onCancel}>
+        <Button variant="ghost" autoFocus={focus === "cancel"} onClick={onCancel}>
           {t("common.cancel")}
         </Button>
         <Button
-          autoFocus={!needsTyping && !inline}
+          autoFocus={focus === "confirm"}
           disabled={!ready}
           variant={options?.danger ? "destructive" : "default"}
           onClick={onConfirm}

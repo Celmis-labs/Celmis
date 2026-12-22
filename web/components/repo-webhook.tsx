@@ -193,12 +193,9 @@ export function RepoWebhookControl({ repo }: { repo: RepoOut }) {
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogTrigger asChild>
-          <button
-            type="button"
-            className="inline-flex min-h-9 items-center hover:underline"
-          >
+          <Button type="button" variant="link" size="sm" className="text-[var(--color-muted-foreground)]">
             {t("repoWebhook.manual")}
-          </button>
+          </Button>
         </DialogTrigger>
         <DialogContent>
           <DialogHeader>
