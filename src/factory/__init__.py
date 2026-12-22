@@ -8,6 +8,8 @@ UI) can be written in parallel and meet in the middle:
     protocol  what a runner and the API say to each other
     engines   what an agent engine is, and where each may use which model source
     trackers  what a tracker adapter provides, and how much its text is trusted
+    gitops    the one interface factory code runs git through (safe_git, §17.2)
+    patches   a server runner's patch series → bot commits → a pushed refs/celmis/ ref
 
-The design lives in docs/design/ai-sdlc.md (§3, §5.1, §15, §16).
+The design lives in docs/design/ai-sdlc.md (§3, §5.1, §15, §16, §17).
 """

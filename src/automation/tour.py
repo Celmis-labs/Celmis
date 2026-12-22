@@ -52,6 +52,11 @@ class Target:
         return "{agent}" in self.route
 
 
+_LLM_CHOICES_ROUTE = "/settings/llm?tab=choices"  # the Model choices tab
+#: The review engine, base model, fallback, base reasoning and per-agent
+#: models moved here from /settings/llm (web/components/review-settings/
+#: section-models.tsx); only the other surfaces' cards stay on Model choices.
+_MODELS_ROUTE = "/review-settings?section=models"
 _AGENT_ROUTE = "/review-settings?section=categories&agent={agent}"
 
 TARGETS: dict[str, Target] = {t.id: t for t in (
@@ -65,23 +70,26 @@ TARGETS: dict[str, Target] = {t.id: t for t in (
            "the reasoning level select of one review agent", "review-agent-toggle"),
     Target("review-agent-test", _AGENT_ROUTE,
            'the "Test" button of one review agent', "review-agent-toggle"),
-    Target("llm-review-card", "/settings/llm",
-           "the PR Review base card: provider, model and fallback every agent inherits"),
-    Target("llm-base-reasoning", "/settings/llm",
-           "the base reasoning level of the PR Review card"),
-    Target("llm-base-test", "/settings/llm",
-           'the "Test" button of the PR Review base card'),
-    Target("llm-apply-all", "/settings/llm",
-           'the "Apply to all agents" button under the base reasoning level'),
-    Target("llm-review-agents", "/settings/llm",
-           "the card listing every review agent with its own model and limits"),
-    Target("llm-embeddings-card", "/settings/llm",
+    Target("llm-review-card", _MODELS_ROUTE,
+           "the review model group in Review settings > Models: provider, "
+           "model and fallback every agent inherits"),
+    Target("llm-base-reasoning", _MODELS_ROUTE,
+           "the base reasoning level under the review model in Review settings > Models"),
+    Target("llm-base-test", _MODELS_ROUTE,
+           'the "Test" button under the base reasoning level in Review settings > Models'),
+    Target("llm-apply-all", _MODELS_ROUTE,
+           'the "Apply to all agents" button beside the base reasoning level '
+           "in Review settings > Models"),
+    Target("llm-review-agents", _MODELS_ROUTE,
+           "the list of every review agent with its own model and limits, in "
+           "Review settings > Models"),
+    Target("llm-embeddings-card", _LLM_CHOICES_ROUTE,
            "the embeddings card: the model that indexes code for search"),
     Target("llm-provider-keys", "/settings/llm",
            "the provider keys card: API keys for each LLM provider"),
-    Target("llm-chat-card", "/settings/llm",
+    Target("llm-chat-card", _LLM_CHOICES_ROUTE,
            "the Chat card: the model behind Ask the code"),
-    Target("llm-agent-card", "/settings/llm",
+    Target("llm-agent-card", _LLM_CHOICES_ROUTE,
            "the Agent card: the model behind this Celmis agent"),
 )}
 

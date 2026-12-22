@@ -61,9 +61,12 @@ _KEYS: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
     "review_settings.advanced": ("ui-advanced-repo", (
         "mcp source", "evidence source", "folder rules", "mcp",
     ), ("mcp source", "evidence source")),
+    "review_settings.models": ("ui-models", (
+        "base model", "review model", "fallback model", "review engine",
+        "apply to all agents", "reasoning level", "base reasoning",
+    ), ("apply to all agents", "fallback model", "base reasoning")),
     "llm": ("ui-llm", (
-        "base model", "provider key", "api key", "embeddings model",
-        "apply to all agents", "reasoning level",
+        "provider key", "api key", "embeddings model", "chat model",
     ), ("provider key",)),
 }
 

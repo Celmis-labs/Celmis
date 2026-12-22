@@ -352,7 +352,8 @@ def test_a_person_sees_the_shares_on_their_own_token() -> None:
     """`/api/mcp/tokens/me` lists the shares a token carries; the page that lists the
     person's tokens must not show a token that reads shared repositories as if it
     read only its own."""
-    page = _code(SETTINGS_MCP)
+    # The list moved from the page into its own component with the Editor access redesign.
+    page = _code(SETTINGS_MCP) + _code(SETTINGS_MCP.parent / "_components" / "tokens-table.tsx")
     assert re.search(r"row\.shares \?\? \[\]\)\.length > 0", page)
     assert '"mcpTokens.shared.chip"' in page
     assert "sh.owner_name" in page

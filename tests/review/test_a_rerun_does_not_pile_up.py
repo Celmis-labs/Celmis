@@ -176,12 +176,16 @@ def test_a_deduped_request_says_nothing_was_started():
 def test_the_ui_does_not_celebrate_a_dropped_job():
     docs_page = (WEB / "app" / "(app)" / "docs" / "page.tsx").read_text(encoding="utf-8")
     assert "r.queued === false" in docs_page
-    repos_page = (WEB / "app" / "(app)" / "repositories" / "page.tsx").read_text(encoding="utf-8")
-    assert "r.queued === false" in repos_page
+    # The documentation dialog of the repositories pages owns the request now.
+    dialogs = (WEB / "app" / "(app)" / "repositories" / "_components" / "repo-dialogs.tsx").read_text(encoding="utf-8")
+    # One repository: the server's `queued: false` is the dropped job.
+    assert "r.queued !== false" in dialogs
     # And the dialog stays open, so the second press is not identical to the
     # first from the user's side.
-    idx = repos_page.index("r.queued === false")
-    assert "return;" in repos_page[idx:idx + 200]
+    idx = dialogs.index("if (!r.queued)")
+    guard = dialogs[idx:idx + 200]
+    assert "return;" in guard
+    assert guard.index("return;") < (guard.index("onClose()") if "onClose()" in guard else len(guard))
 
 
 # ─── two smaller ones with the same shape ────────────────────────────

@@ -242,7 +242,8 @@ def test_a_pack_that_is_not_shown_looks_like_one_that_does_not_exist():
     404 is the same sentence, and nothing else reads the status."""
     code = _code(ROUTES["/codebase/packs/<id>"])
     assert "status === 404" in code
-    assert 'codebase.pack.notFoundTitle' in code
+    # One shared "not found" state, whose sentence never says which of the two it was.
+    assert "<NotFoundState" in code and "codebase.pack.noun" in code
     assert code.count("status ===") == 1
 
 
@@ -251,8 +252,11 @@ def test_the_catalogue_never_hints_at_packs_it_does_not_show():
     its length is choose between the empty state and the grid: no "N packs", no
     "and 3 more you cannot see"."""
     code = _code(ROUTES["/codebase"])
-    uses = re.findall(r"packs\.length[^\n]*", code)
-    assert uses == ["packs.length === 0 ? ("], uses
+    uses = re.findall(r"\ball\.length[^\n]*", code)
+    # The length decides between the empty state and the table, and whether the
+    # header offers a search: a comparison with zero, never a number on screen.
+    assert uses and all(re.match(r"all\.length (===|>) 0\b", u) for u in uses), uses
+    assert "{all.length}" not in code
     for word in ("more packs", "restricted_count", "hiddenCount"):
         assert word not in code, word
 
