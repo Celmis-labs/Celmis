@@ -129,14 +129,23 @@ def wind_down(session, *, now: datetime | None = None) -> list[str]:
 
 
 def wind_down_once() -> list[str]:
-    """:func:`wind_down` on its own session. Never raises."""
+    """:func:`wind_down` on an engine of its own, disposed after (it runs once,
+    on a thread, and leaves the process's shared engine as it found it).
+    Nothing without a database configured. Never raises."""
     from sqlalchemy.orm import Session
 
-    from src.access.resolver import _sync_engine
+    from src.db.session import get_database_url
 
+    if not os.environ.get("DATABASE_URL", "").strip():
+        return []
     try:
-        with Session(_sync_engine()) as s:
-            marked = wind_down(s)
+        engine = sa.create_engine(get_database_url().replace(
+            "postgresql+asyncpg://", "postgresql+psycopg://"), pool_pre_ping=True)
+        try:
+            with Session(engine) as s:
+                marked = wind_down(s)
+        finally:
+            engine.dispose()
     except Exception as exc:  # noqa: BLE001 — the next start tries again
         logger.warning("factory_wind_down_failed err=%s", type(exc).__name__)
         return []
