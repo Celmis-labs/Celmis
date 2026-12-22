@@ -165,7 +165,7 @@ def _ddl(monkeypatch, columns: list[str], step: str) -> str:
 def test_the_migration_rekeys_a_slug_only_table(monkeypatch):
     sql = " ".join(_ddl(monkeypatch, ["repo_slug"], "upgrade").split())
     assert "ALTER TABLE repo_review_policies DROP CONSTRAINT repo_review_policies_pkey" in sql
-    assert ("ALTER TABLE repo_review_policies ADD CONSTRAINT repo_review_policies_pkey "
+    assert ("ALTER TABLE repo_review_policies ADD CONSTRAINT pk_repo_review_policies "
             "PRIMARY KEY (workspace_id, repo_slug)") in sql
 
 

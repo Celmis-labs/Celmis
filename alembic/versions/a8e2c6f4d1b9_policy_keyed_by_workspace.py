@@ -32,7 +32,7 @@ branch_labels = None
 depends_on = None
 
 TABLE = "repo_review_policies"
-NAME = "repo_review_policies_pkey"
+NAME = "pk_repo_review_policies"  # the naming rule of src/db/base.py, as a fresh 3.2.10 install has it
 NEW = ["workspace_id", "repo_slug"]
 OLD = ["repo_slug"]
 
