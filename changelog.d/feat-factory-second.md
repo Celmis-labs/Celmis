@@ -10,15 +10,18 @@
   yourself, reached through the proxy, the run's page and its task's page say plainly that such
   models are noticeably weaker on multi-step tasks over several files and suit small tasks best.
 
-- **The rules for tracker-started tasks are in place.** Connecting a tracker to a workspace is not
-  available yet; when it is, an issue in GitHub, GitLab or Jira becomes a factory task when the
-  bot is assigned to it, the trigger label is added, or the bot is mentioned, by a person whose
-  tracker account is linked to a member of the workspace who has factory access. People are
-  matched by an explicit link, never by e-mail. The issue is read again before anything is
-  decided, so a trigger that was already undone starts nothing; each webhook delivery is decided
-  once, also after a restart; and an issue has one task, which a new trigger starts again only
-  after it has finished. Only the linked members' text goes to the agent; an issue whose
-  description came from somebody else waits for a member.
+- **Tracker issues start factory tasks.** An issue in GitHub, GitLab, Jira Cloud, Jira Data
+  Center or Linear becomes a factory task when the bot is assigned to it, the trigger label is
+  added, or the bot is mentioned, by a person whose tracker account is linked to a member of the
+  workspace who has factory access. People are matched by an explicit link, never by e-mail. The
+  issue is read again before anything is decided, so a trigger that was already undone starts
+  nothing; each webhook delivery is decided once, also after a restart; and an issue has one
+  task, which a new trigger starts again only after it has finished. Only the linked members'
+  text goes to the agent; an issue whose description came from somebody else waits for a member.
+  GitHub and GitLab issue events arrive through the webhook the review already installs, which
+  now also subscribes to issue events (an installed hook shows as outdated until it is
+  repaired); Jira and Linear deliver to the factory's own webhook address, signed with the
+  connection's secret.
 
 ### Changed
 
@@ -54,3 +57,6 @@
   second trigger on a running task, a switched-off workspace and a used-up trial start nothing;
   comments from people who are not linked never reach the agent; the pipeline plans a tracker
   task; the account links' table arrives and leaves with its migration.
+- GitHub and GitLab issue events reach the factory through the review receiver, verified as
+  before and only on a workspace's own address; Jira deliveries to the factory's route make one
+  task, a forged one is refused, and one the tracker could not answer for is answered for retry.

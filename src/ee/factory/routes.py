@@ -25,10 +25,15 @@ from src.ee.factory.runner_api import router as runner_router
 # The workspace's switch: off stops every run there and starts none.
 from src.ee.factory.switch_routes import router as switch_router
 
+# Jira and Linear deliver here (GitHub and GitLab issues come through the
+# review receiver, src/ee/factory/tracker_webhooks.py).
+from src.ee.factory.tracker_webhooks import router as tracker_webhook_router
+
 licensed_router = APIRouter()
 licensed_router.include_router(tasks_router)
 licensed_router.include_router(gates_router)
 licensed_router.include_router(runner_router)
 licensed_router.include_router(switch_router)
+licensed_router.include_router(tracker_webhook_router)
 
 __all__ = ["licensed_router"]

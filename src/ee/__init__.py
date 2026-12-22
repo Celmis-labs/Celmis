@@ -363,6 +363,13 @@ def _start_factory_pipeline_with(app: Any) -> None:
         except Exception as exc:  # noqa: BLE001 — the API runs without it
             logger.warning("factory_wind_down_start_failed err=%s", type(exc).__name__)
         try:
+            # GitHub and GitLab issue events from the review receiver.
+            from src.ee.factory import tracker_webhooks
+
+            tracker_webhooks.install(app)
+        except Exception as exc:  # noqa: BLE001 — the API runs without it
+            logger.warning("factory_issue_events_not_taken err=%s", type(exc).__name__)
+        try:
             from src.ee.factory import pipeline
 
             pipeline.start_worker(app)
@@ -374,6 +381,9 @@ def _start_factory_pipeline_with(app: Any) -> None:
 
         pipeline.stop_worker()
         winddown.stop_worker()
+        from src.ee.factory import tracker_webhooks
+
+        tracker_webhooks.uninstall()
 
     app.router.add_event_handler("startup", start)
     app.router.add_event_handler("shutdown", stop)

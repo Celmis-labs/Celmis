@@ -36,6 +36,7 @@ from collections import OrderedDict
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from src.factory import issue_events
 from src.review import messages
 from src.review.commands.events import (
     BITBUCKET_COMMENT_EVENTS,
@@ -49,6 +50,10 @@ from src.review.settings import ReviewSettings, get_review_settings
 from src.review.webhook_secrets import resolve_webhook_secret
 
 logger = logging.getLogger(__name__)
+
+#: Issue events: the Software Factory's when it is there, nobody's otherwise.
+GITHUB_ISSUE_EVENTS = frozenset({"issues", "issue_comment"})
+GITLAB_ISSUE_EVENT = "Issue Hook"
 
 
 # ─── Idempotency dedup (in-memory fallback) ─────────────────────
@@ -1311,6 +1316,17 @@ def build_webhook_app(
 
         # 3. Filter event types
         #
+        # An issue event, or a comment that may be on an issue, is offered to
+        # the Software Factory when it is there (src/factory/issue_events.py);
+        # the comment then goes on to the commands below as before.
+        handed = False
+        if x_github_event in GITHUB_ISSUE_EVENTS and issue_events.wants(workspace_id):
+            handed = issue_events.offer("github", workspace_id, dict(request.headers), body,
+                                        secret)
+        if x_github_event == "issues":
+            return JSONResponse({"status": "accepted" if handed else "ignored",
+                                 "event": x_github_event}, status_code=202 if handed else 200)
+
         # `push` is not a review trigger — it is an INDEX trigger. A merge to
         # the tracked branch changes the code every later question is answered
         # from, and until this existed nothing noticed: the index held
@@ -1472,7 +1488,8 @@ def build_webhook_app(
         stats_counter["verified"] += 1
 
         # 2. Filter event
-        if x_gitlab_event not in ("Merge Request Hook", GITLAB_NOTE_EVENT, GITLAB_PUSH_EVENT):
+        if x_gitlab_event not in ("Merge Request Hook", GITLAB_NOTE_EVENT, GITLAB_PUSH_EVENT,
+                                  GITLAB_ISSUE_EVENT):
             return JSONResponse({"status": "ignored", "event": x_gitlab_event})
 
         # 3. Parse
@@ -1494,6 +1511,18 @@ def build_webhook_app(
             raise HTTPException(
                 403, "This event comes from a GitLab instance this workspace is "
                      "not connected to")
+
+        # 3c'. An issue event, or a note that may be on an issue, is offered to
+        # the Software Factory when it is there (src/factory/issue_events.py);
+        # a note then goes on to the commands below as before.
+        handed = False
+        if x_gitlab_event in (GITLAB_ISSUE_EVENT, GITLAB_NOTE_EVENT) \
+                and issue_events.wants(workspace_id):
+            handed = issue_events.offer("gitlab", workspace_id, dict(request.headers), body,
+                                        secret)
+        if x_gitlab_event == GITLAB_ISSUE_EVENT:
+            return JSONResponse({"status": "accepted" if handed else "ignored",
+                                 "event": x_gitlab_event}, status_code=202 if handed else 200)
 
         # 3c. A push is an INDEX trigger, as on GitHub: re-index a registered
         # project when its tracked branch moved, and check the uploads that

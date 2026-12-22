@@ -69,13 +69,16 @@ PROXY_PREFIX = "/backend"
 #:              two comment events (`@celmis` commands, feedback replies) and
 #:              review-thread resolved / reopened (feedback).
 #:   GitLab:    Merge Request Hook, and Comments (a "Note Hook" — commands).
+#:   Both:      issue events (GitHub `issues`, GitLab `issues_events`), which the
+#:              Software Factory reads when it is licensed (design §17.11 item 1:
+#:              this one change marks every installed hook outdated once).
 #:   Bitbucket: created/updated (review) + fulfilled/rejected (lifecycle) +
 #:              comment created/updated (commands) + approved/unapproved
 #:              (productivity: who reviewed, and when) + repo:push (index refresh).
 EVENTS: dict[str, list[str]] = {
     "github": ["pull_request", "push", "issue_comment", "pull_request_review_comment",
-               "pull_request_review_thread"],
-    "gitlab": ["merge_requests_events", "note_events"],
+               "pull_request_review_thread", "issues"],
+    "gitlab": ["merge_requests_events", "note_events", "issues_events"],
     "bitbucket": [
         "pullrequest:created",
         "pullrequest:updated",
@@ -456,6 +459,7 @@ def _body(provider: str, url: str, secret: str) -> dict[str, Any]:
             "token": secret,
             "merge_requests_events": True,
             "note_events": True,
+            "issues_events": True,
             "push_events": False,
             "enable_ssl_verification": True,
             "name": _HOOK_DESCRIPTION,
