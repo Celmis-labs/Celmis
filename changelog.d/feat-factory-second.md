@@ -56,6 +56,14 @@
   happened in the tracker. After the pull request is open, closing the issue changes nothing.
   Trackers that are read on a schedule are checked for this too.
 
+- **Take a tracker task that waits for a member.** A task whose tracker did not say who handed
+  it over, or whose description is by somebody who is not a linked member, shows on its page
+  the text no agent has read yet, as plain text, with a "Take the task" button. A member with
+  factory access and review rights on its repositories takes it: that text is approved exactly
+  as shown, added to the task's brief, the member answers for the task, and the plan comes
+  next. If the text changed in the tracker in the meantime, the page asks them to read it
+  again. Taking a task is in the audit log.
+
 ### Changed
 
 - **Stopped work is kept, not thrown away.** When a person's factory access is taken away, when
@@ -107,3 +115,6 @@
   issue, a GitHub issue transferred away and a trashed Linear issue seen by a poll stop their
   task, a held run being asked to hand its work back first; a closed issue stops its task only
   before the pull request; a tracker that cannot be asked leaves the delivery for its retry.
+- A member with access takes a waiting task with the text they were shown, which is pinned and
+  added to the brief; changed text, a task that is not waiting, a person without access and a
+  switched-off workspace take nothing; the task page's text is in every language.

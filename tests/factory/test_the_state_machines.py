@@ -102,8 +102,8 @@ def test_the_whole_transition_table_is_a_decision() -> None:
     assert table == {
         "new": ["awaiting_task_approval", "cancelled", "clarifying", "failed", "needs_triage",
                 "planning"],
-        "needs_triage": ["awaiting_task_approval", "cancelled", "clarifying", "failed"],
-        "awaiting_task_approval": ["cancelled", "clarifying", "failed"],
+        "needs_triage": ["awaiting_task_approval", "cancelled", "clarifying", "failed", "new"],
+        "awaiting_task_approval": ["cancelled", "clarifying", "failed", "new"],
         "clarifying": ["cancelled", "failed", "planning", "specifying"],
         "specifying": ["awaiting_spec_approval", "cancelled", "failed"],
         "awaiting_spec_approval": ["cancelled", "failed", "planning", "specifying"],

@@ -74,8 +74,10 @@ _TASK_MOVES: dict[TaskStatus, frozenset[TaskStatus]] = {
     # not a stage of its own in this version, and the plan's approval is the
     # gate that is always there (design §4.1).
     T.NEW: frozenset({T.NEEDS_TRIAGE, T.AWAITING_TASK_APPROVAL, T.CLARIFYING, T.PLANNING}),
-    T.NEEDS_TRIAGE: frozenset({T.AWAITING_TASK_APPROVAL, T.CLARIFYING}),
-    T.AWAITING_TASK_APPROVAL: frozenset({T.CLARIFYING}),
+    # A member takes the task (POST /api/factory/tasks/{id}/accept): back to
+    # NEW, where the pipeline starts it like any other.
+    T.NEEDS_TRIAGE: frozenset({T.AWAITING_TASK_APPROVAL, T.CLARIFYING, T.NEW}),
+    T.AWAITING_TASK_APPROVAL: frozenset({T.CLARIFYING, T.NEW}),
     # Small tasks skip the specification (design §4.2).
     T.CLARIFYING: frozenset({T.SPECIFYING, T.PLANNING}),
     T.SPECIFYING: frozenset({T.AWAITING_SPEC_APPROVAL}),

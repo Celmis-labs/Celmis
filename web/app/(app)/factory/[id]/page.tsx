@@ -28,6 +28,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { AcceptTask } from "@/ee/factory/accept-task";
 import { ApiError } from "@/lib/api";
 import {
   authorKind, factoryApi, latestArtifact, safeHref, usd,
@@ -112,6 +113,7 @@ function TaskView({ id, status }: { id: string; status: FactoryStatusDoc }) {
       <LicenceBanner status={status} />
       <LocalModelNote runs={d.runs} />
       <WritebackNote artifacts={d.artifacts} />
+      {status.licensed && <AcceptTask task={d} status={status} />}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <TaskTabs task={d} />
         <SidePanel task={d} />
