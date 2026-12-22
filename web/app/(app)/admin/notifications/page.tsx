@@ -13,12 +13,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
-  BellIcon, PlusIcon, SendIcon, Trash2Icon, XIcon,
+  BellIcon, LockIcon, PlusIcon, SendIcon, Trash2Icon, XIcon,
 } from "lucide-react";
 
 import { notificationsApi, type NotificationChannel, type ChannelBinding } from "@/lib/api";
 import { useToken } from "@/lib/use-token";
+import { useCanManageWorkspace } from "@/lib/use-workspace-role";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { QueryState } from "@/components/ui/query-state";
 import { StatusPill } from "@/components/ui/status";
@@ -30,6 +32,7 @@ import { SectionTabs } from "@/components/section-tabs";
 import { RowMenu } from "@/app/(app)/connections/_components/provider-row";
 
 import { ChannelDialog, type ChannelDialogMode } from "./_components/channel-dialog";
+import { actionFailure, OWNER_OR_ADMIN_KEY } from "./_components/save-failure";
 
 // Exactly the events something emits. compliance_failed, deprecation_used
 // and apply_fix_applied used to be here and were emitted by nothing: the
@@ -66,6 +69,12 @@ export default function NotificationsPage() {
   const t = useT();
   const token = useToken();
   const qc = useQueryClient();
+  // Every write here (channel, route, test, delete) is require_workspace_admin;
+  // reading the channels is open to every member. So anybody else sees the
+  // list and none of the controls that would answer 403. `undefined` while
+  // the membership loads: no control is drawn until it is known.
+  const canManage = useCanManageWorkspace();
+  const canWrite = canManage === true;
   const [dialog, setDialog] = useState<ChannelDialogMode | null>(null);
   // When the dialog that saved the first channel closes, the empty state's
   // New channel button is gone; the header's takes its place.
@@ -115,7 +124,7 @@ export default function NotificationsPage() {
         tabs={<SectionTabs set="monitoring" />}
         primary={
           // With no channels the empty state carries the one New channel button.
-          (channels.data?.length ?? 0) > 0 ? (
+          canWrite && (channels.data?.length ?? 0) > 0 ? (
             <Button ref={newChannelRef} data-tour="notifications-channel" onClick={() => setDialog({ kind: "new" })}>
               <PlusIcon />
               {t("admin.notifications.newChannel")}
@@ -123,6 +132,15 @@ export default function NotificationsPage() {
           ) : undefined
         }
       />
+
+      {canManage === false && (
+        <Callout tone="info">
+          <div className="flex items-center gap-2">
+            <LockIcon aria-hidden className="size-3.5 shrink-0" />
+            {t(OWNER_OR_ADMIN_KEY)}
+          </div>
+        </Callout>
+      )}
 
       {/* The wrapper always renders, so the tour finds the routes even on an empty page. */}
       <div data-tour="notifications-binding">
@@ -132,12 +150,12 @@ export default function NotificationsPage() {
           icon: BellIcon,
           title: t("admin.notifications.noChannels"),
           description: t("admin.notifications.emptyDesc"),
-          action: (
+          action: canWrite ? (
             <Button data-tour="notifications-channel" onClick={() => setDialog({ kind: "new" })}>
               <PlusIcon />
               {t("admin.notifications.newChannel")}
             </Button>
-          ),
+          ) : undefined,
         }}
       >
         {(list) => (
@@ -160,6 +178,7 @@ export default function NotificationsPage() {
                   <ChannelRow
                     key={c.id}
                     c={c}
+                    canWrite={canWrite}
                     routes={routesOf(c.id)}
                     routesReady={bindings.isSuccess}
                     routesFailed={bindings.isError}
@@ -179,19 +198,22 @@ export default function NotificationsPage() {
       </QueryState>
       </div>
 
-      <ChannelDialog
-        mode={dialog}
-        events={EVENT_OPTIONS}
-        onOpenChange={(open) => { if (!open) setDialog(null); }}
-        onCloseAutoFocus={focus.onCloseAutoFocus}
-        onChanged={refresh}
-      />
+      {canWrite && (
+        <ChannelDialog
+          mode={dialog}
+          events={EVENT_OPTIONS}
+          onOpenChange={(open) => { if (!open) setDialog(null); }}
+          onCloseAutoFocus={focus.onCloseAutoFocus}
+          onChanged={refresh}
+        />
+      )}
     </PageShell>
   );
 }
 
 function ChannelRow({
   c,
+  canWrite,
   routes,
   routesReady,
   routesFailed,
@@ -201,6 +223,8 @@ function ChannelRow({
   onDeleted,
 }: {
   c: NotificationChannel;
+  /** Owner or admin of the workspace: may add routes, test and delete. */
+  canWrite: boolean;
   routes: ChannelBinding[];
   /** The routes have loaded: until then "Nothing yet" would be a guess. */
   routesReady: boolean;
@@ -217,17 +241,17 @@ function ChannelRow({
   const del = useMutation({
     mutationFn: () => notificationsApi.deleteChannel(token!, c.id),
     onSuccess: () => { toast.success(t("admin.notifications.removed")); onDeleted(); },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(actionFailure(e, t)),
   });
   const test = useMutation({
     mutationFn: () => notificationsApi.testChannel(token!, c.id),
     onSuccess: (r) => { if (r.ok) toast.success(t("admin.notifications.testSent")); else toast.error(r.detail); },
-    onError: (e: Error) => toast.error(t("admin.notifications.testFailed", { message: e.message })),
+    onError: (e: Error) => toast.error(t("admin.notifications.testFailed", { message: actionFailure(e, t) })),
   });
   const delRoute = useMutation({
     mutationFn: (id: string) => notificationsApi.deleteBinding(token!, id),
     onSuccess: () => { focusAfterRoute.current = true; toast.success(t("admin.notifications.removed")); onChanged(); },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(actionFailure(e, t)),
   });
 
   const severityLabel = (v: string) => {
@@ -277,14 +301,16 @@ function ChannelRow({
         ) : !routesReady ? null : routes.length === 0 ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <StatusPill status="partial" label={t("admin.notifications.nothingYet")} icon />
-            <Button
-              variant="link"
-              size="xs"
-              aria-label={`${t("admin.notifications.addRoute")}: ${c.name}`}
-              onClick={() => onAddRoute(null)}
-            >
-              {t("admin.notifications.addRoute")} ›
-            </Button>
+            {canWrite && (
+              <Button
+                variant="link"
+                size="xs"
+                aria-label={`${t("admin.notifications.addRoute")}: ${c.name}`}
+                onClick={() => onAddRoute(null)}
+              >
+                {t("admin.notifications.addRoute")} ›
+              </Button>
+            )}
           </div>
         ) : (
           <ul className="space-y-1">
@@ -298,25 +324,27 @@ function ChannelRow({
                     </span>
                   )}
                 </span>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="shrink-0"
-                  // Several routes per row: the name says which one goes.
-                  aria-label={`${t("admin.notifications.removeRoute")}: ${routeLine(b)}`}
-                  title={t("admin.notifications.removeRoute")}
-                  onClick={async () => {
-                    const ok = await confirm({
-                      title: t("admin.notifications.deleteBindingConfirm"),
-                      description: `${c.name} · ${eventLabel(b.event)} · ${severityLabel(b.min_severity)}+`,
-                      confirmLabel: t("common.delete"),
-                      danger: true,
-                    });
-                    if (ok) delRoute.mutate(b.id);
-                  }}
-                >
-                  <XIcon />
-                </Button>
+                {canWrite && (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="shrink-0"
+                    // Several routes per row: the name says which one goes.
+                    aria-label={`${t("admin.notifications.removeRoute")}: ${routeLine(b)}`}
+                    title={t("admin.notifications.removeRoute")}
+                    onClick={async () => {
+                      const ok = await confirm({
+                        title: t("admin.notifications.deleteBindingConfirm"),
+                        description: `${c.name} · ${eventLabel(b.event)} · ${severityLabel(b.min_severity)}+`,
+                        confirmLabel: t("common.delete"),
+                        danger: true,
+                      });
+                      if (ok) delRoute.mutate(b.id);
+                    }}
+                  >
+                    <XIcon />
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
@@ -324,31 +352,33 @@ function ChannelRow({
       </TD>
       <TD className="py-2 pr-3 text-right max-md:col-start-2 max-md:row-start-1 max-md:p-0">
         <div ref={menuCell} className="contents">
-        <RowMenu
-          label={t("admin.notifications.menuLabel", { name: c.name })}
-          items={[
-            {
-              label: test.isPending ? t("admin.notifications.testing") : t("admin.notifications.testButton"),
-              icon: <SendIcon />,
-              disabled: test.isPending,
-              onSelect: () => test.mutate(),
-            },
-            { label: t("admin.notifications.addRoute"), icon: <PlusIcon />, onSelect: onAddRoute },
-            {
-              label: t("common.delete"),
-              icon: <Trash2Icon />,
-              danger: true,
-              onSelect: async () => {
-                const ok = await confirm({
-                  title: t("admin.notifications.deleteChannelConfirm", { name: c.name }),
-                  confirmLabel: t("common.delete"),
-                  danger: true,
-                });
-                if (ok) del.mutate();
+        {canWrite && (
+          <RowMenu
+            label={t("admin.notifications.menuLabel", { name: c.name })}
+            items={[
+              {
+                label: test.isPending ? t("admin.notifications.testing") : t("admin.notifications.testButton"),
+                icon: <SendIcon />,
+                disabled: test.isPending,
+                onSelect: () => test.mutate(),
               },
-            },
-          ]}
-        />
+              { label: t("admin.notifications.addRoute"), icon: <PlusIcon />, onSelect: onAddRoute },
+              {
+                label: t("common.delete"),
+                icon: <Trash2Icon />,
+                danger: true,
+                onSelect: async () => {
+                  const ok = await confirm({
+                    title: t("admin.notifications.deleteChannelConfirm", { name: c.name }),
+                    confirmLabel: t("common.delete"),
+                    danger: true,
+                  });
+                  if (ok) del.mutate();
+                },
+              },
+            ]}
+          />
+        )}
         </div>
         {dialog}
       </TD>

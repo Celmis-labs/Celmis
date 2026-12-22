@@ -469,6 +469,18 @@ describe("where a route is", () => {
     expect(breadcrumbFor("/productivity")).toEqual(["nav2.review", "nav2.insights"]);
     expect(breadcrumbFor("/analytics")).toEqual(["nav2.review", "nav2.insights"]);
   });
+
+  it("calls /admin/compliance what its page calls itself: Blocking checks", () => {
+    // The page's title and its kind tab are admin.reviewRules.kind.checks
+    // (rules-frame.tsx); the breadcrumb and the Review tab said "Compliance".
+    const name = "admin.reviewRules.kind.checks";
+    expect(breadcrumbFor("/admin/compliance")).toEqual(["nav2.review", name]);
+    expect(CLASSIC.tabs.review.find((tab) => tab.href === "/admin/compliance")?.labelKey).toBe(name);
+    const frame = fs.readFileSync(
+      path.join(APP, "admin", "review-rules", "_components", "rules-frame.tsx"), "utf8");
+    expect(frame).toContain('checks: "/admin/compliance"');
+    expect(frame).toContain("title={t(`admin.reviewRules.kind.${current}`)}");
+  });
 });
 
 describe("the tab row", () => {

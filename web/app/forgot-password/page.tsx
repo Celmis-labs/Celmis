@@ -11,7 +11,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { publicErrorKey } from "../reset-password/reset-logic";
+import { isInvalidField, publicErrorKey } from "../reset-password/reset-logic";
 
 export default function ForgotPasswordPage() {
   const t = useT();
@@ -34,7 +34,11 @@ export default function ForgotPasswordPage() {
       await authApi.forgotPassword(email.trim());
       setSent(true);
     } catch (err) {
-      setFailure(t(publicErrorKey(err)));
+      // An address the browser accepts and the server does not (no dot in
+      // the domain, a reserved one such as .invalid): said under the field,
+      // not as a failure to try again.
+      if (isInvalidField(err, "email")) setEmailError(t("auth.emailInvalid"));
+      else setFailure(t(publicErrorKey(err)));
     } finally {
       setBusy(false);
     }
