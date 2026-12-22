@@ -283,6 +283,44 @@ SANDBOX_PRIVATE_OK="$(grep -E '^CELMIS_SANDBOX_REACHES_PRIVATE_NETWORK=' .env 2>
                         | cut -d= -f2- | tr -d '[:space:]' || true)"
 : "${SANDBOX_PRIVATE_OK:=${CELMIS_SANDBOX_REACHES_PRIVATE_NETWORK:-}}"
 
+# DNS is the one thing the sandbox may still send to a private or link-local
+# address, and only to the resolver itself: an exemption for port 53 to ANY
+# destination opened every internal resolver to name enumeration and
+# tunnelling, and every service on tcp/53 in the VPC. Inside the container
+# `127.0.0.11` answers (docker's embedded DNS); what leaves it through the
+# bridge is dockerd forwarding to the resolvers it was given — `dns` in
+# daemon.json, else the host's own resolv.conf (systemd-resolved's upstream
+# list when that is a 127.0.0.53 stub). Loopback never crosses the bridge, so
+# it is left out; a public resolver is reachable anyway. Set
+# CELMIS_SANDBOX_DNS_RESOLVERS=10.0.0.2,169.254.169.253 in .env to name them
+# instead. Only dotted IPv4 is taken: the values end up in a systemd unit.
+SANDBOX_DNS_SET="$(grep -E '^CELMIS_SANDBOX_DNS_RESOLVERS=' .env 2>/dev/null \
+                     | cut -d= -f2- | tr -d '[:space:]' || true)"
+: "${SANDBOX_DNS_SET:=${CELMIS_SANDBOX_DNS_RESOLVERS:-}}"
+: "${SANDBOX_DOCKER_DAEMON_JSON:=/etc/docker/daemon.json}"
+: "${SANDBOX_RESOLV_FILES:=/etc/resolv.conf /run/systemd/resolve/resolv.conf}"
+
+_sandbox_resolvers() {
+  local found="" file
+  if [ -n "$SANDBOX_DNS_SET" ]; then
+    found="$(printf '%s\n' "$SANDBOX_DNS_SET" | tr ',' '\n')"
+  elif [ -r "$SANDBOX_DOCKER_DAEMON_JSON" ] \
+       && grep -q '"dns"[[:space:]]*:' "$SANDBOX_DOCKER_DAEMON_JSON" 2>/dev/null; then
+    found="$(tr -d '\n' < "$SANDBOX_DOCKER_DAEMON_JSON" \
+               | grep -oE '"dns"[[:space:]]*:[[:space:]]*\[[^]]*\]' \
+               | grep -oE '[0-9]+(\.[0-9]+){3}' || true)"
+  else
+    for file in $SANDBOX_RESOLV_FILES; do
+      [ -r "$file" ] || continue
+      found="$found
+$(awk '$1 == "nameserver" { print $2 }' "$file" 2>/dev/null || true)"
+    done
+  fi
+  printf '%s\n' "$found" \
+    | grep -E '^([0-9]{1,3}\.){3}[0-9]{1,3}$' | grep -v '^127\.' \
+    | sort -u | tr '\n' ' ' || true
+}
+
 _inward_ranges() {
   if [ "$SANDBOX_PRIVATE_OK" = "1" ]; then
     echo "$SANDBOX_LINK_LOCAL"
@@ -291,21 +329,26 @@ _inward_ranges() {
   fi
 }
 
-# One chain, rebuilt whole on every deploy so a narrowed range list takes
-# effect. Its own subnet comes first (api ↔ sandbox is the same bridge and is
-# forwarded too), then DNS, which a VPC resolver serves from a private or
-# link-local address, then the drops. Everything else, the internet, falls
-# through untouched.
+# One chain, rebuilt whole on every deploy so a narrowed range or resolver
+# list takes effect. Its own subnet comes first (api ↔ sandbox is the same
+# bridge and is forwarded too), then DNS to the resolvers and nowhere else
+# (a VPC resolver lives at a private or link-local address), then the drops.
+# Everything else, the internet, falls through untouched.
 _block_inward_destinations() {
-  local subnet="$1" range listed=""
+  local subnet="$1" range listed="" resolver proto resolvers
+  resolvers="$(_sandbox_resolvers)"
   if command -v iptables >/dev/null 2>&1; then
     iptables -N DOCKER-USER 2>/dev/null || true
     if { iptables -N CELMIS-SANDBOX-OUT 2>/dev/null \
            || iptables -F CELMIS-SANDBOX-OUT 2>/dev/null; } \
-       && iptables -A CELMIS-SANDBOX-OUT -d "$subnet" -j RETURN 2>/dev/null \
-       && iptables -A CELMIS-SANDBOX-OUT -p udp --dport 53 -j RETURN 2>/dev/null \
-       && iptables -A CELMIS-SANDBOX-OUT -p tcp --dport 53 -j RETURN 2>/dev/null; then
+       && iptables -A CELMIS-SANDBOX-OUT -d "$subnet" -j RETURN 2>/dev/null; then
       local ok=1
+      for resolver in $resolvers; do
+        for proto in udp tcp; do
+          iptables -A CELMIS-SANDBOX-OUT -d "$resolver" -p "$proto" --dport 53 -j RETURN \
+            2>/dev/null || ok=""
+        done
+      done
       for range in $(_inward_ranges); do
         iptables -A CELMIS-SANDBOX-OUT -d "$range" -j DROP 2>/dev/null || ok=""
       done
@@ -324,14 +367,21 @@ _block_inward_destinations() {
     for range in $(_inward_ranges); do
       listed="${listed:+$listed, }$range"
     done
+    local dns_ok=1
     if nft flush chain inet celmis inward 2>/dev/null \
        && nft add rule inet celmis inward ip saddr "$subnet" ip daddr "$subnet" return \
-            2>/dev/null \
-       && nft add rule inet celmis inward ip saddr "$subnet" udp dport 53 return 2>/dev/null \
-       && nft add rule inet celmis inward ip saddr "$subnet" tcp dport 53 return 2>/dev/null \
-       && nft "add rule inet celmis inward ip saddr $subnet ip daddr { $listed } drop" \
             2>/dev/null; then
-      return 0
+      for resolver in $resolvers; do
+        for proto in udp tcp; do
+          nft add rule inet celmis inward ip saddr "$subnet" ip daddr "$resolver" \
+            "$proto" dport 53 return 2>/dev/null || dns_ok=""
+        done
+      done
+      if [ -n "$dns_ok" ] \
+         && nft "add rule inet celmis inward ip saddr $subnet ip daddr { $listed } drop" \
+              2>/dev/null; then
+        return 0
+      fi
     fi
   fi
   return 1
@@ -348,7 +398,8 @@ block_sandbox_to_host() {
   fi
   log "sandbox→host blocked ($subnet): host sockets, published container \
 ports, cloud metadata and $( [ "$SANDBOX_PRIVATE_OK" = "1" ] && echo "NOT the" || echo "the") \
-private network; internet egress and the api on the sandbox network untouched"
+private network; internet egress and the api on the sandbox network untouched; \
+DNS to private addresses only via: $(_sandbox_resolvers | grep . || echo "none (public resolvers only)")"
   return 0
 }
 
@@ -376,9 +427,12 @@ fi
 # The metadata and private-network chain, spelled out with the ranges this
 # deploy chose, so a reboot reinstates the same list rather than a default.
 INWARD_UNIT="iptables -N CELMIS-SANDBOX-OUT 2>/dev/null || iptables -F CELMIS-SANDBOX-OUT; \
-iptables -A CELMIS-SANDBOX-OUT -d ${SANDBOX_SUBNET} -j RETURN; \
-iptables -A CELMIS-SANDBOX-OUT -p udp --dport 53 -j RETURN; \
-iptables -A CELMIS-SANDBOX-OUT -p tcp --dport 53 -j RETURN;"
+iptables -A CELMIS-SANDBOX-OUT -d ${SANDBOX_SUBNET} -j RETURN;"
+for resolver in $(_sandbox_resolvers); do
+  for proto in udp tcp; do
+    INWARD_UNIT="$INWARD_UNIT iptables -A CELMIS-SANDBOX-OUT -d $resolver -p $proto --dport 53 -j RETURN;"
+  done
+done
 for range in $(_inward_ranges); do
   INWARD_UNIT="$INWARD_UNIT iptables -A CELMIS-SANDBOX-OUT -d $range -j DROP;"
 done
