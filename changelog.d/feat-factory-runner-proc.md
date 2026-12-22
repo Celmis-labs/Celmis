@@ -31,9 +31,7 @@
   `factory-runner` compose service (profile `factory`) runs it under its own uid on an internal
   network that reaches only the api (no internet, no host). It needs the product SafeGit
   (`src.repos.safe_git.install_factory_git`), which `analyzer factory runner` installs; a build
-  without it refuses to start and says so. Not yet there: an engine container per run (the engine shares the
-  runner's uid), and a per-run model key with its forwarder, without which a server engine is
-  not started.
+  without it refuses to start and says so.
 
 ### Fixed
 

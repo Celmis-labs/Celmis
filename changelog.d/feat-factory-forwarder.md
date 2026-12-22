@@ -8,8 +8,7 @@
   revoked runner, ended access; replaced when a lost claim answer is delivered again). The
   deployment behind it holds the workspace's own stored key for its agent model, never the
   operator's environment key: a workspace without one, an instance without the gateway or
-  `CELMIS_FACTORY_FORWARDER_URL`, a run without a budget, and Claude Code on a model that is not
-  Anthropic's are cancelled with the reason. The new `factory-forwarder` service (compose profile
+  `CELMIS_FACTORY_FORWARDER_URL`, and a run without a budget are cancelled with the reason. The new `factory-forwarder` service (compose profile
   `factory`, on two internal networks: the engines' and one it shares with LiteLLM alone) passes
   `POST /v1/messages`, `/v1/messages/count_tokens` and `/v1/chat/completions` through unchanged,
   streaming included, accepts only run keys, strips the body fields and refuses the headers that
