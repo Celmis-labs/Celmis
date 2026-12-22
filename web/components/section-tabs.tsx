@@ -24,7 +24,8 @@ import { useCanEditPrompts, useCanViewAnalytics } from "@/lib/use-analytics-acce
 import { useCanManageWorkspace } from "@/lib/use-workspace-role";
 import { featureOff, useCapabilities, useFeatureOff } from "@/lib/use-capabilities";
 import { cn } from "@/lib/utils";
-import { tabsFor } from "@/lib/navigation";
+import { arrangeRow, tabsFor } from "@/lib/navigation";
+import { scrollLeftToReveal } from "@/components/section-tabs-scroll";
 import { useFactoryAccess } from "@/lib/use-nav-access";
 import { useUiVersion } from "@/components/ui-version";
 import {
@@ -150,11 +151,14 @@ export const SECTION_TABS = {
     // billing page (there is no cost on it, that is Usage & cost) and there is
     // nothing on it to administer — it is read-only history, sitting beside
     // the server log tail it is the workspace-scoped counterpart of.
-    { href: "/admin/audit", labelKey: "nav.audit" },
+    // Locked for anyone who cannot manage the workspace, so it is not offered to them.
+    { href: "/admin/audit", labelKey: "nav.audit", workspaceAdminOnly: true },
     { href: "/admin/logs", labelKey: "nav.logs", adminOnly: true },
   ],
   settings: [
     { href: "/settings", labelKey: "nav.account", exact: true },
+    { href: "/settings/appearance", labelKey: "settings.appearance.title" },
+    { href: "/settings/notifications", labelKey: "settings.notifications.title" },
     { href: "/settings/llm", labelKey: "nav.llm" },
     { href: "/connections", labelKey: "nav.connections", workspaceAdminOnly: true },
     { href: "/settings/mcp", labelKey: "nav.mcp" },
@@ -215,6 +219,8 @@ export type SectionKey = keyof typeof SECTION_TABS;
 
 export type SectionTab = {
   href: string; label: string; exact?: boolean; more?: boolean; alsoUnder?: readonly string[];
+  /** The tab of the row that stands for this page (lib/navigation.ts). */
+  shownAs?: string;
 };
 
 /** Widened view of the same object. Indexing SECTION_TABS with a `SectionKey`
@@ -297,6 +303,7 @@ export function SectionTabs({
         exact: d.exact,
         more: d.more,
         alsoUnder: d.alsoUnder,
+        shownAs: d.shownAs,
       }))
     : undefined;
   // The section this route belongs to wins over the one the page asked for;
@@ -324,21 +331,39 @@ export function SectionTabs({
   // On a phone the strip is wider than the screen: bring the current tab
   // into view inside the strip (never by scrolling the page), so a section
   // past the fold does not open with its own tab hidden off to the right.
+  //
+  // Keyed on the tabs themselves, not only on the route. The first render
+  // usually has no row at all, or a shorter one: the role and capability
+  // answers are still loading, and the tabs they gate (Memories for editors,
+  // Usage for workspace admins) arrive a moment later. An effect that ran
+  // once per pathname ran while the <nav> was not there yet and never again,
+  // so the strip stayed at scrollLeft 0. The fonts finishing loading widens
+  // every label too, so it measures once more then.
   const stripRef = useRef<HTMLElement>(null);
+  const tabsKey = tabs.map((tab) => `${tab.href}=${tab.label}`).join("|");
   useEffect(() => {
-    const strip = stripRef.current;
-    const current = strip?.querySelector<HTMLElement>('[aria-current="page"]');
-    if (!strip || !current) return;
-    const s = strip.getBoundingClientRect();
-    const c = current.getBoundingClientRect();
-    if (c.left < s.left) strip.scrollLeft -= s.left - c.left + 16;
-    else if (c.right > s.right) strip.scrollLeft += c.right - s.right + 16;
-  }, [pathname]);
-
+    const reveal = () => {
+      const strip = stripRef.current;
+      const current = strip?.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!strip || !current) return;
+      const next = scrollLeftToReveal(
+        strip.getBoundingClientRect(),
+        current.getBoundingClientRect(),
+        strip.scrollLeft,
+        strip.scrollWidth - strip.clientWidth,
+      );
+      if (next !== null) strip.scrollLeft = next;
+    };
+    reveal();
+    let live = true;
+    document.fonts?.ready.then(() => { if (live) reveal(); }, () => {});
+    return () => { live = false; };
+  }, [pathname, tabsKey]);
   if (tabs.length === 0 || (v2Tabs && tabs.length === 1)) return null;
-  const primary = tabs.filter((tab) => !tab.more);
-  const more = tabs.filter((tab) => tab.more);
-  const activeMore = more.find((tab) => matchesTab(pathname, tab));
+  // One tab lit at most; a page shown as another tab of the row (the
+  // Delivery view of Insights) lights that tab and is not listed itself.
+  const { primary, more, active: activeHref } = arrangeRow(pathname, tabs);
+  const activeMore = more.find((tab) => tab.href === activeHref);
 
   const tabClass = (active: boolean) => cn(
     // These are the section navigation — 38px on a phone made
@@ -360,7 +385,7 @@ export function SectionTabs({
       )}
     >
       {primary.map((tab) => {
-        const active = matchesTab(pathname, tab);
+        const active = tab.href === activeHref;
         return (
           <Link
             key={tab.href}
@@ -389,7 +414,7 @@ export function SectionTabs({
               <DropdownMenuItem key={tab.href} asChild>
                 <Link
                   href={tab.href}
-                  aria-current={matchesTab(pathname, tab) ? "page" : undefined}
+                  aria-current={tab.href === activeHref ? "page" : undefined}
                   className="cursor-pointer"
                 >
                   {tab.label}

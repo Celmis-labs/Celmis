@@ -17,7 +17,10 @@ import re
 from tests.web.test_a_configured_reasoning_setting_survives_the_save import WEB, _strip_comments
 
 API = WEB / "lib" / "api.ts"
-PAGE = WEB / "app" / "(app)" / "codebase" / "search" / "page.tsx"
+# The Packs scope of the Search page, and the brief that moved to the pack page.
+PAGE = WEB / "app" / "(app)" / "search" / "_components" / "search-workspace.tsx"
+NOTICE = WEB / "components" / "codebase" / "pack-search.tsx"
+BRIEF = WEB / "components" / "codebase" / "brief-panel.tsx"
 MESSAGES = WEB / "lib" / "i18n" / "messages"
 KEY = "codebase.search.truncated"
 
@@ -30,10 +33,14 @@ def test_the_types_of_the_search_and_brief_answers_carry_the_optional_flag():
 
 
 def test_the_page_shows_the_notice_for_the_hits_and_for_the_brief_and_nowhere_else():
-    code = _strip_comments(PAGE.read_text(encoding="utf-8"))
-    assert "hits.data?.truncated" in code
-    assert "brief.data.truncated" in code
-    assert code.count(f't("{KEY}")') == 2
+    """One component says it; the search results and the brief each show it
+    when their answer carries the flag."""
+    workspace = _strip_comments(PAGE.read_text(encoding="utf-8"))
+    assert "packs.data?.truncated && <PackTruncatedNotice />" in workspace
+    brief = _strip_comments(BRIEF.read_text(encoding="utf-8"))
+    assert "brief.data.truncated && <PackTruncatedNotice />" in brief
+    notice = _strip_comments(NOTICE.read_text(encoding="utf-8"))
+    assert notice.count(f't("{KEY}")') == 1
 
 
 def test_the_notice_is_one_line_in_every_language_and_written_for_real_in_two():

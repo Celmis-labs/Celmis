@@ -12,6 +12,7 @@
  * view all spell the numbers out) and ends in a collapsible table.
  */
 
+import { ChartTable } from "@/components/chart-table";
 import { useT } from "@/lib/i18n";
 import { formatDate, formatDateTime } from "@/lib/format";
 
@@ -65,36 +66,10 @@ function Ends({ first, last, max }: { first?: string; last?: string; max: string
   );
 }
 
+/** The shared table view; a blank first head names the date column. */
 function TableView({ head, rows }: { head: string[]; rows: Array<Array<string | number>> }) {
-  // Index keys: a first column of formatted dates or times can repeat.
   const t = useT();
-  return (
-    <details className="mt-2 text-xs">
-      <summary className="w-fit cursor-pointer rounded text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]">
-        {t("analytics.tableView")}
-      </summary>
-      <div className="mt-2 overflow-x-auto">
-        <table className="w-full">
-          <thead>
-            <tr className="text-left text-[var(--color-muted-foreground)]">
-              {head.map((h, i) => (
-                <th key={h} className={`py-0.5 font-medium ${i ? "text-right" : ""}`}>{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, ri) => (
-              <tr key={ri}>
-                {r.map((c, i) => (
-                  <td key={i} className={`py-0.5 tabular-nums ${i ? "text-right" : ""}`}>{c}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </details>
-  );
+  return <ChartTable head={head.map((h, i) => (i === 0 && !h ? t("analytics.table.date") : h))} rows={rows} />;
 }
 
 /** One column per bucket, its series stacked bottom to top. Values are durations. */
@@ -200,29 +175,35 @@ export function LineSeries({ rows, series, label, format = (v) => String(v) }: {
 }
 
 /** Merged PRs by size bucket: the count is the bar, the median cycle is the text. */
-export function SizeBars({ rows, caption }: {
+export function SizeBars({ rows, caption, tableHead }: {
   rows: Array<{ bucket: string; max_lines: number | null; count: number; cycle_p50: number | null }>;
   caption: (count: number, cycle: string) => string;
+  /** Size, pull requests, median cycle time. */
+  tableHead: [string, string, string];
 }) {
   const max = Math.max(1, ...rows.map((r) => r.count));
+  const nameOf = (r: (typeof rows)[number]) => `${r.bucket.toUpperCase()} ${r.max_lines === null ? ">1000" : `≤${r.max_lines}`}`;
   return (
-    <ul className="space-y-2.5">
-      {rows.map((r) => {
-        const name = `${r.bucket.toUpperCase()} ${r.max_lines === null ? ">1000" : `≤${r.max_lines}`}`;
-        return (
-          <li key={r.bucket} className="grid grid-cols-[6.5rem_1fr] items-center gap-3 text-sm sm:grid-cols-[6.5rem_1fr_11rem]">
-            <span className="tabular-nums text-[var(--color-muted-foreground)]">{name}</span>
-            <span className="h-2 rounded-full bg-[var(--color-muted)]" title={caption(r.count, duration(r.cycle_p50))}>
-              <span className="block h-full rounded-full bg-[var(--color-primary)] transition-[width] duration-500 ease-out-quint"
-                style={{ width: `${(r.count / max) * 100}%`, opacity: r.count ? 0.85 : 0 }} />
-            </span>
-            <span className="col-span-2 text-xs tabular-nums text-[var(--color-muted-foreground)] sm:col-span-1 sm:text-right">
-              {caption(r.count, duration(r.cycle_p50))}
-            </span>
-          </li>
-        );
-      })}
-    </ul>
+    <div>
+      <ul className="space-y-2.5">
+        {rows.map((r) => {
+          const name = nameOf(r);
+          return (
+            <li key={r.bucket} className="grid grid-cols-[6.5rem_1fr] items-center gap-3 text-sm sm:grid-cols-[6.5rem_1fr_11rem]">
+              <span className="tabular-nums text-[var(--color-muted-foreground)]">{name}</span>
+              <span className="h-2 rounded-full bg-[var(--color-muted)]" title={caption(r.count, duration(r.cycle_p50))}>
+                <span className="block h-full rounded-full bg-[var(--color-primary)] transition-[width] duration-500 ease-out-quint"
+                  style={{ width: `${(r.count / max) * 100}%`, opacity: r.count ? 0.85 : 0 }} />
+              </span>
+              <span className="col-span-2 text-xs tabular-nums text-[var(--color-muted-foreground)] sm:col-span-1 sm:text-right">
+                {caption(r.count, duration(r.cycle_p50))}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <TableView head={tableHead} rows={rows.map((r) => [nameOf(r), r.count, duration(r.cycle_p50)])} />
+    </div>
   );
 }
 

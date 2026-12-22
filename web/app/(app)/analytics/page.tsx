@@ -13,15 +13,12 @@
  * flash a dashboard that is about to be replaced.
  */
 
-import { BarChart3Icon, SparklesIcon } from "lucide-react";
-
 import { AnalyticsView } from "@/ee/analytics/analytics-view";
-import { PageHeader, PageShell } from "@/components/page-shell";
-import { SectionTabs } from "@/components/section-tabs";
-import { Card, CardContent } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/empty-state";
+import { PageShell } from "@/components/page-shell";
+import { LockedState } from "@/components/ui/locked-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useT } from "@/lib/i18n";
+import { InsightsHeader } from "@/ee/analytics/insights-frame";
 import { featureOff, useCapabilities } from "@/lib/use-capabilities";
 
 export default function AnalyticsPage() {
@@ -39,21 +36,12 @@ export default function AnalyticsPage() {
   if (featureOff(caps.data, "review_analytics")) {
     return (
       <PageShell width="wide">
-        <PageHeader
-          icon={<BarChart3Icon className="h-6 w-6" />}
-          title={t("analytics.title")}
-          description={t("analytics.subtitle")}
-          tabs={<SectionTabs set="review" />}
+        <InsightsHeader view="reviews" />
+        <LockedState
+          variant="module"
+          moduleName={t("analytics.insights.title")}
+          description={t("analytics.insights.measures")}
         />
-        <Card>
-          <CardContent>
-            <EmptyState
-              icon={SparklesIcon}
-              title={t("enterprise.analytics.title")}
-              description={t("enterprise.analytics.desc")}
-            />
-          </CardContent>
-        </Card>
       </PageShell>
     );
   }

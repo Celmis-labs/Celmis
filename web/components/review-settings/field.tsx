@@ -16,10 +16,12 @@ import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { Markdown } from "@/components/markdown";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { CharCount } from "@/components/ui/char-count";
+import { Field, InheritNote } from "@/components/ui/field";
+import { FormSection, FormSections } from "@/components/ui/form-section";
 import { OptionCard, OptionCardGroup } from "@/components/ui/option-card";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { OverriddenPill } from "@/components/ui/status";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useSettings } from "@/components/review-settings/context";
@@ -33,24 +35,31 @@ export function SectionFrame({
   id, title, description, children,
 }: {
   id: string;
+  /** Kept for the callers; the heading is the section's short name. */
   title: string;
   description: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const t = useT();
+  const name = t(`reviewSettings.nav.name.${id}`);
   return (
-    <section aria-labelledby={`${id}-title`} className="space-y-6" data-tour={`settings-section:${id}`}>
+    <section aria-labelledby={`${id}-title`} className="space-y-8" data-tour={`settings-section:${id}`}>
       <header className="space-y-1">
-        <h2 id={`${id}-title`} className="text-lg font-semibold tracking-tight">{title}</h2>
+        <h2 id={`${id}-title`} className="text-xl font-semibold tracking-tight">
+          {name === `reviewSettings.nav.name.${id}` ? title : name}
+        </h2>
         <p className="max-w-[70ch] text-sm text-[var(--color-muted-foreground)]">{description}</p>
       </header>
-      {children}
+      <FormSections>{children}</FormSections>
     </section>
   );
 }
 
-/** A titled group of rows: one bordered surface, rows divided by hairlines.
- *  role="group" named by its title, so a screen reader announces the group
- *  with each control inside it. */
+/**
+ * A group of settings: a FormSection, the group's name and one sentence at
+ * the left, its rows at the right, divided by hairlines. A group without a
+ * title (a section with one group) is the rows alone, in the same column.
+ */
 export function Group({
   title, description, children, className, action, tour,
 }: {
@@ -62,64 +71,99 @@ export function Group({
   className?: string;
   action?: React.ReactNode;
 }) {
-  const titleId = useId();
+  const rows = (
+    <div className="divide-y divide-[var(--color-border)] rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-card)]">
+      {children}
+    </div>
+  );
+  if (!title) {
+    return <div data-tour={tour} className={cn("min-w-0 max-w-[45rem]", className)}>{rows}</div>;
+  }
   return (
-    <div
-      role="group"
-      aria-labelledby={title ? titleId : undefined}
-      data-tour={tour}
-      className={cn("min-w-0 space-y-2", className)}
-    >
-      {(title || action) && (
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <div className="min-w-0">
-            {title && <h3 id={titleId} className="text-sm font-medium">{title}</h3>}
-            {description && (
-              <p className="mt-0.5 text-xs text-[var(--color-muted-foreground)]">{description}</p>
-            )}
-          </div>
-          {action}
-        </div>
-      )}
-      <div className="divide-y divide-[var(--color-border)] rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-card)]">
-        {children}
-      </div>
+    <div data-tour={tour} className="min-w-0">
+      <FormSection
+        title={title}
+        help={description}
+        // The heading column only sits beside the rows when the content column is
+        // wide enough for both (the section list takes 13rem from it at 1280px).
+        className={cn(
+          "lg:grid-cols-1 @3xl:grid-cols-[280px_minmax(0,1fr)] [&>div:last-child]:max-w-[45rem]",
+          className,
+        )}
+      >
+        {action && <div className="flex justify-end">{action}</div>}
+        {rows}
+      </FormSection>
     </div>
   );
 }
 
 // ─── origin ──────────────────────────────────────────────────────────
 
-/** "Overridden" / "Inherited · Workspace" at a repository; "Workspace
- *  default" / "Built-in" at Global. */
+/** A quiet marker beside a label, only where a value is set here ("Overridden"
+ *  at a repository, "Workspace default" at Global). An inherited value shows
+ *  nothing: inheriting is the normal state. The where-from and the way back
+ *  are under the control (`OriginNote`). */
 export function OriginBadge({ field, set: forced }: { field?: InheritableKey; set?: boolean }) {
   const t = useT();
-  const { scope, draft, inh } = useSettings();
+  const { scope, draft } = useSettings();
   const set = forced ?? (field ? isSet(draft, field, scope.kind) : false);
-  if (scope.kind === "workspace") {
-    return set ? (
-      <OverriddenPill label={t("reviewSettings.origin.workspaceSet")} />
-    ) : (
-      <Badge variant="outline" className="text-2xs font-normal text-[var(--color-muted-foreground)]">
-        {t("reviewSettings.origin.builtin")}
-      </Badge>
-    );
-  }
-  if (set) {
-    return <OverriddenPill label={t("reviewSettings.origin.overridden")} />;
-  }
-  const from = field ? inh.sources[field] : "workspace";
+  if (!set) return null;
   return (
     <Badge variant="outline" className="text-2xs font-normal text-[var(--color-muted-foreground)]">
-      {from === "workspace"
-        ? t("reviewSettings.origin.inheritedWorkspace")
-        : t("reviewSettings.origin.inheritedBuiltin")}
+      {scope.kind === "workspace"
+        ? t("reviewSettings.origin.workspaceSet")
+        : t("reviewSettings.origin.overridden")}
     </Badge>
   );
 }
 
+/** "Custom prompt", "Model set": a neutral marker that a value is set here.
+ *  Plain muted text with an outline, not a warning colour. */
+export function SetMarker({ label, className }: { label: React.ReactNode; className?: string }) {
+  return (
+    <Badge variant="outline" className={cn("text-2xs font-normal text-[var(--color-muted-foreground)]", className)}>
+      {label}
+    </Badge>
+  );
+}
+
+/** Under a control whose value is set here: the shared `InheritNote`, "Changed
+ *  from the built-in default: Off" with a Reset link, and nothing when the
+ *  value is the inherited one. A row that is not one inheritable field (the
+ *  repository instructions) passes `set`, and what it inherits is "none". */
+export function OriginNote({
+  field, describeInherited, set: forcedSet, onReset,
+}: {
+  field?: InheritableKey;
+  describeInherited?: (value: unknown) => string;
+  set?: boolean;
+  onReset?: () => void;
+}) {
+  const t = useT();
+  const { scope, draft, inh, setOwn, canEdit } = useSettings();
+  const own = field ? canonical(field, draft.own[field], scope.kind) : forcedSet ? true : null;
+  const set = forcedSet ?? own !== null;
+  if (!set || own === null) return null;
+  const reset = onReset ?? (field ? () => setOwn(field, null) : undefined);
+  if (!reset) return null;
+  const source = scope.kind === "workspace" || (field && inh.sources[field] !== "workspace")
+    ? "builtin" : "workspace";
+  return (
+    <InheritNote
+      className={cn("mt-2", !canEdit && "[&_button]:hidden")}
+      value={own}
+      inherited={field ? inh.values[field] : null}
+      format={(v) => (describeInherited ? describeInherited(v) : t("reviewSettings.value.none"))}
+      source={source}
+      onReset={reset}
+    />
+  );
+}
+
 /** The reset icon beside an overridden row. Named for what it does at this
- *  scope — "use the workspace value" is not "use the built-in". */
+ *  scope: "use the workspace value" is not "use the built-in". Rows reset
+ *  through `OriginNote`; this stays for a row that draws its own controls. */
 export function ResetButton({
   onClick, label, disabled,
 }: {
@@ -133,26 +177,28 @@ export function ResetButton({
     ? t("reviewSettings.reset.toBuiltin")
     : t("reviewSettings.reset.toInherited"));
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
+      size="icon-sm"
       onClick={onClick}
       disabled={disabled}
       aria-label={name}
       title={name}
-      className="inline-grid size-8 shrink-0 place-items-center rounded-md text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] disabled:pointer-events-none disabled:opacity-40"
+      className="shrink-0"
     >
       <RotateCcwIcon className="h-3.5 w-3.5" aria-hidden />
-    </button>
+    </Button>
   );
 }
 
 // ─── one setting ─────────────────────────────────────────────────────
 
 /**
- * One setting: label, origin, reset, description, control. `inline` puts the
- * control on the right (switches); otherwise it sits under the text.
- * `describeInherited` turns the inherited value into words for the line that
- * says what a reset would give back.
+ * One setting: label, description, control, and under it where the value
+ * comes from, only when it is set at this scope. `inline` puts the control on
+ * the right (switches); otherwise it sits under the text.
+ * `describeInherited` turns the inherited value into words for the note.
  */
 export function SettingRow({
   field, label, description, control, inline = false, describeInherited, htmlFor, extra,
@@ -172,14 +218,28 @@ export function SettingRow({
   set?: boolean;
   onReset?: () => void;
 }) {
-  const t = useT();
-  const { scope, draft, inh, setOwn, canEdit } = useSettings();
+  const { scope, draft } = useSettings();
   const set = forcedSet ?? (field ? isSet(draft, field, scope.kind) : false);
-  const reset = onReset ?? (field ? () => setOwn(field, null) : undefined);
-  const inherited = field ? inh.values[field] : undefined;
   const labelId = useId();
+  const note = (
+    <OriginNote field={field} set={forcedSet} onReset={onReset} describeInherited={describeInherited} />
+  );
+  const tourId = tour ?? (field ? `setting:${field}` : undefined);
+  // A row whose control is wired by id is the shared Field: label, control,
+  // the origin note, then the help line. The switch rows below stay bespoke
+  // (label and help at the left, the switch at the right).
+  if (htmlFor && !inline) {
+    return (
+      <div className="px-4 py-4" data-field={field} data-set={set ? "" : undefined} data-tour={tourId}>
+        <Field label={label} hint={description} note={set ? note : undefined} id={htmlFor}>
+          {() => control}
+        </Field>
+        {extra}
+      </div>
+    );
+  }
   return (
-    <div className="px-4 py-3.5" data-field={field} data-tour={tour ?? (field ? `setting:${field}` : undefined)}>
+    <div className="px-4 py-4" data-field={field} data-set={set ? "" : undefined} data-tour={tourId}>
       <div className={cn("flex gap-4", inline ? "items-start justify-between" : "flex-col gap-2")}>
         <div className="min-w-0 flex-1">
           <div className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1">
@@ -188,25 +248,16 @@ export function SettingRow({
             ) : (
               <span id={labelId} className="text-sm font-medium">{label}</span>
             )}
-            {(field || forcedSet !== undefined) && <OriginBadge field={field} set={forcedSet} />}
-            {set && reset && canEdit && <ResetButton onClick={reset} />}
           </div>
           {description && (
             <p className="mt-0.5 max-w-[70ch] text-xs text-[var(--color-muted-foreground)]">{description}</p>
           )}
-          {set && describeInherited && field && (
-            <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">
-              {scope.kind === "workspace"
-                ? t("reviewSettings.origin.builtinIs", { value: describeInherited(inherited) })
-                : inh.sources[field] === "workspace"
-                  ? t("reviewSettings.origin.workspaceIs", { value: describeInherited(inherited) })
-                  : t("reviewSettings.origin.builtinIs", { value: describeInherited(inherited) })}
-            </p>
-          )}
+          {inline && note}
         </div>
         {inline ? <div className="shrink-0 pt-1.5">{control}</div> : null}
       </div>
       {!inline && <div className="mt-2">{control}</div>}
+      {!inline && note}
       {extra}
     </div>
   );

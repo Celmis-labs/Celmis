@@ -106,8 +106,6 @@ def _families() -> dict[str, list[str]]:
     return {
         "codebase.kind.*": _union(API, "PackItemKind"),
         "codebase.kindPlural.*": _array(LIB, "KIND_ORDER"),
-        "codebase.kindDesc.*": re.findall(
-            r'\{ key: "(\w+)", icon', _code(APP / "page.tsx")),
         "codebase.pack.tab.*": _union(APP / "packs" / "[id]" / "page.tsx", "Tab"),
         "codebase.sharing.state.*": _union(LIB, "InviteState"),
         "codebase.diff.*": re.findall(
@@ -135,6 +133,12 @@ def _referenced() -> set[str]:
 # ─── the three ways a key goes wrong ─────────────────────────────────
 
 
+def test_a_retired_key_is_really_unused():
+    """The list above may only hold keys nothing asks for: a key that is used
+    again must leave it, or the test stops guarding it."""
+    assert not RETIRED & _referenced(), sorted(RETIRED & _referenced())
+
+
 def test_the_code_that_enumerates_each_family_was_found():
     """Guards the guard: a parser that returns nothing makes every family check
     below vacuous."""
@@ -159,8 +163,23 @@ def test_every_key_the_pages_ask_for_is_defined():
     assert not missing, f"asked for in code, defined nowhere: {missing}"
 
 
+#: Texts of controls the page redesign retired (the list card, the two-card
+#: search page, the pack page's metadata line and its own not-found block, the
+#: kinds explainer of the empty state). They stay in the message files until the
+#: naming and locales package (Z1) deletes dead keys; only that package may.
+RETIRED = {
+    "codebase.card.files", "codebase.card.skills", "codebase.card.updated", "codebase.card.version",
+    "codebase.kindDesc.api", "codebase.kindDesc.checklist", "codebase.kindDesc.note", "codebase.kindDesc.skill",
+    "codebase.pack.createdBy", "codebase.pack.notFoundDesc", "codebase.pack.notFoundTitle",
+    "codebase.pack.sections", "codebase.pack.subtitle",
+    "codebase.search.count", "codebase.search.noneDesc", "codebase.search.packsDesc",
+    "codebase.search.packsTitle", "codebase.search.placeholder", "codebase.search.subtitle",
+    "codebase.search.title", "codebase.searchPlaceholder", "codebase.subtitle", "codebase.title",
+}
+
+
 def test_no_key_outlives_the_control_that_used_it():
-    orphans = sorted(_owned(_en()) - _referenced())
+    orphans = sorted(_owned(_en()) - _referenced() - RETIRED)
     assert not orphans, f"defined but never used: {orphans}"
 
 

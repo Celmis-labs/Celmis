@@ -262,6 +262,10 @@ describe("pageEntriesV2, under the new navigation's names", () => {
       labelKey: "nav.health", sectionLabelKey: "nav.settings", groupLabelKey: "nav2.instance",
     });
     expect(entries.find((e) => e.href === "/settings/llm")?.groupLabelKey).toBe("nav2.workspace");
+    expect(entries.find((e) => e.href === "/settings/appearance")).toMatchObject({
+      labelKey: "settings.appearance.title", sectionLabelKey: "nav.settings", groupLabelKey: "nav2.personal",
+    });
+    expect(hrefsV2(nobody)).toEqual(expect.arrayContaining(["/settings/appearance", "/settings/notifications"]));
     expect(entries.find((e) => e.href === "/reviews")?.groupLabelKey).toBeUndefined();
   });
 
