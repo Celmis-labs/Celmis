@@ -83,6 +83,27 @@ export default function AccessRequestPage() {
     if (isMember) router.replace("/dashboard");
   }, [isMember, router]);
 
+  // Which card shows. Send, Cancel and an approval arriving by poll swap the
+  // card, and the control that had focus goes with it: once the card has
+  // changed after its first appearance, its heading takes focus.
+  const kind = me.isError
+    ? "error"
+    : !data || isMember
+      ? "loading"
+      : req?.status === "approved"
+        ? "approved"
+        : pending
+          ? "pending"
+          : canAsk
+            ? "ask"
+            : "superadmin";
+  const [firstKind, setFirstKind] = useState<string | null>(null);
+  const [moved, setMoved] = useState(false);
+  if (kind !== "loading") {
+    if (firstKind === null) setFirstKind(kind);
+    else if (kind !== firstKind && !moved) setMoved(true);
+  }
+
   const openWorkspace = () => {
     window.dispatchEvent(new Event(WORKSPACES_CHANGED_EVENT));
     router.push("/dashboard");
@@ -111,10 +132,11 @@ export default function AccessRequestPage() {
     );
   } else if (req?.status === "approved") {
     card = (
-      <div className="flex flex-col gap-5">
+      <div key="approved" className="flex flex-col gap-5">
         <AuthHeading
           title={t("accessRequest.approvedTitle")}
           description={t("accessRequest.approvedIntro")}
+          focusTitle={moved}
         />
         <ul className="space-y-2 text-sm">
           {req.grants.map((g) => (
@@ -129,8 +151,12 @@ export default function AccessRequestPage() {
     );
   } else if (pending && req) {
     card = (
-      <div className="flex flex-col gap-5">
-        <AuthHeading title={t("accessRequest.yourRequest")} description={t("accessRequest.pendingHint")} />
+      <div key="pending" className="flex flex-col gap-5">
+        <AuthHeading
+          title={t("accessRequest.yourRequest")}
+          description={t("accessRequest.pendingHint")}
+          focusTitle={moved}
+        />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <StatusPill status="waiting" icon label={t("accessRequest.waiting")} />
           <span className="text-xs text-[var(--color-muted-foreground)]">

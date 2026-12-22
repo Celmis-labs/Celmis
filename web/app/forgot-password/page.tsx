@@ -71,7 +71,8 @@ export default function ForgotPasswordPage() {
           </form>
         ) : (
           <div className="flex flex-col gap-5" role="status">
-            <AuthHeading title={t("auth.forgotSentTitle")} description={t("auth.forgotSent")} />
+            {/* The form and its focused button are gone: start focus here. */}
+            <AuthHeading title={t("auth.forgotSentTitle")} description={t("auth.forgotSent")} focusTitle />
             <Callout tone="info" variant="soft">{t("auth.noMailerNotice")}</Callout>
             {back}
           </div>

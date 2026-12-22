@@ -141,8 +141,11 @@ def test_the_login_form_says_it_as_a_notice_and_a_toast() -> None:
     assert re.search(r"isSeatLimitCode\(authError\)", form)
     assert re.search(r"isSeatLimitCode\(res\.code\)", form)
     assert re.search(r"toast\.error\(t\(SEAT_LIMIT_MESSAGE_KEY\[res\.code\]\)\)", form)
-    # A notice that stays, announced to assistive technology.
-    assert re.search(r'role="alert"[^<]*<Callout tone="warning">\{t\(SEAT_LIMIT_MESSAGE_KEY\[seatLimit\]\)', form)
+    # A notice that stays. Both paths raise a toast too, and that is what
+    # assistive technology hears, so the notice is a note and not a second
+    # alert (WCAG 4.1.3: one announcement per refusal).
+    assert re.search(r'role="note"[^<]*<Callout tone="warning">\{t\(SEAT_LIMIT_MESSAGE_KEY\[seatLimit\]\)', form)
+    assert re.search(r"toast\.error\(t\(SEAT_LIMIT_MESSAGE_KEY\[authError\]\)", form)
     # Not a generic "single sign-on failed" for a full installation.
     assert re.search(r"if \(isSeatLimitCode\(authError\)\)", form)
 

@@ -29,7 +29,13 @@ ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "web"
 ONBOARDING = (WEB / "app" / "(app)" / "onboarding" / "page.tsx").read_text()
 STEP = (WEB / "components" / "first-proof-step.tsx").read_text()
-DEPENDENCIES = (WEB / "app" / "(app)" / "dependencies" / "page.tsx").read_text()
+DEPENDENCIES = (
+    "\n".join(
+        p.read_text()
+        for p in [WEB / "app" / "(app)" / "dependencies" / "page.tsx",
+                  *sorted((WEB / "app" / "(app)" / "dependencies" / "_components").glob("*.ts*"))]
+    )
+)  # the page is split into page-local components; read them as one
 API = (WEB / "lib" / "api.ts").read_text()
 MESSAGES = WEB / "lib" / "i18n" / "messages"
 EN = json.loads((MESSAGES / "en.json").read_text(encoding="utf-8"))
@@ -258,12 +264,20 @@ def test_the_hygiene_shape_is_declared_once():
     banned; an alias to the shared type is fine.
     """
     body = _strip_comments(DEPENDENCIES)
-    match = re.search(r"type HygieneItem\s*=\s*(.)", body)
-    assert match, "HygieneItem is gone from the dependencies page"
-    assert match.group(1) != "{", (
+    # The page now imports the shared type (or aliases it); what is banned is
+    # a second structural declaration.
+    assert not re.search(r"type HygieneItem\s*=\s*\{", body), (
         "the page re-declares the hygiene shape instead of importing it; "
         "that is how line/excerpt went missing the first time"
     )
+    assert not re.search(r"\binterface\s+HygieneItem\b", body), (
+        "the page re-declares the hygiene shape as an interface"
+    )
+    # Not banning a copy is not enough: a copy under another name passes the
+    # checks above. The page has to keep using the shared type itself.
+    assert re.search(
+        r'import\s+(?:type\s+)?\{[^}]*\bHygieneItem\b[^}]*\}\s+from\s+"@/lib/api"', body
+    ), "the dependencies page no longer imports HygieneItem from @/lib/api"
     assert "type HygieneItem = {" in API, "the shared declaration is gone"
     for field in ("line?: number | null", "excerpt?: string"):
         assert field in API, f"the shared type lost {field}"

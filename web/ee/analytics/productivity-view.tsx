@@ -198,7 +198,7 @@ function DeliveryInsights() {
               working here until then. The note does not link there: Review
               settings has no Data sources section yet, so a link would open
               its General section. */}
-          <section id="data-sources" tabIndex={-1} aria-label={t("productivity.sync.title")} className="space-y-2 outline-none">
+          <section id="data-sources" tabIndex={-1} aria-label={t("productivity.sync.title")} className="scroll-mt-16 space-y-2 outline-none">
             <SyncPanel sync={sync.data} />
             <p className="text-xs text-[var(--color-muted-foreground)]">{t("productivity.insights.movingLater")}</p>
           </section>
@@ -246,6 +246,8 @@ function Delta({ f, good }: { f: Figure; good: Tone }) {
       <Icon className="size-3.5" aria-hidden />
       {`${up ? "+" : "−"}${Math.abs(rounded)}%`}
       <span className="sr-only">{t("productivity.vsPrevious")}</span>
+      {/* Better or worse is the colour; said in words too. */}
+      {better !== null && <span className="sr-only">{`, ${t(better ? "productivity.deltaBetter" : "productivity.deltaWorse")}`}</span>}
     </span>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { useState } from "react";
@@ -50,6 +50,9 @@ export function ConsentView() {
     queryFn: () => fetchConsentInfo(token!, request!, picked),
     enabled: !!token && !!request,
     retry: false,
+    // Picking another workspace keeps the card (and the focused Select) on
+    // screen while its offer loads, instead of swapping in the skeleton.
+    placeholderData: keepPreviousData,
   });
 
   if (!request) {
@@ -92,6 +95,8 @@ export function ConsentView() {
     setTicked(chosen.includes(scope) ? chosen.filter((s) => s !== scope) : [...chosen, scope]);
 
   const decide = async (decision: "allow" | "deny") => {
+    // The offer on screen is still the previous workspace's.
+    if (info.isPlaceholderData) return;
     setBusy(true);
     setError(null);
     try {

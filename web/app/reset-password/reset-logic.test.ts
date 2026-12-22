@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { isDeadResetToken, isInvalidField, isRefusedPassword, publicErrorKey } from "./reset-logic";
+import { firstInvalidResetField, isDeadResetToken, isInvalidField, isRefusedPassword, publicErrorKey } from "./reset-logic";
 
 describe("isDeadResetToken", () => {
   it("is true for the API's refusal of a token", () => {
@@ -83,5 +83,21 @@ describe("the forgot-password page", () => {
   const page = fs.readFileSync(path.resolve(__dirname, "..", "forgot-password", "page.tsx"), "utf8");
   it("says an address the server refuses under the email field, in words", () => {
     expect(page).toMatch(/if \(isInvalidField\(err, "email"\)\) setEmailError\(t\("auth\.emailInvalid"\)\)/);
+  });
+});
+
+describe("firstInvalidResetField", () => {
+  const ok = { needsToken: true, token: "abc", password: "Str0ng-pass!", passwordWeak: false, confirm: "Str0ng-pass!" };
+  it("is null when every field is fine", () => {
+    expect(firstInvalidResetField(ok)).toBeNull();
+  });
+  it("names the first bad field in the order the form shows them", () => {
+    expect(firstInvalidResetField({ ...ok, token: " ", passwordWeak: true, confirm: "" })).toBe("token");
+    expect(firstInvalidResetField({ ...ok, passwordWeak: true, confirm: "" })).toBe("password");
+    expect(firstInvalidResetField({ ...ok, password: "", confirm: "" })).toBe("password");
+    expect(firstInvalidResetField({ ...ok, confirm: "other" })).toBe("confirm");
+  });
+  it("skips the code when it came in the link", () => {
+    expect(firstInvalidResetField({ ...ok, needsToken: false, token: "" })).toBeNull();
   });
 });

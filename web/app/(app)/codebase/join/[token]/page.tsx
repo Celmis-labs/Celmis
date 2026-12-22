@@ -63,6 +63,7 @@ export default function CodebaseJoinPage({ params }: { params: Promise<{ token: 
 
   const p = preview.data;
   const invalid = preview.isError;
+  const loading = (preview.isPending || !token) && !invalid;
   // The title says what the page is in the state it is in: an invalid link is
   // not "You were invited".
   const title = invalid ? t("codebase.join.invalid") : p ? t("codebase.join.title") : t("codebase.join.crumb");
@@ -86,7 +87,10 @@ export default function CodebaseJoinPage({ params }: { params: Promise<{ token: 
           </div>
         </div>
 
-        {(preview.isPending || !token) && !invalid && <SkeletonRows rows={3} />}
+        {/* SkeletonRows says nothing to a screen reader; this line does. It
+            stays mounted so the change to and from "Loading…" is announced. */}
+        <p role="status" className="sr-only">{loading ? t("common.loading") : ""}</p>
+        {loading && <SkeletonRows rows={3} />}
 
         {invalid && (
           <Link href="/codebase" className={cn(buttonVariants({ variant: "default" }))}>

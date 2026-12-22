@@ -32,7 +32,8 @@ PICKER_FILES = [
     # and the PR filter moved with the pull-request list to the repository page.
     WEB / "app" / "(app)" / "repositories" / "_components" / "branch-editor.tsx",
     WEB / "app" / "(app)" / "repositories" / "_components" / "pull-list.tsx",
-    WEB / "app" / "(app)" / "dependencies" / "page.tsx",
+    # The run dialog of the dependencies page (page-local component).
+    WEB / "app" / "(app)" / "dependencies" / "_components" / "run-audit-dialog.tsx",
     # A repository's target branches on /review-settings (General).
     WEB / "components" / "review-settings" / "section-general.tsx",
     WEB / "components" / "repo-branch-table.tsx",
@@ -59,9 +60,20 @@ def test_the_page_uses_the_searchable_picker(path: Path) -> None:
 def test_no_page_fetches_the_branch_list_itself() -> None:
     """The endpoints are reached through `branchesApi` / `reviewPoliciesApi`
     only, which send `q` and `limit`. A page calling `/branches` directly is
-    a page about to render one unsearchable slice again."""
+    a page about to render one unsearchable slice again.
+
+    Plain `.ts` files count too: the dependencies page fetches its branches
+    from a hook (`_components/use-audit-scope.ts`), and a direct call there
+    is the same regression as one in the page."""
     offenders = []
-    for path in [*(WEB / "app").rglob("*.tsx"), *(WEB / "components").rglob("*.tsx")]:
+    sources = [
+        path
+        for root in (WEB / "app", WEB / "components", WEB / "ee")
+        for pattern in ("*.ts", "*.tsx")
+        for path in root.rglob(pattern)
+    ]
+    assert WEB / "app" / "(app)" / "dependencies" / "_components" / "use-audit-scope.ts" in sources
+    for path in sources:
         code = _code(path)
         if re.search(r"/branches[`'\"?]", code):
             offenders.append(str(path.relative_to(ROOT)))
@@ -109,7 +121,7 @@ def test_free_text_is_offered_only_where_it_was_before() -> None:
     assert allow == {
         "branch-editor.tsx": False,
         "pull-list.tsx": False,
-        "dependencies": True,
+        "run-audit-dialog.tsx": True,
         "section-general.tsx": True,
         "repo-branch-table.tsx": False,
     }

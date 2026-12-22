@@ -11,12 +11,11 @@
  */
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 
 import { PageHeader } from "@/components/page-shell";
 import { SectionTabs } from "@/components/section-tabs";
 import { Label } from "@/components/ui/label";
-import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
 import {
   INSIGHTS_PERIODS, periodSupported, viewHref, availableViews, subtitleKey, type InsightsView,
@@ -24,6 +23,7 @@ import {
 import { useT } from "@/lib/i18n";
 import { useCanViewAnalytics } from "@/lib/use-analytics-access";
 import { useFeatureOff } from "@/lib/use-capabilities";
+import { cn } from "@/lib/utils";
 import { useCanManageWorkspace } from "@/lib/use-workspace-role";
 
 /** The header of both views. `status` is a StatusPill (a sync is running).
@@ -58,8 +58,6 @@ export function InsightsToolbar({ view, days, onDays, children }: {
   onDays: (n: number) => void;
   children?: React.ReactNode;
 }) {
-  const t = useT();
-  const router = useRouter();
   const reviewsOff = useFeatureOff("review_analytics");
   const deliveryOff = useFeatureOff("productivity");
   const canAnalytics = useCanViewAnalytics();
@@ -71,23 +69,46 @@ export function InsightsToolbar({ view, days, onDays, children }: {
   });
   return (
     <div className="flex flex-wrap items-start gap-2">
-      {views.length > 1 && (
-        <SegmentedControl
-          label={t("analytics.insights.view")}
-          semantics="tabs"
-          value={view}
-          onValueChange={(v) => {
-            if (v !== view) router.push(viewHref(v, days));
-          }}
-          segments={views.map((v) => ({
-            value: v,
-            label: t(v === "reviews" ? "analytics.insights.reviews" : "analytics.insights.delivery"),
-          }))}
-        />
-      )}
+      {views.length > 1 && <ViewSwitch view={view} views={views} days={days} />}
       <PeriodSelect view={view} value={days} onChange={onDays} />
       {children && <div className="min-w-0 flex-1 basis-64">{children}</div>}
     </div>
+  );
+}
+
+/** The switch between the two views. They are two pages, so it is a nav of
+ *  two links (the current one marked `aria-current="page"`), drawn like the
+ *  segmented control it replaced: a tab pattern would move to the other page
+ *  on an arrow key, before anything was chosen. The current link does not
+ *  reload its own page, which would drop the filters in the URL. */
+function ViewSwitch({ view, views, days }: { view: InsightsView; views: InsightsView[]; days: number }) {
+  const t = useT();
+  return (
+    <nav aria-label={t("analytics.insights.view")} className="max-w-full">
+      <ul className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto overscroll-x-contain rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)] p-0.5 [scrollbar-width:none]">
+        {views.map((v) => {
+          const active = v === view;
+          return (
+            <li key={v} className="shrink-0">
+              <Link
+                href={viewHref(v, days)}
+                aria-current={active ? "page" : undefined}
+                onClick={active ? (e) => e.preventDefault() : undefined}
+                className={cn(
+                  "inline-flex h-10 items-center whitespace-nowrap rounded-md px-3 text-sm font-medium transition-colors duration-150 sm:h-8",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]",
+                  active
+                    ? "bg-[var(--color-card)] text-[var(--color-foreground)] shadow-[var(--shadow-sm)] ring-1 ring-[var(--color-border-strong)]/60 dark:bg-[var(--color-selected)]"
+                    : "text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]",
+                )}
+              >
+                {t(v === "reviews" ? "analytics.insights.reviews" : "analytics.insights.delivery")}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
   );
 }
 
