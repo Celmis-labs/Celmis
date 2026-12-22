@@ -9,7 +9,8 @@
   deployment behind it holds the workspace's own stored key for its agent model, never the
   operator's environment key: a workspace without one, an instance without the gateway or
   `CELMIS_FACTORY_FORWARDER_URL`, and a run without a budget are cancelled with the reason. The new `factory-forwarder` service (compose profile
-  `factory`, on two internal networks: the engines' and one it shares with LiteLLM alone) passes
+  `factory`, on one internal network it shares with LiteLLM alone, and joined by engine-host to
+  each run's own network as `factory-forwarder`) passes
   `POST /v1/messages`, `/v1/messages/count_tokens` and `/v1/chat/completions` through unchanged,
   streaming included, accepts only run keys, strips the body fields and refuses the headers that
   would re-route, re-bill or re-log a request, refuses provider-side web tools, caps the body, logs
@@ -26,14 +27,12 @@
   at once per run key (the key carries the same `max_parallel_requests`, and `rpm_limit` 240), 64
   in all, and 40 MiB of bodies being checked at once. LiteLLM fetches no image URL
   (`MAX_IMAGE_URL_DOWNLOAD_SIZE_MB=0`). Server runs are cancelled with the reason when LiteLLM does
-  not sign in to Postgres with a password of its own (the api now gets `LITELLM_DB_PASSWORD`, the
-  password of LiteLLM's own role; it must be set and not `POSTGRES_PASSWORD`), when `CELMIS_FACTORY_FORWARDER_URL` is not a bare `http(s)://host[:port]`, or when the
+  not sign in to Postgres as a role of its own (the api now gets `LITELLM_DATABASE_URL`, the very
+  URL compose gives LiteLLM; it must name neither `POSTGRES_USER` nor `postgres`, with a password
+  that is not `POSTGRES_PASSWORD`), when `CELMIS_FACTORY_FORWARDER_URL` is not a bare `http(s)://host[:port]`, or when the
   engine is one the forwarder does not serve (Codex, Gemini CLI, Antigravity). A LiteLLM answer
   about itself (401, 403, 408, 409, 429) leaves the run pending instead of cancelling it; minting
   a key takes at most 10 s however slow the proxy is; the claim is checked against the contract
   before it is committed; keys are deleted whenever the gateway is configured, and the lease
   sweeper deletes, every ten minutes, the run keys and deployments LiteLLM still holds for runs
   that ended or are gone; `revoke_workspace_key` takes the workspace's run deployments too.
-  The engines' network is named
-  `<compose project>-factory-engines` by default (`celmis-factory-engines` for a checkout in
-  `celmis/`), so two installations on one host never share it.

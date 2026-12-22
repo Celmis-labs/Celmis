@@ -31,6 +31,32 @@
 
 ### Changed
 
+- **The Software Factory is off unless the operator sets `CELMIS_FACTORY_ENABLED=true`.** Off
+  (the default), nothing under `/api/factory` is served, its reads included, and neither the
+  lease sweeper nor the pipeline's worker starts, whatever the licence grants; the
+  `software_factory` capability reads unavailable, so its pages are hidden, and the edition is
+  still complete. An install that showed the factory's pages before needs the variable set (and,
+  for server runs, a licence that grants `factory` and `COMPOSE_PROFILES=…,gateway,factory`).
+  The rows already in the database stay. Compose passes the variable to the api, with
+  `CELMIS_FACTORY_PR_POLL_MINUTES` and `CELMIS_DISABLE_FACTORY_PIPELINE`, and
+  `analyzer factory add-server-runner` warns while it is off.
+- **A server runner stops when the instance serves no runner API.** A 404 on its claim (the
+  factory switched off, or not licensed) ends the process with exit status 3, which compose does
+  not restart in a loop.
+- **A server run whose engine no server runner offers is cancelled with the reason.** A runner
+  started with `CELMIS_FACTORY_RUNNER_ENGINES` that lacks the workspace policy's engine no longer
+  leaves the task pending: at the first claim of a live server runner, such a run is cancelled,
+  the task says why, and the reason names the variable.
+- **Server runs need LiteLLM to sign in to Postgres as a role of its own, read from the URL the
+  proxy itself is given.** Compose hands the api the litellm service's own `DATABASE_URL` as
+  `LITELLM_DATABASE_URL`; while it names the main role, `postgres`, or a password that is the
+  main one, server runs are cancelled with that reason. The role itself is made where
+  `litellm-init` makes it.
+- **Each run's engine and the model forwarder share a network made for that run alone.** The
+  forwarder stands only on LiteLLM's internal network in compose, engine-host joins it to each
+  run's network, and engine-host starts after the forwarder. The shared engines' network and
+  `CELMIS_FACTORY_ENGINE_NETWORK` are gone.
+
 - **Factory git runs from one option table per process role.** The API's (the pipeline's own
   clones and the commits it builds from a series) and the server runner's (unpacking a bundle,
   checking out its base, taking what the agent wrote and printing it as a `git format-patch`
@@ -45,3 +71,13 @@
   makes the next one.
 - **A plan run's prompt asks for the `## Files` section** the pipeline reads the approved
   change's file boundary from, so a plan written on the server names the files it may touch.
+
+### Tests
+
+- **A factory task reaches a merged PR through the real runner and engine-host.** The API over
+  ASGI, the pipeline's ticks, `serve(once)` of the runner, engine-host in the process on a fake
+  Docker and a fake ACP agent behind Claude Code's server set-up go from a plan written in the
+  plan format, through both gates and bot commits on the Celmis ref, to a draft PR that merges;
+  each run's key reaches only the agent's exec environment, never the container's
+  configuration, an event, a result, a transcript or a log line. With the switch off the same
+  runner is refused at its claim and nothing is minted.

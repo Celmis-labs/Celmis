@@ -19,4 +19,5 @@
   removal Docker fails is tried again until it succeeds, and nothing a run left is reused by the
   next attempt of the same run.
   The adapter loads no setting source from the repository and offers no web tool; the image's
-  managed settings deny them too. Locally nothing changes: the agent is still a local process.
+  managed settings deny them too. The local launcher, for a runner on a developer's machine (no
+  client for that is part of this release), is unchanged.
