@@ -9,9 +9,10 @@ HTTP to engine-host with a shared secret and the run's lease.
 How the runner uses it, per run::
 
     client = EngineHostClient.from_env(os.environ)
+    await client.health()                     # at start: no engine-host, no runner
     launcher = await ContainerLauncher.open(
         client, run_id=claim.run_id, lease=claim.lease, worktree=workdir,
-        deadline_seconds=claim.deadline_seconds)
+        deadline_seconds=claim.deadline_seconds, spool_dir=run_dir / "spool")
     try:
         engine = AcpEngine(spec, launcher=launcher, ...)
         session = await engine.start(EngineStart(claim=claim, workdir=workdir, env=env))
@@ -76,6 +77,7 @@ from src.factory.engine_wire import (
     exec_stdin_path,
     execs_path,
     file_path,
+    health_path,
     run_path,
     runs_path,
     tree_path,
@@ -144,6 +146,18 @@ class EngineHostClient:
         if response.status_code >= 400:
             raise EngineHostError(_detail(response), response.status_code)
         return response
+
+    async def health(self) -> dict[str, Any]:
+        """engine-host's own answer that it is up and reaches Docker; raises
+        :class:`EngineHostError` when it is not (or the secret is wrong)."""
+        r = await self._call("GET", health_path(), lease=None)
+        try:
+            data = r.json()
+        except ValueError:
+            data = None
+        if not isinstance(data, dict) or data.get("ok") is not True:
+            raise EngineHostError("engine-host answered its health check without ok")
+        return data
 
     async def create_run(self, run_id: str, lease: str, deadline_seconds: int) -> dict[str, Any]:
         r = await self._call("POST", runs_path(), lease=None, json={
@@ -428,25 +442,47 @@ class RemoteTree:
 class ContainerLauncher:
     """One run's engine container, through engine-host."""
 
-    def __init__(self, client: EngineHostClient, *, run_id: str, lease: str) -> None:
+    def __init__(self, client: EngineHostClient, *, run_id: str, lease: str,
+                 spool_dir: Path | None = None) -> None:
         if not RUN_ID.match(run_id):
             raise ValueError(f"not a run id engine-host takes: {run_id[:80]!r}")
         self._client = client
         self.run_id = run_id
         self._lease = lease
+        #: Where a tree's tar is spooled on its way in and out. The runner
+        #: passes a directory on its work volume: its ``/tmp`` is a small
+        #: tmpfs, and a tree near the limit would not fit there.
+        self._spool_dir = spool_dir
         self._procs: list[ContainerProcess] = []
         self._closed = False
         self._removed = False
 
     @classmethod
     async def open(cls, client: EngineHostClient, *, run_id: str, lease: str, worktree: Path,
-                   deadline_seconds: int) -> ContainerLauncher:
+                   deadline_seconds: int, spool_dir: Path | None = None) -> ContainerLauncher:
         """Create the run's container and copy ``worktree`` (not its git
-        directory) into its volume. On failure nothing is left behind."""
-        launcher = cls(client, run_id=run_id, lease=lease)
-        await client.create_run(run_id, lease, deadline_seconds)
+        directory) into its volume. On failure nothing is left behind.
+
+        A run handed out again after the runner restarted finds the container
+        its first delivery made (409): that one is removed with the same
+        lease and the container is made once more, once. Under another lease
+        the removal is refused, and the run fails here; engine-host removes
+        the old container at its deadline."""
+        launcher = cls(client, run_id=run_id, lease=lease, spool_dir=spool_dir)
         try:
-            with tempfile.TemporaryDirectory(prefix="celmis-engine-in-") as tmp:
+            await client.create_run(run_id, lease, deadline_seconds)
+        except EngineHostError as exc:
+            if exc.status != 409:
+                raise
+            try:
+                await client.destroy_run(run_id, lease)
+            except EngineHostError:
+                raise exc from None
+            await client.create_run(run_id, lease, deadline_seconds)
+        try:
+            if spool_dir is not None:
+                spool_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+            with tempfile.TemporaryDirectory(prefix="celmis-engine-in-", dir=spool_dir) as tmp:
                 tar = Path(tmp) / "tree.tar"
                 with tar.open("wb") as fh:
                     await asyncio.to_thread(pack_worktree, worktree, fh)
@@ -491,7 +527,9 @@ class ContainerLauncher:
         :class:`~src.factory.worktree_tar.UnsafeArchive` when a member would
         leave it, or the tree is larger than ``max_tree_bytes`` (read no
         further than its tar can take): build no patch from ``dest`` then."""
-        with tempfile.TemporaryDirectory(prefix="celmis-engine-out-") as tmp:
+        if self._spool_dir is not None:
+            self._spool_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with tempfile.TemporaryDirectory(prefix="celmis-engine-out-", dir=self._spool_dir) as tmp:
             tar = Path(tmp) / "tree.tar"
             with tar.open("wb") as fh:
                 await self._client.get_tree(self.run_id, self._lease, fh,

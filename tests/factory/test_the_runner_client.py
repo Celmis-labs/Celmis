@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import stat
 from datetime import UTC, datetime
 from pathlib import Path
@@ -441,7 +442,7 @@ def _env(tmp_path: Path, **over: str) -> dict[str, str]:
     env = {"CELMIS_RUNNER_URL": "http://api:8000", "CELMIS_RUNNER_TOKEN_FILE": str(token),
            "CELMIS_RUNNER_STATE_DIR": str(tmp_path / "state"),
            "CELMIS_RUNNER_WORK_DIR": str(tmp_path / "work"),
-           "CELMIS_RUNNER_ENGINES": "opencode,codex"}
+           "CELMIS_RUNNER_ENGINES": "claude-code,opencode"}
     env.update(over)
     return env
 
@@ -449,7 +450,7 @@ def _env(tmp_path: Path, **over: str) -> dict[str, str]:
 def test_a_clean_environment_starts(tmp_path):
     settings = settings_from_env(_env(tmp_path))
     assert settings.token == TOKEN and TOKEN not in repr(settings)
-    assert settings.engines == ("opencode", "codex")
+    assert settings.engines == ("claude-code", "opencode")
     assert stat.S_IMODE(settings.state_dir.stat().st_mode) == 0o700
 
 
@@ -485,7 +486,9 @@ def test_a_secret_named_anything_is_refused(name):
 def test_what_is_not_a_secret_starts():
     refuse_secrets({"PATH": "/usr/bin", "HOME": "/tmp", "LC_ALL": "C.UTF-8", "GPG_KEY": "A0B1",
                     "CELMIS_RUNNER_TOKEN_FILE": "/run/celmis/runner-token",
-                    "CELMIS_RUNNER_URL": "http://api:8000", "PYTHONPATH": "/app"})
+                    "CELMIS_RUNNER_URL": "http://api:8000", "PYTHONPATH": "/app",
+                    "CELMIS_ENGINE_HOST_URL": "http://engine-host:8910",
+                    "CELMIS_ENGINE_HOST_SECRET_FILE": "/workspace/engine-host/secret"})
 
 
 def test_a_url_with_a_password_is_refused_whatever_it_is_called():
@@ -526,7 +529,8 @@ def test_the_token_comes_from_a_file_only_its_owner_reads(tmp_path):
 @pytest.mark.parametrize("over", [
     {"CELMIS_RUNNER_URL": "http://user:pw@api:8000"},
     {"CELMIS_RUNNER_URL": "file:///etc/passwd"},
-    {"CELMIS_RUNNER_ENGINES": "claude-code"},     # not an ACP engine on the server
+    {"CELMIS_RUNNER_ENGINES": "codex"},           # not in the engine image
+    {"CELMIS_RUNNER_ENGINES": "grok-build"},      # nor this one
     {"CELMIS_RUNNER_ENGINES": "nope"},
     {"CELMIS_RUNNER_ENGINES": ""},
 ])
@@ -543,3 +547,47 @@ def test_the_state_directory_is_apart_from_the_runs(tmp_path):
     shared.chmod(0o777)
     with pytest.raises(StartRefused, match="written by others"):
         settings_from_env(_env(tmp_path, CELMIS_RUNNER_STATE_DIR=str(shared)))
+
+
+# ─── engine-host, where every engine runs ────────────────────────────
+
+
+def test_the_server_runner_starts_the_engines_the_engine_image_ships():
+    from src.factory.engine_image import IMAGE_ENGINES
+    from src.factory.runner import _server_engines
+
+    assert _server_engines() == set(IMAGE_ENGINES) == {"claude-code", "opencode"}
+
+
+def test_an_engine_host_secret_this_user_cannot_read_stops_the_start(tmp_path):
+    from src.factory.runner import engine_host_client
+
+    with pytest.raises(StartRefused, match="group_add") as exc:
+        engine_host_client({"CELMIS_ENGINE_HOST_SECRET_FILE": str(tmp_path / "missing")})
+    assert f"uid {os.getuid()}" in str(exc.value)
+
+
+async def test_an_engine_host_that_does_not_answer_stops_the_start():
+    from src.factory.engine_container import EngineHostClient
+    from src.factory.runner import check_engine_host
+
+    def down(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route to engine-host")
+
+    for transport in (httpx.MockTransport(down),
+                      httpx.MockTransport(lambda _r: httpx.Response(401, json={"detail": "no"})),
+                      httpx.MockTransport(lambda _r: httpx.Response(200, json={"ok": False}))):
+        client = EngineHostClient("http://engine-host:8910", "s" * 40, transport=transport)
+        try:
+            with pytest.raises(StartRefused, match="engine-host does not answer"):
+                await check_engine_host(client)
+        finally:
+            await client.aclose()
+    ok = EngineHostClient("http://engine-host:8910", "s" * 40, transport=httpx.MockTransport(
+        lambda r: httpx.Response(200, json={"ok": True, "runs": 0})
+        if r.url.path == "/v1/health" and r.headers["authorization"] == "Bearer " + "s" * 40
+        else httpx.Response(404)))
+    try:
+        await check_engine_host(ok)
+    finally:
+        await ok.aclose()

@@ -17,6 +17,8 @@ from src.engine_host.config import RUNNER_UID, SANDBOX_UIDS, EngineHostConfig
 from src.factory.engine_image import (
     CLAUDE_CODE_ACP_COMMAND,
     CLAUDE_CODE_SESSION_META,
+    IMAGE_ENGINES,
+    OPENCODE_ACP_COMMAND,
     render_managed_settings,
 )
 
@@ -47,17 +49,21 @@ def test_the_session_loads_no_setting_source_and_offers_no_web_tool():
     assert {"WebFetch", "WebSearch"} <= set(options["disallowedTools"])
 
 
-def test_the_adapter_is_one_exact_version_from_a_lockfile_with_hashes():
+def test_each_engine_is_one_exact_version_from_a_lockfile_with_hashes():
     package = json.loads((DEPLOY / "package.json").read_text(encoding="utf-8"))
     lock = json.loads((DEPLOY / "package-lock.json").read_text(encoding="utf-8"))
     deps = package["dependencies"]
-    assert list(deps) == ["@agentclientprotocol/claude-agent-acp"]
-    version = deps["@agentclientprotocol/claude-agent-acp"]
-    assert re.fullmatch(r"\d+\.\d+\.\d+", version), "an exact version, no range"
+    assert sorted(deps) == ["@agentclientprotocol/claude-agent-acp", "opencode-ai"]
     assert lock["lockfileVersion"] == 3
     assert lock["packages"][""]["dependencies"] == deps
-    adapter = lock["packages"]["node_modules/@agentclientprotocol/claude-agent-acp"]
-    assert adapter["version"] == version
+    for name, version in deps.items():
+        assert re.fullmatch(r"\d+\.\d+\.\d+", version), "an exact version, no range"
+        assert lock["packages"][f"node_modules/{name}"]["version"] == version
+    # OpenCode's native binaries are its optional packages, at the same version.
+    opencode = lock["packages"]["node_modules/opencode-ai"]
+    for platform in ("opencode-linux-x64", "opencode-linux-arm64"):
+        assert opencode["optionalDependencies"][platform] == deps["opencode-ai"]
+        assert lock["packages"][f"node_modules/{platform}"]["version"] == deps["opencode-ai"]
     for name, entry in lock["packages"].items():
         if name:
             assert entry.get("integrity", "").startswith("sha512-"), name
@@ -70,6 +76,21 @@ def test_the_adapter_is_one_exact_version_from_a_lockfile_with_hashes():
 def test_the_adapter_is_the_command_the_runner_starts():
     assert CLAUDE_CODE_ACP_COMMAND == ("claude-agent-acp",)
     assert "/usr/local/bin/claude-agent-acp" in DOCKERFILE
+
+
+def test_the_image_ships_both_server_engines_as_the_commands_the_runner_starts():
+    from src.factory.engines import ENGINES, Launch
+    from src.factory.protocol import Placement
+
+    assert IMAGE_ENGINES == ("claude-code", "opencode")
+    for name in IMAGE_ENGINES:
+        assert ENGINES[name].launch[Placement.SERVER] is Launch.ACP
+    assert ENGINES["claude-code"].acp_command == CLAUDE_CODE_ACP_COMMAND
+    assert ENGINES["opencode"].acp_command == OPENCODE_ACP_COMMAND == ("opencode", "acp")
+    run = " ".join(i for i in _instructions() if i.startswith("RUN"))
+    # Linked to the platform's binary itself: no install script put it there.
+    assert '/opt/celmis-engine/node_modules/$oc/bin/opencode" /usr/local/bin/opencode' in run
+    assert "oc=opencode-linux-x64" in run and "oc=opencode-linux-arm64" in run
 
 
 def test_the_base_is_pinned_by_digest():

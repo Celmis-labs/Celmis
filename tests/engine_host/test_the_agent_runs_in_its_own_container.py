@@ -227,3 +227,71 @@ async def test_a_closed_run_starts_nothing_more(served, docker: FakeDocker, work
     with pytest.raises(EngineHostError):
         await launcher.start_terminal(["true"], env={}, cwd=Path("/work"))
     assert not docker.containers
+
+
+# ─── what the server runner relies on ────────────────────────────────
+
+
+async def test_engine_host_answers_its_health_check_only_to_its_secret(served):
+    from src.factory.engine_container import EngineHostClient
+
+    assert (await served.client.health())["ok"] is True
+    stranger = EngineHostClient(served.url, "not-the-secret-" + "x" * 20)
+    try:
+        with pytest.raises(EngineHostError) as exc:
+            await stranger.health()
+        assert exc.value.status == 401
+    finally:
+        await stranger.aclose()
+
+
+async def test_a_run_handed_out_again_gets_a_new_container_under_the_same_lease(
+        served, docker: FakeDocker, worktree: Path):
+    """After a runner restart the same run comes back while engine-host still
+    holds its first container (409): that one is removed with the run's lease
+    and the container made again, once."""
+    first = await ContainerLauncher.open(served.client, run_id="run-again", lease=LEASE,
+                                         worktree=worktree, deadline_seconds=60)
+    again = await ContainerLauncher.open(served.client, run_id="run-again", lease=LEASE,
+                                         worktree=worktree, deadline_seconds=60)
+    assert len(docker.containers) == 1
+    await again.close()
+    await first.close()
+    assert not docker.containers
+
+
+async def test_a_container_held_under_another_lease_is_not_taken_over(
+        served, docker: FakeDocker, worktree: Path):
+    held = await ContainerLauncher.open(served.client, run_id="run-held", lease=LEASE,
+                                        worktree=worktree, deadline_seconds=60)
+    with pytest.raises(EngineHostError) as exc:
+        await ContainerLauncher.open(served.client, run_id="run-held", lease="M" * 22,
+                                     worktree=worktree, deadline_seconds=60)
+    assert exc.value.status == 409
+    assert len(docker.containers) == 1
+    await held.close()
+
+
+async def test_a_tree_is_spooled_where_the_runner_says(served, worktree: Path, tmp_path: Path,
+                                                      monkeypatch):
+    from src.factory import engine_container
+
+    spooled: list[object] = []
+    real = engine_container.tempfile.TemporaryDirectory
+
+    def recording(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        spooled.append(kwargs.get("dir"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(engine_container.tempfile, "TemporaryDirectory", recording)
+    spool = tmp_path / "run" / "spool"
+    launcher = await ContainerLauncher.open(served.client, run_id="run-spool", lease=LEASE,
+                                            worktree=worktree, deadline_seconds=60,
+                                            spool_dir=spool)
+    try:
+        await launcher.copy_out(tmp_path / "out")
+    finally:
+        await launcher.close()
+    assert spooled == [spool, spool]
+    assert list(spool.iterdir()) == []
+    assert (tmp_path / "out" / "README.md").read_text() == "the original readme\n"

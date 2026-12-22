@@ -924,15 +924,17 @@ services:
   # NOTE the absences, as for the sandbox: no DATABASE_URL, no
   # CREDENTIAL_MASTER_KEY, no git token, no model key, no volume of the api's.
   # The process refuses to start with any of them in its environment. Its own
-  # uid (10010, not the api's 1000), its own network (factory_net: the api,
-  # nothing else). The token is a file, read-only, never an environment value.
+  # uid (10010, not the api's 1000), its own networks (factory_net: the api,
+  # nothing else; factory_engine_host_net: engine-host, nothing else). The
+  # token is a file, read-only, never an environment value.
   #
-  # NOT YET A SANDBOX, stated rather than hidden: the engine runs in this
-  # container under this uid, not in a container of its own per run (design
-  # §17.3), so an agent can read what the runner can, its token included.
-  # And no engine reaches a model yet: the api issues no per-run model key and
-  # no forwarder sits in front of LiteLLM (§17.4 item 5), so a server run ends
-  # with that error. Use it to try the factory on repositories you trust.
+  # THE ENGINE IS NOT HERE. Every run's agent runs in a container engine-host
+  # makes for that run (design §17.3), from the engine image
+  # (Dockerfile.engine: Claude Code, the default, and OpenCode), with a copy
+  # of the tree and the run's own model key in its environment, on a network
+  # whose only other member is the model forwarder. Nothing of the agent's
+  # runs in this container or under this uid. The runner refuses to start
+  # when engine-host does not answer.
   factory-runner-init:
     image: ${CELMIS_REGISTRY:-ghcr.io/celmis-labs}/celmis-api:${CELMIS_TAG:-latest}
     container_name: celmis-factory-runner-init
@@ -966,21 +968,30 @@ services:
     stop_grace_period: 30s
     init: true
     user: "10010:10010"
+    # engine-host's shared secret is that group's to read (0640): the runner
+    # reads it through the group, as a uid of its own.
+    group_add:
+      - "${CELMIS_ENGINE_HOST_SHARED_GID:-10020}"
     depends_on:
       api:
         condition: service_healthy
       factory-runner-init:
         condition: service_completed_successfully
+      # Every engine runs in a container engine-host makes for its run; the
+      # runner refuses to start when engine-host does not answer.
+      engine-host:
+        condition: service_healthy
     command: ["python", "-m", "src.cli", "factory", "runner"]
     environment:
       CELMIS_RUNNER_URL: "http://api:8000"
       CELMIS_RUNNER_TOKEN_FILE: /run/celmis/runner-token
       CELMIS_RUNNER_STATE_DIR: /state
       CELMIS_RUNNER_WORK_DIR: /work
-      # Engines installed in this image and ready, comma-separated (opencode,
-      # codex, gemini-cli, grok-build, antigravity). The image ships none of
-      # them; empty refuses to start.
-      CELMIS_RUNNER_ENGINES: "${CELMIS_FACTORY_RUNNER_ENGINES:-}"
+      # The engines it claims runs for, comma-separated: the ones the engine
+      # image ships (Dockerfile.engine), claude-code (the default) and opencode.
+      CELMIS_RUNNER_ENGINES: "${CELMIS_FACTORY_RUNNER_ENGINES:-claude-code,opencode}"
+      CELMIS_ENGINE_HOST_URL: "http://engine-host:${CELMIS_ENGINE_HOST_PORT:-8910}"
+      CELMIS_ENGINE_HOST_SECRET_FILE: /workspace/engine-host/secret
       HOME: /tmp
     networks:
       - factory_net
@@ -990,6 +1001,8 @@ services:
       # The claim nonce, kept across a restart so a claim whose answer was
       # lost is handed the same run again (src/factory/runner_client.py).
       - factory_runner_state:/state
+      # engine-host's shared secret, read-only (the volume engine-host made it in).
+      - factory_engine_host_secret:/workspace/engine-host:ro
       - type: bind
         source: ${CELMIS_FACTORY_RUNNER_TOKEN_FILE:-./secrets/factory-runner.token}
         target: /run/celmis/runner-token
@@ -999,7 +1012,9 @@ services:
     read_only: true
     tmpfs:
       # Each run's directory, removed when the run ends; RAM, gone on restart.
-      - /work:rw,exec,uid=10010,gid=10010,mode=0700,size=4g
+      # A tree is here up to three times (the checkout, its tar on the way to
+      # or from engine-host, the copy the agent left) plus its bundle.
+      - /work:rw,exec,uid=10010,gid=10010,mode=0700,size=6g
       - /tmp:rw,mode=1777,size=256m
     cap_drop:
       - ALL
@@ -1042,9 +1057,12 @@ services:
     command: ["python", "-m", "src.engine_host"]
     group_add:
       - "${CELMIS_DOCKER_GID:-0}"
+      # The group the shared secret is given to (0640), the runner's too.
+      - "${CELMIS_ENGINE_HOST_SHARED_GID:-10020}"
     environment:
       CELMIS_ENGINE_IMAGE: "${CELMIS_ENGINE_IMAGE:-celmis-engine:local}"
       CELMIS_ENGINE_HOST_SECRET_FILE: /workspace/engine-host/secret
+      CELMIS_ENGINE_HOST_SHARED_GID: "${CELMIS_ENGINE_HOST_SHARED_GID:-10020}"
       CELMIS_ENGINE_HOST_PORT: "${CELMIS_ENGINE_HOST_PORT:-8910}"
       CELMIS_ENGINE_HOST_ID: "${CELMIS_ENGINE_HOST_ID:-default}"
       CELMIS_ENGINE_FORWARDER_CONTAINER: "${CELMIS_ENGINE_FORWARDER_CONTAINER:-celmis-factory-forwarder}"
@@ -1172,8 +1190,8 @@ networks:
         - subnet: ${SANDBOX_NET_SUBNET:-172.28.90.0/24}
   # The factory-runner reaches the api here and nothing else: not postgres,
   # not qdrant, not litellm, not the internet and not the host (internal: no
-  # gateway). A run's model traffic is to go through a forwarder on this
-  # network (design §17.4 item 5), which does not exist yet.
+  # gateway). It never reaches the forwarder: a run's model traffic goes from
+  # its engine container (design §17.4 item 5).
   factory_net:
     driver: bridge
     internal: true

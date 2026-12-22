@@ -8,8 +8,10 @@ is the Claim, and through the claim's lease the run's data plane on the API
 
        <work>/<run_id>/bundles/<slug>.bundle   what the API sent
        <work>/<run_id>/git/<slug>/             the trusted git directory
-       <work>/<run_id>/tree/<slug>/            the working tree the agent gets
-       <work>/<run_id>/home/                   the engine's HOME
+       <work>/<run_id>/tree/<slug>/            the working tree the agent is given a copy of
+       <work>/<run_id>/out/[<slug>/]           the tree the agent left, copied out
+       <work>/<run_id>/spool/                  a tree's tar on its way in or out
+       <work>/<run_id>/home/                   an empty HOME for the engine's environment
 
    The git directory is OUTSIDE the tree (§17.2 item 1): there is no ``.git``
    and no gitfile in what the agent works on, and every git call names both
@@ -20,18 +22,27 @@ is the Claim, and through the claim's lease the run's data plane on the API
    transport, so nothing in git's protocol allowlist has to be widened), checks
    the base commit is in it and puts that commit's tree in the working tree
    (``read-tree --reset -u``) — all through SafeGit;
-3. starts the claim's engine (src/factory/engine_registry.py) in the tree, with
-   an environment built from an allowlist and the per-run model endpoint, and
-   streams its events through the run's :class:`EventUploader`, which owns
-   the sequence;
+3. opens the run's launcher (:attr:`WorkConfig.launcher`; in the process,
+   :class:`src.factory.engine_container.ContainerLauncher`): engine-host makes
+   the run's own engine container and the tree is copied into its volume. The
+   claim's engine (src/factory/engine_registry.py) is started THERE, with an
+   environment built from an allowlist and the run's model endpoint from the
+   claim (:func:`endpoint_from_claim`: the forwarder and the run's own key,
+   mapped per engine into that environment and nowhere else), and its events
+   are streamed through the run's :class:`EventUploader`, which owns the
+   sequence. Nothing of the agent's runs in this process or under its uid;
 4. answers with the result: the agent's text for the read-only stages (the
    plan for PLAN), and for IMPLEMENT one `git format-patch` series per
-   repository the agent changed, base..commit, built through SafeGit in the
-   trusted git directory (``add -A``, ``write-tree``, ``commit-tree`` as the
-   bot, ``format-patch``), uploaded, and named in ``ServerResult.patches``. The
-   API treats the series as untrusted data and checks it itself
+   repository the agent changed, base..commit. The tree the agent left is
+   copied out of its container into a new directory first
+   (``RunLauncher.copy_out``, which refuses whatever would leave it), and the
+   series is built from that copy through SafeGit in the trusted git
+   directory (``add -A``, ``write-tree``, ``commit-tree`` as the bot,
+   ``format-patch``), uploaded, and named in ``ServerResult.patches``. The API
+   treats the series as untrusted data and checks it itself
    (src/factory/patches.py);
-5. removes the run's directory, whatever happened.
+5. closes the launcher (container, network and volume are removed) and
+   removes the run's directory, whatever happened.
 
 A VERIFY claim is answered with an error and not worked: the verify commands
 come from a plan an agent wrote, and they run in the sandbox on the commit the
@@ -48,9 +59,9 @@ is decided by :func:`server_permissions`, which never asks: reading, searching
 and thinking are allowed, a write inside the tree is allowed outside the
 read-only stages, and everything else (a command, a fetch, a write outside the
 tree) is refused. A person's message that arrives as ``steer`` is not taken as
-an answer either (:meth:`_Run.steer`): until the engine runs in a sandbox of
-its own (§17.3), a "yes" would run the agent's command beside the runner's
-token. A failure of the runner's own (an answer it did not expect, a dropped
+an answer either (:meth:`_Run.steer`). The engine's container would hold such
+a command away from the runner's token now, but which commands a server run
+may have is a CommandPolicy of its own, not a person's "yes". A failure of the runner's own (an answer it did not expect, a dropped
 connection after the retries) ends the run as an error the API is told about,
 never as a run left held by nobody.
 """
@@ -63,7 +74,7 @@ import hashlib
 import logging
 import re
 import shutil
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -73,12 +84,13 @@ from src.agent.workspace import AGENT_GIT_EMAIL, AGENT_GIT_NAME
 from src.factory import run_files
 from src.factory.acp import AcpError
 from src.factory.acp_engine import Decision, PermissionAsk, PermissionPolicy, standard_permissions
+from src.factory.engine_image import CLAUDE_CODE_SESSION_META
+from src.factory.engine_launch import EngineLauncher, RunLauncher
 from src.factory.engine_registry import (
     ModelEndpoint,
     engine_env,
     engine_for,
     model_setup,
-    write_setup_files,
 )
 from src.factory.engines import Engine, EngineNotAllowed, EngineSession, EngineStart
 from src.factory.gitops import GitFailed, SafeGit, get_safe_git, run_checked
@@ -103,6 +115,7 @@ from src.factory.runner_client import (
     RunOver,
     heartbeat_loop,
 )
+from src.factory.worktree_tar import UnsafeArchive
 
 logger = logging.getLogger(__name__)
 
@@ -139,27 +152,44 @@ def server_permissions() -> PermissionPolicy:
     return policy
 
 
-def _default_engine(claim: Claim) -> Engine:
-    # No terminal command is allowed at all (no CommandPolicy), and nothing is
-    # left for a person to answer: a command would run in this process's
-    # namespace, beside the runner's token.
+def _default_engine(claim: Claim, launcher: EngineLauncher) -> Engine:
+    # No terminal command is allowed at all (no CommandPolicy yet), and
+    # nothing is left for a person to answer. Everything the engine starts,
+    # reads or writes goes through ``launcher``: the run's container.
+    meta = CLAUDE_CODE_SESSION_META if claim.engine == "claude-code" else None
     return engine_for(claim.engine, claim.placement, claim.model_source,
-                      permissions=server_permissions())
+                      permissions=server_permissions(), launcher=launcher, session_meta=meta)
 
 
-def _no_endpoint(claim: Claim) -> ModelEndpoint | None:
-    return None
+def endpoint_from_claim(claim: Claim) -> ModelEndpoint | None:
+    """The run's model endpoint as the API handed it out with the claim:
+    the forwarder's root, the run's own LiteLLM key and the model the key
+    allows. None when the claim carries no key (the run then starts no
+    server engine: :func:`~src.factory.engine_registry.model_setup` refuses)."""
+    if not claim.model_key or not claim.model_base_url:
+        return None
+    return ModelEndpoint(claim.model_base_url, claim.model_key, claim.model or "")
+
+
+#: How a run's launcher is made: the claim and the tree it is given a copy
+#: of, and the directory to spool through (on the work volume).
+LauncherFactory = Callable[[Claim, Path, Path], Awaitable[RunLauncher]]
 
 
 @dataclass(frozen=True)
 class WorkConfig:
     work_dir: Path
-    #: The engine for a claim; refuses what the terms table refuses.
-    engine: Callable[[Claim], Engine] = _default_engine
+    #: The run's launcher: where its engine runs. The process gives
+    #: ContainerLauncher (src/factory/runner.py); there is no default, so no
+    #: run ever falls back to running the agent in this process.
+    launcher: LauncherFactory
+    #: The engine for a claim, on the run's launcher; refuses what the terms
+    #: table refuses.
+    engine: Callable[[Claim, EngineLauncher], Engine] = _default_engine
     #: Where the engine's model requests go for this run (the forwarder in
     #: front of LiteLLM and the run's virtual key, design §17.4 item 5).
     #: None: the instance gives none, and a server engine is not started.
-    model_endpoint: Callable[[Claim], ModelEndpoint | None] = _no_endpoint
+    model_endpoint: Callable[[Claim], ModelEndpoint | None] = endpoint_from_claim
     #: The variables an engine's environment is built from (an allowlist of
     #: them is kept, src/agent/cli_env.BASE_KEEP); None: this process's.
     env_source: Mapping[str, str] | None = None
@@ -288,6 +318,7 @@ class _Run:
         self.events = EventUploader(client, claim.run_id, claim.lease)
         self.outcome = _Outcome()
         self.session: EngineSession | None = None
+        self.launcher: RunLauncher | None = None
 
     def tree(self, slug: str) -> Path:
         return self.dir / "tree" / slug
@@ -296,9 +327,17 @@ class _Run:
         return self.dir / "git" / slug
 
     @property
+    def single(self) -> bool:
+        return len(self.claim.repos) == 1
+
+    @property
     def workdir(self) -> Path:
-        repos = self.claim.repos
-        return self.tree(repos[0].slug) if len(repos) == 1 else self.dir / "tree"
+        return self.tree(self.claim.repos[0].slug) if self.single else self.dir / "tree"
+
+    def out_tree(self, slug: str) -> Path:
+        """Where ``slug``'s tree is in what was copied out of the engine."""
+        out = self.dir / "out"
+        return out if self.single else out / slug
 
     async def stop(self, why: str) -> None:
         if why in (RUN_IS_OVER, RUNNER_REFUSED):
@@ -311,9 +350,8 @@ class _Run:
     async def steer(self, message: str) -> None:
         # ACP takes a person's word only as the answer to a permission
         # request, and a server run leaves none waiting (server_permissions).
-        # Passing it on would let a "yes" run the agent's command beside the
-        # runner's token, so it goes nowhere until the engine has a sandbox
-        # of its own (design §17.3).
+        # Passing it on would let a "yes" run the agent's command, which a
+        # server run has no CommandPolicy for yet, so it goes nowhere.
         logger.info("factory_runner_steer_ignored run=%s", self.claim.run_id)
 
     async def checkout(self) -> None:
@@ -340,9 +378,18 @@ class _Run:
         home.mkdir(mode=0o700)
         endpoint = self.cfg.model_endpoint(claim)
         setup = model_setup(claim.engine, claim.placement, claim.model_source, endpoint, home)
-        write_setup_files(home, setup)
+        if setup.files:
+            # The engine's HOME is its container's own tmpfs: a file written
+            # here would never reach it (and would put the key on this disk).
+            raise EngineNotAllowed(
+                f"{claim.engine} on the server needs files in its HOME, which its "
+                "container does not get; a server runner starts engines set up by "
+                "their environment alone")
         env = engine_env(home, setup, source=self.cfg.env_source)
-        engine = self.cfg.engine(claim)
+        if self.outcome.stopped is not None:
+            return
+        self.launcher = await self.cfg.launcher(claim, self.workdir, self.dir / "spool")
+        engine = self.cfg.engine(claim, self.launcher)
         if self.outcome.stopped is not None:
             return
         self.session = await engine.start(EngineStart(
@@ -366,13 +413,23 @@ class _Run:
                     out.errors.append(f"the run passed its budget of {claim.budget_usd} USD")
                     await self.stop("budget")
 
+    async def copy_out(self) -> None:
+        """The tree the agent left, out of its container into ``out/``."""
+        if self.launcher is None:
+            raise CheckoutFailed("the run's engine container was never made")
+        await self.launcher.copy_out(self.dir / "out")
+
     async def patches(self) -> list[PatchFile]:
         made: list[PatchFile] = []
         message = "agent change\n\n" + (self.outcome.message[:4000] or "(no description)") + "\n"
+        await self.copy_out()
         for repo in self.claim.repos:
+            tree = self.out_tree(repo.slug)
+            if tree.is_symlink() or not tree.is_dir():
+                raise CheckoutFailed(f"{repo.slug}: the agent left no directory for this "
+                                     "repository")
             data, commits = await asyncio.to_thread(
-                series, self.git, self.git_dir(repo.slug), self.tree(repo.slug), repo.base_sha,
-                message)
+                series, self.git, self.git_dir(repo.slug), tree, repo.base_sha, message)
             if not commits:
                 continue
             if len(data) > MAX_SERIES_BYTES:
@@ -392,9 +449,11 @@ class _Run:
         try:
             await self.checkout()
             await self.run_engine()
-        except (CheckoutFailed, EngineNotAllowed, LookupError, AcpError, OSError) as exc:
-            # LookupError: an engine without an ACP path (Claude Code); OSError:
-            # its program is not installed here.
+        except (CheckoutFailed, EngineNotAllowed, LookupError, AcpError, OSError,
+                UnsafeArchive) as exc:
+            # LookupError: an engine without an ACP path here; OSError:
+            # engine-host refused (EngineHostError) or the program is missing;
+            # UnsafeArchive: the tree is too large to cross into the container.
             return self.result("error", f"{type(exc).__name__}: {exc}")
         if out.errors:
             return self.result("error", "\n".join(out.errors))
@@ -405,8 +464,12 @@ class _Run:
         if claim.stage is Stage.IMPLEMENT:
             try:
                 patches = await self.patches()
-            except (CheckoutFailed, GitFailed) as exc:
+            except (CheckoutFailed, GitFailed, UnsafeArchive) as exc:
                 return self.result("error", str(exc))
+            except OSError as exc:
+                # engine-host could not hand the tree back (EngineHostError).
+                return self.result("error", f"the agent's tree could not be copied out: "
+                                            f"{type(exc).__name__}: {exc}")
             except (ApiError, httpx.HTTPError) as exc:
                 # The upload failed after its retries (a 413, the API gone):
                 # the run ends as an error the API hears about.
@@ -512,6 +575,10 @@ async def _clean_up(run: _Run, cfg: WorkConfig, *tasks: asyncio.Task) -> None:
             logger.warning("factory_runner_task_failed run=%s err=%s", run.claim.run_id,
                            type(outcome).__name__)
     steps = [run.events.close()]
+    if run.launcher is not None:
+        # Always, also after a deadline or a cancel: the container, its
+        # network and its volume go with the run.
+        steps.insert(0, run.launcher.close())
     if run.session is not None:
         steps.insert(0, run.session.stop())
     for step in steps:
@@ -535,7 +602,9 @@ __all__ = [
     "STOP_REPORT_SECONDS",
     "VERIFY_REFUSED",
     "CheckoutFailed",
+    "LauncherFactory",
     "WorkConfig",
+    "endpoint_from_claim",
     "remove_run_dir",
     "run_dir",
     "series",

@@ -32,7 +32,7 @@ def main() -> int:
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
     try:
         cfg = EngineHostConfig.from_env()
-        secret = load_or_create_secret(cfg.secret_file)
+        secret = load_or_create_secret(cfg.secret_file, cfg.secret_gid)
     except (ConfigError, OSError) as exc:
         print(f"engine-host: {exc}", file=sys.stderr)
         return 2

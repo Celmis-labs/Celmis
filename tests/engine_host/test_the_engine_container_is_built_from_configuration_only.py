@@ -127,7 +127,7 @@ async def test_a_run_id_that_is_not_a_name_is_refused(http, docker, run_id):
     assert not docker.calls
 
 
-@pytest.mark.parametrize("uid", [0, 1000, 20000, 20063, -1])
+@pytest.mark.parametrize("uid", [0, 1000, 10010, 20000, 20063, -1])
 def test_the_engine_never_shares_a_uid_with_root_the_runner_or_the_sandbox(uid):
     with pytest.raises(ConfigError):
         EngineHostConfig(image=IMAGE, engine_uid=uid)
@@ -177,3 +177,34 @@ def test_a_command_runs_in_a_group_of_its_own_as_the_engine_user():
         S.signal_argv("a" * 16, "HUP; rm -rf /")
     with pytest.raises(S.SpecError):
         S.exec_argv("not-hex!", ["true"])
+
+
+def test_the_shared_secret_is_the_runner_s_group_s_to_read_and_nobody_else_s(tmp_path):
+    """The runner reads it as a uid of its own (10010), through the group
+    compose gives both services; a file an earlier start made 0600 is fixed."""
+    import os
+    import stat
+
+    from src.engine_host.config import load_or_create_secret
+
+    gid = os.getgid()
+    path = tmp_path / "secret"
+    secret = load_or_create_secret(str(path), gid)
+    info = path.stat()
+    assert len(secret) >= 32
+    assert stat.S_IMODE(info.st_mode) == 0o640 and info.st_gid == gid
+    path.chmod(0o600)
+    assert load_or_create_secret(str(path), gid) == secret
+    assert stat.S_IMODE(path.stat().st_mode) == 0o640
+    alone = tmp_path / "alone"
+    load_or_create_secret(str(alone))
+    assert stat.S_IMODE(alone.stat().st_mode) == 0o600
+
+
+def test_the_secret_s_group_is_read_from_the_environment_and_not_the_engine_s():
+    cfg = EngineHostConfig.from_env({"CELMIS_ENGINE_IMAGE": IMAGE,
+                                     "CELMIS_ENGINE_HOST_SHARED_GID": "10020"})
+    assert cfg.secret_gid == 10020
+    assert EngineHostConfig.from_env({"CELMIS_ENGINE_IMAGE": IMAGE}).secret_gid is None
+    with pytest.raises(ConfigError):
+        EngineHostConfig(image=IMAGE, secret_gid=30000)       # the engine's own group

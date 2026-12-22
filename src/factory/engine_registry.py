@@ -5,10 +5,11 @@ THE REGISTRY
 :func:`engine_for` refuses through :func:`src.factory.engines.check` first, so a
 combination the vendor terms table refuses (a subscription on the server,
 a Codex or Gemini CLI subscription anywhere) never gets as far as an engine.
-Claude Code is NOT routed through ACP: it keeps its own path
-(``src/agent/runner.py``; ``claude -p`` on a developer's machine), because
-``claude-agent-acp`` is built on the Agent SDK and is not used for
-subscriptions (design §15.5). Asking for it here raises :class:`NotAnAcpEngine`.
+On the server Claude Code runs through ACP (``claude-agent-acp``, the Agent
+SDK, on an API key only: the server takes no subscription), in the run's own
+engine container. On a developer's machine it keeps its own path (``claude
+-p``, signed in by the developer), because the adapter is not used for
+subscriptions (design §15.5); asking for it there raises :class:`NotAnAcpEngine`.
 
 THE MODEL SOURCE
 ----------------
@@ -21,17 +22,44 @@ builds the engine's whole environment from an allowlist (never the runner's
 own environment). A SUBSCRIPTION (local only) gets nothing from here: the
 developer's own program signs itself in.
 
-What each engine reads, checked 2026-12-21. "verified" = the vendor's docs say
+What each engine reads, checked 2026-12-21/22. "verified" = the vendor's docs say
 so (or its code on the default branch, marked "source"); everything under
 TO VERIFY ON THE STAND is an assumption until a run on the stand shows it.
 
+The SERVER engines (src.factory.engine_image.IMAGE_ENGINES) are set up by
+their environment alone: only the environment crosses into the run's engine
+container (its HOME is the container's own tmpfs), so a setup with files is
+not started there (src/factory/runner_work.py). The endpoint is the model
+forwarder's root; the key is the run's own LiteLLM key, allowed one model.
+
+Claude Code — ``claude-agent-acp`` (the Agent SDK; the server's default engine)
+    sets      ANTHROPIC_BASE_URL=<forwarder root, no /v1>, ANTHROPIC_API_KEY=<run key>;
+              ANTHROPIC_MODEL, ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL,
+              ANTHROPIC_SMALL_FAST_MODEL and CLAUDE_CODE_SUBAGENT_MODEL all = the run's
+              model (the key allows that one deployment, so every slot asks for it);
+              CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_TELEMETRY,
+              DISABLE_ERROR_REPORTING, DISABLE_AUTOUPDATER = 1 (the image sets them too);
+              CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1 (a gateway in between)
+    verified  code.claude.com/docs/en/llm-gateway (ANTHROPIC_BASE_URL with the
+              Anthropic Messages format, x-api-key from ANTHROPIC_API_KEY) and the
+              model-configuration variables (code.claude.com/docs/en/model-config).
+              A model on another provider goes through LiteLLM's Anthropic-format
+              route (/v1/messages, which LiteLLM serves for every provider it
+              translates to), the one the forwarder passes
+    TO VERIFY ON THE STAND  the names against the pinned adapter
+              (scripts/engine_nightcheck.py), and a non-Anthropic model's tool calls
+              through LiteLLM's /v1/messages translation
+
 OpenCode — ``opencode acp`` (V2; spawns ``opencode serve`` with the env it got, source)
-    sets      LITELLM_BASE_URL=<proxy>/v1, LITELLM_API_KEY=<virtual key>;
-              OPENCODE_CONFIG_CONTENT={"model": "litellm/<model>"} when a model is named
-    verified  the built-in LiteLLM provider reads LITELLM_BASE_URL / LITELLM_API_KEY
-              (aliases LITELLM_PROXY_URL / LITELLM_PROXY_API_KEY), opencode.ai/docs/providers;
+    sets      OPENCODE_CONFIG_CONTENT: a provider ``celmis`` of its own on
+              ``@ai-sdk/openai-compatible`` (bundled with opencode, nothing is
+              downloaded) with ``baseURL`` = <forwarder>/v1 and ``apiKey`` = the run
+              key, the run's one model, ``model`` and ``small_model`` = celmis/<model>,
+              ``enabled_providers`` = [celmis], no autoupdate, no sharing
+    verified  custom providers through ``@ai-sdk/openai-compatible`` with
+              options.baseURL / options.apiKey and ``models``, opencode.ai/docs/providers;
               OPENCODE_CONFIG_CONTENT is read (V1 docs; V2 source)
-    TO VERIFY ON THE STAND  the V2 config key ``model`` and the provider id ``litellm``
+    TO VERIFY ON THE STAND  ``enabled_providers`` and ``small_model`` in V2
 
 Codex — ``codex-acp`` (now agentclientprotocol/codex-acp) → ``codex app-server``
     sets      $CODEX_HOME/config.toml: model_provider="litellm", [model_providers.litellm]
@@ -162,11 +190,46 @@ def model_setup(engine: str, placement: Placement | str, source: ModelSource | s
     return _SETUPS[engine](endpoint, home)
 
 
-def _opencode(ep: ModelEndpoint, home: Path) -> EngineSetup:
-    env = {"LITELLM_BASE_URL": ep.v1, "LITELLM_API_KEY": ep.key}
-    if ep.model:
-        env["OPENCODE_CONFIG_CONTENT"] = json.dumps({"model": f"litellm/{ep.model}"})
+#: The model slots of Claude Code, all set to the run's one model.
+CLAUDE_CODE_MODEL_VARS: tuple[str, ...] = (
+    "ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL")
+#: What Claude Code is told not to reach for besides its model.
+CLAUDE_CODE_QUIET: dict[str, str] = {
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_TELEMETRY": "1",
+    "DISABLE_ERROR_REPORTING": "1", "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"}
+#: OpenCode's provider id for the forwarder.
+OPENCODE_PROVIDER = "celmis"
+
+
+def _claude_code(ep: ModelEndpoint, home: Path) -> EngineSetup:
+    if not ep.model:
+        raise EngineNotAllowed("Claude Code through the forwarder needs the run's model name")
+    env = {"ANTHROPIC_BASE_URL": ep.root, "ANTHROPIC_API_KEY": ep.key, **CLAUDE_CODE_QUIET}
+    env.update(dict.fromkeys(CLAUDE_CODE_MODEL_VARS, ep.model))
     return EngineSetup(env=env)
+
+
+def _opencode(ep: ModelEndpoint, home: Path) -> EngineSetup:
+    if not ep.model:
+        raise EngineNotAllowed("OpenCode through the forwarder needs the run's model name")
+    model = f"{OPENCODE_PROVIDER}/{ep.model}"
+    config = {
+        "$schema": "https://opencode.ai/config.json",
+        "provider": {OPENCODE_PROVIDER: {
+            "npm": "@ai-sdk/openai-compatible",
+            "name": "Celmis model forwarder",
+            "options": {"baseURL": ep.v1, "apiKey": ep.key},
+            "models": {ep.model: {"name": ep.model}},
+        }},
+        "enabled_providers": [OPENCODE_PROVIDER],
+        "model": model,
+        "small_model": model,
+        "autoupdate": False,
+        "share": "disabled",
+    }
+    return EngineSetup(env={"OPENCODE_CONFIG_CONTENT": json.dumps(config)})
 
 
 def _codex(ep: ModelEndpoint, home: Path) -> EngineSetup:
@@ -225,6 +288,7 @@ def _grok_build(ep: ModelEndpoint, home: Path) -> EngineSetup:
 
 
 _SETUPS = {
+    "claude-code": _claude_code,
     "opencode": _opencode,
     "codex": _codex,
     "gemini-cli": _gemini_cli,
@@ -265,6 +329,8 @@ def write_setup_files(home: Path, setup: EngineSetup) -> None:
 
 
 __all__ = [
+    "CLAUDE_CODE_MODEL_VARS",
+    "OPENCODE_PROVIDER",
     "EngineSetup",
     "ModelEndpoint",
     "NotAnAcpEngine",

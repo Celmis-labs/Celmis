@@ -34,6 +34,7 @@ from src.factory.runner_work import (
     unpack,
     work_claim,
 )
+from tests.factory._run_launcher_for_tests import copying_launcher
 from tests.factory._safe_git_for_tests import HardenedSafeGit, SubprocessSafeGit
 
 _ENV = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LC_ALL": "C",
@@ -221,7 +222,8 @@ async def test_a_bundle_is_fetched_from_the_instance_s_route_only(tmp_path, repo
     try:
         work = tmp_path / "work"
         work.mkdir()
-        status = await work_claim(client, claim, WorkConfig(work_dir=work, heartbeat_seconds=60))
+        status = await work_claim(client, claim, WorkConfig(work_dir=work, heartbeat_seconds=60,
+                                                            launcher=copying_launcher()))
     finally:
         gitops.set_safe_git(previous)
     assert status == "error"
@@ -245,7 +247,8 @@ def _fake_engine(scenario: str):
     spec = EngineSpec(name="opencode", title="Fake agent",
                       launch={Placement.LOCAL: Launch.ACP, Placement.SERVER: Launch.ACP},
                       acp_command=(sys.executable, "-I", str(FAKE), scenario))
-    return lambda _claim: AcpEngine(spec, permissions=server_permissions())
+    return lambda _claim, launcher: AcpEngine(spec, permissions=server_permissions(),
+                                              launcher=launcher)
 
 
 class _Api:
@@ -288,13 +291,14 @@ class _Api:
 
 
 async def _work(tmp_path: Path, repo, api: _Api, scenario: str, *, stage: Stage = Stage.PLAN,
-                stopping: bool = False, deadline: int = 60):
+                stopping: bool = False, deadline: int = 60, launcher=None, made=None,  # noqa: ANN001
+                engine: str = "opencode"):
     from src.factory.engine_registry import ModelEndpoint
     from src.factory.run_files import bundle_route
 
     _src, base, _bundle = repo
     claim = Claim(run_id=RUN, lease="L" * 32, task_id="t", placement=Placement.SERVER,
-                  stage=stage, engine="opencode", model_source=ModelSource.API_KEY,
+                  stage=stage, engine=engine, model_source=ModelSource.API_KEY,
                   repos=[{"slug": "app", "base_sha": base, "bundle_url": bundle_route(RUN, "app")}],
                   title="t", budget_usd=0, deadline_seconds=deadline,
                   **({"plan": "p", "plan_sha256": __import__("hashlib").sha256(b"p").hexdigest(),
@@ -308,7 +312,8 @@ async def _work(tmp_path: Path, repo, api: _Api, scenario: str, *, stage: Stage 
     http = httpx.AsyncClient(transport=httpx.MockTransport(api), base_url="http://api")
     client = RunnerClient("http://api", "cfr_x", state_dir=state, http=http, retry=(0, 0))
     cfg = WorkConfig(work_dir=work, heartbeat_seconds=0.1, engine=_fake_engine(scenario),
-                     model_endpoint=lambda _c: ModelEndpoint("http://127.0.0.1:9", "sk-run"),
+                     launcher=launcher or copying_launcher(made),
+                     model_endpoint=lambda _c: ModelEndpoint("http://127.0.0.1:9", "sk-run", "m-1"),
                      env_source={"PATH": os.environ.get("PATH", "")},
                      git=SubprocessSafeGit(extra_protocols=(), role="runner"))
     if stopping:
@@ -390,6 +395,7 @@ async def test_an_agent_asking_to_run_a_command_is_refused_without_waiting(tmp_p
 @pytest.mark.parametrize("read_only", [False, True])
 def test_the_server_policy_never_leaves_a_request_for_a_person(read_only):
     from src.factory.acp_engine import PermissionAsk
+    from src.factory.engine_launch import LocalLauncher
     from src.factory.runner_work import _default_engine, server_permissions
 
     policy = server_permissions()
@@ -409,7 +415,8 @@ def test_the_server_policy_never_leaves_a_request_for_a_person(read_only):
                   title="t", budget_usd=0, deadline_seconds=60)
     ask = PermissionAsk(tool_call_id="t", title="x", kind="execute", paths=(), inside=True,
                         read_only=False, options=())
-    assert _default_engine(claim).permissions(ask) == "deny"
+    engine = _default_engine(claim, LocalLauncher())
+    assert engine.permissions(ask) == "deny"
 
 
 async def test_a_person_s_message_is_not_taken_as_an_answer_on_the_server(tmp_path):
@@ -426,6 +433,157 @@ async def test_a_person_s_message_is_not_taken_as_an_answer_on_the_server(tmp_pa
     http = httpx.AsyncClient(transport=httpx.MockTransport(lambda _r: httpx.Response(500)),
                              base_url="http://api")
     run = _Run(RunnerClient("http://api", "cfr_x", state_dir=tmp_path, http=http), claim,
-               WorkConfig(work_dir=tmp_path, git=SubprocessSafeGit(role="runner")))
+               WorkConfig(work_dir=tmp_path, git=SubprocessSafeGit(role="runner"),
+                          launcher=copying_launcher()))
     run.session = Session()
     await run.steer("yes")
+
+
+# ─── the engine runs where its launcher puts it ──────────────────────
+
+
+async def test_the_series_is_built_from_the_tree_copied_out_of_the_engine(tmp_path, repo):
+    """The agent writes in its launcher's copy (the engine container's
+    volume), never in the runner's tree: what the series holds is what
+    ``copy_out`` handed back, and the launcher is closed at the end."""
+    from tests.factory._run_launcher_for_tests import CopyingLauncher
+
+    made: list[CopyingLauncher] = []
+    inner = copying_launcher(made)
+
+    async def launcher(claim, tree, spool):  # noqa: ANN001, ANN202
+        opened = await inner(claim, tree, spool)
+        # Only the container's side: the runner's own tree never sees it.
+        (opened.volume / "from-the-container.txt").write_text("only in the volume\n")
+        return opened
+
+    api = _Api(repo[2].read_bytes())
+    status, work = await asyncio.wait_for(
+        _work(tmp_path, repo, api, "implement", stage=Stage.IMPLEMENT, launcher=launcher), 30)
+    assert status == "complete", api.result
+    [launched] = made
+    assert launched.given == work / RUN / "tree" / "app"
+    assert launched.spool == work / RUN / "spool"
+    assert launched.copied_out == [work / RUN / "out"]
+    assert launched.closed == 1
+    [patch] = api.result["patches"]
+    assert patch["repo_slug"] == "app"
+    assert list(work.iterdir()) == []
+
+
+async def test_a_series_carries_what_only_the_engine_s_copy_holds(tmp_path, repo):
+    from tests.factory._run_launcher_for_tests import CopyingLauncher
+
+    made: list[CopyingLauncher] = []
+    inner = copying_launcher(made)
+    bodies: list[bytes] = []
+
+    async def launcher(claim, tree, spool):  # noqa: ANN001, ANN202
+        opened = await inner(claim, tree, spool)
+        (opened.volume / "from-the-container.txt").write_text("only in the volume\n")
+        return opened
+
+    def patch(request: httpx.Request) -> None:
+        bodies.append(request.content)
+
+    api = _Api(repo[2].read_bytes(), patch=patch)
+    status, _work_dir = await asyncio.wait_for(
+        _work(tmp_path, repo, api, "implement", stage=Stage.IMPLEMENT, launcher=launcher), 30)
+    assert status == "complete", api.result
+    [body] = bodies
+    assert b"from-the-container.txt" in body and b"hello, world" in body
+    assert b"outside.txt" not in body
+
+
+@pytest.mark.parametrize("ending", ["stopped by the instance", "past its deadline", "done"])
+async def test_the_launcher_is_closed_however_the_run_ends(tmp_path, repo, monkeypatch, ending):
+    from src.factory import runner_work
+    from tests.factory._run_launcher_for_tests import CopyingLauncher
+
+    made: list[CopyingLauncher] = []
+    answers = {}
+    scenario = "hang"
+    if ending == "stopped by the instance":
+        # Once the engine runs in its container (a stop before that never makes one).
+        answers["heartbeat"] = lambda _r: (
+            httpx.Response(200, json={"action": "stop", "message": "x"}) if made else None)
+    elif ending == "past its deadline":
+        real_timeout = asyncio.timeout
+        monkeypatch.setattr(runner_work.asyncio, "timeout",
+                            lambda s: real_timeout(1.5 if s == 60 else s))
+    else:
+        scenario = "plan"
+    api = _Api(repo[2].read_bytes(), **answers)
+    _status, work = await asyncio.wait_for(
+        _work(tmp_path, repo, api, scenario, made=made), 30)
+    [launched] = made
+    assert launched.closed == 1
+    assert list(work.iterdir()) == []
+
+
+async def test_a_launcher_that_cannot_be_made_ends_the_run_as_an_error(tmp_path, repo):
+    from src.factory.engine_container import EngineHostError
+
+    async def launcher(claim, tree, spool):  # noqa: ANN001, ANN202
+        raise EngineHostError("engine-host answered 429: engine-host holds as many runs", 429)
+
+    api = _Api(repo[2].read_bytes())
+    status, work = await asyncio.wait_for(
+        _work(tmp_path, repo, api, "plan", launcher=launcher), 30)
+    assert status == "error"
+    assert "EngineHostError" in api.result["summary"]
+    assert list(work.iterdir()) == []
+
+
+async def test_a_tree_that_cannot_be_copied_out_ends_the_run_as_an_error(tmp_path, repo):
+    from src.factory.worktree_tar import UnsafeArchive
+    from tests.factory._run_launcher_for_tests import CopyingLauncher
+
+    made: list[CopyingLauncher] = []
+    inner = copying_launcher(made)
+
+    async def launcher(claim, tree, spool):  # noqa: ANN001, ANN202
+        opened = await inner(claim, tree, spool)
+
+        async def refused(dest: Path):  # noqa: ANN202
+            raise UnsafeArchive("a member outside work/: '../x'")
+
+        opened.copy_out = refused
+        return opened
+
+    api = _Api(repo[2].read_bytes())
+    status, _work_dir = await asyncio.wait_for(
+        _work(tmp_path, repo, api, "implement", stage=Stage.IMPLEMENT, launcher=launcher), 30)
+    assert status == "error" and "outside work/" in api.result["summary"]
+    assert "patch" not in api.calls
+    assert made[0].closed == 1
+
+
+async def test_an_engine_set_up_with_files_in_its_home_is_not_started_on_the_server(
+        tmp_path, repo):
+    """Only the environment crosses into the engine's container: a file under
+    the runner's HOME would never reach it (and would put the key on disk)."""
+    made: list = []
+    api = _Api(repo[2].read_bytes())
+    status, work = await asyncio.wait_for(
+        _work(tmp_path, repo, api, "plan", engine="codex", made=made), 30)
+    assert status == "error"
+    assert "files in its HOME" in api.result["summary"]
+    assert made == []
+    assert list(work.iterdir()) == []
+
+
+def test_the_model_endpoint_is_the_one_the_claim_carries():
+    from src.factory.runner_work import endpoint_from_claim
+
+    common = dict(run_id=RUN, lease="L" * 32, task_id="t", placement=Placement.SERVER,
+                  stage=Stage.PLAN, engine="claude-code", model_source=ModelSource.API_KEY,
+                  repos=[{"slug": "app", "base_sha": "a" * 40, "bundle_url": "/x"}],
+                  title="t", budget_usd=1, deadline_seconds=60)
+    key = "sk-celmis-run-" + "k" * 43
+    claim = Claim(**common, model_base_url="http://factory-forwarder:4100", model_key=key,
+                  model="claude-sonnet-5--celmis-run-x")
+    endpoint = endpoint_from_claim(claim)
+    assert (endpoint.root, endpoint.key, endpoint.model) == (
+        "http://factory-forwarder:4100", key, "claude-sonnet-5--celmis-run-x")
+    assert endpoint_from_claim(Claim(**common)) is None

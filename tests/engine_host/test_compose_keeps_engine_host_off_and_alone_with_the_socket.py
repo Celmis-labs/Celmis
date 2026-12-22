@@ -74,6 +74,20 @@ def test_the_runner_if_present_reaches_engine_host_and_never_the_socket():
     assert "factory_engine_host_net" in runner.get("networks", [])
 
 
+def test_the_runner_reads_engine_host_s_secret_through_their_shared_group():
+    runner, host = SERVICES["factory-runner"], SERVICES["engine-host"]
+    assert "factory_engine_host_secret:/workspace/engine-host:ro" in _mounts(runner)
+    gid = "${CELMIS_ENGINE_HOST_SHARED_GID:-10020}"
+    assert gid in runner["group_add"] and gid in host["group_add"]
+    assert host["environment"]["CELMIS_ENGINE_HOST_SHARED_GID"] == gid
+    env = runner["environment"]
+    assert env["CELMIS_ENGINE_HOST_SECRET_FILE"] == host["environment"][
+        "CELMIS_ENGINE_HOST_SECRET_FILE"]
+    assert env["CELMIS_ENGINE_HOST_URL"].startswith("http://engine-host:")
+    assert runner["depends_on"]["engine-host"]["condition"] == "service_healthy"
+    assert env["CELMIS_RUNNER_ENGINES"].endswith(":-claude-code,opencode}")
+
+
 def test_the_sandbox_is_untouched_and_on_other_uids():
     sandbox = SERVICES["sandbox"]
     assert sandbox["networks"] == ["sandbox_net"]

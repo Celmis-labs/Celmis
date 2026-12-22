@@ -133,6 +133,26 @@ class EngineLauncher(Protocol):
         ...
 
 
+@runtime_checkable
+class RunLauncher(EngineLauncher, Protocol):
+    """One run's launcher, as the server runner holds it: an
+    :class:`EngineLauncher` that also hands back the tree the agent left and
+    removes everything it made. :class:`src.factory.engine_container.ContainerLauncher`
+    is the one the runner uses (design §17.3); there is no local one in
+    production."""
+
+    async def copy_out(self, dest: Path) -> Any:
+        """Unpack the tree the agent left into ``dest`` (new or empty),
+        refusing every member that would leave it. The patch is built from
+        ``dest``, never from the tree the agent was given."""
+        ...
+
+    async def close(self) -> None:
+        """Remove what the run's launcher made (container, network, volume).
+        Idempotent; nothing starts after it."""
+        ...
+
+
 # ─── shared path rules ───────────────────────────────────────────────
 
 
@@ -328,6 +348,7 @@ __all__ = [
     "LocalLauncher",
     "LocalProcess",
     "LocalTree",
+    "RunLauncher",
     "check_raw_path",
     "check_writable",
     "slice_lines",

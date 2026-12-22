@@ -3,7 +3,11 @@
 Every limit an engine container gets comes from here, never from a request.
 
 ``CELMIS_ENGINE_IMAGE``              the engine image (required), e.g. ``celmis-engine:local``
-``CELMIS_ENGINE_HOST_SECRET_FILE``   the shared secret (created 0600 if missing)
+``CELMIS_ENGINE_HOST_SECRET_FILE``   the shared secret (created if missing: 0600, or 0640
+                                     with the group below)
+``CELMIS_ENGINE_HOST_SHARED_GID``    the group that may read the secret: the factory
+                                     runner's (compose gives both services this group);
+                                     unset, the file is engine-host's alone
 ``CELMIS_ENGINE_HOST_BIND``          address to listen on (default 0.0.0.0)
 ``CELMIS_ENGINE_HOST_PORT``          port (default 8910)
 ``CELMIS_ENGINE_HOST_ID``            label value that marks this engine-host's objects
@@ -14,7 +18,8 @@ Every limit an engine container gets comes from here, never from a request.
 ``CELMIS_ENGINE_FORWARDER_CONTAINER`` the forwarder's container (default ``celmis-factory-forwarder``)
 ``CELMIS_ENGINE_FORWARDER_ALIAS``    its name inside a run network (default ``factory-forwarder``)
 ``CELMIS_ENGINE_UID`` / ``_GID``     the engine's user (default 30000; never 0, the
-                                     runner's 1000 or the sandbox's 20000-20063)
+                                     api's 1000, the runner's 10010 or the sandbox's
+                                     20000-20063)
 ``CELMIS_ENGINE_MEMORY_MB``          memory per container (default 2048, no swap)
 ``CELMIS_ENGINE_CPUS``               CPUs per container (default 1.0)
 ``CELMIS_ENGINE_PIDS``               processes per container (default 512)
@@ -38,9 +43,11 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-#: uids the engine must not share: root, the runner's (the Celmis image's
-#: ``celmis``), and the sandbox's pool (Dockerfile.sandbox).
-RUNNER_UID = 1000
+#: uids the engine must not share: root, the api's (the Celmis image's
+#: ``celmis``), the factory runner's (docker-compose.yml ``factory-runner``),
+#: and the sandbox's pool (Dockerfile.sandbox).
+API_UID = 1000
+RUNNER_UID = 10010
 SANDBOX_UIDS = range(20000, 20064)
 #: Where the engine's HOME is, a tmpfs (the image sets it; requests cannot).
 ENGINE_HOME = "/home/engine"
@@ -54,6 +61,7 @@ class ConfigError(ValueError):
 class EngineHostConfig:
     image: str
     secret_file: str = "/workspace/engine-host/secret"
+    secret_gid: int | None = None
     bind: str = "0.0.0.0"  # noqa: S104 — an internal network only (compose)
     port: int = 8910
     host_id: str = "default"
@@ -79,10 +87,16 @@ class EngineHostConfig:
         if not self.image or any(c.isspace() for c in self.image):
             raise ConfigError("CELMIS_ENGINE_IMAGE names no image")
         for uid in (self.engine_uid, self.engine_gid):
-            if uid <= 0 or uid == RUNNER_UID or uid in SANDBOX_UIDS:
+            if uid <= 0 or uid in (API_UID, RUNNER_UID) or uid in SANDBOX_UIDS:
                 raise ConfigError(
-                    f"the engine's uid/gid {uid} is root, the runner's ({RUNNER_UID}) or "
-                    f"the sandbox's ({SANDBOX_UIDS.start}-{SANDBOX_UIDS.stop - 1})")
+                    f"the engine's uid/gid {uid} is root, the api's ({API_UID}), the "
+                    f"runner's ({RUNNER_UID}) or the sandbox's "
+                    f"({SANDBOX_UIDS.start}-{SANDBOX_UIDS.stop - 1})")
+        if self.secret_gid is not None and self.secret_gid <= 0:
+            raise ConfigError("CELMIS_ENGINE_HOST_SHARED_GID is a group id above 0")
+        if self.secret_gid is not None and self.secret_gid in (self.engine_gid, *SANDBOX_UIDS):
+            raise ConfigError("CELMIS_ENGINE_HOST_SHARED_GID is the runner's group, not the "
+                              "engine's or the sandbox's")
         if not self.host_id.replace("-", "").replace("_", "").isalnum() or len(self.host_id) > 32:
             raise ConfigError("CELMIS_ENGINE_HOST_ID is letters, digits, - and _ (32 at most)")
         if not re.fullmatch(r"[a-z][a-z0-9-]{0,39}", self.name_prefix):
@@ -138,6 +152,7 @@ class EngineHostConfig:
         return cls(
             image=text("CELMIS_ENGINE_IMAGE", ""),
             secret_file=text("CELMIS_ENGINE_HOST_SECRET_FILE", cls.secret_file),
+            secret_gid=number("CELMIS_ENGINE_HOST_SHARED_GID", 0) or None,
             bind=text("CELMIS_ENGINE_HOST_BIND", cls.bind),
             port=number("CELMIS_ENGINE_HOST_PORT", cls.port),
             host_id=text("CELMIS_ENGINE_HOST_ID", cls.host_id),
@@ -162,11 +177,18 @@ class EngineHostConfig:
         )
 
 
-def load_or_create_secret(path: str) -> str:
-    """The shared secret in ``path``; created (0600, 256 bits) when the file
-    does not exist yet, so a first start needs no operator step."""
+def load_or_create_secret(path: str, gid: int | None = None) -> str:
+    """The shared secret in ``path``; created (256 bits) when the file does
+    not exist yet, so a first start needs no operator step.
+
+    With ``gid`` the file is ``0640`` and that group's (the factory runner
+    reads it through the group: it runs as another uid), set again on every
+    start, so a file an earlier start made ``0600`` is fixed; without, ``0600``.
+    The group is changed as the file's owner, which needs this process to be
+    in that group (compose's ``group_add``), not CAP_CHOWN."""
     import secrets
 
+    mode = 0o600 if gid is None else 0o640
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     except FileExistsError:
@@ -176,6 +198,14 @@ def load_or_create_secret(path: str) -> str:
             fh.write(secrets.token_urlsafe(32) + "\n")
     flags = os.O_RDONLY | os.O_NOFOLLOW
     with os.fdopen(os.open(path, flags), encoding="utf-8") as fh:
+        try:
+            if gid is not None:
+                os.fchown(fh.fileno(), -1, gid)
+            os.fchmod(fh.fileno(), mode)
+        except PermissionError as exc:
+            raise ConfigError(
+                f"the shared secret in {path} cannot be given to group {gid} with mode "
+                f"{mode:o}: engine-host must own it and be in that group (group_add)") from exc
         secret = fh.read().strip()
     if len(secret) < 32:
         raise ConfigError(f"the shared secret in {path} is shorter than 32 characters")
@@ -183,6 +213,7 @@ def load_or_create_secret(path: str) -> str:
 
 
 __all__ = [
+    "API_UID",
     "ENGINE_HOME",
     "RUNNER_UID",
     "SANDBOX_UIDS",

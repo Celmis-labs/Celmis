@@ -61,6 +61,7 @@ from tests.ee.factory_runner_support import (
     runner_world,
     server_runner,
 )
+from tests.factory._run_launcher_for_tests import copying_launcher
 from tests.factory._safe_git_for_tests import SubprocessSafeGit
 
 FAKE = Path(__file__).resolve().parents[1] / "fixtures" / "acp" / "fake_runner_agent.py"
@@ -114,7 +115,8 @@ def _engine(scenario: str):
     spec = EngineSpec(name="opencode", title="Fake agent",
                       launch={Placement.LOCAL: Launch.ACP, Placement.SERVER: Launch.ACP},
                       acp_command=(sys.executable, "-I", str(FAKE), scenario))
-    return lambda _claim: AcpEngine(spec, permissions=server_permissions())
+    return lambda _claim, launcher: AcpEngine(spec, permissions=server_permissions(),
+                                              launcher=launcher)
 
 
 def _server_run(fw, base: str, bundle: bytes, *, stage: str = "plan") -> str:
@@ -157,10 +159,10 @@ async def _serve(fw, tmp_path, monkeypatch, token: str, scenario: str, **cfg) ->
     env = _runner_env(tmp_path, token)
     refuse_secrets(env)
     settings = dataclasses.replace(settings_from_env(env), claim_wait=0)
+    # The model endpoint is the claim's own: the forwarder and the key the
+    # API minted for the run (WorkConfig's default).
     work = WorkConfig(work_dir=settings.work_dir, engine=_engine(scenario),
-                      model_endpoint=lambda _c: ModelEndpoint(
-                          "http://127.0.0.1:9", "sk-run-only-key", "test-model"),
-                      env_source=env, heartbeat_seconds=0.2, **cfg)
+                      launcher=copying_launcher(), env_source=env, heartbeat_seconds=0.2, **cfg)
     async with AsyncClient(transport=ASGITransport(app=fw.app), base_url="http://t") as http:
         await serve(settings, cfg=work, http=http, once=True)
     return settings
@@ -197,13 +199,19 @@ async def test_a_plan_claim_ends_in_a_stored_result_with_the_plan(fw, tmp_path, 
     # endpoint only: no database, no credential key, no token of the runner.
     shown = next(e for e in events if e["text"] == "env")
     names = set(json.loads(shown["data"]["input"]))
-    assert {"LITELLM_BASE_URL", "LITELLM_API_KEY", "HOME"} <= names
+    assert {"OPENCODE_CONFIG_CONTENT", "HOME"} <= names
     assert not names & {"DATABASE_URL", "CREDENTIAL_MASTER_KEY", "MCP_JWT_SECRET",
-                        "CELMIS_RUNNER_TOKEN_FILE", "GITHUB_TOKEN"}
+                        "CELMIS_RUNNER_TOKEN_FILE", "GITHUB_TOKEN", "CELMIS_ENGINE_HOST_SECRET_FILE"}
+    # The run's own key reached the engine's environment and nothing that is kept.
+    [minted] = [c.body["key"] for c in fw.litellm.calls("/key/generate")]
+    assert minted.startswith("sk-celmis-run-")
+    assert minted not in json.dumps(events) and minted not in json.dumps(row.result)
+
     # The transcript went to the API's store; the run's directory is gone;
     # the claim was answered, so no nonce is left to retry with.
     transcript = run_files.read(run_id, "transcript")
     assert transcript and len(transcript.decode().splitlines()) == len(events)
+    assert minted not in transcript.decode()
     assert list(settings.work_dir.iterdir()) == []
     assert not (settings.state_dir / "claim-nonce").exists()
 
@@ -318,7 +326,9 @@ async def test_a_server_engine_with_no_model_endpoint_is_not_started(fw, tmp_pat
     run_id = _server_run(fw, base, bundle)
     env = _runner_env(tmp_path, token)
     settings = dataclasses.replace(settings_from_env(env), claim_wait=0)
-    work = WorkConfig(work_dir=settings.work_dir, engine=_engine("plan"), env_source=env)
+    # A claim with no model key (none minted for it): the engine is not started.
+    work = WorkConfig(work_dir=settings.work_dir, engine=_engine("plan"), env_source=env,
+                      launcher=copying_launcher(), model_endpoint=lambda _c: None)
     async with AsyncClient(transport=ASGITransport(app=fw.app), base_url="http://t") as http:
         await serve(settings, cfg=work, http=http, once=True)
     row = run_row(fw, run_id)
@@ -352,8 +362,9 @@ async def test_a_claim_whose_answer_was_lost_gets_the_run_after_a_restart(
     settings = dataclasses.replace(settings_from_env(env), claim_wait=0)
     stopping = asyncio.Event()
     lossy = _LosesTheFirstClaimAnswer(fw.app, stopping)
-    work = WorkConfig(stopping=stopping, work_dir=settings.work_dir, engine=_engine("plan"), env_source=env,
-                      model_endpoint=lambda _c: ModelEndpoint("http://127.0.0.1:9", "sk-x"),
+    work = WorkConfig(stopping=stopping, work_dir=settings.work_dir, engine=_engine("plan"),
+                      env_source=env, launcher=copying_launcher(),
+                      model_endpoint=lambda _c: ModelEndpoint("http://127.0.0.1:9", "sk-x", "m"),
                       heartbeat_seconds=0.2)
     async with AsyncClient(transport=lossy, base_url="http://t") as http:
         await serve(settings, cfg=work, http=http, once=True)
@@ -517,12 +528,17 @@ async def test_a_plan_run_takes_no_patch_series(fw, source):
 async def test_the_process_entry_reaches_a_claim_through_the_installed_git(
         fw, tmp_path, monkeypatch, source):
     """``main()``, as ``analyzer factory runner`` calls it once the product's
-    SafeGit is installed: settings from the environment, the claim, the
-    checkout through that git, the result. No engine reaches a model here (no
-    per-run endpoint yet), so the run ends in that error, after the checkout."""
+    SafeGit is installed: settings from the environment, engine-host's health
+    check, the claim, the checkout through that git, the engine in the run's
+    launcher, the result. engine-host is a stand-in answering its health
+    check; the launcher copies the tree as engine-host's volume would."""
     import functools
 
+    import httpx
+
     from src.factory import runner, runner_client
+    from src.factory.engine_container import EngineHostClient
+    from tests.factory._run_launcher_for_tests import CopyingLauncher
     from tests.factory._safe_git_for_tests import HardenedSafeGit
 
     _repo, base, bundle = source
@@ -531,6 +547,18 @@ async def test_the_process_entry_reaches_a_claim_through_the_installed_git(
     env = _runner_env(tmp_path, token)
     installed = HardenedSafeGit()
     previous = gitops.set_safe_git(installed)
+    asked: list[str] = []
+
+    def engine_host(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        return httpx.Response(200, json={"ok": True, "runs": 0})
+
+    made: list[CopyingLauncher] = []
+    monkeypatch.setattr(runner, "engine_host_client", lambda _env: EngineHostClient(
+        "http://engine-host:8910", "s" * 40, transport=httpx.MockTransport(engine_host)))
+    monkeypatch.setattr(runner, "container_launcher", lambda _client: copying_launcher(made))
+    monkeypatch.setattr(runner, "WorkConfig", functools.partial(
+        WorkConfig, engine=_engine("plan"), heartbeat_seconds=0.2))
     monkeypatch.setattr(runner, "PROJECT_ENV_FILE", tmp_path / "no.env")
     monkeypatch.setattr(runner, "serve", functools.partial(runner.serve, once=True))
     monkeypatch.setattr(runner_client, "build_async_client",
@@ -542,7 +570,10 @@ async def test_the_process_entry_reaches_a_claim_through_the_installed_git(
         gitops.set_safe_git(previous)
     assert status == 0
     row = run_row(fw, run_id)
-    assert row.status == "error" and "proxy" in row.result["summary"]
+    assert row.status == "complete", row.result
+    assert asked == ["/v1/health"]
+    [launched] = made
+    assert launched.closed == 1
     assert any("bundle" in c.argv and "unbundle" in c.argv for c in installed.calls)
     assert list(Path(env["CELMIS_RUNNER_WORK_DIR"]).iterdir()) == []
 
@@ -568,5 +599,40 @@ def test_the_process_entry_refuses_a_git_installed_for_the_api(tmp_path, monkeyp
     previous = gitops.set_safe_git(HardenedSafeGit(role="api"))
     try:
         assert runner.main(_runner_env(tmp_path, "cfr_" + "t" * 40)) == 2
+    finally:
+        gitops.set_safe_git(previous)
+
+
+def test_the_process_entry_refuses_when_engine_host_does_not_answer(tmp_path, monkeypatch):
+    """No engine-host, no runner: there is nowhere else an engine may run."""
+    import httpx
+
+    from src.factory import runner
+    from src.factory.engine_container import EngineHostClient
+    from tests.factory._safe_git_for_tests import HardenedSafeGit
+
+    def down(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route to engine-host")
+
+    monkeypatch.setattr(runner, "PROJECT_ENV_FILE", tmp_path / "no.env")
+    monkeypatch.setattr(runner, "engine_host_client", lambda _env: EngineHostClient(
+        "http://engine-host:8910", "s" * 40, transport=httpx.MockTransport(down)))
+    previous = gitops.set_safe_git(HardenedSafeGit())
+    try:
+        assert runner.main(_runner_env(tmp_path, "cfr_" + "t" * 40)) == 2
+    finally:
+        gitops.set_safe_git(previous)
+
+
+def test_the_process_entry_refuses_without_engine_host_s_secret(tmp_path, monkeypatch):
+    from src.factory import runner
+    from tests.factory._safe_git_for_tests import HardenedSafeGit
+
+    monkeypatch.setattr(runner, "PROJECT_ENV_FILE", tmp_path / "no.env")
+    env = {**_runner_env(tmp_path, "cfr_" + "t" * 40),
+           "CELMIS_ENGINE_HOST_SECRET_FILE": str(tmp_path / "no-secret")}
+    previous = gitops.set_safe_git(HardenedSafeGit())
+    try:
+        assert runner.main(env) == 2
     finally:
         gitops.set_safe_git(previous)

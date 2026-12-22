@@ -22,7 +22,11 @@ layers, both generated here:
 The engine's HOME and ``CLAUDE_CONFIG_DIR`` are a fresh tmpfs per run in the
 image, so no sign-in, history or setting survives from anywhere; the model key
 comes with the agent's environment (``ANTHROPIC_BASE_URL`` = the forwarder,
-``ANTHROPIC_API_KEY`` = the run's key) and lives only in its exec.
+``ANTHROPIC_API_KEY`` = the run's key, src/factory/engine_registry.py) and
+lives only in its exec.
+
+The image ships OpenCode too (``opencode acp``), pinned the same way; it gets
+its provider from ``OPENCODE_CONFIG_CONTENT`` in its environment.
 
 Starts no program.
 """
@@ -48,6 +52,14 @@ CLAUDE_CODE_SESSION_META: dict[str, Any] = {
 
 #: The ACP adapter's command in the engine image.
 CLAUDE_CODE_ACP_COMMAND: tuple[str, ...] = ("claude-agent-acp",)
+#: OpenCode's ACP command in the engine image.
+OPENCODE_ACP_COMMAND: tuple[str, ...] = ("opencode", "acp")
+
+#: The engines the engine image ships, pinned (Dockerfile.engine,
+#: deploy/engine/package-lock.json): the ones a server runner may start.
+#: Claude Code is the server's default; both reach their model through the
+#: forwarder with the run's own key, set by their environment alone.
+IMAGE_ENGINES: tuple[str, ...] = ("claude-code", "opencode")
 
 
 def managed_settings() -> dict[str, Any]:
@@ -69,6 +81,8 @@ __all__ = [
     "CLAUDE_CODE_ACP_COMMAND",
     "CLAUDE_CODE_SESSION_META",
     "DENIED_TOOLS",
+    "IMAGE_ENGINES",
+    "OPENCODE_ACP_COMMAND",
     "managed_settings",
     "render_managed_settings",
 ]

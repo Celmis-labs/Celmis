@@ -9,7 +9,19 @@ product's SafeGit first. Configuration is the environment:
                               never in the environment or on the command line
     CELMIS_RUNNER_STATE_DIR   the runner's own state (the claim nonce), 0700
     CELMIS_RUNNER_WORK_DIR    where each run's directory is made and removed
-    CELMIS_RUNNER_ENGINES     comma-separated engines installed and ready here
+    CELMIS_RUNNER_ENGINES     comma-separated engines the engine image ships
+                              (:data:`src.factory.engine_image.IMAGE_ENGINES`)
+    CELMIS_ENGINE_HOST_URL    engine-host (default http://engine-host:8910)
+    CELMIS_ENGINE_HOST_SECRET_FILE  engine-host's shared secret, a file this
+                              user reads through its group (default
+                              /workspace/engine-host/secret)
+
+Every engine runs in a container of its own, made for its run by engine-host
+(:class:`src.factory.engine_container.ContainerLauncher`, design §17.3): the
+agent's program, its file reads and writes and its commands never run in this
+process or under this uid. The runner does not start when engine-host cannot
+be reached or does not take its secret (:func:`check_engine_host`); there is
+no fallback to running the agent here.
 
 It refuses to start when the environment carries anything a runner must not
 hold: the names of :data:`FORBIDDEN_ENV` (the database, the credential store's
@@ -19,11 +31,9 @@ instance's signing secrets), any name shaped like a secret
 ``*_PW``, ``*PRIVATE_KEY*``…) unless :data:`ALLOWED_ENV` names it, and any
 value that is a URL with a password in it. It also refuses to start beside
 the project's ``.env`` (:data:`PROJECT_ENV_FILE`), which holds the API's
-secrets. A server runner gets none of them by design (§17.4 item 6, §5.3).
-The engine it starts runs under the runner's uid and can read the runner's
-own environment (``/proc/<pid>/environ``), so the engine's allowlist
-(src/factory/engine_registry.py) does not protect what the runner holds:
-refusing to start makes the absence a fact, not a hope.
+secrets. A server runner gets none of them by design (§17.4 item 6, §5.3):
+refusing to start makes the absence a fact, not a hope, whatever the engine's
+own allowlist (src/factory/engine_registry.py) and container keep from it.
 
 One process to a state directory: it holds an exclusive lock on
 ``<state>/lock`` while it runs, so two runners never share a claim nonce.
@@ -52,10 +62,12 @@ import httpx
 
 from src.config import _ENV_FILE
 from src.factory import gitops
+from src.factory.engine_container import ContainerLauncher, EngineHostClient, EngineHostError
+from src.factory.engine_image import IMAGE_ENGINES
 from src.factory.engines import ENGINES, Launch
-from src.factory.protocol import CLAIM_WAIT_SECONDS, Placement
+from src.factory.protocol import CLAIM_WAIT_SECONDS, Claim, Placement
 from src.factory.runner_client import RETRY_SECONDS, ApiError, RunnerClient, RunnerRefused
-from src.factory.runner_work import WorkConfig, work_claim
+from src.factory.runner_work import LauncherFactory, WorkConfig, work_claim
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +103,9 @@ SECRET_NAME = re.compile(
 #: Names :data:`SECRET_NAME` would refuse that are not secrets, each with why.
 ALLOWED_ENV: Mapping[str, str] = {
     "GPG_KEY": "the Python base image's release signing key id, a public value",
+    "CELMIS_ENGINE_HOST_SECRET_FILE": (
+        "a path, not a secret: the file it names holds engine-host's shared secret, "
+        "which only lets this runner ask for containers for the runs it holds"),
 }
 #: A URL with a password in it, whatever the variable is called.
 _URL_WITH_PASSWORD = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^/@\s:]*:[^/@\s]+@")
@@ -195,8 +210,10 @@ class RunnerSettings:
 
 
 def _server_engines() -> set[str]:
+    """The engines a server runner starts: ACP on the server, and shipped in
+    the engine image its containers are made of."""
     return {name for name, spec in ENGINES.items() if spec.launch.get(Placement.SERVER)
-            is Launch.ACP}
+            is Launch.ACP and name in IMAGE_ENGINES}
 
 
 def settings_from_env(env: Mapping[str, str]) -> RunnerSettings:
@@ -224,12 +241,46 @@ def settings_from_env(env: Mapping[str, str]) -> RunnerSettings:
     return RunnerSettings(url=url, token=token, state_dir=state, work_dir=work, engines=engines)
 
 
-async def serve(settings: RunnerSettings, *, cfg: WorkConfig | None = None,
+def engine_host_client(env: Mapping[str, str]) -> EngineHostClient:
+    """engine-host's client from the runner's environment; StartRefused when
+    its secret cannot be read by this user."""
+    try:
+        return EngineHostClient.from_env(env)
+    except (OSError, ValueError) as exc:
+        raise StartRefused(
+            f"engine-host's shared secret cannot be read ({type(exc).__name__}) by uid "
+            f"{os.getuid()} gid {os.getgid()} (groups {sorted(os.getgroups())}): the file "
+            "is engine-host's, readable by its group; give the runner that group "
+            "(group_add) and mount the secret read-only") from None
+
+
+async def check_engine_host(client: EngineHostClient) -> None:
+    """Refuse to start unless engine-host answers its health check with this
+    runner's secret: without it no engine can run anywhere but here."""
+    try:
+        await client.health()
+    except EngineHostError as exc:
+        raise StartRefused(
+            f"engine-host does not answer ({exc}): a server runner runs every engine in a "
+            "container engine-host makes for its run, and none in its own process") from None
+
+
+def container_launcher(client: EngineHostClient) -> LauncherFactory:
+    """Each run's launcher: its own engine container, through engine-host."""
+
+    async def launch(claim: Claim, tree: Path, spool: Path) -> ContainerLauncher:
+        return await ContainerLauncher.open(
+            client, run_id=claim.run_id, lease=claim.lease, worktree=tree,
+            deadline_seconds=claim.deadline_seconds, spool_dir=spool)
+
+    return launch
+
+
+async def serve(settings: RunnerSettings, *, cfg: WorkConfig,
                 http: httpx.AsyncClient | None = None, once: bool = False) -> None:
     """Claim and work runs until ``cfg.stopping`` is set (or, with ``once``,
     after the first claim that is answered). Raises :class:`RunnerRefused`
     when the instance will not have this runner."""
-    cfg = cfg or WorkConfig(work_dir=settings.work_dir)
     with hold_state_dir(settings.state_dir):
         await _serve(settings, cfg, http, once)
 
@@ -305,18 +356,23 @@ def main(env: Mapping[str, str] | None = None) -> int:
                 f"({gitops.installed_role() or 'none'}): the runner's has no transport and "
                 "no `bundle create`; `analyzer factory runner` installs it with "
                 "install_factory_git(role=\"runner\")")
+        client = engine_host_client(env)
     except StartRefused as exc:
         logger.error("factory_runner_refused_to_start: %s", exc)
         return 2
 
     async def run() -> None:
-        cfg = WorkConfig(work_dir=settings.work_dir)
-        loop = asyncio.get_running_loop()
-        for sig in (signal.SIGTERM, signal.SIGINT):
-            # Only the main thread takes signals (a test runs this in another).
-            with contextlib.suppress(RuntimeError):
-                loop.add_signal_handler(sig, cfg.stopping.set)
-        await serve(settings, cfg=cfg)
+        try:
+            await check_engine_host(client)
+            cfg = WorkConfig(work_dir=settings.work_dir, launcher=container_launcher(client))
+            loop = asyncio.get_running_loop()
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                # Only the main thread takes signals (a test runs this in another).
+                with contextlib.suppress(RuntimeError):
+                    loop.add_signal_handler(sig, cfg.stopping.set)
+            await serve(settings, cfg=cfg)
+        finally:
+            await client.aclose()
 
     try:
         asyncio.run(run())
@@ -336,6 +392,9 @@ __all__ = [
     "SECRET_NAME",
     "RunnerSettings",
     "StartRefused",
+    "check_engine_host",
+    "container_launcher",
+    "engine_host_client",
     "main",
     "hold_state_dir",
     "read_token",
