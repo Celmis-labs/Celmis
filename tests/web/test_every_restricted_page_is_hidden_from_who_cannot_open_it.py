@@ -52,6 +52,63 @@ def test_the_connections_tab_is_for_owners_and_admins() -> None:
     assert "workspaceAdminOnly: true" in _tab("/connections")
 
 
+# ─── the same three in the new navigation (web/lib/navigation.ts) ────
+#
+# The second shell groups the same routes differently and filters them itself.
+# A page restricted in the classic lists and open in the new ones would be a
+# tab that leads to a refusal for whoever switched the new navigation on.
+
+
+def _entry(href: str) -> str:
+    model = _code(WEB / "lib" / "navigation.ts")
+    entries = re.findall(r'\{ href: "' + re.escape(href) + r'"[^}]*\}', model)
+    assert len(entries) == 1, f"{href} is in the new navigation {len(entries)} times"
+    return entries[0]
+
+
+def test_the_new_navigation_keeps_memories_for_editors_and_above() -> None:
+    assert "editorOnly: true" in _entry("/memories")
+    assert "!entry.editorOnly || access.canEdit" in _code(WEB / "lib" / "navigation.ts")
+    assert "canEdit = useCanEditPrompts() === true" in _code(WEB / "lib" / "use-nav-access.ts")
+
+
+def test_the_new_navigation_keeps_productivity_for_owners_and_admins() -> None:
+    entry = _entry("/productivity")
+    assert "workspaceAdminOnly: true" in entry
+    assert 'requiresFeature: "productivity"' in entry
+    assert "editorOnly" not in entry and "analyticsOnly" not in entry
+
+
+def test_the_new_navigation_keeps_connections_for_owners_and_admins() -> None:
+    assert "workspaceAdminOnly: true" in _entry("/connections")
+    model = _code(WEB / "lib" / "navigation.ts")
+    assert "!entry.workspaceAdminOnly || access.canManageWorkspace" in model
+    assert "canManageWorkspace = useCanManageWorkspace() === true" in _code(
+        WEB / "lib" / "use-nav-access.ts")
+
+
+@pytest.mark.parametrize("flag", [
+    "adminOnly", "superadminOnly", "analyticsOnly", "editorOnly", "workspaceAdminOnly",
+    "requiresFeature", "factoryOnly",
+])
+def test_the_new_navigation_filters_on_every_flag_an_entry_can_carry(flag: str) -> None:
+    """A flag the type allows and the filter forgets hides nothing."""
+    model = _code(WEB / "lib" / "navigation.ts")
+    visible = model[model.index("export function isEntryVisible"):]
+    visible = visible[:visible.index("\n}")]
+    assert f"!entry.{flag} ||" in visible, f"isEntryVisible does not read {flag}"
+
+
+def test_the_new_tab_row_is_filtered_by_the_answers_the_classic_one_uses() -> None:
+    tabs = _code(WEB / "components" / "section-tabs.tsx")
+    call = tabs[tabs.index("tabsFor(pathname, {"):]
+    call = call[:call.index("})")]
+    for line in ("isAdmin,", "isSuperadmin,", "canViewAnalytics: canAnalytics,",
+                 "canEdit: canEditor,", "canManageWorkspace: canManage,", "hasFactoryAccess,",
+                 "featureOff: (feature) => featureOff(capabilities, feature),"):
+        assert line in call, f"the new tab row does not pass {line}"
+
+
 def test_the_memories_page_asks_nothing_until_it_knows_the_role() -> None:
     page = _code(WEB / "app" / "(app)" / "memories" / "page.tsx")
     assert "useCanEditPrompts()" in page

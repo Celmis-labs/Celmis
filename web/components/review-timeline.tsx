@@ -29,6 +29,7 @@ import {
 import { useToken } from "@/lib/use-token";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { QueryState } from "@/components/ui/query-state";
 import { DeferredNotice } from "@/components/deferred-notice";
 import { StatusPill, toRunStatus, type RunStatus } from "@/components/ui/status";
@@ -124,7 +125,7 @@ export function PullRequestCommands({ prId }: { prId: string }) {
               </span>
             )}
             <span className="text-xs text-[var(--color-subtle-foreground)]"
-              title={formatDateTime(c.created_at)}>
+              title={formatDateTime(c.created_at, locale)}>
               {relativeTime(c.created_at, locale)}
             </span>
           </li>
@@ -148,11 +149,12 @@ function ReviewRunItem({ run, ordinal, defaultOpen }: {
       "overflow-hidden rounded-lg border bg-[var(--color-card)] transition-[border-color,box-shadow] duration-200",
       open ? "border-[var(--color-border-strong)] shadow-[var(--shadow-sm)]" : "border-[var(--color-border)]",
     )}>
-      <button
+      <Button
         type="button"
+        variant="ghost"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-2.5 text-left text-sm transition-colors hover:bg-[var(--color-accent)]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-ring)]"
+        className="flex h-auto w-full flex-wrap items-center justify-start gap-x-2.5 gap-y-1 whitespace-normal rounded-none px-3 py-2.5 text-left font-normal text-[var(--color-foreground)] hover:bg-[var(--color-accent)]/60 sm:h-auto"
       >
         <ChevronRightIcon aria-hidden className={cn(
           "h-4 w-4 shrink-0 text-[var(--color-muted-foreground)] transition-transform duration-200 ease-out-quint",
@@ -161,9 +163,9 @@ function ReviewRunItem({ run, ordinal, defaultOpen }: {
         <span className="font-semibold">{t("prs.runTitle", { n: ordinal })}</span>
         <StatusPill status={toRunStatus(status)} label={statusText} />
         <span className="text-xs tabular-nums text-[var(--color-muted-foreground)]">
-          {t("prs.duration", { d: formatDuration(duration) })}
+          {t("prs.duration", { d: formatDuration(duration, locale) })}
         </span>
-        <span className="text-xs text-[var(--color-subtle-foreground)]" title={formatDateTime(run.started_at)}>
+        <span className="text-xs text-[var(--color-subtle-foreground)]" title={formatDateTime(run.started_at, locale)}>
           {relativeTime(run.started_at, locale)}
         </span>
         {run.status_reason && (
@@ -171,7 +173,7 @@ function ReviewRunItem({ run, ordinal, defaultOpen }: {
             {run.status_reason}
           </span>
         )}
-      </button>
+      </Button>
       {status === "deferred" && run.waiting && (
         <div className="px-3 pb-2.5"><DeferredNotice waiting={run.waiting} /></div>
       )}
@@ -228,7 +230,7 @@ const STAGE_PILL: Record<StageStatus, RunStatus> = {
 };
 
 export function StageTimeline({ stages }: { stages: ReviewStage[] }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const label = (s: ReviewStage) => {
     const l = stageLabel(s);
     if (!l.key) return s.name;
@@ -270,8 +272,8 @@ export function StageTimeline({ stages }: { stages: ReviewStage[] }) {
                     className="px-1.5 text-2xs" />
                 )}
                 <span className="ml-auto flex items-center gap-2 text-xs tabular-nums text-[var(--color-subtle-foreground)]">
-                  <span>{formatDuration(s.duration_ms)}</span>
-                  <span className="hidden sm:inline">{formatDateTime(s.started_at)}</span>
+                  <span>{formatDuration(s.duration_ms, locale)}</span>
+                  <span className="hidden sm:inline">{formatDateTime(s.started_at, locale)}</span>
                 </span>
               </div>
               {s.reason && (
