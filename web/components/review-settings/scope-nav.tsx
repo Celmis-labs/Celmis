@@ -1,6 +1,11 @@
 "use client";
 
 /**
+ * LEGACY. The page no longer mounts this tree: the scope is a picker in the
+ * header (scope-picker.tsx) and the sections a list beside the form
+ * (section-nav.tsx). Kept, with its pure helpers, until the removal pass
+ * (rollout Z2) retires it together with tests/web/test_review_settings_nav_folds.py.
+ *
  * The left panel: Global, then every repository — searchable, each with the
  * number of settings it sets or overrides — as a tree whose branches fold.
  *
@@ -25,11 +30,7 @@ import { createPortal } from "react-dom";
 import { useSession } from "next-auth/react";
 import { AnimatePresence, useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
-import {
-  BotIcon, BrainIcon, ChevronRightIcon, FilterIcon, GlobeIcon, MessageSquareTextIcon,
-  ScrollTextIcon, SearchIcon, SettingsIcon, SparklesIcon,
-  TerminalIcon, TextQuoteIcon, WrenchIcon,
-} from "lucide-react";
+import { ChevronRightIcon, GlobeIcon, SearchIcon } from "lucide-react";
 
 import type { ReviewSettingsOverview } from "@/lib/api";
 import {
@@ -43,19 +44,8 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Scope } from "@/components/review-settings/model";
 import { sectionsOfFields } from "@/components/review-settings/model";
+import { SECTION_ICON } from "@/components/review-settings/section-icons";
 
-export const SECTION_ICON: Record<SectionId, typeof SettingsIcon> = {
-  general: SettingsIcon,
-  categories: BotIcon,
-  filters: FilterIcon,
-  prompts: SparklesIcon,
-  summary: TextQuoteIcon,
-  rules: ScrollTextIcon,
-  messages: MessageSquareTextIcon,
-  commands: TerminalIcon,
-  learning: BrainIcon,
-  advanced: WrenchIcon,
-};
 
 /** Past this many repositories the list is searched rather than scanned. */
 const SEARCH_FROM = 6;

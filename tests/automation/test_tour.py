@@ -26,7 +26,9 @@ def test_known_targets_resolve_with_a_route_from_the_table():
         "opener": "review-agent-toggle:security",
     }
     assert resolve_target("llm-apply-all") == {
-        "target": "llm-apply-all", "route": "/settings/llm?tab=choices"}
+        "target": "llm-apply-all", "route": "/review-settings?section=models"}
+    assert resolve_target("llm-chat-card") == {
+        "target": "llm-chat-card", "route": "/settings/llm?tab=choices"}
 
 
 def test_unknown_or_malformed_targets_are_dropped():
@@ -89,6 +91,43 @@ def test_every_target_has_a_data_tour_attribute_in_the_web_app():
         if not re.search(rf'["`]{tid}[:"`]', source)
     ]
     assert not missing, missing
+
+
+#: The files that render each page a target route opens. A control that is
+#: moved to another page keeps its `data-tour` in the web app, so the check
+#: above still passes; this one fails until the route moves with it.
+_PAGE_SOURCES = {
+    "/review-settings": (WEB / "components" / "review-settings",
+                         WEB / "components" / "agent-llm-controls.tsx"),
+    "/settings/llm": (WEB / "app" / "(app)" / "settings" / "llm",),
+}
+
+
+def _page_source(route: str) -> str:
+    paths = _PAGE_SOURCES[route.split("?", 1)[0]]
+    files = [f for p in paths for f in ([p] if p.is_file() else p.rglob("*.tsx"))]
+    return "\n".join(f.read_text(encoding="utf-8") for f in files
+                     if ".test." not in f.name)
+
+
+def test_every_target_is_rendered_by_the_page_its_route_opens():
+    wrong = [
+        f"{tid} -> {t.route}" for tid, t in TARGETS.items()
+        if not re.search(rf'["`]{tid}[:"`]', _page_source(t.route))
+    ]
+    assert not wrong, wrong
+
+
+def test_the_review_model_stops_open_the_models_section():
+    """Base reasoning, its Test and Apply to all agents left /settings/llm
+    for Review settings > Models; a tour that still opened the old page would
+    highlight nothing."""
+    for tid in ("llm-review-card", "llm-base-reasoning", "llm-base-test",
+                "llm-apply-all", "llm-review-agents"):
+        assert TARGETS[tid].route == "/review-settings?section=models", tid
+    llm_page = _page_source("/settings/llm")
+    assert 'data-tour="llm-review-card"' not in llm_page
+    assert 'data-tour="llm-review-agents"' not in llm_page
 
 
 def test_the_handler_lifts_the_block_out_of_the_note_into_result_tour(monkeypatch):

@@ -17,6 +17,7 @@ import { codebaseApi } from "@/lib/api";
 import { formatBytes, isMarkdownPath, splitFrontMatter } from "@/lib/codebase";
 import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
+import { CodeViewer } from "@/components/code-viewer";
 import { Markdown } from "@/components/markdown";
 import { CopyButton } from "@/components/codebase/copy";
 import { Badge } from "@/components/ui/badge";
@@ -111,9 +112,7 @@ export function ItemViewer({
                 {isMarkdownPath(data.path) && !markdown && (
                   <Callout tone="info">{t("codebase.viewer.tooLarge")}</Callout>
                 )}
-                <pre className="max-h-[60dvh] overflow-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)]/40 p-3 text-xs leading-relaxed">
-                  <code>{data.content}</code>
-                </pre>
+                <CodeViewer code={data.content} path={data.path} maxHeightClass="max-h-[60dvh]" />
               </>
             )}
           </div>

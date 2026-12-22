@@ -2,66 +2,77 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { toast } from "sonner";
+import { ArrowLeftIcon } from "lucide-react";
 
 import { authApi } from "@/lib/api";
 import { useT } from "@/lib/i18n";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { AuthCard, AuthHeading, AuthLayout } from "@/components/auth-layout";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { publicErrorKey } from "../reset-password/reset-logic";
 
 export default function ForgotPasswordPage() {
   const t = useT();
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFailure(null);
+    if (!email.trim()) {
+      setEmailError(t("auth.emailRequired"));
+      return;
+    }
+    setEmailError(null);
     setBusy(true);
     try {
       await authApi.forgotPassword(email.trim());
       setSent(true);
     } catch (err) {
-      toast.error((err as Error).message);
+      setFailure(t(publicErrorKey(err)));
     } finally {
       setBusy(false);
     }
   };
 
+  const back = (
+    <Link href="/login" className={buttonVariants({ variant: sent ? "outline" : "ghost" }) + " w-full"}>
+      <ArrowLeftIcon aria-hidden />
+      {t("auth.backToLogin")}
+    </Link>
+  );
+
   return (
-    <div className="min-h-screen flex items-center justify-center p-6">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <CardTitle>{t("auth.forgotTitle")}</CardTitle>
-          <CardDescription>{t("auth.forgotDesc")}</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {!sent ? (
-            <form method="post" onSubmit={submit} className="space-y-3">
-              <div>
-                <Label htmlFor="email">{t("auth.email")}</Label>
-                <Input id="email" type="email" required autoFocus value={email}
-                       onChange={(e) => setEmail(e.target.value)} />
-              </div>
-              <Button type="submit" className="w-full" disabled={busy || !email.trim()}>
-                {busy ? t("common.saving") : t("auth.sendResetLink")}
-              </Button>
-            </form>
-          ) : (
-            <div className="space-y-3">
-              <p className="text-sm">{t("auth.forgotSent")}</p>
-              <p className="rounded-md border border-[var(--color-border)] bg-[var(--color-muted)]/50 p-3 text-2xs text-[var(--color-muted-foreground)]">
-                {t("auth.noMailerNotice")}
-              </p>
-            </div>
-          )}
-          <Link href="/login" className="block text-center text-xs text-[var(--color-muted-foreground)] underline">
-            {t("auth.backToLogin")}
-          </Link>
-        </CardContent>
-      </Card>
-    </div>
+    <AuthLayout>
+      <AuthCard>
+        {!sent ? (
+          <form method="post" onSubmit={submit} className="flex flex-col gap-5">
+            <AuthHeading title={t("auth.forgotTitle")} description={t("auth.forgotDesc")} />
+            {failure && <Callout tone="danger" variant="soft">{failure}</Callout>}
+            <Field label={t("auth.email")} error={emailError}>
+              <Input
+                type="email" name="email" autoComplete="email" autoFocus value={email}
+                onChange={(e) => { setEmail(e.target.value); setEmailError(null); }}
+              />
+            </Field>
+            <Button type="submit" className="w-full" loading={busy}>
+              {busy ? t("common.saving") : t("auth.sendResetLink")}
+            </Button>
+            {back}
+          </form>
+        ) : (
+          <div className="flex flex-col gap-5" role="status">
+            <AuthHeading title={t("auth.forgotSentTitle")} description={t("auth.forgotSent")} />
+            <Callout tone="info" variant="soft">{t("auth.noMailerNotice")}</Callout>
+            {back}
+          </div>
+        )}
+      </AuthCard>
+    </AuthLayout>
   );
 }
