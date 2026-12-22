@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import { useSession } from "next-auth/react";
 import { PlusIcon, RefreshCwIcon, SearchIcon, UsersIcon } from "lucide-react";
@@ -26,7 +26,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import { SegmentedControl, segmentedPanelProps } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
 import type { Provider, Translate } from "./repo-model";
 
@@ -64,6 +64,8 @@ export function AddRepoDialog({
   const { data: session } = useSession();
   const canUpload = Boolean(session?.isSuperadmin);
   const [way, setWay] = useState<"url" | "browse" | "archive">("url");
+  const baseId = useId();
+  const panelId = `${baseId}-way`;
   const close = () => onOpenChange(false);
   const segments = [
     { value: "url" as const, label: t("repositories.tabByUrl") },
@@ -83,27 +85,32 @@ export function AddRepoDialog({
           segments={segments}
           label={t("repositories.addRepoTitle")}
           semantics="tabs"
+          panelId={panelId}
           className="w-full [&>button]:flex-1 [&>button]:justify-center"
         />
-        {way === "url" && (
-          <AddByUrl onAdded={onAdded} onIndexStart={onIndexStart} onDone={close} />
-        )}
-        {way === "browse" && (noHostConnected ? (
-          <Callout tone="info">
-            <p className="font-medium">{t("repositories.noHostTitle")}</p>
-            <p className="mt-1">
-              {t("repositories.noHostBrowse")}{" "}
-              <Link href="/connections" className="underline underline-offset-2">
-                {t("repositories.noHostLink")}
-              </Link>
-            </p>
-          </Callout>
-        ) : (
-          <BrowseRepos onAdded={onAdded} onIndexStart={onIndexStart} />
-        ))}
-        {way === "archive" && canUpload && (
-          <UploadArchive onAdded={onAdded} onIndexStart={onIndexStart} onDone={close} />
-        )}
+        {/* The one panel the three tabs swap: each tab names it, and it is
+            labelled by the tab chosen. */}
+        <div {...segmentedPanelProps(panelId, way)}>
+          {way === "url" && (
+            <AddByUrl onAdded={onAdded} onIndexStart={onIndexStart} onDone={close} />
+          )}
+          {way === "browse" && (noHostConnected ? (
+            <Callout tone="info">
+              <p className="font-medium">{t("repositories.noHostTitle")}</p>
+              <p className="mt-1">
+                {t("repositories.noHostBrowse")}{" "}
+                <Link href="/connections" className="underline underline-offset-2">
+                  {t("repositories.noHostLink")}
+                </Link>
+              </p>
+            </Callout>
+          ) : (
+            <BrowseRepos onAdded={onAdded} onIndexStart={onIndexStart} />
+          ))}
+          {way === "archive" && canUpload && (
+            <UploadArchive onAdded={onAdded} onIndexStart={onIndexStart} onDone={close} />
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   );

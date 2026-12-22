@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { branchLabel, canPause, lastReviewKind, neighbour, tileValue, toBucket } from "./pr-logic";
+import { branchLabel, canPause, lastReviewKind, neighbour, tileValue, toBucket, toPrNumber } from "./pr-logic";
 
 describe("tileValue", () => {
   it("never reads as a lower bound of zero", () => {
@@ -22,6 +22,18 @@ describe("toBucket", () => {
     expect(toBucket("reviewed_today")).toBe("reviewed_today");
     expect(toBucket("nope")).toBe("");
     expect(toBucket("")).toBe("");
+  });
+});
+
+describe("toPrNumber", () => {
+  it("reads one pull request's number", () => {
+    expect(toPrNumber("42")).toBe(42);
+    expect(toPrNumber("1")).toBe(1);
+  });
+  it("reads no number from one that is not a whole number above zero", () => {
+    for (const raw of ["", "0", "-1", "4.2", "x", "042", "#42", "99999999999999999999"]) {
+      expect(toPrNumber(raw), raw).toBeNull();
+    }
   });
 });
 

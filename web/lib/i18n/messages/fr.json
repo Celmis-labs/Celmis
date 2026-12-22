@@ -3508,6 +3508,7 @@
   "prs.anyRepo": "Tout dépôt",
   "prs.anyState": "Tout état",
   "prs.anyReview": "Tout résultat",
+  "prs.anyPr": "Toute pull request",
   "prs.state.open": "Ouverte",
   "prs.state.merged": "Fusionnée",
   "prs.state.closed": "Fermée",

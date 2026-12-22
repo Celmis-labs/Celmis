@@ -464,6 +464,9 @@ async def _readable_pr_scope(
 async def list_pull_requests(
     q: str | None = Query(default=None, max_length=200),
     repo: str | None = Query(default=None, max_length=300),
+    number: int | None = Query(
+        default=None, ge=1,
+        description="Only the PR with this number: a link to one PR (with `repo`)"),
     state: Literal["open", "merged", "closed"] | None = None,
     review_status: Literal["complete", "partial", "skipped", "failed"] | None = None,
     bucket: Bucket | None = Query(
@@ -481,7 +484,7 @@ async def list_pull_requests(
     # lost. This page is what Celmis REVIEWED: such rows stay out of it.
     if bucket == "awaiting":
         return await _awaiting_list(session, _user, ws, repo, state, review_status,
-                                    q, limit, offset)
+                                    q, limit, offset, number=number)
     reviewed = ReviewPullRequest.reviews_count > 0
     where = [ReviewPullRequest.workspace_id == ws, reviewed]
     scope = await _readable_pr_scope(session, _user, ws)
@@ -494,6 +497,8 @@ async def list_pull_requests(
     if bucket:
         ids = getattr(await _classify(session, _user, ws, repo), bucket)
         where.append(ReviewPullRequest.id.in_(ids) if ids else sa_false())
+    if number is not None:
+        where.append(ReviewPullRequest.number == number)
     if state:
         where.append(ReviewPullRequest.state == state)
     if review_status:
@@ -591,7 +596,7 @@ def _parse_ts(value: str | None) -> datetime:
 async def _awaiting_list(
     session: AsyncSession, user: User, ws: str, repo: str | None,
     state: str | None, review_status: str | None, q: str | None,
-    limit: int, offset: int,
+    limit: int, offset: int, *, number: int | None = None,
 ) -> PullRequestList:
     """The list under the "Awaiting review" card: exactly the PRs `_awaiting`
     counts. Most have no DB row, so they are synthetic items (id
@@ -602,6 +607,8 @@ async def _awaiting_list(
     items = aw.items
     if (state and state != "open") or review_status:
         items = []
+    if number is not None:
+        items = [i for i in items if i.number == number]
     if q and q.strip():
         term = q.strip().lstrip("#").lower()
         items = [i for i in items if term in i.title.lower()

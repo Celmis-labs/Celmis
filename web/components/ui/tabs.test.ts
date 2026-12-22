@@ -73,24 +73,29 @@ describe("tabStop", () => {
 describe("tabControls", () => {
   const one = countPanel(new Map(), "url", 1);
 
-  it("points the selected tab at its panel when that panel is mounted", () => {
-    expect(tabControls("r1", "url", "url", one)).toBe(tabDomId("r1", "panel", "url"));
+  it("points a tab at its panel when that panel is mounted", () => {
+    expect(tabControls("r1", "url", one)).toBe(tabDomId("r1", "panel", "url"));
   });
 
   it("points nowhere when no panel for the tab is mounted", () => {
-    expect(tabControls("r1", "url", "url", new Map())).toBeUndefined();
-    expect(tabControls("r1", "browse", "browse", one)).toBeUndefined();
+    expect(tabControls("r1", "url", new Map())).toBeUndefined();
+    expect(tabControls("r1", "browse", one)).toBeUndefined();
   });
 
-  it("points nowhere from a tab that is not selected", () => {
-    expect(tabControls("r1", "url", "browse", one)).toBeUndefined();
+  it("points every tab at its own panel, not only the selected one", () => {
+    // The panels of the tabs not shown are in the document, hidden: each tab
+    // names its own (the finding was a row where only the first tab did).
+    const both = countPanel(one, "browse", 1);
+    expect(tabControls("r1", "url", both)).toBe(tabDomId("r1", "panel", "url"));
+    expect(tabControls("r1", "browse", both)).toBe(tabDomId("r1", "panel", "browse"));
+    expect(tabControls("r1", "url", both)).not.toBe(tabControls("r1", "browse", both));
   });
 
   it("counts panels, so one of two with the same value unmounting keeps the other", () => {
     const two = countPanel(one, "url", 1);
     const back = countPanel(two, "url", -1);
-    expect(tabControls("r1", "url", "url", back)).toBe(tabDomId("r1", "panel", "url"));
-    expect(tabControls("r1", "url", "url", countPanel(back, "url", -1))).toBeUndefined();
+    expect(tabControls("r1", "url", back)).toBe(tabDomId("r1", "panel", "url"));
+    expect(tabControls("r1", "url", countPanel(back, "url", -1))).toBeUndefined();
   });
 
   it("does not change the map it was given", () => {
@@ -154,7 +159,7 @@ describe("Tabs markup", () => {
     expect(attr(tab, "id")).toBeTruthy();
     // `aria-controls` is set once the panel has mounted and said so (an
     // effect, which a server render does not run); the id it will carry:
-    expect(tabControls("", "url", "url", countPanel(new Map(), "url", 1)))
+    expect(tabControls("", "url", countPanel(new Map(), "url", 1)))
       .toBe(tabDomId("", "panel", "url"));
     expect(attr(panel, "id")?.endsWith(tabDomId("", "panel", "url"))).toBe(true);
   });
@@ -178,6 +183,19 @@ describe("Tabs markup", () => {
     const html = render("url");
     expect(attr(tagOf(html, "Browse"), "aria-controls")).toBeUndefined();
     expect(html).not.toContain(">two<");
+  });
+
+  it("keeps every tab's panel in the document, hidden and empty unless it is shown", () => {
+    const html = render("url");
+    const panels = html.match(/<div [^>]*role="tabpanel"[^>]*>/g) ?? [];
+    expect(panels).toHaveLength(2);
+    const browse = panels.find((p) => attr(p, "id")?.endsWith(tabDomId("", "panel", "browse")));
+    expect(browse).toBeDefined();
+    expect(browse).toContain(" hidden");
+    expect(attr(browse!, "aria-labelledby")).toBe(attr(tagOf(html, "Browse"), "id"));
+    // Its content is drawn only when it is the one shown.
+    expect(html).not.toContain(">two<");
+    expect(render("browse")).toContain(">two<");
   });
 
   it("marks the list as a horizontal tablist", () => {

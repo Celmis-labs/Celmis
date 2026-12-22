@@ -3508,6 +3508,7 @@
   "prs.anyRepo": "Qualsiasi repository",
   "prs.anyState": "Qualsiasi stato",
   "prs.anyReview": "Qualsiasi esito",
+  "prs.anyPr": "Qualsiasi pull request",
   "prs.state.open": "Aperta",
   "prs.state.merged": "Unita",
   "prs.state.closed": "Chiusa",

@@ -34,7 +34,10 @@ export function UnruledBanner() {
   return (
     <Callout tone="warning">
       <div>{t("admin.unruled.banner", { count: String(q.data.count) })}</div>
-      <div className="mt-1 text-xs opacity-80">
+      {/* The list of names is the quieter line: in the muted text token
+          (5.4:1 on the warning ground in both themes), not the warning
+          colour faded with opacity, which fell to 3.7:1 in the light theme. */}
+      <div className="mt-1 text-xs text-[var(--color-muted-foreground)]">
         {q.data.repos.slice(0, 6).join(", ")}{q.data.count > 6 ? " …" : ""}
       </div>
     </Callout>

@@ -3508,6 +3508,7 @@
   "prs.anyRepo": "Dowolne repozytorium",
   "prs.anyState": "Dowolny stan",
   "prs.anyReview": "Dowolny wynik",
+  "prs.anyPr": "Dowolny pull request",
   "prs.state.open": "Otwarty",
   "prs.state.merged": "Scalony",
   "prs.state.closed": "Zamknięty",

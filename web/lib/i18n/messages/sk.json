@@ -3508,6 +3508,7 @@
   "prs.anyRepo": "Akýkoľvek repozitár",
   "prs.anyState": "Akýkoľvek stav",
   "prs.anyReview": "Akýkoľvek výsledok",
+  "prs.anyPr": "Akýkoľvek pull request",
   "prs.state.open": "Otvorený",
   "prs.state.merged": "Zlúčený",
   "prs.state.closed": "Zatvorený",

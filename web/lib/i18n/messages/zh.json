@@ -3508,6 +3508,7 @@
   "prs.anyRepo": "任意仓库",
   "prs.anyState": "任意状态",
   "prs.anyReview": "任意结果",
+  "prs.anyPr": "任意拉取请求",
   "prs.state.open": "打开",
   "prs.state.merged": "已合并",
   "prs.state.closed": "已关闭",

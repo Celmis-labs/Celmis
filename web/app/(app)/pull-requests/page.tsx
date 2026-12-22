@@ -41,7 +41,7 @@ import { SEVERITIES, SeverityCounts, StatusPill, toRunStatus, type Severity } fr
 
 import { PrPanelBody, PrPanelFooter, PrResultPill } from "./_components/pr-panel";
 import {
-  PR_FILTER_SCHEMA, branchLabel, canPause, lastReviewKind, neighbour, tileValue, toBucket,
+  PR_FILTER_SCHEMA, branchLabel, canPause, lastReviewKind, neighbour, tileValue, toBucket, toPrNumber,
 } from "./_components/pr-logic";
 import { usePauseChange } from "./_components/use-pause";
 import { useSearchText } from "./_components/use-search-text";
@@ -70,9 +70,12 @@ function PullRequests() {
   const state = values.state as string;
   const last = values.last as string;
   const bucket = toBucket(values.bucket as string);
+  // Set by a link to one pull request (the command palette): exactly that
+  // number, which the search text cannot say ("#42" also finds "v1.42").
+  const number = toPrNumber(values.number as string);
 
   const filters = {
-    q, repo, state, review_status: last, bucket, limit: PAGE, offset,
+    q, repo, state, review_status: last, bucket, number: number ?? undefined, limit: PAGE, offset,
   };
   // The tiles follow the repository filter only: they are the overview, the
   // other filters narrow the list below them.
@@ -107,7 +110,7 @@ function PullRequests() {
   const [searchText, setSearchText] = useSearchText(q, pick("q"));
 
   const items = useMemo(() => list.data?.items ?? [], [list.data]);
-  const anyFilter = Boolean(q || repo || state || last || bucket);
+  const anyFilter = Boolean(q || repo || state || last || bucket || number);
   const resetAll = () => {
     clear();
     setOffset(0);
@@ -132,6 +135,15 @@ function PullRequests() {
       })),
     },
   ];
+  // Only while a link narrows the list to one pull request: its chip says
+  // what hides the other rows, and removing it lists them again.
+  if (number !== null) {
+    filterDefs.push({
+      id: "number", label: t("prs.col.pr"), value: String(number), onChange: pick("number"),
+      allLabel: t("prs.anyPr"),
+      options: [{ value: String(number), label: `#${number}` }],
+    });
+  }
 
   const severityLabels = useMemo(
     () => Object.fromEntries(SEVERITIES.map((s) => [s, t(`issues.severity.${s}`)])) as Record<Severity, string>,

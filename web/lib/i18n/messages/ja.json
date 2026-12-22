@@ -3508,6 +3508,7 @@
   "prs.anyRepo": "すべてのリポジトリ",
   "prs.anyState": "すべての状態",
   "prs.anyReview": "すべての結果",
+  "prs.anyPr": "すべてのプルリクエスト",
   "prs.state.open": "オープン",
   "prs.state.merged": "マージ済み",
   "prs.state.closed": "クローズ",
