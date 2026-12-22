@@ -151,7 +151,7 @@ const DialogContent = React.forwardRef<
       {children}
       {dismissible && (
         <DialogPrimitive.Close className="absolute right-3 top-3 grid size-8 place-items-center rounded-md text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]">
-          <X className="h-4 w-4" />
+          <X aria-hidden className="h-4 w-4" />
           <span className="sr-only">{closeLabel ?? t("ui.forms.dialog.close")}</span>
         </DialogPrimitive.Close>
       )}

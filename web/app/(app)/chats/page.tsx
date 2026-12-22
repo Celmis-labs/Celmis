@@ -85,6 +85,16 @@ export default function ChatsIndexPage() {
       ? projectName.get(c.project_id) ?? t("chats.projectBadge")
       : c.repo_slug ? repoLabel(c.repo_slug) : "—";
 
+  const q = query.trim().toLowerCase();
+  const matches = (c: ChatOut) => {
+    if (project === NO_PROJECT && c.project_id) return false;
+    if (project !== ALL && project !== NO_PROJECT && c.project_id !== project) return false;
+    if (q && !`${titleOf(c)} ${whereOf(c)}`.toLowerCase().includes(q)) return false;
+    return true;
+  };
+  // How many chats the filters leave, read out as the filters change (WCAG 4.1.3).
+  const matchCount = filtering && chats.data ? chats.data.filter(matches).length : null;
+
   const projectOptions = [
     { value: ALL, label: t("chats.ask.allProjects") },
     ...(projects.data ?? []).map((p) => ({ value: p.id, label: p.name })),
@@ -138,6 +148,9 @@ export default function ChatsIndexPage() {
               options={projectOptions}
             />
           </div>
+          <p role="status" className="sr-only">
+            {matchCount != null ? t("chats.ask.matchCount", { count: matchCount }) : ""}
+          </p>
 
           <QueryState
             query={chats}
@@ -159,13 +172,7 @@ export default function ChatsIndexPage() {
             }}
           >
             {(data) => {
-              const q = query.trim().toLowerCase();
-              const rows = data.filter((c) => {
-                if (project === NO_PROJECT && c.project_id) return false;
-                if (project !== ALL && project !== NO_PROJECT && c.project_id !== project) return false;
-                if (q && !`${titleOf(c)} ${whereOf(c)}`.toLowerCase().includes(q)) return false;
-                return true;
-              });
+              const rows = data.filter(matches);
               if (rows.length === 0 && filtering) {
                 return (
                   <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card)]">

@@ -105,11 +105,12 @@ def match_any(patterns: Iterable[str], *names: str) -> bool:
 # ════════════════════════════════════════════════════════════════════
 
 
-def registered_repos(workspace_id: str) -> dict[str, tuple[str, ...]]:
+def registered_repos(workspace_id: str, *, strict: bool = False) -> dict[str, tuple[str, ...]]:
     """``{indexed slug: (slug, full_name)}`` of the workspace's own repos.
 
     Empty on any failure: an unreadable registry means "nothing exists", never
-    "everything does".
+    "everything does". With ``strict`` the failure is raised instead, for a
+    caller that acts for good on a "no" and must not take a hiccup for one.
     """
     if not workspace_id:
         return {}
@@ -123,6 +124,8 @@ def registered_repos(workspace_id: str) -> dict[str, tuple[str, ...]]:
         return out
     except Exception as exc:  # noqa: BLE001 — refuse rather than grant
         logger.warning("repo_registry_unreadable ws=%s err=%s", workspace_id, exc)
+        if strict:
+            raise
         return {}
 
 
@@ -176,13 +179,19 @@ def effective_access_sync(
     principal: Principal,
     workspace_id: str,
     repos: Iterable[str] | None = None,
+    *,
+    strict: bool = False,
 ) -> dict[str, RepoAccessDecision]:
     """``{slug: decision}`` for every slug asked about (or, with ``repos=None``,
     for every repository registered in the workspace). A slug the caller may
-    not read — or that does not exist for it — is ``denied``."""
+    not read — or that does not exist for it — is ``denied``.
+
+    ``strict``: a registry or share list that cannot be read raises instead of
+    counting as empty, so a ``denied`` is a real one. It reaches the whole
+    decision: every registry read of :func:`resolve_access_sync` too."""
     from src.access.resolver import resolve_access_sync
 
-    registry = registered_repos(workspace_id)
+    registry = registered_repos(workspace_id, strict=strict)
     patterns = principal.repo_patterns
     shared: dict = {}
     if principal.share_ids:
@@ -196,6 +205,8 @@ def effective_access_sync(
             )
         except Exception as exc:  # noqa: BLE001 — an unreadable share grants nothing
             logger.warning("shares_unreadable ws=%s err=%s", workspace_id, type(exc).__name__)
+            if strict:
+                raise
             shared = {}
         # A slug the caller's own workspace has too is the caller's own and never
         # the owner's, whatever a share says: two readings of one name is nobody's.
@@ -221,6 +232,7 @@ def effective_access_sync(
             is_admin=principal.is_admin,
             workspace_id=workspace_id,
             repos=known,
+            strict=strict,
         ))
     out.update({slug: grant.decision() for slug, grant in shared.items() if slug in out})
     return out

@@ -290,9 +290,10 @@ def _build_decision(repo_slug: str, my_rules: list) -> RepoAccessDecision:
 
 
 def _owned_by_workspace_admin(session, user_id: str, workspace_id: str,
-                              repos: list[str]) -> set[str]:
+                              repos: list[str], *, strict: bool = False) -> set[str]:
     """The `repos` that are registered in `workspace_id` when `user_id` is an
-    owner/admin of it; nothing otherwise."""
+    owner/admin of it; nothing otherwise. An unreadable registry is nothing,
+    or with ``strict`` an exception (see :func:`resolve_access_sync`)."""
     from sqlalchemy import select
 
     from src.db.models import WorkspaceMember
@@ -314,6 +315,8 @@ def _owned_by_workspace_admin(session, user_id: str, workspace_id: str,
             names.update((cfg.repo_slug, cfg.full_name))
     except Exception as exc:  # noqa: BLE001 — refuse rather than grant
         logger.warning("repo_registry_unreadable ws=%s err=%s", workspace_id, exc)
+        if strict:
+            raise
         return set()
     return {r for r in repos if r in names}
 
@@ -325,9 +328,16 @@ def resolve_access_sync(
     is_admin: bool,
     workspace_id: str,
     repos: Iterable[str],
+    strict: bool = False,
 ) -> dict[str, RepoAccessDecision]:
     """Resolve research access for several repos at once, using a **sync**
     SQLAlchemy ``Session``. Returns ``{repo_slug: RepoAccessDecision}``.
+
+    The repository registry is read for the owner/admin bypass and for the
+    spellings of team grants. By default a registry that cannot be read
+    narrows (no bypass, only the literal spelling). With ``strict`` it raises
+    instead, so a ``denied`` is a real one: for a caller that acts for good
+    on a "no" (the Software Factory cancelling a run).
     """
     from sqlalchemy import select
 
@@ -342,7 +352,7 @@ def resolve_access_sync(
     # Owner/admin of the workspace see all of ITS repositories at `code`:
     # the same bypass as `_effective_repo_permission`, one rule for both
     # authorities. Strictly this workspace's own repos.
-    owned = _owned_by_workspace_admin(session, user_id, workspace_id, repos)
+    owned = _owned_by_workspace_admin(session, user_id, workspace_id, repos, strict=strict)
     repos_ruled = [r for r in repos if r not in owned]
 
     rules = session.execute(
@@ -351,7 +361,7 @@ def resolve_access_sync(
             RepoAccessRule.repo_slug.in_(repos_ruled),
         )
     ).scalars().all()
-    grants = _team_grants(session, workspace_id, repos_ruled)
+    grants = _team_grants(session, workspace_id, repos_ruled, strict=strict)
 
     my_team_ids = {
         tm.team_id
@@ -393,7 +403,8 @@ def resolve_access_sync(
     return out
 
 
-def _team_grants(session, workspace_id: str, repos: list[str]) -> dict[str, list]:
+def _team_grants(session, workspace_id: str, repos: list[str], *,
+                 strict: bool = False) -> dict[str, list]:
     """``repo_team_access`` rows of this workspace's teams for ``repos``, keyed
     by the slug the CALLER asked about.
 
@@ -407,7 +418,7 @@ def _team_grants(session, workspace_id: str, repos: list[str]) -> dict[str, list
     from src.db.models import RepoTeamAccess, Team
 
     spelled: dict[str, list[str]] = {
-        r: repo_grant_candidates(r, workspace_id) for r in repos
+        r: repo_grant_candidates(r, workspace_id, strict=strict) for r in repos
     }
     every = sorted({c for cands in spelled.values() for c in cands})
     if not every:

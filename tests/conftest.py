@@ -37,6 +37,8 @@ from pathlib import Path
 # import is answered from sys.modules by its full name.
 import claude_agent_sdk._internal.transport.subprocess_cli  # noqa: E402,F401
 import pytest
+from sqlalchemy import types as sa_types
+from sqlalchemy.ext.compiler import compiles
 
 
 def _real_homes() -> tuple[Path, ...]:
@@ -80,6 +82,19 @@ IMPORT_TIME_DATA_ROOT = _point_home_defaults_at_scratch()
 # Pack semantic indexing would call a real embedder after every pack upload; the tests of
 # that feature switch it on for themselves.
 os.environ.setdefault("CELMIS_PACK_SEMANTIC", "0")
+
+
+# The models and migrations are written for Postgres, and the suite runs them on SQLite.
+# There a UUID column was created as `UUID`, a type name SQLite reads as NUMERIC. The driver
+# writes a UUID as 32 hex characters, and SQLite turns that text into a number when it looks
+# like one: only digits, or digits with one `e` ("5487062e3669...", 1.4 in a million uuid4s).
+# The row came back holding a float or an int, and SQLAlchemy failed with "'float' object
+# has no attribute 'replace'". A suite makes tens of thousands of ids, so now and then a
+# test failed at random. CHAR(32) has TEXT affinity, so the id comes back as it was written.
+# Postgres, the database the product runs on, keeps its native uuid type.
+@compiles(sa_types.UUID, "sqlite")
+def _uuid_is_text_on_sqlite(_type, _compiler, **_kw) -> str:
+    return "CHAR(32)"
 
 
 def _within(path: Path, root: Path) -> bool:
