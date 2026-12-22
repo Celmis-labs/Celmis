@@ -44,6 +44,11 @@ audit work: [MCP access](mcp-access.md).
 - The Software Factory is off on an instance until its operator sets
   `CELMIS_FACTORY_ENABLED=true`: until then nothing of it is served, whatever
   the licence grants, and the grants below have nothing to open.
+- The Software Factory's gates (approving or rejecting a task's plan, its
+  patch series and its diff) take the review or admin permission on every
+  repository of the task. In this release the task page shows them but has no
+  buttons for them: a person decides through the API,
+  `POST /api/factory/tasks/{id}/plan|patches|diff/approve` or `…/reject`.
 - Software Factory access is a grant to a person in one workspace, not a
   consequence of a role: an admin or an editor without a grant has none and
   cannot give it. The workspace's owner gives and takes it away there; the

@@ -5,11 +5,14 @@
   starts the engine there, copies back the tree the agent left (refusing whatever would leave
   it) and builds the patch series from that copy; the container, its network and its volume are
   removed however the run ends. A tree crosses through the runner's work volume, not its small
-  `/tmp`. A run handed out again after a restart replaces the container its first delivery made.
+  `/tmp`, and compose gives the runner the memory that volume can take (7g against its 6g).
+  A run handed out again after a restart replaces the container its first delivery made.
   The runner does not start when engine-host does not answer its health check or its shared
   secret cannot be read; compose gives the runner that secret read-only, through a group it
   shares with engine-host (`CELMIS_ENGINE_HOST_SHARED_GID`, default 10020), and starts it after
-  engine-host is healthy.
+  engine-host is healthy. `.env.example` and the gateway guide's steps say how to build the
+  engine image (`Dockerfile.engine`, `CELMIS_ENGINE_IMAGE`), which group owns the Docker socket
+  (`CELMIS_DOCKER_GID`) and how to make the runner's token.
 - **Claude Code is the server's default engine, and OpenCode is offered beside it.** On the
   server Claude Code runs through its ACP adapter on the workspace's API key, behind a key made
   for the run, never on a subscription. The engine image ships both, pinned by version and
@@ -39,14 +42,18 @@
   for server runs, a licence that grants `factory` and `COMPOSE_PROFILES=…,gateway,factory`).
   The rows already in the database stay. Compose passes the variable to the api, with
   `CELMIS_FACTORY_PR_POLL_MINUTES` and `CELMIS_DISABLE_FACTORY_PIPELINE`, and
-  `analyzer factory add-server-runner` warns while it is off.
+  `analyzer factory add-server-runner` warns while it is off. A run still held when the factory
+  was turned off is ended once when the api starts, with its run token and model key, since no
+  runner can finish it. Opening the factory's pages by address says that it is not turned on
+  on this server.
 - **A server runner stops when the instance serves no runner API.** A 404 on its claim (the
   factory switched off, or not licensed) ends the process with exit status 3, which compose does
   not restart in a loop.
 - **A server run whose engine no server runner offers is cancelled with the reason.** A runner
   started with `CELMIS_FACTORY_RUNNER_ENGINES` that lacks the workspace policy's engine no longer
   leaves the task pending: at the first claim of a live server runner, such a run is cancelled,
-  the task says why, and the reason names the variable.
+  the task says why, and the reason names the variable. A runner busy on a long run still
+  offers the engines its last claim named while its heartbeats come in.
 - **Server runs need LiteLLM to sign in to Postgres as a role of its own, read from the URL the
   proxy itself is given.** Compose hands the api the litellm service's own `DATABASE_URL` as
   `LITELLM_DATABASE_URL`; while it names the main role, `postgres`, or a password that is the
@@ -54,8 +61,11 @@
   `litellm-init` makes it.
 - **Each run's engine and the model forwarder share a network made for that run alone.** The
   forwarder stands only on LiteLLM's internal network in compose, engine-host joins it to each
-  run's network, and engine-host starts after the forwarder. The shared engines' network and
-  `CELMIS_FACTORY_ENGINE_NETWORK` are gone.
+  run's network, and engine-host starts after the forwarder.
+- **The factory's gates are decided through the API in this release.** A task waiting on a
+  plan, a patch series or a diff shows that it waits on a person, but its page has no approve
+  or reject buttons yet: `POST /api/factory/tasks/{id}/plan|patches|diff/approve` (or
+  `/reject`), with the review permission on every repository of the task.
 
 - **Factory git runs from one option table per process role.** The API's (the pipeline's own
   clones and the commits it builds from a series) and the server runner's (unpacking a bundle,
