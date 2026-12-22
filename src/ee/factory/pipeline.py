@@ -1286,6 +1286,7 @@ def _to_the_diff(session, task, run, pol: policies.Policy, pushed: dict[str, dic
     _evidence(session, run, "file_boundary", "Files outside the approved plan",
               "failed" if outside_any else "passed", "harness",
               {"outside": outside_any, "allowed_paths": allowed})
+    summary = patches.clean_agent_text(str((run.result or {}).get("summary") or ""))
     for row in run_evidence.rows(pushed, summary):
         _evidence(session, run, *row)
     gated = pol.diff_gate or bool(reason)
