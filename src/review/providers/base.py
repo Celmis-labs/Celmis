@@ -998,7 +998,7 @@ def _format_finding_body(
     # author's diff: posted as us, a line `/approve` in them would be a GitLab
     # quick action run with the connection's rights, an image a request to a
     # stranger's server. They go through the chat answer's rules first.
-    from src.review.commands.chat import defuse_prose
+    from src.review.commands.chat import defuse_prose, defuse_quick_actions
 
     reasoning = defuse_prose(getattr(finding, "reasoning", "") or "")
     title = defuse_prose(finding.title or "")
@@ -1023,8 +1023,10 @@ def _format_finding_body(
         parts.append("")
         parts.append(body)
 
-    parts.extend(_suggestion_parts(
-        finding, committable=committable, original=original, language=language))
+    at = len(parts)
+    fix = _suggestion_parts(
+        finding, committable=committable, original=original, language=language)
+    parts.extend(fix)
 
     # The footer always renders: confidence is the agent's own number and
     # belongs where telemetry belongs — visible, last, and never the thing
@@ -1058,7 +1060,27 @@ def _format_finding_body(
             parts.append(own)
         parts.append(marker)
 
-    return "\n".join(parts)
+    text = "\n".join(parts)
+    if committable == SUGGESTION_GITHUB:
+        # GitHub runs no quick action, and a suggestion is committed byte for byte.
+        return text
+    # The whole note, not its pieces: the suggested code and a hint are the
+    # model's too, and which lines GitLab skips as code depends on how it
+    # pairs the fences of the entire note (a fence longer than ``` is not
+    # skipped by older versions).
+    safe = defuse_quick_actions(text)
+    if committable == SUGGESTION_GITLAB and finding.suggested_code is not None:
+        # The suggestion block is fix[:4]: "", its fence, the code, its fence.
+        first = len("\n".join(parts[:at]).split("\n"))
+        rows = slice(first, first + len("\n".join(fix[:4]).split("\n")))
+        if text.split("\n")[rows] != safe.split("\n")[rows]:
+            # A suggestion with a line GitLab would run cannot be escaped and
+            # stay the code it suggests: it is shown as a plain block a human
+            # reads, escaped like the rest.
+            parts[at:at + len(fix)] = _suggestion_parts(
+                finding, committable=None, original=original, language=language)
+            safe = defuse_quick_actions("\n".join(parts))
+    return safe
 
 
 _VERDICT_EMOJI = {
