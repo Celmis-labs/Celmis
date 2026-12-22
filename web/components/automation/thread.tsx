@@ -40,6 +40,10 @@ import { useDictFor, useT } from "@/lib/i18n";
 import { LocalSetupGuideBody } from "@/components/local-setup-guide";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
+import { PlanCard } from "@/components/automation/plan-card";
+import { RunStatePill } from "@/components/ui/run-state";
+import { looksLikeNoProvider, planState, stepState } from "@/components/automation/plan-card-logic";
 import { ShowMe } from "@/components/automation/show-me";
 import { ShowInUi } from "@/components/automation/show-in-ui";
 import { sanitizeUiAction } from "@/lib/ui-action";
@@ -604,8 +608,12 @@ function GuideLinks({ links }: { links: { label: string; href: string }[] }) {
 /** What came back for one sentence: an answer, a plan awaiting approval, or a
  *  refusal. Rendered from the stored row, so it is the same on a reload. */
 export function Reply({
-  run, dismissed, stopping, starting, onStop, onConfirm, onCancel, onPick,
+  run, dismissed, stopping, starting, onStop, onConfirm: confirmPlan, onCancel: cancelPlan, onPick,
+  plain = false,
 }: {
+  /** The full view puts each reply under an "Assistant" label, so the card
+   *  around it is dropped there; the floating panel keeps it. */
+  plain?: boolean;
   run: Run;
   dismissed: boolean;
   stopping: boolean;
@@ -626,6 +634,35 @@ export function Reply({
   const unread = run.status !== "reading" && run.steps.length === 0;
   // What there is of the answer so far. "" on a server that does not send one.
   const partial = partialOf(run);
+
+  // Cancel and Run plan leave the screen once pressed (the plan turns into
+  // "Not run." or into what it started), and focus fell to the page body with
+  // them. After a press focus goes to the reply's title: the plan heading,
+  // then, once the plan has run, the title line of what it started.
+  const titleEl = useRef<HTMLElement | null>(null);
+  const setTitle = useCallback((el: HTMLElement | null) => { titleEl.current = el; }, []);
+  const focusAfterPress = useRef(false);
+  const onConfirm = () => {
+    focusAfterPress.current = true;
+    confirmPlan();
+  };
+  const onCancel = () => {
+    focusAfterPress.current = true;
+    cancelPlan();
+  };
+  useEffect(() => {
+    if (!focusAfterPress.current) return;
+    // While the plan starts its Run button is disabled under the focus; once
+    // it has run, or was cancelled, the button is gone and focus with it.
+    // Only a focus that was lost is moved: a reader who has gone on to the
+    // composer meanwhile stays there.
+    const active = document.activeElement;
+    if (starting || !active || active === document.body) {
+      titleEl.current?.focus({ preventScroll: true });
+    }
+    // A run that came back refused leaves the plan and its buttons in place.
+    if (run.status !== "planned" || dismissed) focusAfterPress.current = false;
+  }, [run.status, dismissed, starting]);
 
   /* THE SAME CARD, HALF WRITTEN.
    *
@@ -677,16 +714,26 @@ export function Reply({
     );
   }
 
+  // A plan the person still has to approve is drawn as a plan card: its title
+  // is what it will do, its state is "Waiting for you", and the steps and the
+  // one primary button are inside it.
+  const isPlan = run.status === "planned" && !run.blocked && run.steps.length > 0;
+  const planTitle = run.steps.length === 1
+    ? said(`automation.action.${run.steps[0].action}`)
+    : said("automation.steps", { count: String(run.steps.length) });
+  const noProvider = bad && looksLikeNoProvider(run.error);
+
   return (
-    <div
-      className={cn(
-        "min-w-0 space-y-3 rounded-lg border px-3 py-3",
-        bad
-          ? "border-[var(--color-destructive)]/40 bg-[var(--color-destructive)]/5"
-          : "border-[var(--color-border)] bg-[var(--color-muted)]/30",
-      )}
+    <PlanCard
+      plan={isPlan}
+      bad={bad}
+      plain={plain}
+      title={planTitle}
+      headingRef={setTitle}
+      state={isPlan && dismissed ? "skipped" : isPlan && starting ? "running" : planState(run.status, bad)}
     >
-      <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+      {!isPlan && (
+      <div ref={setTitle} tabIndex={-1} className="flex flex-wrap items-center gap-2 text-sm font-medium outline-none">
         {bad
           ? <AlertTriangleIcon className="h-4 w-4 shrink-0 text-[var(--color-destructive)]" />
           : run.status === "answered"
@@ -708,6 +755,7 @@ export function Reply({
                   ? said(`automation.action.${run.steps[0].action}`)
                   : said("automation.steps", { count: String(run.steps.length) })}
       </div>
+      )}
 
       {/* The same paragraph the partial sentence was rendered into, in the
           same slot: this is the element it turns into. */}
@@ -719,6 +767,35 @@ export function Reply({
         </p>
       )}
 
+      {/* No model to read the sentence with: say where to set one up. */}
+      {noProvider && (
+        <Callout
+          tone="warning"
+          variant="soft"
+          action={
+            <Link
+              href="/settings/llm"
+              className="rounded-md px-1 text-sm font-medium underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
+            >
+              {t("nav2.models")}
+            </Link>
+          }
+        >
+          {t("automation.assistant.noProvider")}
+        </Callout>
+      )}
+
+      {/* A reading that failed or was stopped: the same sentence goes back
+          into the composer, to be sent again by a press. Nothing is re-run
+          from here. */}
+      {(run.status === "failed" || run.status === "stopped") && (
+        <div>
+          <Button size="sm" variant="outline" onClick={() => onPick(run.message)}>
+            {t("automation.plan.runAgain")}
+          </Button>
+        </div>
+      )}
+
       {run.status === "answered" && (
         <Answer result={run.result} language={run.language} onPick={onPick}
           runId={run.id} createdAt={run.created_at} />
@@ -727,11 +804,15 @@ export function Reply({
       {/* One block per step. The list, not the count: a misread scope is
           visible here and nowhere else — and with two steps, so is a misread
           pairing of branch to repository. */}
-      {run.status === "planned" && run.steps.map((s, i) => (
+      {(run.status === "planned" || run.status === "started") && run.steps.map((s, i) => {
+        const stState = stepState(run.status, i, run.result?.steps);
+        return (
         <div key={i}
              className="rounded-lg border border-[var(--color-border)] bg-[var(--color-background)]/60 p-3">
           <div className="mb-1 flex flex-wrap items-center gap-2 text-sm font-medium">
+            <span className="text-xs text-[var(--color-muted-foreground)]">{i + 1}.</span>
             {said(`automation.action.${s.action}`)}
+            {stState && <RunStatePill state={stState} />}
             {!CONFIG_VERBS.includes(s.action ?? "") && !OPS_WRITES.includes(s.action ?? "") && (
               <Badge variant="brand" className="text-2xs">
                 {said("automation.repoCount", { count: String(s.resolved_repos.length) })}
@@ -764,7 +845,8 @@ export function Reply({
             <p className="mt-1 text-xs text-[var(--color-destructive)]">{s.blocked}</p>
           )}
         </div>
-      ))}
+        );
+      })}
 
       {run.status === "planned" && !run.blocked && run.steps.length > 0 && (
         dismissed ? (
@@ -772,12 +854,15 @@ export function Reply({
             {t("automation.notRun")}
           </p>
         ) : (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" disabled={starting} onClick={onConfirm}>
-              {starting ? t("automation.starting") : t("automation.confirm")}
-            </Button>
+          <div className="flex flex-col gap-2 border-t border-[var(--color-border)] pt-3 sm:flex-row sm:items-center sm:justify-end">
+            <p className="text-xs text-[var(--color-muted-foreground)] sm:mr-auto">
+              {t("automation.plan.nothingRuns")}
+            </p>
             <Button size="sm" variant="ghost" onClick={onCancel}>
               {t("automation.cancel")}
+            </Button>
+            <Button size="sm" disabled={starting} onClick={onConfirm}>
+              {starting ? t("automation.starting") : t("automation.plan.run")}
             </Button>
           </div>
         )
@@ -815,7 +900,7 @@ export function Reply({
           that sentence too — this is the reply to a question nobody could
           read, and answering it in a third language helps nobody. */}
       {unread && <Capabilities onPick={onPick} language={run.language} />}
-    </div>
+    </PlanCard>
   );
 }
 
@@ -1219,14 +1304,18 @@ export function Capabilities({
             sentence in the composer instead of describing one. */}
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           {EXAMPLES.map((key) => (
-            <button
+            // A Button, for its focus ring; `h-auto` and wrapping because an
+            // example is a sentence, not a one-word label.
+            <Button
               key={key}
               type="button"
+              variant="outline"
+              size="xs"
               onClick={() => onPick(t(key))}
-              className="rounded-md border border-[var(--color-border)] bg-[var(--color-background)] px-2.5 py-1.5 text-left text-xs hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-accent)]"
+              className="h-auto min-h-9 justify-start whitespace-normal py-1.5 text-left font-normal sm:h-auto sm:min-h-7"
             >
               {t(key)}
-            </button>
+            </Button>
           ))}
         </div>
       </div>

@@ -1,19 +1,39 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
+import { useSession } from "next-auth/react";
 import { useState } from "react";
 
+import { AuthCard, AuthHeading, AuthLayout } from "@/components/auth-layout";
 import { OAuthConsentCard } from "@/components/oauth-consent-card";
-import { Callout } from "@/components/ui/callout";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useT } from "@/lib/i18n";
 import {
   chosenScopes, fetchConsentInfo, isSafeRedirect, parseConsentRequest, submitConsent,
 } from "@/lib/oauth-consent";
 import { useToken } from "@/lib/use-token";
 
+/** One state of the screen that is not the consent card itself. */
+function Notice({ title, description, action }: {
+  title: string; description: string; action?: React.ReactNode;
+}) {
+  return (
+    <AuthLayout size="lg">
+      <AuthCard>
+        <div className="flex flex-col gap-5">
+          <AuthHeading focusTitle title={title} description={description} />
+          {action}
+        </div>
+      </AuthCard>
+    </AuthLayout>
+  );
+}
+
 export function ConsentView() {
   const t = useT();
+  const { data: session } = useSession();
   const token = useToken();
   const params = useSearchParams();
   const request = parseConsentRequest(params);
@@ -30,19 +50,44 @@ export function ConsentView() {
     queryFn: () => fetchConsentInfo(token!, request!, picked),
     enabled: !!token && !!request,
     retry: false,
+    // Picking another workspace keeps the card (and the focused Select) on
+    // screen while its offer loads, instead of swapping in the skeleton.
+    placeholderData: keepPreviousData,
   });
 
   if (!request) {
-    return <Callout tone="danger" className="max-w-lg">{t("oauth.consent.badRequest")}</Callout>;
+    return <Notice title={t("oauth.consent.problemTitle")} description={t("oauth.consent.badRequest")} />;
   }
   if (info.isError) {
-    return <Callout tone="danger" className="max-w-lg">{(info.error as Error).message}</Callout>;
+    return (
+      <Notice
+        title={t("oauth.consent.problemTitle")}
+        description={(info.error as Error).message}
+        action={
+          <Button variant="outline" className="w-full" onClick={() => void info.refetch()}>
+            {t("ui.frame.error.retry")}
+          </Button>
+        }
+      />
+    );
   }
   if (leaving) {
-    return <Callout tone="info" className="max-w-lg">{t("oauth.consent.done")}</Callout>;
+    return <Notice title={t("oauth.consent.doneTitle")} description={t("oauth.consent.done")} />;
   }
   if (!info.data) {
-    return <div className="text-sm text-[var(--color-muted-foreground)]">{t("oauth.consent.loading")}</div>;
+    return (
+      <AuthLayout size="lg">
+        <AuthCard>
+          <div role="status" aria-busy="true" className="flex flex-col gap-4">
+            <span className="sr-only">{t("oauth.consent.loading")}</span>
+            <Skeleton className="h-6 w-3/4" />
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-20 w-full" />
+            <Skeleton className="h-9 w-full" />
+          </div>
+        </AuthCard>
+      </AuthLayout>
+    );
   }
 
   const chosen = chosenScopes(info.data.offer, ticked);
@@ -50,6 +95,8 @@ export function ConsentView() {
     setTicked(chosen.includes(scope) ? chosen.filter((s) => s !== scope) : [...chosen, scope]);
 
   const decide = async (decision: "allow" | "deny") => {
+    // The offer on screen is still the previous workspace's.
+    if (info.isPlaceholderData) return;
     setBusy(true);
     setError(null);
     try {
@@ -71,7 +118,9 @@ export function ConsentView() {
   };
 
   return (
+    <AuthLayout size="lg">
     <OAuthConsentCard
+      account={session?.user?.email ?? null}
       info={info.data}
       workspace={picked ?? info.data.workspace.slug}
       onWorkspace={(slug) => { setPicked(slug); setTicked(null); }}
@@ -82,5 +131,6 @@ export function ConsentView() {
       onAllow={() => decide("allow")}
       onDeny={() => decide("deny")}
     />
+    </AuthLayout>
   );
 }

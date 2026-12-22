@@ -3,6 +3,7 @@
 import { GlobeIcon } from "lucide-react";
 import { useState } from "react";
 
+import { Select } from "@/components/ui/select";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuTrigger,
@@ -42,7 +43,7 @@ export function LanguageSwitcher({ direction = "up" }: { direction?: "up" | "dow
             type="button"
             title={t("shell.language")}
             aria-label={`${t("shell.language")}: ${LOCALE_NAMES[locale]}`}
-            className="flex items-center gap-1.5 min-h-11 rounded px-2 py-0.5 text-xs text-[var(--color-muted-foreground)] sm:min-h-0 sm:px-1.5 sm:text-2xs transition-colors hover:bg-[var(--color-accent)]"
+            className="flex items-center gap-1.5 min-h-11 rounded px-2 py-0.5 text-xs text-[var(--color-muted-foreground)] sm:min-h-6 sm:px-1.5 sm:text-2xs transition-colors hover:bg-[var(--color-accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)]"
           >
             <GlobeIcon aria-hidden className="h-3.5 w-3.5" />
             {LOCALE_NAMES[locale]}
@@ -73,5 +74,26 @@ export function LanguageSwitcher({ direction = "up" }: { direction?: "up" | "dow
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
+  );
+}
+
+/**
+ * The same choice as a form control, for the Appearance and language page:
+ * a Select over the 16 languages (arrow keys, type-ahead, Escape, focus back
+ * on the button, all from the shared menu). Each language is named in itself.
+ * `id` binds a <label htmlFor>; `onChosen` lets the page say "Saved".
+ */
+export function LanguageSelect({
+  id, onChosen, className,
+}: { id?: string; onChosen?: (locale: Locale) => void; className?: string }) {
+  const { locale, setLocale } = useI18n();
+  return (
+    <Select
+      id={id}
+      className={className}
+      value={locale}
+      onChange={(l) => { setLocale(l as Locale); onChosen?.(l as Locale); }}
+      options={LOCALES.map((l) => ({ value: l, label: LOCALE_NAMES[l] }))}
+    />
   );
 }

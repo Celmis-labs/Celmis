@@ -89,7 +89,7 @@ export function SyncPanel({ sync }: { sync: SyncOverview | undefined }) {
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-start justify-between gap-3">
+      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <CardTitle>{t("productivity.sync.title")}</CardTitle>
           <CardDescription>{t("productivity.sync.desc")}</CardDescription>
@@ -147,17 +147,23 @@ export function SyncPanel({ sync }: { sync: SyncOverview | undefined }) {
                   )}
                   {r.enabled && st && !st.backfill_done && st.prs_total > 0 && (
                     <div className="mt-2 h-1.5 max-w-xs overflow-hidden rounded-full bg-[var(--color-muted)]"
-                      role="progressbar" aria-valuemin={0} aria-valuemax={st.prs_total} aria-valuenow={st.prs_detailed}>
+                      role="progressbar" aria-valuemin={0} aria-valuemax={st.prs_total} aria-valuenow={st.prs_detailed}
+                      aria-label={t("productivity.sync.historyOf", { repo: r.repo })}
+                      aria-valuetext={t("productivity.sync.progress", { done: st.prs_detailed, total: st.prs_total })}>
                       <div className="h-full rounded-full bg-[var(--color-primary)] transition-[width] duration-500" style={{ width: `${pct}%` }} />
                     </div>
                   )}
                 </div>
+                {/* Wraps: the two buttons side by side are wider than a
+                    390px phone, and a row that does not wrap scrolls the page. */}
                 {r.enabled && (
-                  <div className="flex gap-2">
+                  <div className="flex min-w-0 flex-wrap gap-2">
                     <Button size="sm" variant="outline" loading={run.isPending && run.variables?.repo === r.repo && !run.variables?.full}
                       onClick={() => run.mutate({ provider: r.provider, repo: r.repo, full: false })}>
                       <RefreshCwIcon />
                       {t("productivity.sync.now")}
+                      {/* The row's repository, for a list of buttons read out of the row. */}
+                      <span className="sr-only">{`, ${r.repo}`}</span>
                     </Button>
                     {canManage && (
                       <Button size="sm" variant="ghost"
@@ -168,6 +174,7 @@ export function SyncPanel({ sync }: { sync: SyncOverview | undefined }) {
                           })) run.mutate({ provider: r.provider, repo: r.repo, full: true });
                         }}>
                         {t("productivity.sync.reread")}
+                        <span className="sr-only">{`, ${r.repo}`}</span>
                       </Button>
                     )}
                   </div>

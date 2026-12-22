@@ -80,7 +80,6 @@ RULES: dict[str, re.Pattern[str]] = {
 #: thumb of a switch, a hairline ring on the floating launcher. Named one by
 #: one, so a fifth is a decision and not a habit.
 NO_TOKEN_EXISTS = {
-    ("app/(app)/automation/page.tsx", "bg-black/60"),
     ("components/app-shell.tsx", "bg-black/60"),
     ("components/app-shell-v2.tsx", "bg-black/60"),
     ("components/agent-widget.tsx", "ring-black/5"),
@@ -91,7 +90,6 @@ NO_TOKEN_EXISTS = {
 #: so that work does not have to be rebased over a rename; the count is what
 #: they carry today and may only fall. Delete an entry when it reaches zero.
 NOT_YET: dict[str, int] = {
-    "app/(app)/claude/": 20,
     "components/section-tabs.tsx": 1,
 }
 

@@ -65,7 +65,9 @@ def test_the_route_renders_the_enterprise_view_unless_told_it_is_off() -> None:
     route = _code(ROUTE)
     assert 'from "@/ee/analytics/analytics-view"' in route
     assert 'featureOff(caps.data, "review_analytics")' in route
-    assert 't("enterprise.analytics.title")' in route
+    # The note for an unlicensed install is the shared LockedState (module
+    # variant) under the Insights header, not the old "Enterprise" empty block.
+    assert '<LockedState' in route and 'variant="module"' in route
     assert "<AnalyticsView />" in route
 
 
@@ -79,7 +81,13 @@ def test_the_issue_status_control_follows_the_api_write_roles() -> None:
     assert set(re.findall(r'"(\w+)"', m.group(1))) == set(ISSUE_WRITE_ROLES)
     page = (WEB / "app" / "(app)" / "issues" / "page.tsx").read_text(encoding="utf-8")
     assert "useCanEditIssues()" in page
-    assert "disabled={busy || readOnly}" in page
+    # There is no select in a cell any more: a viewer gets no checkboxes, no
+    # state items in the row menu and no state buttons in the side panel.
+    assert "selectable={canEdit}" in page
+    assert "if (canEdit) {" in page
+    assert "canEdit={canEdit}" in page
+    panel = (WEB / "app" / "(app)" / "issues" / "_components" / "finding-panel.tsx").read_text(encoding="utf-8")
+    assert "canEdit && statusTargets(issue.status)" in panel
 
 
 def test_a_failed_membership_fetch_is_a_refusal_not_a_wait() -> None:

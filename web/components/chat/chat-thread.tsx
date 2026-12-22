@@ -9,6 +9,10 @@ import { cn } from "@/lib/utils";
 
 export interface ThreadMessage {
   id: string;
+  /** The React key, when it is not `id`: a streamed message and the saved
+   *  copy that replaces it share one, so the same element stays on screen and
+   *  focus inside it is kept (see `keysForSaved`). */
+  stableKey?: string;
   role: "user" | "assistant";
   /** "You", "Answer": what the person and the screen reader hear. */
   label: string;
@@ -138,7 +142,7 @@ export function ChatThread({
           <div className="mx-auto w-full max-w-[760px] space-y-6 px-4 py-6">
             {messages.length === 0 && empty}
             {messages.map((m) => (
-              <Message key={m.id} m={m} />
+              <Message key={m.stableKey ?? m.id} m={m} />
             ))}
           </div>
         </div>

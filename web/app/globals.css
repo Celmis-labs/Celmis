@@ -374,6 +374,11 @@
   }
   html {
     color-scheme: light;
+    /* The app shell's top bar is sticky (2.75rem plus the notch inset). When
+       the browser scrolls a focused control or an #anchor into view, it stops
+       below the bar instead of under it (WCAG 2.4.11). The SaveBar sets the
+       bottom padding itself while it is shown. */
+    scroll-padding-top: calc(2.75rem + env(safe-area-inset-top) + 0.5rem);
   }
   html.dark {
     color-scheme: dark;

@@ -21,6 +21,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useRouter } from "next/navigation";
 
+import { useT } from "@/lib/i18n";
 import { imageAsText } from "@/lib/markdown-image";
 import { cn } from "@/lib/utils";
 
@@ -49,6 +50,14 @@ function ImageAsText({ alt, src }: { alt?: string; src?: string | Blob }) {
   );
 }
 
+type HeadingTag = "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
+
+/** The tag a markdown heading of `level` gets when `#` stands at `baseLevel`:
+ *  under a page's h1 and a note's h2, `#` is an h3. Never past h6. */
+export function headingTag(level: number, baseLevel: number): HeadingTag {
+  return `h${Math.min(6, Math.max(1, level + baseLevel - 1))}` as HeadingTag;
+}
+
 const imageAsTextComponent: NonNullable<Components["img"]> = ({ alt, src }) => (
   <ImageAsText alt={alt} src={src} />
 );
@@ -57,13 +66,19 @@ export function Markdown({
   text,
   className,
   images = "show",
+  baseLevel = 1,
 }: {
   text: string;
   className?: string;
   /** `"alt"`: show an image as its alt text instead of loading it. */
   images?: "show" | "alt";
+  /** The heading level a markdown `#` gets, so the text's headings sit under
+   *  the page's own (a note under its h2 passes 3). The look stays the same. */
+  baseLevel?: number;
 }) {
   const router = useRouter();
+  const t = useT();
+  const H = (level: number) => headingTag(level, baseLevel);
 
   const openCitation = (raw: string) => {
     const withoutLine = raw.replace(/(#L\d+|:\d+)$/, "");
@@ -97,7 +112,7 @@ export function Markdown({
                 <button
                   type="button"
                   onClick={() => openCitation(content.trim())}
-                  className="inline break-all rounded bg-[var(--color-muted)] px-1 py-0.5 font-mono text-[0.85em] text-[var(--color-primary)] underline underline-offset-2 hover:opacity-80"
+                  className="inline break-all rounded bg-[var(--color-muted)] px-1 py-0.5 font-mono text-[0.85em] text-[var(--color-primary)] underline underline-offset-2 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)]"
                 >
                   {content.trim()}
                 </button>
@@ -114,8 +129,15 @@ export function Markdown({
               </code>
             );
           },
+          // A block that scrolls sideways takes the focus, so the arrow keys
+          // can scroll it in every browser, not only in Chromium.
           pre: ({ children }) => (
-            <pre className="overflow-x-auto rounded-md border border-[var(--color-border)] bg-[var(--color-muted)] p-3 text-xs leading-relaxed [&_code]:bg-transparent [&_code]:p-0">
+            <pre
+              tabIndex={0}
+              role="region"
+              aria-label={t("ui.forms.code.block")}
+              className="overflow-x-auto rounded-md border border-[var(--color-border)] bg-[var(--color-muted)] p-3 text-xs leading-relaxed [&_code]:bg-transparent [&_code]:p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
+            >
               {children}
             </pre>
           ),
@@ -126,7 +148,12 @@ export function Markdown({
             // lets it take its natural width so the wrapper actually scrolls,
             // and `w-full` stays as the floor so a two-column table still
             // fills the line on a desktop.
-            <div className="w-full overflow-x-auto overscroll-x-contain">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label={t("ui.markdown.table")}
+              className="w-full overflow-x-auto overscroll-x-contain rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
+            >
               <table className="w-full min-w-max border-collapse text-xs">{children}</table>
             </div>
           ),
@@ -147,10 +174,12 @@ export function Markdown({
               {children}
             </blockquote>
           ),
-          h1: ({ children }) => <h1 className="text-base font-semibold">{children}</h1>,
-          h2: ({ children }) => <h2 className="text-sm font-semibold">{children}</h2>,
-          h3: ({ children }) => <h3 className="text-sm font-semibold">{children}</h3>,
-          h4: ({ children }) => <h4 className="text-sm font-medium">{children}</h4>,
+          h1: ({ children }) => { const T = H(1); return <T className="text-base font-semibold">{children}</T>; },
+          h2: ({ children }) => { const T = H(2); return <T className="text-sm font-semibold">{children}</T>; },
+          h3: ({ children }) => { const T = H(3); return <T className="text-sm font-semibold">{children}</T>; },
+          h4: ({ children }) => { const T = H(4); return <T className="text-sm font-medium">{children}</T>; },
+          h5: ({ children }) => { const T = H(5); return <T>{children}</T>; },
+          h6: ({ children }) => { const T = H(6); return <T>{children}</T>; },
           hr: () => <hr className="border-[var(--color-border)]" />,
         }}
       >

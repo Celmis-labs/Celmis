@@ -79,7 +79,9 @@ function External({ href, children }: { href: unknown; children: React.ReactNode
   if (typeof href !== "string" || !/^https?:\/\//i.test(href)) return <>{children}</>;
   return (
     <a href={href} target="_blank" rel="noreferrer noopener"
-       className="underline-offset-2 hover:underline">
+       // Underlined and in the link colour at rest: beside the plain <code>
+       // of the rows that have no link, hover alone was the only tell (1.4.1).
+       className="rounded-sm text-[var(--color-primary)] underline underline-offset-2 hover:text-[var(--color-primary-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]">
       {children}
     </a>
   );

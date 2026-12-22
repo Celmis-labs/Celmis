@@ -7,33 +7,43 @@
  * Any signed-in account, whatever way it signed in. The request names no
  * workspace and the page shows none until it is approved — then exactly the
  * ones granted. See src/api/routers/access_requests.py.
+ *
+ * The route is inside the product's route group, but a person in this state
+ * can use almost none of the product, so the page draws the public frame over
+ * the shell (AuthLayout `cover`): no navigation, one card, one action per
+ * state. A member who opens the URL is sent to the dashboard.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { signOut } from "next-auth/react";
 import { toast } from "sonner";
-import { CheckCircle2Icon, DoorOpenIcon, HourglassIcon, XCircleIcon } from "lucide-react";
 
 import { accessRequestsApi, WORKSPACES_CHANGED_EVENT } from "@/lib/api";
+import { forgetAgentSession } from "@/lib/agent-session";
 import { useToken } from "@/lib/use-token";
 import { useT } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/format";
 import { roleLabel } from "@/lib/roles";
 import { MY_ACCESS_KEY, useMyAccess } from "@/components/access-request";
-import { PageHeader, PageShell } from "@/components/page-shell";
+import { AuthCard, AuthHeading, AuthLayout } from "@/components/auth-layout";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
+import { Skeleton } from "@/components/ui/skeleton";
+import { StatusPill } from "@/components/ui/status";
 import { Textarea } from "@/components/ui/textarea";
+import { publicErrorKey } from "../../reset-password/reset-logic";
 
 const COMMENT_MAX = 1000;
 
 export default function AccessRequestPage() {
   const t = useT();
+  const router = useRouter();
   const token = useToken();
   const qc = useQueryClient();
   const me = useMyAccess();
@@ -67,132 +77,187 @@ export default function AccessRequestPage() {
   // A new request is offered when nothing is pending: never asked, cancelled,
   // or rejected — a rejection is not final.
   const canAsk = Boolean(data?.eligible) && !pending;
+  // Someone who already belongs to a team workspace has nothing to ask for.
+  const isMember = Boolean(data && !data.eligible && data.has_team_access && req?.status !== "approved");
+  useEffect(() => {
+    if (isMember) router.replace("/dashboard");
+  }, [isMember, router]);
 
-  return (
-    <PageShell>
-      <PageHeader
-        icon={<DoorOpenIcon className="h-6 w-6" />}
-        title={t("accessRequest.title")}
-        description={t("accessRequest.description")}
-      />
+  // Which card shows. Send, Cancel and an approval arriving by poll swap the
+  // card, and the control that had focus goes with it: once the card has
+  // changed after its first appearance, its heading takes focus.
+  const kind = me.isError
+    ? "error"
+    : !data || isMember
+      ? "loading"
+      : req?.status === "approved"
+        ? "approved"
+        : pending
+          ? "pending"
+          : canAsk
+            ? "ask"
+            : "superadmin";
+  const [firstKind, setFirstKind] = useState<string | null>(null);
+  const [moved, setMoved] = useState(false);
+  if (kind !== "loading") {
+    if (firstKind === null) setFirstKind(kind);
+    else if (kind !== firstKind && !moved) setMoved(true);
+  }
 
-      {me.isLoading && (
-        <p className="text-sm text-[var(--color-muted-foreground)]">{t("common.loading")}</p>
-      )}
-      {me.isError && <Callout tone="danger">{(me.error as Error).message}</Callout>}
+  const openWorkspace = () => {
+    window.dispatchEvent(new Event(WORKSPACES_CHANGED_EVENT));
+    router.push("/dashboard");
+  };
 
-      {data && !data.eligible && data.has_team_access && req?.status !== "approved" && (
-        <Callout tone="info">{t("accessRequest.alreadyHasAccess")}</Callout>
-      )}
-
-      {req && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-              {req.status === "pending" && <HourglassIcon className="h-4 w-4 text-[var(--color-warning)]" />}
-              {req.status === "approved" && <CheckCircle2Icon className="h-4 w-4 text-[var(--color-success)]" />}
-              {req.status === "rejected" && <XCircleIcon className="h-4 w-4 text-[var(--color-destructive)]" />}
-              {t("accessRequest.yourRequest")}
-              <Badge variant="outline">{t(`accessRequest.status.${req.status}`)}</Badge>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm">
-            <p className="text-xs text-[var(--color-muted-foreground)]">
-              {t("accessRequest.sentAt", { when: formatDateTime(req.created_at) })}
-              {req.decided_at ? ` · ${t("accessRequest.decidedAt", { when: formatDateTime(req.decided_at) })}` : ""}
-            </p>
-            {req.comment && (
-              <p className="whitespace-pre-wrap break-words rounded-md border border-[var(--color-border)] px-3 py-2 text-xs">
-                {req.comment}
-              </p>
-            )}
-
-            {req.status === "pending" && (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-[var(--color-muted-foreground)]">{t("accessRequest.pendingHint")}</p>
-                <Button
-                  size="sm" variant="outline" disabled={cancel.isPending}
-                  onClick={async () => {
-                    const ok = await confirm({
-                      title: t("accessRequest.cancelConfirm"),
-                      confirmLabel: t("accessRequest.cancel"),
-                      danger: true,
-                    });
-                    if (ok) cancel.mutate();
-                  }}
-                >
-                  {t("accessRequest.cancel")}
-                </Button>
-              </div>
-            )}
-
-            {req.status === "approved" && (
-              <div className="space-y-2">
-                <p>{t("accessRequest.approvedIntro")}</p>
-                <ul className="space-y-1">
-                  {req.grants.map((g) => (
-                    <li key={g.workspace_id} className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium">{g.workspace_name}</span>
-                      <Badge variant="outline">{roleLabel(t, g.role)}</Badge>
-                    </li>
-                  ))}
-                </ul>
-                <Button
-                  size="sm"
-                  onClick={() => window.dispatchEvent(new Event(WORKSPACES_CHANGED_EVENT))}
-                >
-                  {t("accessRequest.refreshSwitcher")}
-                </Button>
-              </div>
-            )}
-
-            {req.status === "rejected" && req.decision_note && (
-              <Callout tone="danger">
+  let card: React.ReactNode;
+  if (me.isError) {
+    card = (
+      <div className="flex flex-col gap-5">
+        <AuthHeading title={t("accessRequest.askTitle")} />
+        <Callout tone="danger" variant="soft">{t(publicErrorKey(me.error))}</Callout>
+        <Button variant="outline" className="w-full" onClick={() => void me.refetch()}>
+          {t("ui.frame.error.retry")}
+        </Button>
+      </div>
+    );
+  } else if (!data || isMember) {
+    card = (
+      <div role="status" aria-busy="true" className="flex flex-col gap-4">
+        <span className="sr-only">{t("common.loading")}</span>
+        <Skeleton className="h-6 w-2/3" />
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-24 w-full" />
+        <Skeleton className="h-9 w-full" />
+      </div>
+    );
+  } else if (req?.status === "approved") {
+    card = (
+      <div key="approved" className="flex flex-col gap-5">
+        <AuthHeading
+          title={t("accessRequest.approvedTitle")}
+          description={t("accessRequest.approvedIntro")}
+          focusTitle={moved}
+        />
+        <ul className="space-y-2 text-sm">
+          {req.grants.map((g) => (
+            <li key={g.workspace_id} className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">{g.workspace_name}</span>
+              <Badge variant="outline">{roleLabel(t, g.role)}</Badge>
+            </li>
+          ))}
+        </ul>
+        <Button className="w-full" onClick={openWorkspace}>{t("accessRequest.openWorkspace")}</Button>
+      </div>
+    );
+  } else if (pending && req) {
+    card = (
+      <div key="pending" className="flex flex-col gap-5">
+        <AuthHeading
+          title={t("accessRequest.yourRequest")}
+          description={t("accessRequest.pendingHint")}
+          focusTitle={moved}
+        />
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <StatusPill status="waiting" icon label={t("accessRequest.waiting")} />
+          <span className="text-xs text-[var(--color-muted-foreground)]">
+            {t("accessRequest.sentAt", { when: formatDateTime(req.created_at) })}
+          </span>
+        </div>
+        {req.comment && (
+          <p className="whitespace-pre-wrap break-words rounded-md border border-[var(--color-border)] px-3 py-2 text-sm">
+            {req.comment}
+          </p>
+        )}
+        <Button
+          variant="ghost" className="w-full" loading={cancel.isPending}
+          onClick={async () => {
+            const ok = await confirm({
+              title: t("accessRequest.cancelConfirm"),
+              confirmLabel: t("accessRequest.cancel"),
+              danger: true,
+            });
+            if (ok) cancel.mutate();
+          }}
+        >
+          {t("accessRequest.cancel")}
+        </Button>
+      </div>
+    );
+  } else if (canAsk) {
+    card = (
+      <form
+        className="flex flex-col gap-5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (comment.length <= COMMENT_MAX) send.mutate();
+        }}
+      >
+        <AuthHeading
+          title={req?.status === "rejected" ? t("accessRequest.askAgain") : t("accessRequest.askTitle")}
+          description={t("accessRequest.description")}
+        />
+        {req?.status === "rejected" && (
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <StatusPill status="failed" icon label={t("accessRequest.declined")} />
+              {req.decided_at && (
+                <span className="text-xs text-[var(--color-muted-foreground)]">
+                  {t("accessRequest.decidedAt", { when: formatDateTime(req.decided_at) })}
+                </span>
+              )}
+            </div>
+            {req.decision_note && (
+              <Callout tone="danger" variant="soft">
                 <span className="font-medium">{t("accessRequest.reason")}</span>{" "}
                 <span className="whitespace-pre-wrap break-words">{req.decision_note}</span>
               </Callout>
             )}
-          </CardContent>
-        </Card>
-      )}
+          </div>
+        )}
+        <Field
+          label={t("accessRequest.commentLabel")}
+          hint={`${comment.length}/${COMMENT_MAX}`}
+        >
+          <Textarea
+            value={comment}
+            maxLength={COMMENT_MAX}
+            autoFocus
+            onChange={(e) => setComment(e.target.value)}
+            placeholder={t("accessRequest.commentPlaceholder")}
+          />
+        </Field>
+        <Button type="submit" className="w-full" loading={send.isPending}>
+          {send.isPending ? t("common.saving") : t("accessRequest.send")}
+        </Button>
+      </form>
+    );
+  } else {
+    // An account that is not eligible and has no team access: the superadmin,
+    // who adds people directly.
+    card = (
+      <div className="flex flex-col gap-5">
+        <AuthHeading title={t("accessRequest.askTitle")} />
+        <Callout tone="info" variant="soft">{t("accessRequest.notForSuperadmin")}</Callout>
+        <Link href="/dashboard" className={buttonVariants({ variant: "default" }) + " w-full"}>
+          {t("accessRequest.backToDashboard")}
+        </Link>
+      </div>
+    );
+  }
 
-      {canAsk && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">
-              {req?.status === "rejected" ? t("accessRequest.askAgain") : t("accessRequest.noAccess")}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="grid gap-2">
-              <Label htmlFor="access-comment">{t("accessRequest.commentLabel")}</Label>
-              <Textarea
-                id="access-comment"
-                value={comment}
-                maxLength={COMMENT_MAX}
-                onChange={(e) => setComment(e.target.value)}
-                placeholder={t("accessRequest.commentPlaceholder")}
-              />
-              <p className="text-right text-2xs text-[var(--color-muted-foreground)]">
-                {comment.length}/{COMMENT_MAX}
-              </p>
-            </div>
-            <Button disabled={send.isPending || comment.length > COMMENT_MAX} onClick={() => send.mutate()}>
-              {send.isPending ? t("common.saving") : t("accessRequest.send")}
-            </Button>
-          </CardContent>
-        </Card>
-      )}
-
-      {data && !data.eligible && !data.has_team_access && !req && (
-        <Callout tone="info">{t("accessRequest.notForSuperadmin")}</Callout>
-      )}
-
-      <p className="text-xs text-[var(--color-muted-foreground)]">
-        {t("accessRequest.inviteHint")}{" "}
-        <Link href="/dashboard" className="underline">{t("accessRequest.backToDashboard")}</Link>
-      </p>
+  return (
+    <AuthLayout cover>
+      <AuthCard>{card}</AuthCard>
+      <div className="mt-5 flex flex-col items-center gap-1 text-center">
+        <p className="text-xs leading-relaxed text-[var(--color-muted-foreground)]">{t("accessRequest.inviteHint")}</p>
+        <Button
+          variant="ghost" size="xs"
+          onClick={() => { forgetAgentSession(); void signOut({ callbackUrl: "/login" }); }}
+        >
+          {t("invite.switchAccount")}
+        </Button>
+      </div>
       {dialog}
-    </PageShell>
+    </AuthLayout>
   );
 }
