@@ -178,6 +178,14 @@ async def test_a_gate_and_a_new_task_take_the_review_permission_not_only_read(tm
 
         task_id = await new_task(w)
         sha = await to_plan_gate(w, task_id)
+        # The page is told, and offers them no gate's buttons; the owner it offers them.
+        from src.api.routers import factory as reads
+
+        w.app.include_router(reads.router)
+        r = await w.client.get(f"/api/factory/tasks/{task_id}", headers=w.h("member_a", "ws-a"))
+        assert r.status_code == 200 and r.json()["can_review"] is False, r.text
+        r = await w.client.get(f"/api/factory/tasks/{task_id}", headers=w.h("owner_a", "ws-a"))
+        assert r.json()["can_review"] is True
         # A 403, not the 404 of a task they cannot read: they read it, and may not decide.
         for gate, verb, body in (("plan", "approve", {"sha256": sha}),
                                  ("plan", "reject", {"sha256": sha, "reason": "no"})):

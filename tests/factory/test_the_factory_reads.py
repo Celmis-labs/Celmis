@@ -138,6 +138,7 @@ async def test_a_task_comes_with_its_versions_decisions_and_runs(fw):
     assert approval["decided_by"] == {"id": fw.uid("owner_a"), "name": "owner_a"}
     assert [x["id"] for x in body["runs"]] == [A_RUN_1, A_RUN_2]
     assert body["latest_run"]["id"] == A_RUN_2
+    assert body["can_review"] is True  # the owner may decide at its gates
     no_secrets(r)
 
 

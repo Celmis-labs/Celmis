@@ -3,7 +3,8 @@
     GET /api/factory/status          what the licence allows, whether the workspace's factory
                                      is switched off, and what the caller may do here
     GET /api/factory/tasks           the workspace's tasks, newest change first
-    GET /api/factory/tasks/{id}      one task with its artifacts, approvals and runs
+    GET /api/factory/tasks/{id}      one task with its artifacts, approvals and runs, and
+                                     whether the caller may decide at its gates
     GET /api/factory/runs/{id}       one run with its evidence
 
 The shapes are the contract in docs/handoff/factory-api-v1.md. Everything that
@@ -435,6 +436,23 @@ def _task_or_404(session: Session, workspace_id: str, task_id: str) -> Any:
     return task
 
 
+def may_review(caller: Caller, slugs: Any) -> bool:
+    """The caller holds ``review`` (or ``admin``) on every one of ``slugs``, as
+    the gates ask it (src/ee/factory/gates.py): the page offers the gate's
+    buttons only then. From a route's worker thread."""
+    from anyio import from_thread
+
+    from src.api.deps import enforce_repo_permission
+
+    for slug in sorted(set(slugs or [])):
+        try:
+            from_thread.run(enforce_repo_permission, slug, caller.user, "review",
+                            caller.workspace_id)
+        except HTTPException:
+            return False
+    return True
+
+
 @router.get("/tasks/{task_id}")
 def get_task(
     task_id: str,
@@ -467,7 +485,8 @@ def get_task(
              "decided_at": iso(a.decided_at), "comments": list(a.comments or [])}
             for a in approvals]
         body["runs"] = [run_out(r) for r in runs]
-        return body
+    body["can_review"] = may_review(caller, task.repo_slugs)
+    return body
 
 
 @router.get("/runs/{run_id}")

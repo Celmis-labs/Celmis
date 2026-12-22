@@ -1,0 +1,246 @@
+"use client";
+
+/**
+ * A person's decisions at the factory's gates (design §7.2, §7.3): the plan,
+ * the protected paths, the diff. Each decision names the sha256 of exactly
+ * the artifact shown; the server refuses another (409) or an approval that
+ * does not name every file whose diff is not shown (422), and the page then
+ * says to read the task again and reads it.
+ *
+ * The buttons are offered only to a person the server would take them from:
+ * a licence in force and the review (or admin) permission on every
+ * repository of the task (`can_review`). Everyone else reads the same
+ * artifact without them. The agent never decides here: these routes take a
+ * signed-in person only.
+ */
+
+import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { FileDiffIcon } from "lucide-react";
+import { toast } from "sonner";
+
+import { DiffViewer } from "@/components/diff-viewer";
+import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  factoryWriteApi, gateRefusal, openGate, planApproval, seenApproval, splitDocument,
+  type Gate, type GateBody,
+} from "@/ee/factory/factory-api";
+import { latestArtifact, useFactoryStatus, type FactoryArtifact, type FactoryTaskDetail } from "@/lib/factory";
+import { useT } from "@/lib/i18n";
+import { useToken } from "@/lib/use-token";
+
+/** The server's limit on a rejection's reason. */
+const REASON_MAX = 2000;
+
+/** Does this page offer the gate's buttons? */
+function useMayDecide(task: FactoryTaskDetail): boolean {
+  const licensed = useFactoryStatus().data?.licensed === true;
+  return licensed && task.can_review === true;
+}
+
+function Decide({ task, gate, artifact, approval, rejectNote }: {
+  task: FactoryTaskDetail;
+  gate: Gate;
+  artifact: FactoryArtifact;
+  /** null keeps Approve disabled. */
+  approval: GateBody | null;
+  rejectNote: string;
+}) {
+  const t = useT();
+  const token = useToken();
+  const qc = useQueryClient();
+  const may = useMayDecide(task);
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState("");
+  const readAgain = () => qc.invalidateQueries({ queryKey: ["factory-task", task.id] });
+  const decide = useMutation({
+    mutationFn: ({ verb, body }: { verb: "approve" | "reject"; body: GateBody }) =>
+      factoryWriteApi.decide(token!, task.id, gate, verb, body),
+    onSuccess: (_task, { verb }) => {
+      toast.success(t(verb === "approve" ? "factory.gates.approved" : "factory.gates.rejected"));
+      setRejecting(false);
+      setReason("");
+      void readAgain();
+      void qc.invalidateQueries({ queryKey: ["factory-tasks"] });
+    },
+    onError: (err) => {
+      const refused = gateRefusal(err);
+      if (refused !== null) {
+        toast.error(t("factory.gates.stale"), { description: refused });
+        void readAgain();
+      } else {
+        toast.error(err.message || t("factory.gates.failed"));
+      }
+    },
+  });
+
+  if (!may) return <Callout tone="info">{t("factory.gates.noReview")}</Callout>;
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          disabled={!approval || decide.isPending}
+          onClick={() => approval && decide.mutate({ verb: "approve", body: approval })}
+        >
+          {t("factory.gates.approve")}
+        </Button>
+        {!rejecting && (
+          <Button size="sm" variant="outline" disabled={decide.isPending} onClick={() => setRejecting(true)}>
+            {t("factory.gates.reject")}
+          </Button>
+        )}
+      </div>
+      {rejecting && (
+        <div className="space-y-2">
+          <Label htmlFor={`reject-${gate}`}>{t("factory.gates.reasonLabel")}</Label>
+          <Textarea
+            id={`reject-${gate}`}
+            value={reason}
+            maxLength={REASON_MAX}
+            onChange={(e) => setReason(e.target.value)}
+          />
+          <p className="text-xs text-[var(--color-muted-foreground)]">{rejectNote}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="destructive"
+              disabled={!reason.trim() || decide.isPending}
+              onClick={() => decide.mutate({
+                verb: "reject", body: { sha256: artifact.sha256, reason: reason.trim() },
+              })}
+            >
+              {t("factory.gates.rejectConfirm")}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setRejecting(false)}>
+              {t("factory.gates.cancel")}
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Under the plan, while it waits for approval: the files the implementation
+ *  may change (the plan's own list, editable) and the decision. */
+export function PlanGate({ task }: { task: FactoryTaskDetail }) {
+  const t = useT();
+  const open = openGate(task);
+  const plan = open?.gate === "plan" ? open.artifact : undefined;
+  const [paths, setPaths] = useState<{ sha: string; text: string } | null>(null);
+  if (!plan) return null;
+  // A new plan version starts from its own list again.
+  const text = paths?.sha === plan.sha256 ? paths.text : (plan.allowed_paths ?? []).join("\n");
+  return (
+    <div className="space-y-3 border-t border-[var(--color-border)] pt-3">
+      <div className="space-y-1.5">
+        <Label htmlFor="plan-paths">{t("factory.gates.plan.paths")}</Label>
+        <Textarea
+          id="plan-paths"
+          className="font-mono text-xs"
+          value={text}
+          onChange={(e) => setPaths({ sha: plan.sha256, text: e.target.value })}
+        />
+        <p className="text-xs text-[var(--color-muted-foreground)]">{t("factory.gates.plan.pathsHint")}</p>
+      </div>
+      <Decide
+        task={task}
+        gate="plan"
+        artifact={plan}
+        approval={planApproval(plan, text)}
+        rejectNote={t("factory.gates.plan.rejectNote")}
+      />
+    </div>
+  );
+}
+
+/** The Changes tab: the protected paths while they wait for a person, else
+ *  the newest diff, with its decision while it waits for review. */
+export function ChangesTab({ task }: { task: FactoryTaskDetail }) {
+  const t = useT();
+  const open = openGate(task);
+  const held = open?.gate === "patches" ? open.artifact : undefined;
+  const artifact = held ?? latestArtifact(task.artifacts, "diff");
+  if (!artifact) {
+    return (
+      <Card>
+        <CardContent>
+          <EmptyState
+            icon={FileDiffIcon}
+            title={t("factory.gates.noDiff.title")}
+            description={t("factory.gates.noDiff.body")}
+          />
+        </CardContent>
+      </Card>
+    );
+  }
+  const waiting = open?.artifact.id === artifact.id ? open.gate : null;
+  return <Document key={artifact.sha256} task={task} artifact={artifact} gate={waiting} />;
+}
+
+function Document({ task, artifact, gate }: {
+  task: FactoryTaskDetail;
+  artifact: FactoryArtifact;
+  gate: Gate | null;
+}) {
+  const t = useT();
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const { notes, diff } = splitDocument(artifact.content);
+  const unseen = artifact.files_not_shown ?? [];
+  const protectedPaths = artifact.kind === "protected";
+  const tick = (file: string, on: boolean) => {
+    const next = new Set(ticked);
+    if (on) next.add(file);
+    else next.delete(file);
+    setTicked(next);
+  };
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t(protectedPaths ? "factory.gates.protected.title" : "factory.gates.diff.title")}</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4 text-sm">
+        {gate && (
+          <Callout tone="warning">
+            {t(protectedPaths ? "factory.gates.protected.body" : "factory.gates.diff.body")}
+            {task.status_reason && <span className="mt-1 block text-xs">{task.status_reason}</span>}
+          </Callout>
+        )}
+        {/* Written by Celmis from the agent's series: plain text, never rendered. */}
+        {notes && (
+          <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md bg-[var(--color-muted)] p-3 font-mono text-xs">
+            {notes}
+          </pre>
+        )}
+        {diff.trim() && <DiffViewer diff={diff} />}
+        {gate && unseen.length > 0 && (
+          <fieldset className="space-y-2">
+            <legend className="mb-1 text-sm font-medium">{t("factory.gates.notShown")}</legend>
+            {unseen.map((file) => (
+              <label key={file} className="flex items-center gap-2 break-all font-mono text-xs">
+                <Checkbox checked={ticked.has(file)} onChange={(e) => tick(file, e.target.checked)} />
+                {file}
+              </label>
+            ))}
+          </fieldset>
+        )}
+        {gate && (
+          <Decide
+            task={task}
+            gate={gate}
+            artifact={artifact}
+            approval={seenApproval(artifact, ticked)}
+            rejectNote={t("factory.gates.cancelNote")}
+          />
+        )}
+      </CardContent>
+    </Card>
+  );
+}

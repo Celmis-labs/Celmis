@@ -11,8 +11,11 @@
  * would reach beyond its repositories — the message is the server's sentence.
  */
 
-import { api } from "@/lib/api";
-import type { FactoryStatusDoc, FactoryTask } from "@/lib/factory";
+import { ApiError, api } from "@/lib/api";
+import {
+  latestArtifact, type FactoryArtifact, type FactoryStatusDoc, type FactoryTask,
+  type FactoryTaskDetail,
+} from "@/lib/factory";
 
 /** The server's limits on what may be typed (1..300, 0..20000). */
 export const TITLE_MAX = 300;
@@ -115,7 +118,89 @@ export const factoryWriteApi = {
   acceptTask: (token: string, taskId: string, sha256: string) =>
     api<unknown>(`/api/factory/tasks/${encodeURIComponent(taskId)}/accept`,
       { method: "POST", token, json: { sha256 } }),
+  /** A person's decision at a gate (src/ee/factory/gates.py), naming the
+   *  sha256 of exactly the artifact shown. Answers the task as it now is. */
+  decide: (token: string, taskId: string, gate: Gate, verb: "approve" | "reject", body: GateBody) =>
+    api<FactoryTask>(`/api/factory/tasks/${encodeURIComponent(taskId)}/${gate}/${verb}`,
+      { method: "POST", token, json: body }),
 };
+
+// ─── the gates ───────────────────────────────────────────────────────
+
+/** The gates' paths: the plan, the protected paths ("patches"), the diff. */
+export type Gate = "plan" | "patches" | "diff";
+
+export type GateBody = {
+  sha256: string;
+  allowed_paths?: string[];
+  files_not_shown?: string[];
+  reason?: string;
+};
+
+const WAITS: Record<string, [Gate, string]> = {
+  awaiting_plan_approval: ["plan", "plan"],
+  awaiting_patch_approval: ["patches", "protected"],
+  awaiting_diff_review: ["diff", "diff"],
+};
+
+/** The gate the task waits at and the artifact a decision names, or null. */
+export function openGate(task: Pick<FactoryTaskDetail, "status" | "artifacts">):
+  { gate: Gate; artifact: FactoryArtifact } | null {
+  const wait = WAITS[task.status];
+  const artifact = wait ? latestArtifact(task.artifacts, wait[1]) : undefined;
+  return wait && artifact ? { gate: wait[0], artifact } : null;
+}
+
+/** One path per line, trimmed, blanks and repeats dropped. */
+export function pathsOf(text: string): string[] {
+  return [...new Set(text.split("\n").map((l) => l.trim()).filter(Boolean))];
+}
+
+/** Approving a plan: its sha256, and `allowed_paths` only when the person
+ *  changed the plan's own list. null while the list is empty: the server
+ *  reads an empty list as none named and would approve the plan's own. */
+export function planApproval(plan: FactoryArtifact, pathsText: string): GateBody | null {
+  const paths = pathsOf(pathsText);
+  if (paths.length === 0) return null;
+  const own = plan.allowed_paths ?? [];
+  const same = paths.length === own.length && paths.every((p, i) => p === own[i]);
+  return same ? { sha256: plan.sha256 } : { sha256: plan.sha256, allowed_paths: paths };
+}
+
+/** Approving protected paths or a diff: its sha256, and the files whose diff
+ *  is not shown, each ticked by the person as approved unseen. null while one
+ *  is not ticked: the server takes the approval only naming all of them. */
+export function seenApproval(artifact: FactoryArtifact, ticked: ReadonlySet<string>): GateBody | null {
+  const unseen = artifact.files_not_shown ?? [];
+  if (unseen.some((f) => !ticked.has(f))) return null;
+  return unseen.length > 0 ? { sha256: artifact.sha256, files_not_shown: unseen } : { sha256: artifact.sha256 };
+}
+
+/** A decision the server refused because the page is behind the task (409:
+ *  another artifact or status now; 422: what was sent does not fit what is
+ *  shown): the server's sentence, so the page says "read the task again".
+ *  null for any other failure. */
+export function gateRefusal(err: unknown): string | null {
+  return err instanceof ApiError && (err.status === 409 || err.status === 422) ? err.message : null;
+}
+
+/** A diff or protected-paths document split in two: the notes Celmis wrote
+ *  (the file list, the paths and their symlink targets) and the unified diff
+ *  sections, which the diff viewer draws. A diff section starts at
+ *  `diff --git` and ends at the first line no unified diff has. */
+export function splitDocument(content: string): { notes: string; diff: string } {
+  const notes: string[] = [];
+  const diff: string[] = [];
+  let inDiff = false;
+  for (const line of content.split("\n")) {
+    if (line.startsWith("diff --git ")) inDiff = true;
+    else if (inDiff && !DIFF_LINE.test(line)) inDiff = false;
+    (inDiff ? diff : notes).push(line);
+  }
+  return { notes: notes.join("\n").trim(), diff: diff.join("\n") };
+}
+
+const DIFF_LINE = /^(?:$|[ +\-\\@]|index |old mode |new mode |deleted file |new file |similarity |dissimilarity |rename |copy |Binary files )/;
 
 
 /**

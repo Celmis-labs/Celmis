@@ -87,10 +87,12 @@ export type NavAccess = {
   canViewAnalytics: boolean;
   canEdit: boolean;
   canManageWorkspace: boolean;
-  /** Holds a Software Factory grant in the active workspace, given by the
-   *  superadmin or the workspace owner. The grant does not exist in the
-   *  product yet, so the shell passes `false` (see lib/use-nav-access.ts) and
-   *  an entry marked `factoryOnly` stays hidden until it is wired. */
+  /** May use the Software Factory in the active workspace: a grant from the
+   *  superadmin or the workspace owner, or being one of them. The shell reads
+   *  it from the status document's `has_access` (`useFactoryAccess` in
+   *  lib/use-nav-access.ts), asked only while a `factoryOnly` tab exists and
+   *  the server reports the factory available; anything short of an explicit
+   *  true is false. The command palette passes `false`. */
   hasFactoryAccess: boolean;
   /** True only when the server explicitly reports the feature unavailable. */
   featureOff: (feature: string) => boolean;
