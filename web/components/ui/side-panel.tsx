@@ -92,6 +92,29 @@ function releaseInert(marks: React.RefObject<Element[]>) {
   marks.current = [];
 }
 
+/** The text a title shows, for its hover text: a string as it is, an element
+ *  by the text inside it. None when an element already carries its own `title`
+ *  (it shows on hover itself) or holds no text, such as a component like
+ *  PanelTitle whose text is a prop rather than a child. */
+function hoverText(node: React.ReactNode): string | undefined {
+  const parts: string[] = [];
+  const walk = (n: React.ReactNode): boolean => {
+    if (typeof n === "string" || typeof n === "number") {
+      parts.push(String(n));
+      return true;
+    }
+    if (Array.isArray(n)) return n.every(walk);
+    if (React.isValidElement<{ title?: unknown; children?: React.ReactNode }>(n)) {
+      if (n.props.title != null) return false;
+      return walk(n.props.children);
+    }
+    return true;
+  };
+  if (!walk(node)) return undefined;
+  const text = parts.join("").trim();
+  return text || undefined;
+}
+
 export type SidePanelState = "ready" | "loading" | "error" | "notFound";
 
 export function SidePanel({
@@ -244,14 +267,16 @@ export function SidePanel({
       <header className="flex shrink-0 items-center gap-2 border-b border-[var(--color-border)] px-4 py-3">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
           {/* Up to two lines, broken anywhere a long name has no space, and the
-              whole text on hover. A title given as an element (a page's own
-              wrapping title) is not clamped: it decides how it is cut. */}
+              whole text on hover, whether the title is text or an element (a
+              row's mono name, a path). Only an element marked
+              `data-panel-title` (a page's own wrapping title, which carries
+              its own hover text) opts out of the clamp. */}
           <h2
             id={titleId}
-            title={typeof title === "string" ? title : undefined}
+            title={hoverText(title)}
             className={cn(
               "min-w-0 break-words text-sm font-semibold [overflow-wrap:anywhere]",
-              typeof title === "string" && "line-clamp-2",
+              "line-clamp-2 has-[[data-panel-title]]:line-clamp-none",
             )}
           >
             {title}

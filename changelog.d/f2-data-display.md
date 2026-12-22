@@ -33,4 +33,6 @@
   can give Meter its own words with `format`. Under the limit it reads as before.
 - **A side panel's long title can be read.** The title took one line and was cut with no way to see
   the rest; it now wraps to two lines, breaks a long name with no spaces, and shows the whole text
-  on hover. A title a page passes as its own element still wraps as that page decides.
+  on hover. A title a page passes as an element (a mono row name, a file path) is held to the same
+  two lines and its text is shown on hover; only an element marked `data-panel-title`, which wraps
+  and carries its own hover text, is left unclamped.

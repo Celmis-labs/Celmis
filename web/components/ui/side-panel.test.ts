@@ -60,12 +60,29 @@ describe("SidePanel title", () => {
     expect(h2).not.toMatch(/\btruncate\b/);
   });
 
-  it("leaves a title given as an element to wrap as it decides, with its own hover text", () => {
+  it("leaves a title marked data-panel-title to wrap as it decides, with its own hover text", () => {
     const out = titled(h("span", { title: long, "data-panel-title": "", className: "block whitespace-normal" }, long));
     const h2 = out.match(/<h2[^>]*>/)![0];
     expect(h2).not.toContain("title=");
-    expect(h2).not.toContain("line-clamp-2");
+    // The clamp is lifted for exactly that marker, so the page's own title wraps freely.
+    expect(h2).toContain("has-[[data-panel-title]]:line-clamp-none");
     expect(h2).not.toMatch(/\btruncate\b/);
     expect(out).toContain(`<span title="${long}" data-panel-title=""`);
+  });
+
+  it("clamps any other element title to two lines and reads its text for the hover", () => {
+    const path = "services/billing/src/main/java/com/example/billing/invoices/InvoiceRenderer.java";
+    const h2 = titled(h("span", { className: "font-mono" }, path)).match(/<h2[^>]*>/)![0];
+    expect(h2).toContain("line-clamp-2");
+    expect(h2).toContain("break-words");
+    expect(h2).toContain(`title="${path}"`);
+  });
+
+  it("joins the text of nested children for the hover and skips an element that has its own", () => {
+    const nested = titled(h("span", null, "Alert ", h("b", null, "disk full"), " on ", 3, " hosts")).match(/<h2[^>]*>/)![0];
+    expect(nested).toContain('title="Alert disk full on 3 hosts"');
+    const own = titled(h("span", { title: "Disk full" }, "Disk full on db-1")).match(/<h2[^>]*>/)![0];
+    expect(own).not.toContain("title=");
+    expect(own).toContain("line-clamp-2");
   });
 });

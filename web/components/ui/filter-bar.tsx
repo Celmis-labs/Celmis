@@ -305,9 +305,10 @@ export function FilterBar({
 }
 
 /** A labelled row of the phone sheet. The Select is named through
- *  `aria-labelledby` (label, then value) as well as bound by `htmlFor`, so a
- *  click on the label still opens it: a <label> alone would name the button
- *  "Status" and drop the value it shows. */
+ *  `aria-labelledby` (label, then value): a <label> alone would name the button
+ *  "Status" and drop the value it shows. The label is also bound by `htmlFor`,
+ *  but a click on it does not open the Select: the menu opens on pointerdown or
+ *  a key, not on the click a label passes on to its button. */
 function SheetRow({ label, children }: { label: string; children: (id: string, labelId: string) => React.ReactNode }) {
   const id = React.useId();
   const labelId = React.useId();

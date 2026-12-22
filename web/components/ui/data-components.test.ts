@@ -429,6 +429,9 @@ describe("FilterBar", () => {
     for (const sel of selects) expect(sel).toMatch(/aria-label(ledby)?=\{/);
     expect(src.match(/aria-labelledby=\{labelId\}/g)?.length).toBe(3);
     expect(src).toContain("<Label id={labelId} htmlFor={id}");
+    // A label's click does not open the Radix menu (it opens on pointerdown or a
+    // key): the comment must not promise otherwise.
+    expect(src).not.toMatch(/click on the label still opens/);
   });
 });
 
