@@ -49,7 +49,9 @@ row of tabs at the top of the page.
 - "Team & access": "Workspaces" = [workspaces and
   members](/admin/workspaces), [Teams](/admin/teams), "Code access" =
   [per-team repository access](/admin/access).
-- "Settings": "Account" = [account](/settings), "LLM Setup" = [LLM keys,
+- "Settings": "Account" = [account](/settings), "Appearance and language" =
+  [theme and language](/settings/appearance), "Notifications to me" =
+  [browser push for your own work](/settings/notifications), "LLM Setup" = [LLM keys,
   models and embeddings](/settings/llm), "Model Catalog" =
   [models and prices](/settings/models), "Git connections" =
   [connections](/connections), "MCP" = [MCP for your editor](/settings/mcp).

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildGroups, flattenGroups, GROUP_LIMIT, isComposingKey, isPaletteShortcut, paletteShortcutAction,
-  paletteStep, rankItems, scoreItem, type PaletteItem,
+  paletteStep, rankItems, repoHref, scoreItem, type PaletteItem,
 } from "./search";
 
 const page = (label: string, hint?: string, href = `/${label.toLowerCase().replace(/\W+/g, "-")}`): PaletteItem =>
@@ -242,5 +242,12 @@ describe("isComposingKey", () => {
   it("is not a plain Enter or arrow", () => {
     expect(isComposingKey({ isComposing: false, keyCode: 13 })).toBe(false);
     expect(isComposingKey({ isComposing: false, keyCode: 40 })).toBe(false);
+  });
+});
+
+describe("repoHref", () => {
+  it("opens the repository's own page, with the slug encoded", () => {
+    expect(repoHref("demo-shop")).toBe("/repositories/demo-shop");
+    expect(repoHref("a b/c")).toBe("/repositories/a%20b%2Fc");
   });
 });

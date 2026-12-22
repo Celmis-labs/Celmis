@@ -3,6 +3,7 @@
 import { GlobeIcon } from "lucide-react";
 import { useState } from "react";
 
+import { Select } from "@/components/ui/select";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuTrigger,
@@ -73,5 +74,26 @@ export function LanguageSwitcher({ direction = "up" }: { direction?: "up" | "dow
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
+  );
+}
+
+/**
+ * The same choice as a form control, for the Appearance and language page:
+ * a Select over the 16 languages (arrow keys, type-ahead, Escape, focus back
+ * on the button, all from the shared menu). Each language is named in itself.
+ * `id` binds a <label htmlFor>; `onChosen` lets the page say "Saved".
+ */
+export function LanguageSelect({
+  id, onChosen, className,
+}: { id?: string; onChosen?: (locale: Locale) => void; className?: string }) {
+  const { locale, setLocale } = useI18n();
+  return (
+    <Select
+      id={id}
+      className={className}
+      value={locale}
+      onChange={(l) => { setLocale(l as Locale); onChosen?.(l as Locale); }}
+      options={LOCALES.map((l) => ({ value: l, label: LOCALE_NAMES[l] }))}
+    />
   );
 }

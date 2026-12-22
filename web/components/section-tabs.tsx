@@ -24,7 +24,7 @@ import { useCanEditPrompts, useCanViewAnalytics } from "@/lib/use-analytics-acce
 import { useCanManageWorkspace } from "@/lib/use-workspace-role";
 import { featureOff, useCapabilities, useFeatureOff } from "@/lib/use-capabilities";
 import { cn } from "@/lib/utils";
-import { tabsFor } from "@/lib/navigation";
+import { arrangeRow, tabsFor } from "@/lib/navigation";
 import { useFactoryAccess } from "@/lib/use-nav-access";
 import { useUiVersion } from "@/components/ui-version";
 import {
@@ -147,8 +147,9 @@ export const SECTION_TABS = {
   ],
   settings: [
     { href: "/settings", labelKey: "nav.account", exact: true },
+    { href: "/settings/appearance", labelKey: "settings.appearance.title" },
+    { href: "/settings/notifications", labelKey: "settings.notifications.title" },
     { href: "/settings/llm", labelKey: "nav.llm" },
-    { href: "/settings/models", labelKey: "nav.models" },
     { href: "/connections", labelKey: "nav.connections", workspaceAdminOnly: true },
     { href: "/settings/mcp", labelKey: "nav.mcp" },
   ],
@@ -208,6 +209,8 @@ export type SectionKey = keyof typeof SECTION_TABS;
 
 export type SectionTab = {
   href: string; label: string; exact?: boolean; more?: boolean; alsoUnder?: readonly string[];
+  /** The tab of the row that stands for this page (lib/navigation.ts). */
+  shownAs?: string;
 };
 
 /** Widened view of the same object. Indexing SECTION_TABS with a `SectionKey`
@@ -289,6 +292,7 @@ export function SectionTabs({
         exact: d.exact,
         more: d.more,
         alsoUnder: d.alsoUnder,
+        shownAs: d.shownAs,
       }))
     : undefined;
   // The section this route belongs to wins over the one the page asked for;
@@ -328,9 +332,10 @@ export function SectionTabs({
   }, [pathname]);
 
   if (tabs.length === 0 || (v2Tabs && tabs.length === 1)) return null;
-  const primary = tabs.filter((tab) => !tab.more);
-  const more = tabs.filter((tab) => tab.more);
-  const activeMore = more.find((tab) => matchesTab(pathname, tab));
+  // One tab lit at most; a page shown as another tab of the row (the
+  // Delivery view of Insights) lights that tab and is not listed itself.
+  const { primary, more, active: activeHref } = arrangeRow(pathname, tabs);
+  const activeMore = more.find((tab) => tab.href === activeHref);
 
   const tabClass = (active: boolean) => cn(
     // These are the section navigation — 38px on a phone made
@@ -352,7 +357,7 @@ export function SectionTabs({
       )}
     >
       {primary.map((tab) => {
-        const active = matchesTab(pathname, tab);
+        const active = tab.href === activeHref;
         return (
           <Link
             key={tab.href}
@@ -381,7 +386,7 @@ export function SectionTabs({
               <DropdownMenuItem key={tab.href} asChild>
                 <Link
                   href={tab.href}
-                  aria-current={matchesTab(pathname, tab) ? "page" : undefined}
+                  aria-current={tab.href === activeHref ? "page" : undefined}
                   className="cursor-pointer"
                 >
                   {tab.label}

@@ -181,15 +181,19 @@ def test_the_browser_fallback_does_not_go_through_setlocale():
     assert "setLocale(" not in effect, "a language the browser chose is saved as the person's"
 
 
-def test_only_the_toggle_saves_a_theme_and_only_light_or_dark():
+def test_only_the_theme_choice_saves_a_theme_and_only_light_or_dark():
+    # The toggle and the Appearance page both go through components/theme-choice.ts,
+    # which saves "light" or "dark" and, for "match the system", removes the saved value.
     writers = [
         p.relative_to(WEB).as_posix()
         for p in _web_sources()
         if re.search(r"localStorage\.setItem\(", _code(p))
         and re.search(r"setItem\(\s*(THEME_KEY|[\"']theme[\"'])", _code(p))
     ]
-    assert writers == ["components/theme-toggle.tsx"], writers
-    assert re.search(r'setItem\(THEME_KEY, next \? "dark" : "light"\)', _code(TOGGLE))
+    assert writers == ["components/theme-choice.ts"], writers
+    choice = _code(WEB / "components" / "theme-choice.ts")
+    assert re.search(r'if \(choice === "system"\) env\.localStorage\.removeItem\(THEME_KEY\);\s*else env\.localStorage\.setItem\(THEME_KEY, choice\)', choice)
+    assert "commitChoice(dark ? \"light\" : \"dark\")" in _code(TOGGLE)
 
 
 def test_a_stored_value_that_is_not_light_or_dark_follows_the_system():

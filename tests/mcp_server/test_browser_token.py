@@ -208,17 +208,55 @@ def test_the_page_gives_both_halves():
 
 def test_the_page_says_how_to_tell_it_worked():
     """Every setup guide ends at "now it is configured" and leaves the reader
-    with no way to know."""
-    assert "mcp.verifyTitle" in PAGE
+    with no way to know.
+
+    The redesign moved the token route's steps into a dialog on this page, and
+    its last section, "Check that it worked", is the old fourth step: the
+    heading, what to look for and questions to try, then what to do when it
+    does not connect."""
+    assert "mcp.editor.useVerify" in PAGE, "no check-it-worked step"
+    assert "mcp.verifyBody" in PAGE, "the step does not say what to look for"
+    assert "mcp.verifyExample" in PAGE, "no question to try"
     assert "mcp.troubleTitle" in PAGE
+
+
+#: Where the page's copy buttons live since the redesign: the page and its
+#: token table, and the "Connect an editor" dialog with its instructions.
+_COPY_SOURCES = [
+    WEB / "app" / "(app)" / "settings" / "mcp" / "page.tsx",
+    WEB / "app" / "(app)" / "settings" / "mcp" / "_components" / "tokens-table.tsx",
+    WEB / "components" / "connected-apps.tsx",
+    WEB / "components" / "mcp-connect-instructions.tsx",
+]
 
 
 def test_copying_reports_failure():
     """navigator.clipboard is unavailable over plain HTTP on some browsers, and
     this install runs on http://. A copy button that silently does nothing, on
-    the one page whose whole job is "copy this", is worse than no button."""
-    assert "mcp.copyFailed" in PAGE
-    assert "catch" in PAGE
+    the one page whose whole job is "copy this", is worse than no button.
+
+    The page no longer has a copy handler of its own: every value to copy is a
+    CodeBlock, whose button says "Could not copy. Select the text and copy it
+    by hand." when copyText reports that the clipboard refused. So the guard
+    is the whole chain: nothing on the page copies around CodeBlock, CodeBlock
+    shows the failure when copyText returns false, and copyText catches the
+    refusal and returns false instead of throwing."""
+    assert "CodeBlock" in PAGE, "the page has no copy button at all"
+    for path in _COPY_SOURCES:
+        src = path.read_text(encoding="utf-8")
+        assert "navigator.clipboard" not in src, (
+            f"{path.relative_to(WEB)} copies without CodeBlock, so a refused "
+            "copy says nothing")
+
+    block = (WEB / "components" / "ui" / "code-block.tsx").read_text(encoding="utf-8")
+    assert re.search(r"if \(!\(await copyText\(code\)\)\)\s*\{\s*setFailed\(true\)", block), (
+        "CodeBlock does not notice a copy that failed")
+    assert 'failed && !copied' in block and 't("ui.forms.code.failed")' in block, (
+        "CodeBlock does not tell the person the copy failed")
+
+    copy = (WEB / "components" / "ui" / "copy-text.ts").read_text(encoding="utf-8")
+    assert "catch" in copy and "return false" in copy, (
+        "copyText throws or claims success when the clipboard refuses")
 
 
 def test_the_tab_is_reachable():

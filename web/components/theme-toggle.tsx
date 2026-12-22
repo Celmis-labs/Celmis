@@ -3,8 +3,11 @@
 import { useSyncExternalStore } from "react";
 import { MoonIcon, SunIcon } from "lucide-react";
 
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import {
+  THEME_CHOICE_EVENT, chooseTheme, readThemeChoice, type ThemeChoice,
+} from "@/components/theme-choice";
 import { useT } from "@/lib/i18n";
-import { THEME_KEY, applyTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 /** The `dark` class on <html> is the store: the init script sets it before
@@ -23,15 +26,47 @@ function readDark(): boolean {
   return document.documentElement.classList.contains("dark");
 }
 
+/** Saves a choice and tells every theme control in this tab. */
+function commitChoice(choice: ThemeChoice) {
+  chooseTheme(choice);
+  window.dispatchEvent(new Event(THEME_CHOICE_EVENT));
+}
+
+function subscribeChoice(onChange: () => void): () => void {
+  window.addEventListener("storage", onChange);
+  window.addEventListener(THEME_CHOICE_EVENT, onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener(THEME_CHOICE_EVENT, onChange);
+  };
+}
+
+/** Light, dark or match the system, as three radios. The page that shows it
+ *  (Settings, Appearance and language) says "Saved" through `onChosen`. */
+export function ThemeChoiceControl({ onChosen }: { onChosen?: (choice: ThemeChoice) => void }) {
+  const t = useT();
+  const choice = useSyncExternalStore<ThemeChoice>(subscribeChoice, readThemeChoice, () => "system");
+  return (
+    <SegmentedControl<ThemeChoice>
+      label={t("shell.theme")}
+      value={choice}
+      onValueChange={(next) => { commitChoice(next); onChosen?.(next); }}
+      segments={[
+        { value: "light", label: t("shell.light") },
+        { value: "dark", label: t("shell.dark") },
+        { value: "system", label: t("settings.appearance.themeSystem") },
+      ]}
+    />
+  );
+}
+
 export function ThemeToggle({ compact = false }: { compact?: boolean }) {
   const t = useT();
   const dark = useSyncExternalStore(subscribeTheme, readDark, () => false);
   const toggle = () => {
-    const next = !dark;
-    applyTheme(next ? "dark" : "light");
-    // The only place a choice is saved. Until it runs, the system decides
-    // (lib/theme.ts, ThemeSync), and once it has, the choice wins.
-    try { localStorage.setItem(THEME_KEY, next ? "dark" : "light"); } catch {}
+    // A choice is saved here and on the Appearance page, nowhere else. Until
+    // one is, the system decides (lib/theme.ts, ThemeSync); once it is, it wins.
+    commitChoice(dark ? "light" : "dark");
   };
   return (
     <button

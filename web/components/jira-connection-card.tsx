@@ -9,11 +9,11 @@
  * text handed to the model.
  */
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import {
-  CheckCircle2Icon, ExternalLinkIcon, RefreshCwIcon, TrashIcon, XCircleIcon,
+  EyeIcon, ExternalLinkIcon, KeyRoundIcon, RefreshCwIcon, TrashIcon,
 } from "lucide-react";
 
 import {
@@ -21,14 +21,23 @@ import {
 } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useT } from "@/lib/i18n";
+import { useReturnFocus } from "@/lib/return-focus";
 import { useToken } from "@/lib/use-token";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
+import { Field, FULL_SCREEN_ON_PHONE } from "@/app/(app)/connections/_components/field";
+import { ProviderRow, RowMenu } from "@/app/(app)/connections/_components/provider-row";
+import { SidePanel } from "@/app/(app)/connections/_components/side-panel";
+import { useRowState } from "@/app/(app)/connections/_components/use-connection-check";
+import { ErrorDetails, verifyErrorSentence } from "@/app/(app)/connections/_components/verify-error";
 
 const KEY_RE = /^[A-Z][A-Z0-9_]{1,9}-\d{1,9}$/;
 
@@ -44,9 +53,165 @@ export function JiraConnectionCard({
 }) {
   const token = useToken();
   const t = useT();
+  const qc = useQueryClient();
   const { confirm, dialog } = useConfirm();
   const connected = Boolean(current?.connected);
+  const { check, state } = useRowState("jira", current);
+  const [open, setOpen] = useState(false);
+  const focus = useReturnFocus(open);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const siteUrl = String(current?.metadata?.jira_base_url ?? "");
+
+  const remove = useMutation({
+    mutationFn: async () => api<void>("/api/connections/jira", { method: "DELETE", token }),
+    onSuccess: () => {
+      toast.success(t("connections.disconnectedToast", { name: "Jira" }));
+      onUpdated();
+    },
+  });
+
+  const verify = useMutation({
+    mutationFn: async () =>
+      api<ConnectionVerifyResult>("/api/connections/jira/verify", { method: "POST", token }),
+    onSuccess: (res) => {
+      qc.setQueryData(["connection-check", "jira", current?.updated_at ?? null], res);
+      // A failure is not toasted: the row says it, once, next to the provider.
+      if (res.ok) {
+        toast.success(t("connections.tokenStillWorks", {
+          name: "Jira", status: res.username ?? t("connections.ok"),
+        }));
+      }
+    },
+  });
+
+  const detail = !connected ? (
+    t("connections.jira.rowDesc")
+  ) : state.failed ? (
+    <>
+      {state.error}
+      <ErrorDetails raw={state.raw} />
+    </>
+  ) : (
+    <>
+      {t("connections.savedAsShort", {
+        account: (current?.metadata?.username as string | undefined) || "—",
+        updated: formatDateTime(current?.updated_at),
+      })}
+      {siteUrl && <span className="font-mono"> · {siteUrl}</span>}
+    </>
+  );
+
+  return (
+    <>
+      <ProviderRow
+        tour="connection-provider:jira"
+        mark="J"
+        markClassName="bg-[var(--color-provider-jira)] text-[var(--color-provider-foreground)]"
+        name="Jira"
+        status={state.status}
+        statusLabel={state.label}
+        detail={detail}
+        action={
+          <>
+            {!connected && (
+              <Button variant="outline" onClick={() => setOpen(true)}>
+                {t("connections.connect")}
+              </Button>
+            )}
+            {connected && state.failed && (
+              <Button variant="outline" onClick={() => setOpen(true)}>
+                {t("connections.replaceToken")}
+              </Button>
+            )}
+            {connected && (
+              <RowMenu
+                label={t("connections.menuLabel", { name: "Jira" })}
+                items={[
+                  {
+                    label: t("connections.jira.previewAction"),
+                    icon: <EyeIcon />,
+                    onSelect: () => setPreviewOpen(true),
+                  },
+                  {
+                    label: verify.isPending || check.isFetching
+                      ? t("connections.verifying")
+                      : t("connections.verify"),
+                    icon: <RefreshCwIcon />,
+                    disabled: verify.isPending,
+                    onSelect: () => verify.mutate(),
+                  },
+                  {
+                    label: t("connections.replaceToken"),
+                    icon: <KeyRoundIcon />,
+                    onSelect: (trigger) => {
+                      focus.remember(trigger);
+                      setOpen(true);
+                    },
+                  },
+                  {
+                    label: t("connections.remove"),
+                    icon: <TrashIcon />,
+                    danger: true,
+                    onSelect: async () => {
+                      const ok = await confirm({
+                        title: t("connections.disconnectConfirm", { name: "Jira" }),
+                        confirmLabel: t("common.remove"),
+                        danger: true,
+                      });
+                      if (ok) remove.mutate();
+                    },
+                  },
+                ]}
+              />
+            )}
+          </>
+        }
+      />
+      <JiraDialog
+        current={current}
+        bitbucket={bitbucket}
+        open={open}
+        onOpenChange={setOpen}
+        onCloseAutoFocus={focus.onCloseAutoFocus}
+        onSaved={() => {
+          onUpdated();
+          setOpen(false);
+        }}
+      />
+      <SidePanel
+        open={previewOpen}
+        onOpenChange={setPreviewOpen}
+        title={t("connections.jira.previewTitle")}
+        description={t("connections.jira.previewHint")}
+      >
+        <TaskPreviewPanel />
+      </SidePanel>
+      {dialog}
+    </>
+  );
+}
+
+function JiraDialog({
+  current,
+  bitbucket,
+  open,
+  onOpenChange,
+  onCloseAutoFocus,
+  onSaved,
+}: {
+  current: ConnectionStatus | undefined;
+  bitbucket: ConnectionStatus | undefined;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Gives focus back to what opened the dialog. */
+  onCloseAutoFocus: (event: Event) => void;
+  onSaved: () => void;
+}) {
+  const token = useToken();
+  const t = useT();
+  const connected = Boolean(current?.connected);
   const [formError, setFormError] = useState<string | null>(null);
+  const [siteError, setSiteError] = useState<string | null>(null);
   const [reuse, setReuse] = useState(false);
   const canReuse = Boolean(bitbucket?.connected && bitbucket.metadata?.atlassian_email);
   const siteUrl = String(current?.metadata?.jira_base_url ?? "");
@@ -65,38 +230,17 @@ export function JiraConnectionCard({
         },
       }),
     onSuccess: (res) => {
-      setFormError(res.ok ? null : (res.error ?? t("connections.verificationFailed")));
+      setFormError(res.ok ? null : (res.error ?? ""));
       if (res.ok) {
         toast.success(
           res.username
             ? t("connections.connectedAs", { name: "Jira", username: res.username })
             : t("connections.connectedToast", { name: "Jira" }),
         );
-        onUpdated();
+        onSaved();
       }
     },
     onError: (err: Error) => setFormError(err.message),
-  });
-
-  const remove = useMutation({
-    mutationFn: async () => api<void>("/api/connections/jira", { method: "DELETE", token }),
-    onSuccess: () => {
-      toast.success(t("connections.disconnectedToast", { name: "Jira" }));
-      onUpdated();
-    },
-  });
-
-  const verify = useMutation({
-    mutationFn: async () =>
-      api<ConnectionVerifyResult>("/api/connections/jira/verify", { method: "POST", token }),
-    onSuccess: (res) =>
-      res.ok
-        ? toast.success(t("connections.tokenStillWorks", {
-            name: "Jira", status: res.username ?? t("connections.ok"),
-          }))
-        : toast.error(t("connections.providerError", {
-            name: "Jira", error: res.error ?? t("connections.verifyFailed"),
-          })),
   });
 
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
@@ -106,9 +250,10 @@ export function JiraConnectionCard({
     // The server decides (https, an Atlassian Cloud site or an allowed host);
     // this only catches the obvious slip before a token is sent anywhere.
     if (!/^https:\/\/[^/?#\s]+/i.test(baseUrl)) {
-      setFormError(t("connections.jira.siteInvalid"));
+      setSiteError(t("connections.jira.siteInvalid"));
       return;
     }
+    setSiteError(null);
     const tok = String(fd.get("token") || "").trim();
     const email = String(fd.get("email") || "").trim();
     if (!reuse && (!tok || !email)) return;
@@ -117,79 +262,29 @@ export function JiraConnectionCard({
   };
 
   return (
-    <Card>
-      <CardHeader className="flex-row items-start gap-4">
-        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--color-provider-jira)] font-bold text-[var(--color-provider-foreground)]">
-          J
-        </div>
-        <div className="flex-1">
-          <CardTitle className="flex items-center gap-2">
-            Jira
-            {connected ? (
-              <Badge variant="success" className="gap-1">
-                <CheckCircle2Icon className="h-3 w-3" /> {t("connections.connected")}
-              </Badge>
-            ) : (
-              <Badge variant="outline" className="gap-1">
-                <XCircleIcon className="h-3 w-3" /> {t("connections.notConnected")}
-              </Badge>
-            )}
-          </CardTitle>
-          <CardDescription>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        className={cn("sm:max-w-lg", FULL_SCREEN_ON_PHONE)}
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
+        <DialogHeader className="pr-8">
+          <DialogTitle>
             {connected
-              ? t("connections.savedAs", {
-                  account: (current?.metadata?.username as string | undefined) || "—",
-                  updated: formatDateTime(current?.updated_at),
-                })
-              : t("connections.jira.desc")}
-            {connected && siteUrl && (
-              <span className="block font-mono text-xs">
-                {t("connections.jira.site", { url: siteUrl })}
-              </span>
-            )}
-          </CardDescription>
-        </div>
-        {connected && (
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={() => verify.mutate()} disabled={verify.isPending}>
-              <RefreshCwIcon className="h-3 w-3" />
-              {verify.isPending ? t("connections.verifying") : t("connections.verify")}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={async () => {
-                const ok = await confirm({
-                  title: t("connections.disconnectConfirm", { name: "Jira" }),
-                  confirmLabel: t("common.remove"),
-                  danger: true,
-                });
-                if (ok) remove.mutate();
-              }}
-            >
-              <TrashIcon className="h-3 w-3" />
-              {t("connections.remove")}
-            </Button>
-          </div>
-        )}
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+              ? t("connections.replaceTitle", { name: "Jira" })
+              : t("connections.connectTitle", { name: "Jira" })}
+          </DialogTitle>
+          <DialogDescription>{t("connections.jira.desc")}</DialogDescription>
+        </DialogHeader>
+
         <Callout tone="info">{t("connections.jira.llmNotice")}</Callout>
 
-        <div className="flex justify-end">
-          <a
-            href="https://id.atlassian.com/manage-profile/security/api-tokens"
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 text-sm text-[var(--color-primary)] hover:underline"
+        <form id="jira-connect-form" method="post" onSubmit={onSubmit} className="grid gap-4">
+          <Field
+            id="jira-url"
+            label={t("connections.jira.siteLabel")}
+            hint={t("connections.jira.siteHelp")}
+            error={siteError}
           >
-            {t("connections.openTokenPage")} <ExternalLinkIcon className="h-3 w-3" />
-          </a>
-        </div>
-
-        <form method="post" onSubmit={onSubmit} className="grid gap-3">
-          <div>
-            <Label htmlFor="jira-url">{t("connections.jira.siteLabel")}</Label>
             <Input
               id="jira-url"
               name="base_url"
@@ -198,19 +293,15 @@ export function JiraConnectionCard({
               placeholder="https://your-company.atlassian.net"
               defaultValue={siteUrl}
               autoComplete="off"
-              aria-describedby="jira-url-help"
-              aria-invalid={formError ? true : undefined}
+              aria-describedby="jira-url-hint jira-url-error"
+              aria-invalid={siteError ? true : undefined}
               required
             />
-            <p id="jira-url-help" className="mt-1 text-xs text-[var(--color-muted-foreground)]">
-              {t("connections.jira.siteHelp")}
-            </p>
-          </div>
+          </Field>
           {canReuse && (
-            <label className="flex items-start gap-2 text-sm">
-              <input
-                type="checkbox"
-                className="mt-1"
+            <label className="flex min-h-9 items-start gap-2 text-sm">
+              <Checkbox
+                className="mt-0.5"
                 checked={reuse}
                 onChange={(e) => setReuse(e.target.checked)}
               />
@@ -224,8 +315,7 @@ export function JiraConnectionCard({
           )}
           {!reuse && (
             <>
-              <div>
-                <Label htmlFor="jira-email">{t("connections.jira.emailLabel")}</Label>
+              <Field id="jira-email" label={t("connections.jira.emailLabel")}>
                 <Input
                   id="jira-email"
                   name="email"
@@ -235,42 +325,53 @@ export function JiraConnectionCard({
                   autoComplete="off"
                   required
                 />
-              </div>
-              <div>
-                <Label htmlFor="jira-token">{t("connections.jira.tokenLabel")}</Label>
+              </Field>
+              <Field
+                id="jira-token"
+                label={t("connections.jira.tokenLabel")}
+                hint={t("connections.jira.tokenHelp")}
+                error={formError === null ? null : verifyErrorSentence(t, "Jira", formError)}
+              >
                 <Input
                   id="jira-token"
                   name="token"
                   type="password"
                   placeholder={connected ? t("connections.replaceTokenPlaceholder") : "ATATT…"}
                   autoComplete="off"
-                  aria-describedby="jira-token-help"
+                  aria-describedby="jira-token-hint jira-token-error"
+                  aria-invalid={formError ? true : undefined}
                   required
                 />
-                <p id="jira-token-help" className="mt-1 text-xs text-[var(--color-muted-foreground)]">
-                  {t("connections.jira.tokenHelp")}
-                </p>
-              </div>
+              </Field>
             </>
           )}
-          {formError && (
+          {reuse && formError && (
             <p role="alert" className="text-sm text-[var(--color-destructive)]">
-              {formError}
+              {verifyErrorSentence(t, "Jira", formError)}
             </p>
           )}
-          <div className="flex justify-end">
-            <Button type="submit" disabled={upsert.isPending}>
-              {upsert.isPending
-                ? t("connections.verifying")
-                : connected ? t("connections.replaceToken") : t("connections.saveAndVerify")}
-            </Button>
-          </div>
+          {formError && <ErrorDetails raw={formError} />}
         </form>
 
-        {connected && <TaskPreviewPanel />}
-      </CardContent>
-      {dialog}
-    </Card>
+        <a
+          href="https://id.atlassian.com/manage-profile/security/api-tokens"
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex min-h-9 items-center gap-1 self-start rounded text-sm text-[var(--color-primary)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
+        >
+          {t("connections.openTokenPage")} <ExternalLinkIcon className="size-3.5" aria-hidden />
+        </a>
+
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+            {t("common.cancel")}
+          </Button>
+          <Button type="submit" form="jira-connect-form" loading={upsert.isPending}>
+            {upsert.isPending ? t("connections.verifying") : t("connections.verifyAndSave")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -288,11 +389,7 @@ function TaskPreviewPanel() {
   });
   const data = preview.data;
   return (
-    <section className="space-y-3 border-t border-[var(--color-border)] pt-4" aria-labelledby="jira-preview-title">
-      <div>
-        <h3 id="jira-preview-title" className="text-sm font-semibold">{t("connections.jira.previewTitle")}</h3>
-        <p className="text-xs text-[var(--color-muted-foreground)]">{t("connections.jira.previewHint")}</p>
-      </div>
+    <section className="space-y-3">
       <form
         className="flex items-end gap-2"
         onSubmit={(e) => {

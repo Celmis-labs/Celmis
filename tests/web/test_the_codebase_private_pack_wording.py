@@ -184,7 +184,7 @@ def test_the_limits_the_page_states_for_a_token_are_the_servers(tmp_path):
 
 def test_the_usage_tab_renders_the_usage_object_and_the_old_number_is_gone():
     page = _code(APP / "packs" / "[id]" / "page.tsx")
-    assert 'active === "usage" && maintainer && <UsageTab pack={p} />' in page
+    assert 'active === "usage" && maintainer && <UsageTab pack={data} />' in page
     tab = _code(COMPONENTS / "usage-tab.tsx")
     for field in ("usage.calls_30d", "usage.last_used_at", "usage.skills", "s.skill", "s.opens_30d",
                   "s.last_used_at"):

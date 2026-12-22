@@ -111,6 +111,43 @@ def test_every_catalogued_anchor_exists_in_the_web_source(base):
         f"data-tour {base!r} is catalogued but nothing in web/ carries it")
 
 
+def _page(*paths: Path) -> str:
+    files = [f for p in paths for f in ([p] if p.is_file() else p.rglob("*.tsx"))]
+    return "\n".join(f.read_text(encoding="utf-8") for f in files
+                     if ".test." not in f.name)
+
+
+#: What renders the page each route opens. An anchor that exists in web/ but
+#: on another page passes the check above and still highlights nothing.
+_PAGES = {
+    "/review-settings": _page(WEB / "components/review-settings",
+                              WEB / "components/agent-llm-controls.tsx"),
+    "/settings/llm": _page(WEB / "app/(app)/settings/llm"),
+}
+
+
+@pytest.mark.parametrize("key", sorted(
+    f.key for f in cat.FIELDS
+    if (f.route or cat.DESTINATIONS[f.destination].route).split("?")[0] in _PAGES))
+def test_every_anchor_is_on_the_page_its_destination_opens(key):
+    f = cat.FIELDS_BY_KEY[key]
+    route = (f.route or cat.DESTINATIONS[f.destination].route).split("?")[0]
+    base = f.anchor.split(":")[0]
+    pattern = rf"""["'`]{re.escape(base)}(?:["'`:]|\$\{{)"""
+    assert re.search(pattern, _PAGES[route]), (
+        f"{key}: data-tour {base!r} is not rendered by {route}")
+
+
+def test_the_review_model_controls_are_catalogued_in_models():
+    for key in ("llm_review_model", "llm_base_reasoning", "llm_base_test",
+                "llm_apply_all", "llm_review_agents"):
+        assert cat.FIELDS_BY_KEY[key].destination == "review_settings.models", key
+    models = cat.DESTINATIONS["review_settings.models"]
+    assert not models.scoped and models.section == "models"
+    assert "models" in ROUTES.split("WORKSPACE_ONLY_SECTIONS", 1)[1].split(";", 1)[0]
+    assert cat.DESTINATIONS["llm"].anchor == "page-llm"
+
+
 def test_every_older_tour_target_is_still_in_the_catalogue():
     bases = {f.anchor.split(":")[0] for f in cat.FIELDS}
     missing = sorted(t for t in TARGETS if t not in bases)
