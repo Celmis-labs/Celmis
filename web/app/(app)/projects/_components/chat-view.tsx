@@ -7,7 +7,6 @@ import {
   ChevronDownIcon, ChevronLeftIcon, EyeOffIcon, FileTextIcon, MessagesSquareIcon,
   MoreHorizontalIcon, RotateCcwIcon, ShieldAlertIcon, TrashIcon, XIcon, CheckIcon,
 } from "lucide-react";
-import { toast } from "sonner";
 
 import {
   ApiError, askUrl, chatsApi, projectsApi,
@@ -24,6 +23,7 @@ import { ChatThread, type ThreadMessage } from "@/components/chat/chat-thread";
 import { Composer } from "@/components/chat/composer";
 import { SourceList } from "@/components/chat/source-list";
 import { buildSources, buildSourcesCached, type SourceEntry } from "@/components/chat/sources";
+import { keysForSaved } from "@/components/chat/stable-keys";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { draftAfterSend, sendFinished } from "./draft";
@@ -96,6 +96,11 @@ export function ChatView({ projectId, chatId }: { projectId: string | null; chat
 
   const [streamingMsg, setStreamingMsg] = useState<LiveMessage | null>(null);
   const [optimisticUser, setOptimisticUser] = useState<{ id: string; content: string } | null>(null);
+  // React keys of the turn in flight, and of the saved rows that took them
+  // over: the saved answer reuses its streamed copy's key, so a link focused
+  // in the answer while it arrived keeps its focus when the copy is swapped.
+  const [liveKeys, setLiveKeys] = useState<{ question: string; answer: string } | null>(null);
+  const [savedKeys, setSavedKeys] = useState<Record<string, string>>({});
   // Kept out of the thread: an error is about the attempt, not the
   // conversation, and it must stay visible without scrolling on a phone.
   const [streamError, setStreamError] =
@@ -163,6 +168,8 @@ export function ChatView({ projectId, chatId }: { projectId: string | null; chat
     const n = ++sendCount.current;
     const before = chat.data?.messages.length ?? 0;
     setOptimisticUser({ id: `pending-${n}`, content });
+    const turnKeys = { question: `turn-${n}-q`, answer: `turn-${n}-a` };
+    setLiveKeys(turnKeys);
     setAnchorId(`pending-${n}`);
     setStreamingMsg({ content: "", meta: null });
     if (statusTimer.current != null) window.clearTimeout(statusTimer.current);
@@ -211,16 +218,16 @@ export function ChatView({ projectId, chatId }: { projectId: string | null; chat
             },
           });
         } else if (ev === "error") {
-          // One short sentence in the toast, the technical hint behind a
-          // disclosure below. The server used to send the provider's whole
-          // response body here and it was interpolated straight into the
-          // toast, which has no height cap.
+          // One short sentence in the banner above the composer, the
+          // technical hint behind a disclosure in it. The server used to send
+          // the provider's whole response body here. The banner is the one
+          // announcement (`role="alert"`): a toast as well read the same
+          // sentence out twice.
           failed = true;
           const code = String(d.code ?? "");
           const message = t(CHAT_ERROR_KEYS[code] ?? "projects.chats.detail.errorGeneric");
           const hint = d.detail ? String(d.detail).slice(0, 300) : "";
           setStreamError({ message, hint, code });
-          toast.error(message);
         }
       },
     });
@@ -241,8 +248,12 @@ export function ChatView({ projectId, chatId }: { projectId: string | null; chat
     // The server keeps the question and whatever was answered, so the saved
     // thread replaces the live one. Wait for it, so nothing blinks out.
     await qc.invalidateQueries({ queryKey: ["chat", chatId] });
+    const saved = qc.getQueryData<{ messages: MessageOut[] }>(["chat", chatId])?.messages ?? [];
+    const taken = keysForSaved(saved, before, turnKeys);
+    setSavedKeys((cur) => ({ ...cur, ...taken }));
     setStreamingMsg(null);
     setOptimisticUser(null);
+    setLiveKeys(null);
   }, [chat.data?.messages.length, chatId, draft, flush, includeCode, qc, sse, t, token]);
 
   const handleStop = useCallback(() => {
@@ -421,15 +432,24 @@ export function ChatView({ projectId, chatId }: { projectId: string | null; chat
 
   const messages: ThreadMessage[] = persisted.map((m: MessageOut, i) => {
     const isLast = i === persisted.length - 1;
-    return m.role === "user"
+    const msg = m.role === "user"
       ? userMessage(`m-${m.id}`, m.content)
       : assistantMessage(`m-${m.id}`, m.content, m.meta, {
         endKind: isLast && partialShown ? endNote!.kind : undefined,
       });
+    return { ...msg, stableKey: savedKeys[String(m.id)] };
   });
-  if (optimisticUser) messages.push(userMessage(optimisticUser.id, optimisticUser.content, true));
+  if (optimisticUser) {
+    messages.push({
+      ...userMessage(optimisticUser.id, optimisticUser.content, true),
+      stableKey: liveKeys?.question,
+    });
+  }
   if (streamingMsg) {
-    messages.push(assistantMessage("live", streamingMsg.content, streamingMsg.meta, { streaming: true }));
+    messages.push({
+      ...assistantMessage("live", streamingMsg.content, streamingMsg.meta, { streaming: true }),
+      stableKey: liveKeys?.answer,
+    });
   }
 
   // Sources rail: the chosen answer, else the latest one that has sources.

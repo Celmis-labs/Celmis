@@ -35,3 +35,19 @@ export function publicErrorKey(err: unknown): string {
   }
   return sentenceKey(kind);
 }
+
+/** The field an invalid submit sends focus to: the first one, in the order
+ *  the form shows them, that would show an error. Null when all are fine.
+ *  `needsToken` is false when the code came in the link (no code field). */
+export function firstInvalidResetField(f: {
+  needsToken: boolean;
+  token: string;
+  password: string;
+  passwordWeak: boolean;
+  confirm: string;
+}): "token" | "password" | "confirm" | null {
+  if (f.needsToken && !f.token.trim()) return "token";
+  if (!f.password || f.passwordWeak) return "password";
+  if (f.confirm !== f.password) return "confirm";
+  return null;
+}

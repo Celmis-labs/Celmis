@@ -40,4 +40,8 @@ def test_the_account_button_is_named_by_what_it_shows() -> None:
 
 
 def test_the_theme_button_with_a_word_is_named_by_the_word() -> None:
-    assert 'aria-label={compact ? t("shell.theme") : `${dark ? t("shell.dark") : t("shell.light")} · ${t("shell.theme")}`}' in THEME
+    # The word on the button ("Light" or "Dark") is part of its name, so the
+    # name holds what is written (axe label-content-name-mismatch, WCAG 2.5.3).
+    assert 'const current = dark ? t("shell.dark") : t("shell.light");' in THEME
+    assert "aria-label={`${t(\"shell.theme\")}: ${current}`}" in THEME
+    assert "{!compact && current}" in THEME

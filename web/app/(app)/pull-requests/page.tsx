@@ -3,77 +3,78 @@
 /**
  * /pull-requests — the pull requests Celmis reviewed, and what became of them.
  *
- * A row per PR (not per run): how many times it was reviewed, how the last
- * review went and why, how many issues it carries by severity, and whether it
- * was merged or closed — the state comes from the provider's webhook. A row
- * expands into its reviews, and each review into its stages.
+ * A row per PR (not per run): how the last review went and why, how many
+ * suggestions it carries by severity, how often it was reviewed, and whether
+ * it was merged or closed (the state comes from the provider's webhook). The
+ * three tiles filter the table; the filters and the open row live in the URL.
+ * A row opens a side panel with the PR's facts, Pause / Resume and its
+ * reviews with their stages.
  */
 
-import { Fragment, useState } from "react";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
-import { AnimatePresence } from "motion/react";
-import * as m from "motion/react-m";
+import { Suspense, useMemo, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
-  ChevronRightIcon, CircleAlertIcon, CircleCheckIcon, ClockIcon,
-  ExternalLinkIcon, GitPullRequestIcon, SearchIcon,
-  type LucideIcon,
+  CircleAlertIcon, ExternalLinkIcon, HandIcon, PauseIcon, PlayIcon, PanelRightOpenIcon,
 } from "lucide-react";
 
 import {
   pullRequestsApi,
   type PullRequestBucket,
-  type PullRequestStats,
   type ReviewedPullRequest,
-  type ReviewedPullRequestList,
 } from "@/lib/api";
 import { clampedOffset } from "@/lib/paging";
 import { useToken } from "@/lib/use-token";
 import { useT } from "@/lib/i18n";
 import { formatDate, formatDateTime } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { useUrlFilters, useUrlParam } from "@/lib/use-url-filters";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { SectionTabs } from "@/components/section-tabs";
-import { WorkspaceBadge } from "@/components/workspace-badge";
 import { NoReviewsYetHint } from "@/components/repo-webhook";
-import { PullRequestRequirements } from "@/components/pr-requirements";
-import { PullRequestCommands, PullRequestReviews } from "@/components/review-timeline";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Tag } from "@/components/ui/badge";
+import { DataTable, type DataTableColumn, type RowMenuItem } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Input } from "@/components/ui/input";
-import { QueryState } from "@/components/ui/query-state";
-import { Select } from "@/components/ui/select";
+import { ErrorState } from "@/components/ui/error-state";
+import { FilterBar, type FilterDef } from "@/components/ui/filter-bar";
+import { SidePanel } from "@/components/ui/side-panel";
+import { StatTile } from "@/components/ui/stat-tile";
+import { SEVERITIES, SeverityCounts, StatusPill, toRunStatus, type Severity } from "@/components/ui/status";
+
+import { PrPanelBody, PrPanelFooter, PrResultPill } from "./_components/pr-panel";
 import {
-  SEVERITIES, SeverityCounts, StatusPill, toRunStatus, type Severity,
-} from "@/components/ui/status";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+  PR_FILTER_SCHEMA, branchLabel, canPause, lastReviewKind, neighbour, tileValue, toBucket,
+} from "./_components/pr-logic";
+import { usePauseChange } from "./_components/use-pause";
+import { useSearchText } from "./_components/use-search-text";
 
 const PAGE = 50;
 
-/** The PR's own state, as the provider reports it. Open is a state, so it
- *  takes the info hue rather than the action colour. */
-const STATE_VARIANT: Record<string, "info" | "success" | "default"> = {
-  open: "info",
-  merged: "success",
-  closed: "default",
-};
-
 export default function PullRequestsPage() {
+  // The filters are read from the URL, which Next wants under a boundary.
+  return (
+    <Suspense fallback={null}>
+      <PullRequests />
+    </Suspense>
+  );
+}
+
+function PullRequests() {
   const t = useT();
   const token = useToken();
-  const [q, setQ] = useState("");
-  const [repo, setRepo] = useState("");
-  const [state, setState] = useState("");
-  const [reviewStatus, setReviewStatus] = useState("");
-  const [bucket, setBucket] = useState<PullRequestBucket | "">("");
+  const { values, set, clear } = useUrlFilters(PR_FILTER_SCHEMA);
+  const [openId, setOpenId] = useUrlParam("open");
   const [offset, setOffset] = useState(0);
+  const change = usePauseChange();
+
+  const q = values.q as string;
+  const repo = values.repo as string;
+  const state = values.state as string;
+  const last = values.last as string;
+  const bucket = toBucket(values.bucket as string);
 
   const filters = {
-    q, repo, state, review_status: reviewStatus, bucket, limit: PAGE, offset,
+    q, repo, state, review_status: last, bucket, limit: PAGE, offset,
   };
-  // The cards follow the repository filter only: they are the overview, the
+  // The tiles follow the repository filter only: they are the overview, the
   // other filters narrow the list below them.
   const stats = useQuery({
     queryKey: ["pull-requests", "stats", repo],
@@ -99,358 +100,279 @@ export default function PullRequestsPage() {
   // render sees placeholder data, so this settles in one step.
   if (shrunkTo !== null) setOffset(shrunkTo);
 
-  const pick = (set: (v: string) => void) => (v: string) => {
-    set(v);
+  const pick = (key: keyof typeof PR_FILTER_SCHEMA) => (v: string) => {
+    set({ [key]: v });
+    setOffset(0);
+  };
+  const [searchText, setSearchText] = useSearchText(q, pick("q"));
+
+  const items = useMemo(() => list.data?.items ?? [], [list.data]);
+  const anyFilter = Boolean(q || repo || state || last || bucket);
+  const resetAll = () => {
+    clear();
     setOffset(0);
   };
 
-  return (
-    <PageShell width="wide">
-      <PageHeader
-        icon={<GitPullRequestIcon className="h-6 w-6" />}
-        title={t("prs.title")}
-        badge={<WorkspaceBadge />}
-        description={t("prs.subtitle")}
-        tabs={<SectionTabs set="review" />}
-      />
-
-      <SummaryCards
-        stats={stats.data}
-        active={bucket}
-        onPick={(b) => { setBucket(b); setOffset(0); }}
-      />
-
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="relative">
-          <SearchIcon aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-subtle-foreground)]" />
-          <Input
-            aria-label={t("prs.search")}
-            placeholder={t("prs.search")}
-            value={q}
-            onChange={(e) => pick(setQ)(e.target.value)}
-            className="pl-9"
-          />
-        </div>
-        <Select
-          value={repo}
-          onChange={pick(setRepo)}
-          options={[{ value: "", label: t("prs.anyRepo") },
-            ...(list.data?.repos ?? []).map((r) => ({ value: r, label: r }))]}
-        />
-        <Select
-          value={state}
-          onChange={pick(setState)}
-          options={[{ value: "", label: t("prs.anyState") },
-            ...(["open", "merged", "closed"] as const).map((s) => ({
-              value: s, label: t(`prs.state.${s}`),
-            }))]}
-        />
-        <Select
-          value={reviewStatus}
-          onChange={pick(setReviewStatus)}
-          options={[{ value: "", label: t("prs.anyReview") },
-            ...(["complete", "partial", "skipped", "failed"] as const).map((s) => ({
-              value: s, label: t(`prs.review.${s}`),
-            }))]}
-        />
-      </div>
-
-      <Card>
-        <CardContent className="px-2 pt-2 sm:px-3 sm:pt-3">
-          <QueryState query={list} skeleton={6}>
-            {(data: ReviewedPullRequestList) =>
-              data.items.length === 0 ? (
-                <EmptyState
-                  icon={GitPullRequestIcon}
-                  title={t("prs.emptyTitle")}
-                  description={t("prs.emptyDesc")}
-                >
-                  <NoReviewsYetHint />
-                </EmptyState>
-              ) : (
-                <>
-                  <Table>
-                    <THead>
-                      <TR>
-                        <TH className="w-8"><span className="sr-only">{t("prs.expand")}</span></TH>
-                        <TH>{t("prs.col.number")}</TH>
-                        <TH>{t("prs.col.title")}</TH>
-                        <TH>{t("prs.col.repo")}</TH>
-                        <TH>{t("prs.col.branch")}</TH>
-                        <TH>{t("prs.col.author")}</TH>
-                        <TH>{t("prs.col.opened")}</TH>
-                        <TH className="text-right">{t("prs.col.reviews")}</TH>
-                        <TH className="text-right">{t("prs.col.suggestions")}</TH>
-                        <TH>{t("prs.col.status")}</TH>
-                      </TR>
-                    </THead>
-                    <TBody>
-                      {data.items.map((p) => <PrRow key={p.id} pr={p} />)}
-                    </TBody>
-                  </Table>
-                  <div className="mt-2 flex items-center justify-between gap-3 border-t border-[var(--color-border)] px-2.5 py-3 text-xs tabular-nums text-[var(--color-muted-foreground)]">
-                    <span>
-                      {t("issues.range", {
-                        from: data.total ? data.offset + 1 : 0,
-                        to: data.offset + data.items.length,
-                        total: data.total,
-                      })}
-                    </span>
-                    <div className="flex gap-2">
-                      <Button size="sm" variant="outline" disabled={offset === 0}
-                        onClick={() => setOffset(Math.max(0, offset - PAGE))}>
-                        {t("issues.prev")}
-                      </Button>
-                      <Button size="sm" variant="outline"
-                        disabled={data.offset + data.items.length >= data.total}
-                        onClick={() => setOffset(offset + PAGE)}>
-                        {t("issues.next")}
-                      </Button>
-                    </div>
-                  </div>
-                </>
-              )
-            }
-          </QueryState>
-        </CardContent>
-      </Card>
-    </PageShell>
-  );
-}
-
-const CARDS: {
-  bucket: PullRequestBucket;
-  icon: LucideIcon;
-  /** Colour comes from the scales in globals.css: green reviewed, neutral
-   *  waiting, orange needs a person. The icon says it too. */
-  tone: string;
-}[] = [
-  { bucket: "reviewed_today", icon: CircleCheckIcon,
-    tone: "bg-[var(--color-success-soft)] text-[var(--color-success)]" },
-  { bucket: "awaiting", icon: ClockIcon,
-    tone: "bg-[var(--color-neutral-soft)] text-[var(--color-muted-foreground)]" },
-  { bucket: "attention", icon: CircleAlertIcon,
-    tone: "bg-[var(--color-attention-soft)] text-[var(--color-attention)]" },
-];
-
-const CARD_KEY = {
-  reviewed_today: "reviewedToday",
-  awaiting: "awaiting",
-  attention: "attention",
-} as const;
-
-/** Three counters above the filters. A card is a toggle: clicking it narrows
- *  the list to exactly the PRs it counted, clicking it again clears that. */
-function SummaryCards({ stats, active, onPick }: {
-  stats: PullRequestStats | undefined;
-  active: PullRequestBucket | "";
-  onPick: (b: PullRequestBucket | "") => void;
-}) {
-  const t = useT();
-  return (
-    <div className="grid gap-2 sm:grid-cols-3" role="group" aria-label={t("prs.title")}>
-      {CARDS.map(({ bucket, icon: Icon, tone }) => {
-        const key = CARD_KEY[bucket];
-        const on = active === bucket;
-        const partial = bucket === "awaiting" && !!stats?.partial;
-        const hint = t(`prs.card.${key}Hint`)
-          + (partial
-            ? ` ${t("prs.card.partialHint", { repos: (stats?.missing_repos ?? []).join(", ") })}`
-            : "");
-        return (
-          <button
-            key={bucket}
-            type="button"
-            aria-pressed={on}
-            title={on ? `${hint} ${t("prs.card.filterOn")}` : hint}
-            onClick={() => onPick(on ? "" : bucket)}
-            className={cn(
-              "flex items-center gap-3 rounded-xl border bg-[var(--color-card)] px-4 py-3 text-left transition-colors",
-              "hover:bg-[var(--color-accent)]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]",
-              on ? "border-[var(--color-ring)]" : "border-[var(--color-border)]",
-            )}
-          >
-            <span className={cn("inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg", tone)}>
-              <Icon aria-hidden className="h-5 w-5" />
-            </span>
-            <span className="flex min-w-0 flex-col">
-              <span className="truncate text-xs text-[var(--color-muted-foreground)]">
-                {t(`prs.card.${key}`)}
-              </span>
-              <span className="text-2xl font-semibold leading-tight tabular-nums">
-                {stats ? `${partial ? "≥" : ""}${stats[bucket]}` : "–"}
-              </span>
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-/** Columns of the PR table — the expanded row spans all of them. */
-const COLS = 10;
-
-/** The paused state of a PR and the one button that changes it. A PR that
- *  waits for a person keeps its automatic reviews off until Resume, which
- *  also queues the review of every push that was skipped meanwhile. */
-function PauseControl({ pr }: { pr: ReviewedPullRequest }) {
-  const t = useT();
-  const token = useToken();
-  const qc = useQueryClient();
-  const paused = !!pr.review_paused;
-  const change = useMutation({
-    mutationFn: () => (paused
-      ? pullRequestsApi.resume(token!, pr.id)
-      : pullRequestsApi.pause(token!, pr.id)),
-    onSuccess: () => {
-      toast.success(paused ? t("prs.pause.resumed") : t("prs.pause.paused"));
-      qc.invalidateQueries({ queryKey: ["pull-requests"] });
+  const filterDefs: FilterDef[] = [
+    {
+      id: "repo", label: t("prs.col.repo"), value: repo, onChange: pick("repo"),
+      allLabel: t("prs.anyRepo"),
+      options: (list.data?.repos ?? []).map((r) => ({ value: r, label: r })),
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : String(err)),
-  });
-  if (pr.state !== "open") return null;
-  const reason = pr.paused_reason && ["auto_pause", "manual", "command"].includes(pr.paused_reason)
-    ? t(`prs.pause.reason.${pr.paused_reason}`) : null;
-  return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      {paused && (
-        <Badge variant="default" title={reason ?? undefined}>
-          {t("prs.pause.badge")}
-        </Badge>
-      )}
-      {paused && reason && (
-        <span className="text-xs text-[var(--color-muted-foreground)]">{reason}</span>
-      )}
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={!token || change.isPending}
-        onClick={() => change.mutate()}
-      >
-        {paused ? t("prs.pause.resume") : t("prs.pause.pause")}
-      </Button>
-    </div>
-  );
-}
+    {
+      id: "state", label: t("prs.col.state"), value: state, onChange: pick("state"),
+      allLabel: t("prs.anyState"),
+      options: (["open", "merged", "closed"] as const).map((s) => ({ value: s, label: t(`prs.state.${s}`) })),
+    },
+    {
+      id: "last", label: t("prs.filter.last"), value: last, onChange: pick("last"),
+      allLabel: t("prs.anyReview"),
+      options: (["complete", "partial", "skipped", "failed"] as const).map((s) => ({
+        value: s, label: t(`prs.review.${s}`),
+      })),
+    },
+  ];
 
-function PrRow({ pr }: { pr: ReviewedPullRequest }) {
-  const t = useT();
-  // Rows of the "Awaiting review" card come from the provider's listing: the
-  // PR may never have been reviewed, so there is no timeline to expand.
-  const awaiting = pr.last_review_status === "awaiting";
-  const [open, setOpen] = useState(false);
-  const sev = pr.by_severity ?? {};
-  const severityTitle = SEVERITIES
-    .map((s) => `${t(`issues.severity.${s}`)}: ${sev[s] ?? 0}`)
-    .join(" · ");
-  const severityLabels = Object.fromEntries(
-    SEVERITIES.map((s) => [s, t(`issues.severity.${s}`)]),
-  ) as Record<Severity, string>;
-  return (
-    <Fragment>
-    <TR className={cn(open && "bg-[var(--color-accent)]/50")}>
-      <TD className="w-8 align-middle">
-        {!awaiting && <button
-          type="button"
-          aria-expanded={open}
-          aria-label={open ? t("prs.collapse") : t("prs.expand")}
-          onClick={() => setOpen((v) => !v)}
-          className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-selected)] hover:text-[var(--color-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
-        >
-          <ChevronRightIcon className={cn(
-            "h-4 w-4 transition-transform duration-200 ease-out-quint",
-            open && "rotate-90",
-          )} />
-        </button>}
-      </TD>
-      <TD className="whitespace-nowrap align-middle font-mono text-xs">
-        {pr.url ? (
-          <a href={pr.url} target="_blank" rel="noreferrer"
-            className="inline-flex items-center gap-1 text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:underline">
-            #{pr.number} <ExternalLinkIcon className="h-3 w-3" />
-          </a>
-        ) : <span className="text-[var(--color-muted-foreground)]">#{pr.number}</span>}
-      </TD>
-      <TD className="min-w-[14rem] align-middle">
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="font-medium">{pr.title || "—"}</span>
-          <Badge variant={STATE_VARIANT[pr.state] ?? "default"}>
-            {t(`prs.state.${pr.state}`)}
-          </Badge>
+  const severityLabels = useMemo(
+    () => Object.fromEntries(SEVERITIES.map((s) => [s, t(`issues.severity.${s}`)])) as Record<Severity, string>,
+    [t],
+  );
+
+  const columns: DataTableColumn<ReviewedPullRequest>[] = useMemo(() => [
+    {
+      id: "pr",
+      header: t("prs.col.pr"),
+      priority: 1,
+      className: "w-full min-w-[14rem] max-w-0",
+      cell: (pr) => (
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="shrink-0 font-mono text-xs text-[var(--color-muted-foreground)]">#{pr.number}</span>
+          <span className="min-w-0 truncate font-medium" title={pr.title || undefined}>{pr.title || "—"}</span>
+          {pr.review_paused && pr.state === "open" && <Tag>{t("prs.pause.badge")}</Tag>}
         </span>
-      </TD>
-      <TD className="whitespace-nowrap align-middle text-[var(--color-muted-foreground)]">{pr.repo}</TD>
-      <TD className="max-w-[14rem] truncate align-middle font-mono text-xs text-[var(--color-muted-foreground)]"
-        title={`${pr.base_ref ?? "?"} ← ${pr.head_ref ?? "?"}`}>
-        {pr.base_ref ? <>{pr.base_ref} ← </> : null}{pr.head_ref ?? "—"}
-      </TD>
-      <TD className="whitespace-nowrap align-middle">{pr.author ?? "—"}</TD>
-      <TD className="whitespace-nowrap align-middle text-[var(--color-muted-foreground)]" title={formatDateTime(pr.opened_at)}>
-        {formatDate(pr.opened_at)}
-      </TD>
-      <TD className="text-right align-middle tabular-nums">{pr.reviews_count}</TD>
-      <TD className="align-middle" title={severityTitle}>
-        {/* The severity mix is on the row, not only in a tooltip: a
-            critical finding is the first thing a lead scans for. */}
-        <span className="flex flex-wrap items-center justify-end gap-1.5">
-          <SeverityCounts counts={sev} labels={severityLabels} />
-          <span className="font-medium tabular-nums">{pr.issues_total}</span>
+      ),
+    },
+    {
+      id: "last",
+      header: t("prs.col.status"),
+      priority: 2,
+      className: "whitespace-nowrap",
+      cell: (pr) => {
+        const kind = lastReviewKind(pr.last_review_status);
+        if (kind === "awaiting") return <Tag>{t("prs.card.awaiting")}</Tag>;
+        if (kind === "none") return "—";
+        return (
+          <StatusPill
+            status={toRunStatus(pr.last_review_status)}
+            label={t(`prs.review.${pr.last_review_status}`)}
+            icon
+          />
+        );
+      },
+    },
+    {
+      id: "repo", header: t("prs.col.repo"), priority: 3, cards: "hide",
+      className: "whitespace-nowrap",
+      cell: (pr) => <span className="text-[var(--color-muted-foreground)]">{pr.repo}</span>,
+    },
+    {
+      id: "author", header: t("prs.col.author"), priority: 4, cards: "hide",
+      className: "whitespace-nowrap",
+      cell: (pr) => pr.author ?? "—",
+    },
+    {
+      id: "state", header: t("prs.col.state"), priority: 5, cards: "hide",
+      className: "whitespace-nowrap",
+      cell: (pr) => <Tag>{t(`prs.state.${pr.state}`)}</Tag>,
+    },
+    {
+      id: "suggestions", header: t("prs.col.suggestions"), priority: 6, cards: "hide",
+      className: "whitespace-nowrap",
+      cell: (pr) => (
+        <span
+          className="inline-flex items-center gap-1.5"
+          title={SEVERITIES.map((s) => `${severityLabels[s]}: ${pr.by_severity?.[s] ?? 0}`).join(" · ")}
+        >
+          <SeverityCounts counts={pr.by_severity ?? {}} labels={severityLabels} />
+          <span className="tabular-nums">{pr.issues_total}</span>
           {pr.issues_open > 0 && pr.issues_open !== pr.issues_total && (
             <span className="text-xs text-[var(--color-muted-foreground)]">
               ({t("prs.openCount", { n: pr.issues_open })})
             </span>
           )}
         </span>
-      </TD>
-      <TD className="max-w-[18rem] align-middle">
-        {awaiting ? (
-          <Badge variant="default">{t("prs.card.awaiting")}</Badge>
-        ) : pr.last_review_status ? (
-          <div className="flex flex-col gap-1">
-            <StatusPill
-              status={toRunStatus(pr.last_review_status)}
-              label={t(`prs.review.${pr.last_review_status}`)}
-              className="self-start"
-            />
-            {pr.last_review_reason && pr.last_review_status !== "complete" && (
-              <span className="line-clamp-2 text-xs leading-snug text-[var(--color-muted-foreground)]"
-                title={pr.last_review_reason}>
-                {pr.last_review_reason}
-              </span>
-            )}
-          </div>
-        ) : "—"}
-        {!awaiting && <div className="mt-1.5"><PauseControl pr={pr} /></div>}
-        {pr.last_reviewed_sha && !awaiting && (
-          <span className="mt-1 block font-mono text-xs text-[var(--color-muted-foreground)]">
-            {t("prs.pause.reviewedUpTo", { sha: pr.last_reviewed_sha.slice(0, 7) })}
-          </span>
+      ),
+    },
+    {
+      id: "runs", header: t("prs.col.reviews"), priority: 7, numeric: true, cards: "hide",
+      className: "whitespace-nowrap",
+      cell: (pr) => pr.reviews_count,
+    },
+    {
+      id: "opened", header: t("prs.col.opened"), priority: 8, cards: "hide",
+      className: "whitespace-nowrap text-[var(--color-muted-foreground)]",
+      cell: (pr) => <span title={formatDateTime(pr.opened_at)}>{formatDate(pr.opened_at)}</span>,
+    },
+  ], [t, severityLabels]);
+
+  const rowMenu = (pr: ReviewedPullRequest): RowMenuItem[] => {
+    const menu: RowMenuItem[] = [
+      { id: "open", label: t("prs.menu.open"), icon: <PanelRightOpenIcon aria-hidden className="size-4" />, onSelect: () => setOpenId(pr.id) },
+    ];
+    if (canPause(pr)) {
+      menu.push(pr.review_paused
+        ? { id: "resume", label: t("prs.menu.resume"), icon: <PlayIcon aria-hidden className="size-4" />, disabled: change.isPending, onSelect: () => change.mutate(pr) }
+        : { id: "pause", label: t("prs.menu.pause"), icon: <PauseIcon aria-hidden className="size-4" />, disabled: change.isPending, onSelect: () => change.mutate(pr) });
+    }
+    if (pr.url) {
+      menu.push({
+        id: "host", label: t("prs.menu.host"), separatorBefore: true,
+        icon: <ExternalLinkIcon aria-hidden className="size-4" />,
+        onSelect: () => window.open(pr.url!, "_blank", "noopener"),
+      });
+    }
+    return menu;
+  };
+
+  const ids = items.map((p) => p.id);
+  const selected = openId ? items.find((p) => p.id === openId) : undefined;
+  // A pull request in the URL that is not on this page (a filter, a closed
+  // PR) is said so, instead of showing another one.
+  const panelState = !openId ? "ready"
+    : selected ? "ready"
+      : list.isPending || list.isPlaceholderData ? "loading" : "notFound";
+  const prev = openId ? neighbour(ids, openId, -1) : null;
+  const next = openId ? neighbour(ids, openId, 1) : null;
+
+  const awaitingPartial = !!stats.data?.partial;
+  const tiles: {
+    bucket: PullRequestBucket; label: string; value: string; hint: string;
+    tone?: "success" | "warning" | "neutral"; note?: string;
+    status?: { icon: typeof HandIcon; word: string };
+  }[] = [
+    {
+      bucket: "reviewed_today", label: t("prs.card.reviewedToday"),
+      value: tileValue(stats.data?.reviewed_today), hint: t("prs.card.reviewedTodayHint"),
+    },
+    {
+      bucket: "awaiting", label: t("prs.card.awaiting"),
+      value: tileValue(stats.data?.awaiting, { partial: awaitingPartial }),
+      hint: t("prs.card.awaitingHint") + (awaitingPartial
+        ? ` ${t("prs.card.partialHint", { repos: (stats.data?.missing_repos ?? []).join(", ") })}`
+        : ""),
+      note: awaitingPartial ? t("prs.card.lowerBoundNote") : undefined,
+    },
+    {
+      bucket: "attention", label: t("prs.card.attention"),
+      value: tileValue(stats.data?.attention), hint: t("prs.card.attentionHint"),
+      tone: (stats.data?.attention ?? 0) > 0 ? "warning" : "neutral",
+      status: (stats.data?.attention ?? 0) > 0
+        ? { icon: CircleAlertIcon, word: t("prs.card.attentionWord") } : undefined,
+    },
+  ];
+
+  const total = list.data?.total ?? 0;
+  const from = total ? (list.data?.offset ?? 0) + 1 : 0;
+  const to = (list.data?.offset ?? 0) + items.length;
+
+  return (
+    <PageShell width="wide">
+      <PageHeader
+        variant="current"
+        title={t("prs.title")}
+        description={t("prs.subtitle")}
+        tabs={<SectionTabs set="review" />}
+        overflow={[{ key: "review-settings", label: t("prs.reviewSettings"), href: "/review-settings" }]}
+      />
+
+      <div
+        role="group"
+        aria-label={t("prs.title")}
+        className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 sm:-mx-8 sm:px-8 md:mx-0 md:grid md:grid-cols-3 md:overflow-visible md:px-0 md:pb-0"
+      >
+        {tiles.map((tile) => {
+          const on = bucket === tile.bucket;
+          return (
+            <div key={tile.bucket} title={on ? `${tile.hint} ${t("prs.card.filterOn")}` : tile.hint} className="min-w-[11.5rem] shrink-0 md:min-w-0">
+              <StatTile
+                label={tile.label}
+                value={tile.value}
+                note={tile.note}
+                tone={tile.tone}
+                status={tile.status}
+                loading={stats.isPending}
+                pressed={on}
+                onPress={() => pick("bucket")(on ? "" : tile.bucket)}
+                className="h-full"
+              />
+            </div>
+          );
+        })}
+      </div>
+
+      <FilterBar
+        search={{ value: searchText, onChange: setSearchText, placeholder: t("prs.search"), label: t("prs.search") }}
+        filters={filterDefs}
+        onClearAll={resetAll}
+      />
+
+      <DataTable
+        label={t("prs.tableLabel")}
+        columns={columns}
+        rows={items}
+        rowId={(pr) => pr.id}
+        rowLabel={(pr) => `#${pr.number} ${pr.title}`}
+        onOpen={(pr) => setOpenId(pr.id)}
+        openId={openId}
+        rowMenu={rowMenu}
+        rowDetail={(pr) => (pr.last_review_reason && pr.last_review_status && pr.last_review_status !== "complete"
+          && pr.last_review_status !== "awaiting"
+          ? <span className="line-clamp-1" title={pr.last_review_reason}>{pr.last_review_reason}</span>
+          : null)}
+        cardMeta={(pr) => (
+          <>
+            <span>{pr.repo}</span>
+            {pr.author && <span>{pr.author}</span>}
+            <span title={branchLabel(pr.base_ref, pr.head_ref)}>{formatDate(pr.opened_at)}</span>
+          </>
         )}
-      </TD>
-    </TR>
-    <AnimatePresence initial={false}>
-      {open && !awaiting && (
-        <TR key="reviews" className="hover:bg-transparent">
-          <TD colSpan={COLS} className="p-0">
-            <m.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: "auto", opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.28, ease: [0.23, 1, 0.32, 1] }}
-              className="overflow-hidden"
-            >
-              <div className="bg-[var(--color-muted)]/40 px-3 py-3 sm:pl-12 sm:pr-4">
-                <PullRequestRequirements prId={pr.id} />
-                <PullRequestReviews prId={pr.id} />
-                <PullRequestCommands prId={pr.id} />
-              </div>
-            </m.div>
-          </TD>
-        </TR>
-      )}
-    </AnimatePresence>
-    </Fragment>
+        loading={list.isPending}
+        filtered={anyFilter}
+        error={list.isError ? (
+          <ErrorState error={list.error} onRetry={() => list.refetch()} retrying={list.isFetching} />
+        ) : undefined}
+        empty={(
+          <EmptyState variant="first-use" title={t("prs.emptyTitle")} description={t("prs.emptyDesc")}>
+            <NoReviewsYetHint />
+          </EmptyState>
+        )}
+        filteredEmpty={(
+          <EmptyState variant="compact" title={t("prs.noMatch")} onClearFilters={resetAll} />
+        )}
+        pagination={items.length > 0 ? {
+          from, to, total,
+          hasPrevious: offset > 0,
+          hasNext: (list.data?.offset ?? 0) + items.length < total,
+          onPrevious: () => setOffset(Math.max(0, offset - PAGE)),
+          onNext: () => setOffset(offset + PAGE),
+        } : undefined}
+      />
+
+      <SidePanel
+        open={Boolean(openId)}
+        onClose={() => setOpenId(null)}
+        title={selected ? `#${selected.number} ${selected.title || ""}`.trim() : t("prs.title")}
+        status={selected ? <PrResultPill pr={selected} /> : undefined}
+        state={panelState}
+        notFoundContent={(
+          <p className="text-sm text-[var(--color-muted-foreground)]">{t("prs.panel.notFound")}</p>
+        )}
+        onPrevious={prev ? () => setOpenId(prev) : undefined}
+        onNext={next ? () => setOpenId(next) : undefined}
+        footer={selected ? <PrPanelFooter pr={selected} /> : undefined}
+      >
+        {selected && <PrPanelBody pr={selected} />}
+      </SidePanel>
+    </PageShell>
   );
 }

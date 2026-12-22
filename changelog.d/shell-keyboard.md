@@ -18,9 +18,9 @@
   a Search row that opens the command palette, as the new navigation's
   sidebar does. Before, a phone had no way into search at all.
 - **Controls are named by what they show.** The logo link is "Celmis" without
-  a label over the "Cl" mark, the account row is named by the name and email
-  written on it, and the theme button by the word beside it ("Light" or
-  "Dark"), so voice control and screen readers hear the words on screen.
+  a label over the "Cl" mark and the account row is named by the name and
+  email written on it, so voice control and screen readers hear the words on
+  screen.
 - **Escape in a menu on a phone closes the menu, not the drawer under it.**
   With the drawer open, Escape in the workspace switcher or the account menu
   closed the drawer and left the menu on the page with focus nowhere. It now

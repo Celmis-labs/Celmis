@@ -55,8 +55,8 @@ export function IngestError({ error }: { error: unknown }) {
         <Badge variant="destructive"><code>{refusal.code}</code></Badge>
       </div>
       <p>{refusal.message}</p>
-      {hintKey && <p className="opacity-90">{t(hintKey)}</p>}
-      {refusal.code === "secrets_found" && <p className="opacity-90">{t("codebase.ingest.hint.allowMarker")}</p>}
+      {hintKey && <p>{t(hintKey)}</p>}
+      {refusal.code === "secrets_found" && <p>{t("codebase.ingest.hint.allowMarker")}</p>}
       {shown.length > 0 && (
         <div>
           <div className="mb-1 font-medium">

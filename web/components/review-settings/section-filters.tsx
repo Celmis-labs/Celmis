@@ -101,7 +101,7 @@ function SeverityRow() {
                   i === index
                     ? "font-medium text-[var(--color-foreground)]"
                     : i > index
-                      ? "text-[var(--color-foreground)]/70"
+                      ? "text-[var(--color-foreground)]"
                       : "text-[var(--color-muted-foreground)] line-through decoration-[var(--color-muted-foreground)]/50",
                 )}
               >

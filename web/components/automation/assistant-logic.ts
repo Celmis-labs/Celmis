@@ -6,7 +6,11 @@ type TurnLike = { id: string; status: string };
 /** The key of the one-line status under the thread, or "" for none.
  *  - a sentence is being read: "Reading your request…"
  *  - a plan is waiting for a press (and was not cancelled): "Plan ready…"
- *  The line changes twice per answer, not per token: it sits in a live region. */
+ *  - the turn ended: "Answer ready", "Failed", "Stopped" or "Started" (a plan
+ *    that was run). A plan that cannot be run ended the turn too, so it says
+ *    "Answer ready"; a plan the person cancelled says nothing, they did it.
+ *  The line changes once per state, not per token: it sits in a live region,
+ *  and the same key on every poll leaves its text, and the reader, alone. */
 export function assistantStatus(
   last: TurnLike | undefined,
   dismissed: boolean,
@@ -14,9 +18,23 @@ export function assistantStatus(
   runnable = true,
 ): string {
   if (!last) return "";
-  if (last.status === "reading") return "automation.assistant.thinking";
-  if (last.status === "planned" && !dismissed && runnable) return "automation.assistant.planReady";
-  return "";
+  switch (last.status) {
+    case "reading":
+      return "automation.assistant.thinking";
+    case "planned":
+      if (!runnable) return "automation.assistant.statusAnswered";
+      return dismissed ? "" : "automation.assistant.planReady";
+    case "answered":
+      return "automation.assistant.statusAnswered";
+    case "failed":
+      return "automation.assistant.statusFailed";
+    case "stopped":
+      return "automation.assistant.statusStopped";
+    case "started":
+      return "automation.assistant.statusStarted";
+    default:
+      return "";
+  }
 }
 
 /** Which message to put at the top of the view: the sentence just sent, once

@@ -15,6 +15,7 @@ import {
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { Markdown } from "@/components/markdown";
+import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Textarea } from "@/components/ui/textarea";
 import { useSettings } from "@/components/review-settings/context";
@@ -36,9 +37,9 @@ export function MessagesSection() {
       {!startedOn && (
         <Callout tone="info">
           {t("reviewSettings.messages.startedOff")}{" "}
-          <button type="button" className="font-medium underline underline-offset-4" onClick={() => goTo("general")}>
+          <Button type="button" variant="link" size="xs" className="whitespace-normal text-[length:inherit] text-inherit underline" onClick={() => goTo("general")}>
             {t("reviewSettings.section.general")}
-          </button>
+          </Button>
         </Callout>
       )}
       <Group>
@@ -128,7 +129,7 @@ function TemplateRow({
                   disabled={!canEdit}
                   onClick={() => insert(p)}
                   aria-label={t("reviewSettings.messages.insert", { name: p })}
-                  className="rounded-md border border-[var(--color-border)] bg-[var(--color-secondary)] px-1.5 py-0.5 font-mono text-2xs transition-colors hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] disabled:pointer-events-none disabled:opacity-50"
+                  className="min-h-11 rounded-md border border-[var(--color-border)] bg-[var(--color-secondary)] px-1.5 py-0.5 font-mono text-2xs sm:min-h-6 transition-colors hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] disabled:pointer-events-none disabled:opacity-50"
                 >
                   {`{${p}}`}
                 </button>

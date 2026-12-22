@@ -68,26 +68,26 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
     // one is, the system decides (lib/theme.ts, ThemeSync); once it is, it wins.
     commitChoice(dark ? "light" : "dark");
   };
+  const current = dark ? t("shell.dark") : t("shell.light");
   return (
     <button
       type="button"
       onClick={toggle}
       title={t("shell.theme")}
-      // The icon alone is a switch named Theme, pressed while it is dark. With
-      // the word written beside it, the name starts with that word (WCAG
-      // 2.5.3: "Theme" over a button that reads "Light" is a name that does
-      // not match), and the word already says which theme is on.
-      aria-label={compact ? t("shell.theme") : `${dark ? t("shell.dark") : t("shell.light")} · ${t("shell.theme")}`}
-      aria-pressed={compact ? dark : undefined}
+      // The name holds the word on the button ("Theme: Dark"), the way the
+      // language switcher beside it does. No aria-pressed: "pressed" said
+      // nothing about which theme, and the name now says it.
+      aria-label={`${t("shell.theme")}: ${current}`}
       className={cn(
         "inline-flex items-center gap-1.5 rounded text-xs text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)]",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)]",
         compact
           ? "size-9 justify-center rounded-md"
-          : "min-h-11 px-2 py-0.5 sm:min-h-0 sm:px-1.5 sm:text-2xs",
+          : "min-h-11 px-2 py-0.5 sm:min-h-6 sm:px-1.5 sm:text-2xs",
       )}
     >
       {dark ? <MoonIcon aria-hidden className="h-3.5 w-3.5" /> : <SunIcon aria-hidden className="h-3.5 w-3.5" />}
-      {!compact && (dark ? t("shell.dark") : t("shell.light"))}
+      {!compact && current}
     </button>
   );
 }
