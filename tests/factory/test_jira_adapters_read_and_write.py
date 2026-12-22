@@ -10,13 +10,17 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from src.factory.trackers import TrackerAdapter, TrackerSource, Trust
-from src.factory.trackers_jira import (
-    JiraAdapterError,
-    JiraCloudAdapter,
-    JiraDCAdapter,
+from src.factory.trackers import (
+    TrackerAdapter,
+    TrackerAPIError,
+    TrackerAuthError,
+    TrackerIssueGone,
+    TrackerRateLimited,
+    TrackerSource,
+    Trust,
     WriteBackRejected,
 )
+from src.factory.trackers_jira import JiraAdapterError, JiraCloudAdapter, JiraDCAdapter
 from tests.factory.jira_fake import (
     BOT,
     CLOUD,
@@ -258,16 +262,19 @@ def test_many_comments_are_paged() -> None:
 # ── failures ───────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize(("status", "kind"), [
-    (401, "auth"), (403, "forbidden"), (404, "not_found"), (429, "rate_limited"), (500, "error"),
+@pytest.mark.parametrize(("status", "kind", "error"), [
+    (401, "auth", TrackerAuthError), (403, "forbidden", TrackerAuthError),
+    (404, "not_found", TrackerIssueGone), (429, "rate_limited", TrackerRateLimited),
+    (500, "error", TrackerAPIError),
 ])
-def test_a_failed_read_is_a_typed_error_not_a_write_back_notice(status, kind) -> None:
+def test_a_failed_read_is_a_typed_error_not_a_write_back_notice(status, kind, error) -> None:
     fake = FakeJira("3")
     _cloud_issue(fake)
     fake.fail["/issue/10042"] = status
-    with pytest.raises(JiraAdapterError) as caught:
+    with pytest.raises(JiraAdapterError) as caught:   # the old name still catches it
         cloud(fake).fetch("10042")
-    assert caught.value.kind == kind
+    assert isinstance(caught.value, error)
+    assert caught.value.kind == kind and caught.value.status == status
     assert not isinstance(caught.value, WriteBackRejected)
     assert TOKEN not in str(caught.value)
     if status == 429:
@@ -275,14 +282,14 @@ def test_a_failed_read_is_a_typed_error_not_a_write_back_notice(status, kind) ->
 
 
 def test_a_missing_issue_is_not_found() -> None:
-    with pytest.raises(JiraAdapterError) as caught:
+    with pytest.raises(TrackerIssueGone) as caught:
         cloud(FakeJira("3")).fetch("99999")
     assert caught.value.kind == "not_found"
 
 
 def test_a_malformed_id_never_reaches_a_url() -> None:
     fake = FakeJira("3")
-    with pytest.raises(JiraAdapterError):
+    with pytest.raises(TrackerIssueGone):
         cloud(fake).fetch("../../myself")
     assert fake.requests == []
 

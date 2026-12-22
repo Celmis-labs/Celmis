@@ -52,6 +52,7 @@ class Target:
         return "{agent}" in self.route
 
 
+_LLM_CHOICES_ROUTE = "/settings/llm?tab=choices"  # the Model choices tab
 _AGENT_ROUTE = "/review-settings?section=categories&agent={agent}"
 
 TARGETS: dict[str, Target] = {t.id: t for t in (
@@ -65,23 +66,23 @@ TARGETS: dict[str, Target] = {t.id: t for t in (
            "the reasoning level select of one review agent", "review-agent-toggle"),
     Target("review-agent-test", _AGENT_ROUTE,
            'the "Test" button of one review agent', "review-agent-toggle"),
-    Target("llm-review-card", "/settings/llm",
+    Target("llm-review-card", _LLM_CHOICES_ROUTE,
            "the PR Review base card: provider, model and fallback every agent inherits"),
-    Target("llm-base-reasoning", "/settings/llm",
+    Target("llm-base-reasoning", _LLM_CHOICES_ROUTE,
            "the base reasoning level of the PR Review card"),
-    Target("llm-base-test", "/settings/llm",
+    Target("llm-base-test", _LLM_CHOICES_ROUTE,
            'the "Test" button of the PR Review base card'),
-    Target("llm-apply-all", "/settings/llm",
+    Target("llm-apply-all", _LLM_CHOICES_ROUTE,
            'the "Apply to all agents" button under the base reasoning level'),
-    Target("llm-review-agents", "/settings/llm",
+    Target("llm-review-agents", _LLM_CHOICES_ROUTE,
            "the card listing every review agent with its own model and limits"),
-    Target("llm-embeddings-card", "/settings/llm",
+    Target("llm-embeddings-card", _LLM_CHOICES_ROUTE,
            "the embeddings card: the model that indexes code for search"),
     Target("llm-provider-keys", "/settings/llm",
            "the provider keys card: API keys for each LLM provider"),
-    Target("llm-chat-card", "/settings/llm",
+    Target("llm-chat-card", _LLM_CHOICES_ROUTE,
            "the Chat card: the model behind Ask the code"),
-    Target("llm-agent-card", "/settings/llm",
+    Target("llm-agent-card", _LLM_CHOICES_ROUTE,
            "the Agent card: the model behind this Celmis agent"),
 )}
 

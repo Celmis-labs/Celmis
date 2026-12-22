@@ -43,17 +43,31 @@ export function stageStatusWord(status: string | null | undefined): StageStatus 
     : "failed";
 }
 
-/** "850 ms", "12s", "3m 18s", "1h 02m" — "—" when unknown. */
-export function formatDuration(ms: number | null | undefined): string {
+/** "850 ms", "12s", "3m 18s", "1h 2m" — "—" when unknown. With a locale the
+ *  units are that language's ("3 хв 18 с"); without one they stay English. */
+export function formatDuration(ms: number | null | undefined, locale?: string): string {
   if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) return "—";
-  if (ms < 1000) return `${Math.round(ms)} ms`;
+  const unit = (value: number, u: "millisecond" | "second" | "minute" | "hour"): string => {
+    try {
+      return new Intl.NumberFormat(locale, { style: "unit", unit: u, unitDisplay: "narrow" }).format(value);
+    } catch {
+      return `${value} ${u}`;
+    }
+  };
+  if (!locale) {
+    if (ms < 1000) return `${Math.round(ms)} ms`;
+    const s = Math.round(ms / 1000);
+    if (s < 60) return `${s}s`;
+    const m = Math.floor(s / 60);
+    if (m < 60) return `${m}m ${s % 60}s`;
+    return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+  }
+  if (ms < 1000) return unit(Math.round(ms), "millisecond");
   const s = Math.round(ms / 1000);
-  if (s < 60) return `${s}s`;
+  if (s < 60) return unit(s, "second");
   const m = Math.floor(s / 60);
-  const rest = s % 60;
-  if (m < 60) return `${m}m ${rest}s`;
-  const h = Math.floor(m / 60);
-  return `${h}h ${String(m % 60).padStart(2, "0")}m`;
+  if (m < 60) return `${unit(m, "minute")} ${unit(s % 60, "second")}`;
+  return `${unit(Math.floor(m / 60), "hour")} ${unit(m % 60, "minute")}`;
 }
 
 /** How long a run took: its elapsed seconds, else finished − started, else

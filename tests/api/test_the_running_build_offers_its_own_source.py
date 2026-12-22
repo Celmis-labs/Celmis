@@ -19,7 +19,10 @@ import pathlib
 
 WEB = pathlib.Path(__file__).resolve().parents[2] / "web"
 FOOTER = WEB / "components/license-footer.tsx"
-SHELL = WEB / "components/app-shell.tsx"
+# The frame every signed-in page renders inside, in both navigations
+# (components/ui-shell.tsx switches only the sidebar and top bar around it).
+SHELL = WEB / "components/shell-frame.tsx"
+UI_SHELL = WEB / "components/ui-shell.tsx"
 
 
 def test_the_footer_exists():
@@ -31,8 +34,11 @@ def test_every_page_carries_it():
     program, not about whoever finds the About screen."""
     src = SHELL.read_text(encoding="utf-8")
 
-    assert "LicenseFooter" in src
+    assert "<LicenseFooter />" in src
     assert "import { LicenseFooter }" in src
+    # ...and the frame is what the signed-in layout renders, whichever
+    # navigation is switched on.
+    assert "ShellFrame" in UI_SHELL.read_text(encoding="utf-8")
 
 
 def test_it_names_the_licence():

@@ -1,0 +1,29 @@
+Content-Type: application/json; charset=utf-8
+User-Agent: Linear-Webhook
+Linear-Event: Comment
+Linear-Delivery: 00000000-0000-4000-8000-000000000016
+Linear-Timestamp: 1798000000000
+Linear-Signature: 43abb17c9b5f3a33d3eeaa2903f0e7117b92a5f0d9cd86902595e2dff4301492
+
+{
+  "action": "create",
+  "type": "Comment",
+  "actor": {
+    "id": "b0700000-0000-4000-8000-000000000001",
+    "type": "user",
+    "name": "Alice Example",
+    "email": "alice@example.com"
+  },
+  "createdAt": "2026-12-21T10:00:00.000Z",
+  "data": {
+    "id": "c0de0000-0000-4000-8000-000000000001",
+    "body": "Celmis (@celmis): plan ready",
+    "issueId": "1550e000-0000-4000-8000-000000000042",
+    "userId": "b0700000-0000-4000-8000-000000000001",
+    "createdAt": "2026-12-21T10:00:00.000Z"
+  },
+  "url": "https://linear.app/acme/issue/ENG-42/login-fails-on-safari",
+  "organizationId": "0a6a0000-0000-4000-8000-000000000000",
+  "webhookTimestamp": 1798000000000,
+  "webhookId": "00000000-0000-4000-8000-0000000000aa"
+}

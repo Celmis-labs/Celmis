@@ -253,7 +253,14 @@ function CurrentPageHeader({
             {!loading && status && <span className="shrink-0">{status}</span>}
           </div>
           {description && !loading && (
-            <p className="hidden truncate text-sm leading-5 text-[var(--color-muted-foreground)] md:block">
+            // Hidden on a phone. Between 768 and 1279px the header buttons
+            // leave the description little room, so it may take two lines
+            // there; from 1280px it is one line, cut with an ellipsis, and
+            // the full text is in the tooltip.
+            <p
+              title={typeof description === "string" ? description : undefined}
+              className="hidden text-sm leading-5 text-[var(--color-muted-foreground)] md:line-clamp-2 xl:block xl:truncate"
+            >
               {description}
             </p>
           )}

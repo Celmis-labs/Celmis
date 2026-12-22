@@ -82,6 +82,7 @@ RULES: dict[str, re.Pattern[str]] = {
 NO_TOKEN_EXISTS = {
     ("app/(app)/automation/page.tsx", "bg-black/60"),
     ("components/app-shell.tsx", "bg-black/60"),
+    ("components/app-shell-v2.tsx", "bg-black/60"),
     ("components/agent-widget.tsx", "ring-black/5"),
     ("components/ui/switch.tsx", "bg-white"),
 }
