@@ -113,8 +113,19 @@ def test_an_unreadable_database_is_an_unknown_id_not_an_error(monkeypatch):
 # ─── which key it is checked against ─────────────────────────────────
 
 
-def test_with_no_trial_key_configured_every_trial_is_refused(here):
-    assert lic.TRIAL_PUBLIC_KEYS == {}, "the repository ships no trial key"
+def test_the_repository_ships_only_the_trial_issuer_s_production_key(here):
+    assert set(lic.TRIAL_PUBLIC_KEYS) == {"trial-2027-1"}
+    assert all(kid.startswith(lic.TRIAL_KID_PREFIX) for kid in lic.TRIAL_PUBLIC_KEYS)
+    assert lic.TRIAL_PUBLIC_KEYS["trial-2027-1"] != lic.PUBLIC_KEY_PEM
+    # A trial signed by the tests' throwaway pair is no trial here.
+    with pytest.raises(lic.LicenseError, match="unknown issuer key"):
+        _verify(mint_test_trial(here), here)
+    with pytest.raises(lic.LicenseError, match="signature"):
+        _verify(mint_test_trial(here, kid="trial-2027-1"), here)
+
+
+def test_with_no_trial_key_configured_every_trial_is_refused(monkeypatch, here):
+    monkeypatch.setattr(lic, "TRIAL_PUBLIC_KEYS", {})
     with pytest.raises(lic.LicenseError, match=lic.TRIAL_KEYS_NOT_CONFIGURED):
         _verify(mint_test_trial(here), here)
 
@@ -553,7 +564,8 @@ def test_the_page_shows_the_trial_its_limits_and_the_installation_id(trusted_tri
     assert key["removable"] is True
 
 
-def test_with_no_trial_key_configured_the_ui_says_so(here):
+def test_with_no_trial_key_configured_the_ui_says_so(monkeypatch, here):
+    monkeypatch.setattr(lic, "TRIAL_PUBLIC_KEYS", {})
     r = TestClient(_app()).put("/api/license", json={"token": mint_test_trial(here)})
     assert r.status_code == 422
     assert "does not accept trial keys" in r.json()["detail"]

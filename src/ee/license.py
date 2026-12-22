@@ -166,10 +166,17 @@ MCowBQYDK2VwAyEAu7TmMc2m1o3FT2UEXgZoQ6c+DE9gInyHyp0xDEfsYbs=
 """
 
 #: Trial verification keys: JWT header ``kid`` → Ed25519 public key (PEM).
-#: EMPTY in the repository: the owner adds the production public key of the
-#: trial issuer here. While it is empty every trial key is refused, with a
-#: reason that says so. A trial key is never checked against PUBLIC_KEY_PEM.
-TRIAL_PUBLIC_KEYS: dict[str, str] = {}
+#: The trial issuer's production key, one kid a year: a new key ships under a
+#: new kid in a new build, and the old kid goes once no trial it signed can
+#: still be in force. With none here every trial key is refused, with a reason
+#: that says so. A trial key is never checked against PUBLIC_KEY_PEM.
+TRIAL_PUBLIC_KEYS: dict[str, str] = {
+    "trial-2027-1": """\
+-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEA9FpDvU194+6nXkKqjsBZIaauu8Ln+TpiNKEKdu3tddg=
+-----END PUBLIC KEY-----
+""",
+}
 
 #: The ``kid`` prefix that marks a trial key.
 TRIAL_KID_PREFIX = "trial-"

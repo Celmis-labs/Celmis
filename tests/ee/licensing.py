@@ -9,7 +9,8 @@ here does NOT verify against the embedded public key, which is itself
 asserted in tests/ee/test_the_licence_gate.py.
 
 Trial keys are signed by a SECOND throwaway pair, entered in
-`src.ee.license.TRIAL_PUBLIC_KEYS` (empty in the repository) under
+`src.ee.license.TRIAL_PUBLIC_KEYS` (the production trial key only, in the
+repository) under
 :data:`TRIAL_KID` for the length of one test.
 """
 

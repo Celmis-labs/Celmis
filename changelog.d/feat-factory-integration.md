@@ -1,5 +1,8 @@
 ### Added
 
+- This build accepts factory trial keys signed by the trial issuer's production key (kid
+  `trial-2027-1`); before it, every trial key was refused as one this version does not accept.
+
 - **Every server run's agent runs in a container of its own, never in the runner.** The
   factory runner opens each run's engine container through engine-host, copies the tree into it,
   starts the engine there, copies back the tree the agent left (refusing whatever would leave
