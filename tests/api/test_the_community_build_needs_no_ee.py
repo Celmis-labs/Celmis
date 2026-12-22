@@ -163,6 +163,10 @@ WEB_IMPORTERS = {
     # The Software Factory list draws the EE new-task dialog only when
     # canCreateTask(status) holds: a licence in force, access, tasks left.
     "app/(app)/factory/page.tsx",
+    # Review settings › Delivery holds the Productivity data sources; it draws the
+    # EE sync panel only when /api/capabilities says productivity is mounted
+    # (featureOff(caps, "productivity")), the same check as /productivity.
+    "components/review-settings/section-delivery.tsx",
 }
 
 _IMPORT_EE = re.compile(r"""^\s*(?:import|export)\b[^;]*?from\s+["']@/ee/""", re.M | re.S)

@@ -149,6 +149,11 @@ def test_the_names_printed_are_the_names_on_the_cards():
     on_the_page = dict(re.findall(
         r'surface="(\w+)".*?title=\{t\("([\w.]+)"\)\}', SETTINGS_CODE, flags=re.S))
     assert on_the_page, "the settings page no longer titles its cards with keys"
+    # The review card moved to Review settings › Models; what is left on this
+    # page under its title is the card that says so and links there.
+    moved = re.search(r"function ReviewMovedCard.*?\{t\(\"([\w.]+)\"\)\}", SETTINGS_CODE, flags=re.S)
+    assert moved, "the settings page lost the card that points to the review settings"
+    on_the_page["review"] = moved.group(1)
     assert spelled == on_the_page, (
         "the agent spells a surface differently from its own settings card"
     )
