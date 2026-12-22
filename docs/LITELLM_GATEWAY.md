@@ -315,7 +315,20 @@ To turn it on:
    proxy signs in as the main role and server runs are refused with that
    reason.
 4. `CELMIS_FACTORY_ENABLED=true` and a licence that grants `factory`.
-5. `docker compose up -d`.
+5. Build the engine image on the host, from this repository:
+   `docker build -f Dockerfile.engine -t celmis-engine:local .` (or set
+   `CELMIS_ENGINE_IMAGE` to your own build of it). Nothing builds or publishes
+   it for you, and without it every run fails when its container is made.
+6. `CELMIS_DOCKER_GID` = the group of the host's Docker socket,
+   `stat -c %g /var/run/docker.sock`. engine-host is the only service with the
+   socket; with the wrong group it exits, and the runner, which waits for it
+   to be healthy, never starts.
+7. `docker compose up -d api`, then make the server runner's token on the
+   host (the runner mounts it and does not start without it):
+   `docker compose exec -T api analyzer factory add-server-runner -w <workspace> > secrets/factory-runner.token`,
+   then `chmod 0400` and `chown 10010:10010` it (`.env.example`,
+   `CELMIS_FACTORY_RUNNER_TOKEN_FILE`).
+8. `docker compose up -d`.
 
 The calls this makes were checked against the pinned image on a stand: a custom
 `key` is kept, `key_alias` is unique, `/key/delete` takes `key_aliases`,
