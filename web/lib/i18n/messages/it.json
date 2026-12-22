@@ -412,6 +412,7 @@
   "admin.notifications.event.alert_received": "Alert ricevuto",
   "admin.notifications.event.review_model_blocked": "Revisione bloccata dal modello",
   "admin.notifications.emptyDesc": "Aggiungi un canale per inviare le revisioni concluse e gli alert in arrivo a Slack, Discord, Google Chat o al tuo servizio.",
+  "admin.notifications.emptyDescReadOnly": "I canali inviano le revisioni completate e gli avvisi in arrivo a Slack, Discord, Google Chat o un altro servizio.",
   "admin.notifications.stepOf": "Passo {n} di 2",
   "admin.notifications.stepChannel": "Canale",
   "admin.notifications.stepRoute": "Prima route",

@@ -412,6 +412,7 @@
   "admin.notifications.event.alert_received": "Uyarı alındı",
   "admin.notifications.event.review_model_blocked": "İnceleme model tarafından engellendi",
   "admin.notifications.emptyDesc": "Biten incelemeleri ve gelen uyarıları Slack'e, Discord'a, Google Chat'e veya kendi servisinize göndermek için bir kanal ekleyin.",
+  "admin.notifications.emptyDescReadOnly": "Kanallar, tamamlanan incelemeleri ve gelen uyarıları Slack, Discord, Google Chat veya başka bir hizmete gönderir.",
   "admin.notifications.stepOf": "Adım {n}/2",
   "admin.notifications.stepChannel": "Kanal",
   "admin.notifications.stepRoute": "İlk rota",

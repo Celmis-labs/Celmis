@@ -412,6 +412,7 @@
   "admin.notifications.event.alert_received": "Waarschuwing ontvangen",
   "admin.notifications.event.review_model_blocked": "Review geblokkeerd door het model",
   "admin.notifications.emptyDesc": "Voeg een kanaal toe om voltooide reviews en binnenkomende waarschuwingen naar Slack, Discord, Google Chat of je eigen service te sturen.",
+  "admin.notifications.emptyDescReadOnly": "Kanalen sturen afgeronde reviews en binnenkomende meldingen naar Slack, Discord, Google Chat of een andere dienst.",
   "admin.notifications.stepOf": "Stap {n} van 2",
   "admin.notifications.stepChannel": "Kanaal",
   "admin.notifications.stepRoute": "Eerste route",

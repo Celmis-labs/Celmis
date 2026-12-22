@@ -149,7 +149,8 @@ export default function NotificationsPage() {
         empty={{
           icon: BellIcon,
           title: t("admin.notifications.noChannels"),
-          description: t("admin.notifications.emptyDesc"),
+          // "Add a channel" only for who can add one; the others get what channels do.
+          description: t(canWrite ? "admin.notifications.emptyDesc" : "admin.notifications.emptyDescReadOnly"),
           action: canWrite ? (
             <Button data-tour="notifications-channel" onClick={() => setDialog({ kind: "new" })}>
               <PlusIcon />

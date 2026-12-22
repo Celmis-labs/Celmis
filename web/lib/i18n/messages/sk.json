@@ -412,6 +412,7 @@
   "admin.notifications.event.alert_received": "Prijaté upozornenie",
   "admin.notifications.event.review_model_blocked": "Revíziu zablokoval model",
   "admin.notifications.emptyDesc": "Pridajte kanál na odosielanie dokončených revízií a prichádzajúcich upozornení do Slacku, Discordu, Google Chatu alebo vašej služby.",
+  "admin.notifications.emptyDescReadOnly": "Kanály posielajú dokončené revízie a prichádzajúce upozornenia do Slacku, Discordu, Google Chatu alebo inej služby.",
   "admin.notifications.stepOf": "Krok {n} z 2",
   "admin.notifications.stepChannel": "Kanál",
   "admin.notifications.stepRoute": "Prvá trasa",

@@ -412,6 +412,7 @@
   "admin.notifications.event.alert_received": "Отримано сповіщення",
   "admin.notifications.event.review_model_blocked": "Рев’ю заблокувала модель",
   "admin.notifications.emptyDesc": "Додайте канал, щоб надсилати завершені рев’ю й вхідні сповіщення в Slack, Discord, Google Chat або у ваш власний сервіс.",
+  "admin.notifications.emptyDescReadOnly": "Канали надсилають завершені рев’ю й вхідні сповіщення в Slack, Discord, Google Chat або інший сервіс.",
   "admin.notifications.stepOf": "Крок {n} з 2",
   "admin.notifications.stepChannel": "Канал",
   "admin.notifications.stepRoute": "Перший маршрут",

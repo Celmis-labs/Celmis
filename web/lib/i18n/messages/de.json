@@ -412,6 +412,7 @@
   "admin.notifications.event.alert_received": "Warnung empfangen",
   "admin.notifications.event.review_model_blocked": "Review vom Modell blockiert",
   "admin.notifications.emptyDesc": "Fügen Sie einen Kanal hinzu, um abgeschlossene Reviews und eingehende Warnungen an Slack, Discord, Google Chat oder Ihren eigenen Dienst zu senden.",
+  "admin.notifications.emptyDescReadOnly": "Kanäle senden fertige Reviews und eingehende Warnungen an Slack, Discord, Google Chat oder einen anderen Dienst.",
   "admin.notifications.stepOf": "Schritt {n} von 2",
   "admin.notifications.stepChannel": "Kanal",
   "admin.notifications.stepRoute": "Erste Route",

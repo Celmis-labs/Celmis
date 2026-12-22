@@ -412,6 +412,7 @@
   "admin.notifications.event.alert_received": "알림 수신",
   "admin.notifications.event.review_model_blocked": "모델이 리뷰를 차단함",
   "admin.notifications.emptyDesc": "완료된 리뷰와 수신 알림을 Slack, Discord, Google Chat 또는 자체 서비스로 보내려면 채널을 추가하세요.",
+  "admin.notifications.emptyDescReadOnly": "채널은 완료된 리뷰와 수신 알림을 Slack, Discord, Google Chat 또는 다른 서비스로 보냅니다.",
   "admin.notifications.stepOf": "{n}/2단계",
   "admin.notifications.stepChannel": "채널",
   "admin.notifications.stepRoute": "첫 라우트",

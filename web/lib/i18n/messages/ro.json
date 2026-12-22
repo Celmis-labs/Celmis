@@ -412,6 +412,7 @@
   "admin.notifications.event.alert_received": "Alertă primită",
   "admin.notifications.event.review_model_blocked": "Review blocat de model",
   "admin.notifications.emptyDesc": "Adaugă un canal pentru a trimite review-urile finalizate și alertele primite în Slack, Discord, Google Chat sau în serviciul tău.",
+  "admin.notifications.emptyDescReadOnly": "Canalele trimit recenziile finalizate și alertele primite către Slack, Discord, Google Chat sau alt serviciu.",
   "admin.notifications.stepOf": "Pasul {n} din 2",
   "admin.notifications.stepChannel": "Canal",
   "admin.notifications.stepRoute": "Prima rută",

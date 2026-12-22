@@ -6,9 +6,10 @@
   this workspace" under Webhook URL, which turned red as if the URL were
   wrong. They now see the channels and their routes, a line saying that
   adding, testing and changing them is for an owner or admin, and no New
-  channel, route, test or delete controls. If a save is refused for the role
-  anyway, that is said above the buttons in your language and no field is
-  marked.
+  channel, route, test or delete controls. With no channels yet, they are told
+  what channels do instead of being asked to add one. If a save is refused for
+  the role anyway, that is said above the buttons in your language and no
+  field is marked.
 - **A reset link with a short token says the link no longer works.** A token
   shorter than 16 characters showed "Could not load. Try again"; it now shows
   the same "This link no longer works" and Request a new link as any other

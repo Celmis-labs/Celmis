@@ -412,6 +412,7 @@
   "admin.notifications.event.alert_received": "收到告警",
   "admin.notifications.event.review_model_blocked": "审查被模型阻止",
   "admin.notifications.emptyDesc": "添加渠道，把完成的审查和收到的告警发送到 Slack、Discord、Google Chat 或你自己的服务。",
+  "admin.notifications.emptyDescReadOnly": "渠道会将已完成的审查和收到的告警发送到 Slack、Discord、Google Chat 或其他服务。",
   "admin.notifications.stepOf": "第 {n} 步，共 2 步",
   "admin.notifications.stepChannel": "渠道",
   "admin.notifications.stepRoute": "第一条路由",

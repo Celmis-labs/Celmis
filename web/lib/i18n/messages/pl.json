@@ -412,6 +412,7 @@
   "admin.notifications.event.alert_received": "Otrzymano alert",
   "admin.notifications.event.review_model_blocked": "Przegląd zablokowany przez model",
   "admin.notifications.emptyDesc": "Dodaj kanał, aby wysyłać zakończone przeglądy i przychodzące alerty do Slacka, Discorda, Google Chat lub własnej usługi.",
+  "admin.notifications.emptyDescReadOnly": "Kanały wysyłają zakończone przeglądy i przychodzące alerty do Slacka, Discorda, Google Chat lub innej usługi.",
   "admin.notifications.stepOf": "Krok {n} z 2",
   "admin.notifications.stepChannel": "Kanał",
   "admin.notifications.stepRoute": "Pierwsza trasa",

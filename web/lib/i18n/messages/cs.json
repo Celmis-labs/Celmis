@@ -412,6 +412,7 @@
   "admin.notifications.event.alert_received": "Přijat alert",
   "admin.notifications.event.review_model_blocked": "Review zablokováno modelem",
   "admin.notifications.emptyDesc": "Přidejte kanál a posílejte dokončená review a příchozí alerty do Slacku, Discordu, Google Chatu nebo vlastní služby.",
+  "admin.notifications.emptyDescReadOnly": "Kanály posílají dokončená review a příchozí alerty do Slacku, Discordu, Google Chatu nebo jiné služby.",
   "admin.notifications.stepOf": "Krok {n} ze 2",
   "admin.notifications.stepChannel": "Kanál",
   "admin.notifications.stepRoute": "První trasa",

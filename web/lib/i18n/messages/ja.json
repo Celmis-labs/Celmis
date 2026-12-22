@@ -412,6 +412,7 @@
   "admin.notifications.event.alert_received": "アラート受信",
   "admin.notifications.event.review_model_blocked": "モデルによりレビューがブロックされました",
   "admin.notifications.emptyDesc": "完了したレビューや受信したアラートを、Slack、Discord、Google Chat、または独自のサービスに送るチャンネルを追加します。",
+  "admin.notifications.emptyDescReadOnly": "チャンネルは、完了したレビューや受信したアラートを Slack、Discord、Google Chat、またはその他のサービスに送ります。",
   "admin.notifications.stepOf": "ステップ {n} / 2",
   "admin.notifications.stepChannel": "チャンネル",
   "admin.notifications.stepRoute": "最初のルート",
