@@ -202,3 +202,21 @@ def test_start_and_confirm_draw_from_the_strict_bucket_and_the_poll_does_not() -
     assert _classify(f"{BASE}/device/start", "POST") == "auth"
     assert _classify(f"{BASE}/device/confirm", "POST") == "auth"
     assert _classify(f"{BASE}/device/token", "POST") == "factory_runner"
+
+
+async def test_a_runner_revokes_itself_with_its_own_token(fw) -> None:
+    """`celmis runner logout` revokes the runner on the instance before it
+    forgets the token: 204 once, then 401 like every route for a revoked token."""
+    grant(fw, "editor_a")
+    started = await _start(fw)
+    assert (await _confirm(fw, "editor_a", started["user_code"])).status_code == 200
+    token = (await _poll(fw, started["device_code"])).json()["token"]
+    own = {**PROTO, "Authorization": f"Bearer {token}"}
+    assert (await fw.client.post(f"{BASE}/revoke", headers=own)).status_code == 204
+    assert (await fw.client.post(f"{BASE}/revoke", headers=own)).status_code == 401
+    assert (await fw.client.post(f"{BASE}/heartbeat", headers=own)).status_code == 401
+    mine = await fw.client.get(f"{BASE}/runners", headers=fw.h("editor_a", "ws-a"))
+    assert mine.json()["runners"] == []
+    # A person's session is no runner token.
+    assert (await fw.client.post(f"{BASE}/revoke", headers={
+        **PROTO, **fw.h("editor_a", "ws-a")})).status_code == 401

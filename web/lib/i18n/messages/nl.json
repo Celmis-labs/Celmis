@@ -6675,6 +6675,7 @@
   "factory.runner.list.lastSeen": "Laatst gezien",
   "factory.runner.list.name": "Runner",
   "factory.runner.list.never": "Nooit",
+  "factory.runner.list.registered": "Geregistreerd op {date}",
   "factory.runner.list.revoke": "Intrekken",
   "factory.runner.list.revokeBody": "De runner neemt geen runs meer, en de runs die hij nu heeft worden geannuleerd. Een nieuwe login maakt een nieuwe runner.",
   "factory.runner.list.revokeFailed": "De runner kon niet worden ingetrokken.",

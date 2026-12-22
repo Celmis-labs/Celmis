@@ -6675,6 +6675,7 @@
   "factory.runner.list.lastSeen": "마지막 접속",
   "factory.runner.list.name": "러너",
   "factory.runner.list.never": "없음",
+  "factory.runner.list.registered": "등록일 {date}",
   "factory.runner.list.revoke": "취소",
   "factory.runner.list.revokeBody": "이 러너는 더 이상 실행을 맡지 않으며, 지금 맡고 있는 실행은 취소됩니다. 새로 로그인하면 새 러너가 만들어집니다.",
   "factory.runner.list.revokeFailed": "러너를 취소하지 못했습니다.",

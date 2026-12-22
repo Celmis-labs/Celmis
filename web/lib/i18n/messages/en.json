@@ -6675,6 +6675,7 @@
   "factory.runner.list.lastSeen": "Last seen",
   "factory.runner.list.name": "Runner",
   "factory.runner.list.never": "Never",
+  "factory.runner.list.registered": "Registered {date}",
   "factory.runner.list.revoke": "Revoke",
   "factory.runner.list.revokeBody": "The runner takes no more runs, and the runs it holds now are cancelled. A new login makes a new runner.",
   "factory.runner.list.revokeFailed": "Could not revoke the runner.",

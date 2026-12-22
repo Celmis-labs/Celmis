@@ -6675,6 +6675,7 @@
   "factory.runner.list.lastSeen": "Ultimo contatto",
   "factory.runner.list.name": "Runner",
   "factory.runner.list.never": "Mai",
+  "factory.runner.list.registered": "Registrato il {date}",
   "factory.runner.list.revoke": "Revoca",
   "factory.runner.list.revokeBody": "Il runner non prende più esecuzioni e quelle che ha ora vengono annullate. Un nuovo accesso crea un nuovo runner.",
   "factory.runner.list.revokeFailed": "Impossibile revocare il runner.",

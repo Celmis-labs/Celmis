@@ -6675,6 +6675,7 @@
   "factory.runner.list.lastSeen": "Visto por última vez",
   "factory.runner.list.name": "Runner",
   "factory.runner.list.never": "Nunca",
+  "factory.runner.list.registered": "Registrado el {date}",
   "factory.runner.list.revoke": "Revocar",
   "factory.runner.list.revokeBody": "El runner no toma más ejecuciones y las que tiene ahora se cancelan. Un nuevo inicio de sesión crea un runner nuevo.",
   "factory.runner.list.revokeFailed": "No se pudo revocar el runner.",

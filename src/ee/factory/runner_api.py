@@ -211,6 +211,22 @@ def revoke_runner(runner_id: str, request: Request,
     return Response(status_code=204)
 
 
+@router.post("/revoke", status_code=204)
+def revoke_itself(request: Request, runner: svc.RunnerRef = Depends(current_runner)) -> Response:
+    """The runner behind the token revokes itself (`celmis runner logout`):
+    it can claim nothing more and the runs it holds are cancelled. A token
+    already revoked is 401, like every other route."""
+    with _session() as s:
+        done = svc.revoke_itself(s, runner)
+        s.commit()
+    run_token.forget(done.token_ids)
+    model_key.forget_run_keys(done.run_ids)
+    _audit(action="factory.runner_revoked", actor=f"runner:{runner.id}", actor_id=None,
+           workspace_id=done.workspace_id, target=f"runner:{done.runner_id}",
+           ip=client_ip(request), detail={"run_ids": list(done.run_ids), "by": "itself"})
+    return Response(status_code=204)
+
+
 # ─── a runner: claim, its own heartbeat ──────────────────────────────
 
 

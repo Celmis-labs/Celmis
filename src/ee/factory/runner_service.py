@@ -261,7 +261,7 @@ def revoke_runner(session, *, user, runner_id: str,
     does not exist: the route answers both alike. The caller commits, then
     forgets ``token_ids`` (src.factory.run_token.forget) and the model keys
     of ``run_ids`` (src.factory.model_key.forget_run_keys)."""
-    from src.db.models import FactoryRun, FactoryRunner
+    from src.db.models import FactoryRunner
     from src.factory.access import actor_for, can_grant
 
     # Locked: a claim of this runner locks the same row (_lock_live_runner).
@@ -271,6 +271,21 @@ def revoke_runner(session, *, user, runner_id: str,
     mine = row.owner_user_id is not None and row.owner_user_id == user.id
     if not mine and not can_grant(actor_for(session, user, row.workspace_id), row.workspace_id):
         return None
+    return _revoke(session, row, by=f"user:{user.id}", now=now)
+
+
+def revoke_itself(session, runner: RunnerRef, *, now: datetime | None = None) -> Revoked:
+    """A runner revokes itself with its own token (`runner logout`): the same
+    as its owner revoking it, the runs it holds cancelled."""
+    from src.db.models import FactoryRunner
+
+    row = session.get(FactoryRunner, runner.id, with_for_update=True)
+    return _revoke(session, row, by=f"runner:{runner.id}", now=now)
+
+
+def _revoke(session, row, *, by: str, now: datetime | None) -> Revoked:  # noqa: ANN001
+    from src.db.models import FactoryRun
+
     now = now or datetime.now(UTC)
     already = row.revoked_at is not None
     if not already:
@@ -284,7 +299,7 @@ def revoke_runner(session, *, user, runner_id: str,
                       where=[FactoryRun.runner_id == row.id],
                       values={"status_reason": "the runner was revoked"}, now=now):
             cancelled.append(run_id)
-    tokens = run_token.revoke_run_tokens(session, cancelled, by=f"user:{user.id}", now=now)
+    tokens = run_token.revoke_run_tokens(session, cancelled, by=by, now=now)
     session.flush()
     return Revoked(row.id, row.workspace_id, tuple(cancelled), tuple(tokens), already)
 

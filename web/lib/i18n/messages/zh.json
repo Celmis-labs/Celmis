@@ -6675,6 +6675,7 @@
   "factory.runner.list.lastSeen": "上次连接",
   "factory.runner.list.name": "运行器",
   "factory.runner.list.never": "从未",
+  "factory.runner.list.registered": "注册于 {date}",
   "factory.runner.list.revoke": "撤销",
   "factory.runner.list.revokeBody": "该运行器将不再接手运行，它当前持有的运行会被取消。重新登录会创建一个新的运行器。",
   "factory.runner.list.revokeFailed": "无法撤销该运行器。",

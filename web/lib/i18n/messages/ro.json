@@ -6675,6 +6675,7 @@
   "factory.runner.list.lastSeen": "Văzut ultima dată",
   "factory.runner.list.name": "Runner",
   "factory.runner.list.never": "Niciodată",
+  "factory.runner.list.registered": "Înregistrat la {date}",
   "factory.runner.list.revoke": "Revocă",
   "factory.runner.list.revokeBody": "Runner-ul nu mai preia rulări, iar cele pe care le are acum sunt anulate. O nouă autentificare creează un runner nou.",
   "factory.runner.list.revokeFailed": "Runner-ul nu a putut fi revocat.",

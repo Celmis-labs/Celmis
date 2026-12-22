@@ -6675,6 +6675,7 @@
   "factory.runner.list.lastSeen": "最終接続",
   "factory.runner.list.name": "ランナー",
   "factory.runner.list.never": "なし",
+  "factory.runner.list.registered": "登録日 {date}",
   "factory.runner.list.revoke": "取り消す",
   "factory.runner.list.revokeBody": "このランナーは今後実行を引き受けず、現在保持している実行はキャンセルされます。新しくログインすると新しいランナーになります。",
   "factory.runner.list.revokeFailed": "ランナーを取り消せませんでした。",

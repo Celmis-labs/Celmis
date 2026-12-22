@@ -6675,6 +6675,7 @@
   "factory.runner.list.lastSeen": "Son görülme",
   "factory.runner.list.name": "Runner",
   "factory.runner.list.never": "Hiç",
+  "factory.runner.list.registered": "Kaydedildi: {date}",
   "factory.runner.list.revoke": "İptal et",
   "factory.runner.list.revokeBody": "Runner artık çalıştırma almaz ve şu anda tuttuğu çalıştırmalar iptal edilir. Yeni bir giriş yeni bir runner oluşturur.",
   "factory.runner.list.revokeFailed": "Runner iptal edilemedi.",

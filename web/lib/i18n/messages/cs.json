@@ -6675,6 +6675,7 @@
   "factory.runner.list.lastSeen": "Naposledy viděn",
   "factory.runner.list.name": "Runner",
   "factory.runner.list.never": "Nikdy",
+  "factory.runner.list.registered": "Registrováno {date}",
   "factory.runner.list.revoke": "Odvolat",
   "factory.runner.list.revokeBody": "Runner už nepřevezme žádné běhy a ty, které teď drží, budou zrušeny. Nové přihlášení vytvoří nový runner.",
   "factory.runner.list.revokeFailed": "Runner se nepodařilo odvolat.",

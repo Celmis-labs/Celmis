@@ -91,3 +91,13 @@ companion's next call with that token is 401.
 A local runner is handed only runs of tasks its owner is accountable for, that
 is, runs its owner started. A run started by someone else is never handed to
 it (`runner_service.unfit`: "another person's task").
+
+## 5. Logout: the runner revokes itself
+
+`POST /api/factory/runner/revoke`, no body, with `Authorization: Bearer cfr_…`
+and `Celmis-Runner-Protocol: 1`. 204: the runner can claim nothing more and
+the runs it holds are cancelled (audited as `factory.runner_revoked`, by the
+runner itself). 401: the token was already revoked or is no runner token.
+`celmis runner logout` calls it, then deletes the token from the key store;
+when the instance cannot be reached it still deletes the token and says to
+revoke the runner on `/factory/runners`.

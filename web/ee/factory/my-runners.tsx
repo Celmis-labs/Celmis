@@ -79,6 +79,12 @@ export function MyRunners() {
                     <div className="text-xs text-[var(--color-muted-foreground)]">
                       {[r.os, r.engines.join(", ")].filter(Boolean).join(" · ") || "—"}
                     </div>
+                    {/* Two runners from one machine share a name: the id's start
+                        and when each was registered tell them apart. */}
+                    <div className="text-xs text-[var(--color-muted-foreground)]">
+                      <span className="font-mono">{r.id.slice(0, 8)}</span>
+                      {r.created_at && ` · ${t("factory.runner.list.registered", { date: formatDateTime(r.created_at) })}`}
+                    </div>
                   </TD>
                   <TD className="hidden text-[var(--color-muted-foreground)] md:table-cell">
                     {r.repo_slugs.join(", ") || "—"}

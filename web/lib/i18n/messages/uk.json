@@ -6675,6 +6675,7 @@
   "factory.runner.list.lastSeen": "Останній зв'язок",
   "factory.runner.list.name": "Раннер",
   "factory.runner.list.never": "Ніколи",
+  "factory.runner.list.registered": "Зареєстровано {date}",
   "factory.runner.list.revoke": "Відкликати",
   "factory.runner.list.revokeBody": "Раннер більше не братиме запусків, а ті, що він виконує зараз, буде скасовано. Новий вхід створить новий раннер.",
   "factory.runner.list.revokeFailed": "Не вдалося відкликати раннер.",

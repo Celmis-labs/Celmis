@@ -6675,6 +6675,7 @@
   "factory.runner.list.lastSeen": "Zuletzt gesehen",
   "factory.runner.list.name": "Runner",
   "factory.runner.list.never": "Nie",
+  "factory.runner.list.registered": "Registriert {date}",
   "factory.runner.list.revoke": "Widerrufen",
   "factory.runner.list.revokeBody": "Der Runner übernimmt keine Läufe mehr, und seine laufenden Läufe werden abgebrochen. Eine neue Anmeldung erzeugt einen neuen Runner.",
   "factory.runner.list.revokeFailed": "Der Runner konnte nicht widerrufen werden.",
