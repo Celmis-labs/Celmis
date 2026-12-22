@@ -82,6 +82,16 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive",
         )
+    if user.session_token_predates_cutoff(payload):
+        # Issued before the account ended every sign-in (linked to an external
+        # identity, password reset). The row is re-read on every call, so such
+        # a token would otherwise carry whatever role that event granted for
+        # the rest of its life.
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session ended, sign in again",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     return user
 
 

@@ -7,8 +7,9 @@ What the stranger set up must end at that link: the password no longer signs
 in, the refresh credential and MCP tokens issued before it are revoked, and an
 identity-provider admin role granted on that sign-in lands on an account only
 the owner can enter. Invites waiting for the address are not poured into the
-account on that same sign-in either (an access token the stranger already holds
-lives out its short life).
+account on that same sign-in either. The stranger's access tokens issued before
+the link are refused from it on:
+test_an_access_token_from_before_a_verified_link_ends_at_it.py.
 """
 
 from __future__ import annotations

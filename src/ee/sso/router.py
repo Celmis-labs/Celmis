@@ -289,8 +289,9 @@ def oidc_callback(
         not idp_verified and not stand_in and first_sign_in
         and not user.is_admin and not user.has_password
         and oidc.domain_vouches(email, claims, config))
-    # Not on the sign-in that took the account over from a password: an access
-    # token its holder already has must not see the workspaces this would add.
+    # Not on the sign-in that took the account over from a password: its
+    # holder's access tokens are refused from the link on, and this stays as a
+    # second wall in case one is not.
     redeemed = redeem_after_verified_sign_in(
         user, users, email=email,
         email_verified=(idp_verified or redeem_by_domain) and not linked_over_password,

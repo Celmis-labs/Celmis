@@ -382,6 +382,10 @@ def _password_sign_in(req: LoginRequest, request: Request,
     if not password_login_enabled():
         _record_login_failure(req.email, request, "password-login-disabled")
         raise _password_login_disabled()
+    # Before the row is read: what the session made here is stamped with it, so
+    # a link or reset that ends this account's sign-ins while the password is
+    # being checked ends this one too (User.session_token_predates_cutoff).
+    proven_at = datetime.now(UTC)
     user = users.get_by_email(req.email)
     if user is None or not user.is_active:
         # Recorded, and the two cases kept apart. The RESPONSE stays a single
@@ -411,7 +415,8 @@ def _password_sign_in(req: LoginRequest, request: Request,
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials",
         )
     users.update_last_login(user.id)
-    token, exp = issue_token(user_id=user.id, email=user.email, scopes=held_scopes(user))
+    token, exp = issue_token(user_id=user.id, email=user.email, scopes=held_scopes(user),
+                             signed_in_at=proven_at)
     logger.info("user_login id=%s", user.id)
     # The one action every auditor asks about first, and the file had no row
     # for it. No password, no token, no session id — who, when, from where.
@@ -426,7 +431,7 @@ def _password_sign_in(req: LoginRequest, request: Request,
     )
     from src.api.workspace_provision import provision_personal_workspace
     provision_personal_workspace(user.id, user.email, user.name)
-    return session_response(user, token, exp)
+    return session_response(user, token, exp, signed_in_at=proven_at)
 
 
 def end_unproven_sign_ins(users: UserStore, user: User, *, via: str,
@@ -439,14 +444,16 @@ def end_unproven_sign_ins(users: UserStore, user: User, *, via: str,
     with a victim's email ahead of them. What they set up must not survive the
     link: the password goes (the owner sets a new one through the reset email,
     which does prove the mailbox), and so does every refresh credential and MCP
-    token issued before it. Access tokens already out end with their own short
-    life (``web_session.access_ttl_seconds``).
+    token issued before it, and every session access token: the row is re-read
+    on each call, so one left alive would carry whatever this sign-in grants
+    (an identity-provider admin role) for the rest of its life. The token the
+    caller issues to the owner after this returns is later than the cutoff.
     """
     from sqlalchemy import update as _update
     from sqlalchemy.orm import Session
 
     from src.api.memberships import record_token_revocations
-    from src.db.models import OAuthRefreshToken
+    from src.db.models import OAuthAuthCode, OAuthRefreshToken
     from src.llm.budget import _engine
     from src.mcp_server import token_store
 
@@ -462,9 +469,20 @@ def end_unproven_sign_ins(users: UserStore, user: User, *, via: str,
             .where(OAuthRefreshToken.user_id == user.id, OAuthRefreshToken.revoked.is_(False))
             .values(revoked=True)
         )
+        # And an OAuth code consented to and not yet exchanged: it would become
+        # a new connection the revocation above never saw.
+        s.execute(
+            _update(OAuthAuthCode)
+            .where(OAuthAuthCode.user_id == user.id, OAuthAuthCode.consumed.is_(False))
+            .values(consumed=True)
+        )
         revoked_tokens = token_store.revoke_held(
             s, by=f"identity_linked:{user.id}", user_id=user.id)
         s.commit()
+    # Last, after the password is gone and the refresh rows are revoked: a
+    # password sign-in that read the row before that, or a renewal that read a
+    # refresh row, stamps its token with that earlier moment, and so is refused.
+    user.credentials_valid_after_ms = users.end_sessions_before(user.id)
     record_token_revocations(
         revoked_tokens, actor=user.email, actor_id=user.id, user_id=user.id,
         via="identity_linked", ip=client_ip(request) if request is not None else None)
@@ -605,9 +623,9 @@ def google_callback(
     # person's: redeem them now (src/api/routers/invites.py). Only on Google's
     # own `email_verified`, and only for the account's own address — the
     # password routes above never do this. Not on the sign-in that took the
-    # account over from a password either: an access token the password
-    # holder already has stays good for its short life, and must not see
-    # workspaces this sign-in would add.
+    # account over from a password either: the password holder's access
+    # tokens are refused from the link on (end_unproven_sign_ins), and this
+    # stays as a second wall in case one is not.
     from src.api.routers.invites import redeem_after_verified_sign_in
     redeem_after_verified_sign_in(
         user, users, email=str(email),
@@ -749,16 +767,20 @@ def delete_account(
     logger.info("account_deleted id=%s", user.id)
 
 
-def session_response(user: User, token: str, exp: datetime) -> TokenResponse:
+def session_response(user: User, token: str, exp: datetime, *,
+                     signed_in_at: datetime | None = None) -> TokenResponse:
     """The sign-in answer: a short access token plus the refresh credential.
 
     The credential (see ``src.api.web_session``) is what lets the access token
     live an hour instead of a month. A single-sign-on-only user gets one that
     does not slide, so the identity provider is asked again within a day.
+    ``signed_in_at``: when the sign-in was proven, if earlier than now (see
+    ``web_session.issue``).
     """
     from src.api import web_session
 
-    refresh = web_session.issue(user.id, sliding=not _sso_only(user))
+    refresh = web_session.issue(user.id, sliding=not _sso_only(user),
+                                signed_in_at=signed_in_at)
     return TokenResponse(access_token=token, expires_at=exp, refresh_token=refresh)
 
 
@@ -808,8 +830,14 @@ def refresh_session(
     """
     from src.api import web_session
 
-    found = web_session.redeem_with_mode(payload.refresh_token)
+    found = web_session.redeem_session(payload.refresh_token)
     user = users.get_by_id(found[0]) if found else None
+    # A credential from a sign-in made before the account ended every sign-in
+    # (an identity link, a password reset): revoked by it, unless it was read
+    # here a moment before the revocation. Its tokens carry that sign-in time.
+    signed_in_at = found[2] if found else None
+    if user is not None and user.proven_before_cutoff(signed_in_at):
+        user = None
     # A credential that slides belonged to someone who could sign in with a
     # password. If that is no longer so (password login switched off for a
     # linked SSO account), it must not keep rolling: the IdP is asked again.
@@ -819,7 +847,8 @@ def refresh_session(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Session ended, sign in again",
         )
-    token, exp = issue_token(user_id=user.id, email=user.email, scopes=held_scopes(user))
+    token, exp = issue_token(user_id=user.id, email=user.email, scopes=held_scopes(user),
+                             signed_in_at=signed_in_at)
     logger.info("session_token_refreshed id=%s", user.id)
     # The credential is not echoed: the caller already holds it.
     return TokenResponse(access_token=token, expires_at=exp)
@@ -951,8 +980,8 @@ async def reset_password(
     they can set the password, not that they are the account owner — making
     them log in afterwards means a leaked link is worth one password change
     instead of an immediate authenticated session. Existing refresh tokens
-    are revoked for the same reason: a reset must evict an intruder who is
-    already signed in, not run alongside them.
+    and session access tokens are ended for the same reason: a reset must
+    evict an intruder who is already signed in, not run alongside them.
     """
     from sqlalchemy import select as _select
     from sqlalchemy import update as _update
@@ -990,6 +1019,9 @@ async def reset_password(
             .values(revoked=True)
         ).rowcount
         s.commit()
+    # And the access tokens already out: an intruder's must end with the reset,
+    # not an hour later.
+    users.end_sessions_before(user.id)
 
     logger.info(
         "password_reset_completed user=%s refresh_tokens_revoked=%s", user.email, revoked,

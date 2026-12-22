@@ -1066,6 +1066,10 @@ async def _code_grant(
         raise _bad_request("invalid_grant", "invalid or consumed code")
     if _aware(row.expires_at) < _aware(datetime.now(UTC)):
         raise _bad_request("invalid_grant", "code expired")
+    if _consented_before_cutoff(row):
+        # Consented to before the account ended every sign-in (an identity
+        # link, a password reset): by whoever held the account then.
+        raise _bad_request("invalid_grant", "access was withdrawn")
     if row.client_id != client.client_id or row.redirect_uri != redirect_uri:
         raise _bad_request("invalid_grant", "code binding mismatch")
     if row.code_challenge_method != "S256":
@@ -1336,6 +1340,23 @@ async def _mint_refresh(
     session.add(row)
     await session.commit()
     return raw
+
+
+def _consented_before_cutoff(row: OAuthAuthCode) -> bool:
+    """Was this code minted before its account's sign-in cutoff
+    (``User.proven_before_cutoff``)? It is minted ``_CODE_TTL_SECONDS`` before
+    it expires. A lookup that cannot be made says yes (fail closed)."""
+    try:
+        from src.users import get_user_store
+
+        user = get_user_store().get_by_id(row.user_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("oauth_user_lookup_failed err=%s", type(exc).__name__)
+        return True
+    if user is None:
+        return False  # judged as unusable by _session_grant
+    minted = _aware(row.expires_at) - timedelta(seconds=_CODE_TTL_SECONDS)
+    return user.proven_before_cutoff(minted)
 
 
 def _account_is_usable(user_id: str) -> bool:
