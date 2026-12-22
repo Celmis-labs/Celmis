@@ -3457,6 +3457,7 @@
   "prs.anyRepo": "Cualquier repositorio",
   "prs.anyState": "Cualquier estado",
   "prs.anyReview": "Cualquier resultado",
+  "prs.anyPr": "Cualquier pull request",
   "prs.state.open": "Abierto",
   "prs.state.merged": "Fusionado",
   "prs.state.closed": "Cerrado",

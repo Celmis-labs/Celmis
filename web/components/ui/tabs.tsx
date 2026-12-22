@@ -149,9 +149,9 @@ export function TabsTrigger({
       id={tabDomId(ctx.baseId, "tab", value)}
       data-value={value}
       aria-selected={active}
-      // Only the selected tab's panel is in the document, and only when the
-      // page renders panels at all (tabControls).
-      aria-controls={tabControls(ctx.baseId, value, ctx.value, ctx.panels)}
+      // Every tab names its own panel, once that panel is in the document
+      // (tabControls); a page that renders no panels gets no reference.
+      aria-controls={tabControls(ctx.baseId, value, ctx.panels)}
       tabIndex={ctx.stop === value ? 0 : -1}
       onClick={() => ctx.setValue(value)}
       className={cn(
@@ -179,14 +179,17 @@ export function TabsContent({
   value: string;
   children: React.ReactNode;
   className?: string;
-  /** Keep the panel in the document, hidden, while another tab is selected:
-   *  for a panel holding unsaved drafts that must survive a tab switch. */
+  /** Keep the panel's content mounted, hidden, while another tab is
+   *  selected: for a panel holding unsaved drafts that must survive a tab
+   *  switch. Without it the panel stays in the document, hidden and empty,
+   *  so its tab can still name it, and its content is drawn only when it is
+   *  the one shown. */
   keepMounted?: boolean;
 }) {
   const ctx = React.useContext(TabsContext);
   const ref = React.useRef<HTMLDivElement>(null);
   // Mounted, the panel tells the tabs it exists, whether or not it is the one
-  // shown: its tab may point at it from the moment it is selected.
+  // shown: its tab points at it from then on.
   const registerPanel = ctx?.registerPanel;
   React.useEffect(() => registerPanel?.(value), [registerPanel, value]);
   // A panel with nothing in it that takes focus (a paragraph, a table) is
@@ -206,7 +209,6 @@ export function TabsContent({
   });
   if (!ctx) return null;
   const active = ctx.value === value;
-  if (!active && !keepMounted) return null;
   return (
     <div
       ref={ref}
@@ -216,7 +218,7 @@ export function TabsContent({
       aria-labelledby={tabDomId(ctx.baseId, "tab", value)}
       className={cn("mt-2", className)}
     >
-      {children}
+      {active || keepMounted ? children : null}
     </div>
   );
 }

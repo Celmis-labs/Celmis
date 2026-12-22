@@ -3457,6 +3457,7 @@
   "prs.anyRepo": "모든 저장소",
   "prs.anyState": "모든 상태",
   "prs.anyReview": "모든 결과",
+  "prs.anyPr": "모든 풀 리퀘스트",
   "prs.state.open": "열림",
   "prs.state.merged": "병합됨",
   "prs.state.closed": "닫힘",

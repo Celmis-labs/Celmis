@@ -3457,6 +3457,7 @@
   "prs.anyRepo": "Jakýkoli repozitář",
   "prs.anyState": "Jakýkoli stav",
   "prs.anyReview": "Jakýkoli výsledek",
+  "prs.anyPr": "Jakýkoli pull request",
   "prs.state.open": "Otevřený",
   "prs.state.merged": "Sloučený",
   "prs.state.closed": "Zavřený",

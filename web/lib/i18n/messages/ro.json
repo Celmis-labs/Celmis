@@ -3457,6 +3457,7 @@
   "prs.anyRepo": "Orice repository",
   "prs.anyState": "Orice stare",
   "prs.anyReview": "Orice rezultat",
+  "prs.anyPr": "Orice pull request",
   "prs.state.open": "Deschis",
   "prs.state.merged": "Unit",
   "prs.state.closed": "Închis",

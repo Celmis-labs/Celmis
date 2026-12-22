@@ -3458,6 +3458,7 @@
   "prs.anyRepo": "Будь-який репозиторій",
   "prs.anyState": "Будь-який стан",
   "prs.anyReview": "Будь-який результат рев'ю",
+  "prs.anyPr": "Будь-який пул-реквест",
   "prs.state.open": "Відкритий",
   "prs.state.merged": "Злитий",
   "prs.state.closed": "Закритий",

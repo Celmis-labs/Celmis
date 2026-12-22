@@ -6,13 +6,15 @@
 
 import type { PullRequestBucket } from "@/lib/api";
 
-/** The page's filters as they sit in the URL (`?repo=…&state=open`). */
+/** The page's filters as they sit in the URL (`?repo=…&state=open`).
+ *  `number` is set by a link to one pull request (lib/pr-list-link.ts). */
 export const PR_FILTER_SCHEMA = {
   q: {},
   repo: {},
   state: {},
   last: {},
   bucket: {},
+  number: {},
 } as const;
 
 const BUCKETS: readonly PullRequestBucket[] = ["reviewed_today", "awaiting", "attention"];
@@ -20,6 +22,14 @@ const BUCKETS: readonly PullRequestBucket[] = ["reviewed_today", "awaiting", "at
 /** An unknown `?bucket=` is ignored rather than sent to the server. */
 export function toBucket(value: string): PullRequestBucket | "" {
   return (BUCKETS as readonly string[]).includes(value) ? (value as PullRequestBucket) : "";
+}
+
+/** `?number=` is one pull request's number: a whole number above zero, or
+ *  no filter at all (never sent to the server as something it refuses). */
+export function toPrNumber(value: string): number | null {
+  if (!/^[1-9]\d*$/.test(value)) return null;
+  const n = Number(value);
+  return Number.isSafeInteger(n) ? n : null;
 }
 
 /**
