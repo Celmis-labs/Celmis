@@ -83,3 +83,41 @@ def test_a_clone_git_cannot_read_is_not_shipped_blind(tmp_path, monkeypatch) -> 
     monkeypatch.setattr(sandbox, "SANDBOX_TOKEN", "t")
     result = sandbox.run(repo, "true")
     assert not result.ok, "nothing is sent when the ignored files cannot be told apart"
+
+
+def test_a_clone_git_may_not_run_in_is_not_shipped_at_all(tmp_path, monkeypatch) -> None:
+    """A symlinked `.git` or an uploaded tree: git is refused, so it cannot say.
+
+    The loop used to skip such a clone, and skipping it meant shipping its
+    `.env` with everything else. Its neighbours' files do not travel either:
+    one tarball goes, or none.
+    """
+    root = tmp_path / "repos"
+    _clone(root / "a")
+    blind = _clone(tmp_path / "elsewhere" / "b")
+    (root / "b").mkdir()
+    (root / "b" / ".env").write_text("API_KEY=do-not-ship\n")
+    (root / "b" / ".git").symlink_to(blind / ".git")
+
+    with pytest.raises(PermissionError):
+        sandbox._pack(root)
+
+    sent: list[str] = []
+
+    def client(*_a, **_k):
+        sent.append("a request")
+        raise RuntimeError("the sandbox was called")
+
+    monkeypatch.setattr(sandbox, "SANDBOX_TOKEN", "t")
+    monkeypatch.setattr("src.http.build_client", client)
+    result = sandbox.run(root, "true")
+    assert not result.ok and not sent, "nothing reaches the sandbox from a blind clone"
+
+
+def test_an_uploaded_tree_with_a_git_folder_is_not_shipped(tmp_path, monkeypatch) -> None:
+    import src.repos.upload as upload
+
+    repo = _clone(tmp_path / "repo")
+    monkeypatch.setattr(upload, "upload_revision", lambda _name: "0" * 64)
+    with pytest.raises(PermissionError):
+        sandbox._pack(repo)

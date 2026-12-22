@@ -144,8 +144,14 @@ def _ignored_paths(root: Path) -> set[str]:
     ]
     ignored: set[str] = set()
     for clone in clones:
+        # A clone git may not run in (a symlinked `.git`, an uploaded tree) is
+        # one whose ignored files nobody can name, so nothing of it is sent.
+        # Skipping it here shipped its `.env` with the rest of the tree.
         if not git_allowed(clone):
-            continue
+            raise PermissionError(
+                f"cannot tell which files git ignores in {clone.name}; "
+                f"not sending it to the sandbox"
+            )
         listed = run_git(clone, ["ls-files", "-z", "--others", "--ignored",
                                  "--exclude-standard", "--directory"], timeout=60)
         prefix = "" if clone == root else clone.name + "/"
