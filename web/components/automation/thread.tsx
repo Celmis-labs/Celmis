@@ -43,7 +43,7 @@ import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { PlanCard } from "@/components/automation/plan-card";
 import { RunStatePill } from "@/components/ui/run-state";
-import { looksLikeNoProvider, planState, stepState } from "@/components/automation/plan-card-logic";
+import { planState, providerProblem, stepState } from "@/components/automation/plan-card-logic";
 import { ShowMe } from "@/components/automation/show-me";
 import { ShowInUi } from "@/components/automation/show-in-ui";
 import { sanitizeUiAction } from "@/lib/ui-action";
@@ -94,6 +94,9 @@ type RunResult = {
   tour?: unknown;
   /** The page the agent opened for the person (`show_in_ui`; lib/ui-action). */
   ui?: unknown;
+  /** Why a reading failed, as a code (src.llm.errors.classify): "no_api_key"
+   *  when the workspace has no key for its model. Absent otherwise. */
+  error_code?: string;
 };
 
 export type Run = {
@@ -691,7 +694,11 @@ export function Reply({
   const planTitle = run.steps.length === 1
     ? said(`automation.action.${run.steps[0].action}`)
     : said("automation.steps", { count: String(run.steps.length) });
-  const noProvider = bad && looksLikeNoProvider(run.error);
+  const problem = bad ? providerProblem(run) : null;
+  const noProvider = problem !== null;
+  // A missing key is said in the person's language below; the server's
+  // English sentence is not repeated above it.
+  const errorText = problem === "noKey" ? run.blocked : run.error || run.blocked;
 
   return (
     <PlanCard
@@ -730,9 +737,9 @@ export function Reply({
           same slot: this is the element it turns into. */}
       {run.note && <NoteText text={run.note} markdown={isMarkdownNote(run.note, run.steps)} />}
 
-      {(run.blocked || run.error) && (
+      {errorText && (
         <p className="wrap-anywhere text-sm text-[var(--color-destructive)]">
-          {run.error || run.blocked}
+          {errorText}
         </p>
       )}
 
@@ -750,7 +757,7 @@ export function Reply({
             </Link>
           }
         >
-          {t("automation.assistant.noProvider")}
+          {t(problem === "noKey" ? "automation.assistant.noKey" : "automation.assistant.noProvider")}
         </Callout>
       )}
 

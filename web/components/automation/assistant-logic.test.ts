@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { anchorAfterAsk, assistantStatus } from "./assistant-logic";
-import { looksLikeNoProvider, planState, stepState } from "./plan-card-logic";
+import { looksLikeNoProvider, planState, providerProblem, stepState } from "./plan-card-logic";
 
 describe("assistantStatus", () => {
   it("is empty for an empty thread and a finished answer", () => {
@@ -67,5 +67,22 @@ describe("stepState", () => {
 describe("looksLikeNoProvider wording from the server", () => {
   it("matches the planner's own phrase", () => {
     expect(looksLikeNoProvider("Could not read that: no API key is configured")).toBe(true);
+  });
+});
+
+describe("providerProblem", () => {
+  it("knows a missing key by the server's code, whatever the text says", () => {
+    expect(providerProblem({
+      error: "Could not read that: no 'gemini' key is set up for this workspace.",
+      result: { error_code: "no_api_key" },
+    })).toBe("noKey");
+    expect(providerProblem({ error: "Не вдалося", result: { error_code: "no_api_key" } })).toBe("noKey");
+  });
+  it("falls back to the wording, then to nothing", () => {
+    expect(providerProblem({ error: "Could not read that: no API key is configured", result: {} }))
+      .toBe("noProvider");
+    expect(providerProblem({ error: "Could not read that: timeout", result: { error_code: "local_timeout" } }))
+      .toBeNull();
+    expect(providerProblem({ error: null })).toBeNull();
   });
 });

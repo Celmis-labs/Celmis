@@ -4345,6 +4345,7 @@
   "automation.assistant.planReady": "Plan listo. Revísalo antes de que se ejecute nada.",
   "automation.assistant.composerLabel": "Pregunta o describe el trabajo",
   "automation.assistant.noProvider": "No hay ningún proveedor de modelos configurado, así que el asistente aún no puede leer peticiones.",
+  "automation.assistant.noKey": "El modelo de este espacio de trabajo aún no tiene clave de API, así que el asistente no puede leer peticiones. Añade la clave en Modelos y proveedores.",
   "automation.assistant.introShort": "Nada se ejecuta hasta que hayas visto el plan y pulsado Ejecutar.",
   "automation.plan.run": "Ejecutar este plan",
   "automation.plan.runAgain": "Preguntar de nuevo",

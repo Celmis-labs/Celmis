@@ -4345,6 +4345,7 @@
   "automation.assistant.planReady": "Plan prêt. Relisez-le avant que quoi que ce soit ne s'exécute.",
   "automation.assistant.composerLabel": "Posez une question ou décrivez le travail",
   "automation.assistant.noProvider": "Aucun fournisseur de modèles n'est configuré : l'assistant ne peut pas encore lire les demandes.",
+  "automation.assistant.noKey": "Le modèle de cet espace de travail n'a pas encore de clé API : l'assistant ne peut pas lire les demandes. Ajoutez la clé dans Modèles et fournisseurs.",
   "automation.assistant.introShort": "Rien ne s’exécute avant que vous ayez vu le plan et appuyé sur Exécuter.",
   "automation.plan.run": "Exécuter ce plan",
   "automation.plan.runAgain": "Redemander",

@@ -4345,6 +4345,7 @@
   "automation.assistant.planReady": "Plan bereit. Prüfen Sie ihn, bevor etwas läuft.",
   "automation.assistant.composerLabel": "Fragen oder Arbeit beschreiben",
   "automation.assistant.noProvider": "Es ist kein Modellanbieter eingerichtet, daher kann der Assistent Anfragen noch nicht lesen.",
+  "automation.assistant.noKey": "Für das Modell dieses Workspace ist noch kein API-Schlüssel hinterlegt, daher kann der Assistent keine Anfragen lesen. Füge den Schlüssel unter Modelle und Anbieter hinzu.",
   "automation.assistant.introShort": "Nichts läuft, bevor Sie den Plan gesehen und auf „Ausführen“ geklickt haben.",
   "automation.plan.run": "Plan ausführen",
   "automation.plan.runAgain": "Erneut fragen",

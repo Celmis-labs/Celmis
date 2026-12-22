@@ -4345,6 +4345,7 @@
   "automation.assistant.planReady": "Plán je připraven. Zkontrolujte ho, než se cokoli spustí.",
   "automation.assistant.composerLabel": "Zeptejte se nebo popište práci",
   "automation.assistant.noProvider": "Není nastaven žádný poskytovatel modelů, takže asistent zatím nemůže číst požadavky.",
+  "automation.assistant.noKey": "Model tohoto pracovního prostoru zatím nemá API klíč, takže asistent nemůže číst požadavky. Přidejte klíč v části Modely a poskytovatelé.",
   "automation.assistant.introShort": "Nic se nespustí, dokud neuvidíte plán a nestisknete Spustit.",
   "automation.plan.run": "Provést tento plán",
   "automation.plan.runAgain": "Zeptat se znovu",

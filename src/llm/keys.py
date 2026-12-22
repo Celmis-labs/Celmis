@@ -12,7 +12,9 @@ Placeholder values from `.env.example` (`replace-me`, `change-me`, empty string)
 are blacklisted at env-lookup so a copy-pasted template is treated as "no key".
 
 Errors are always `LLMCredentialError`. The message never contains the secret
-itself, only its provenance and a hint to the Connections page.
+itself, only its provenance and a hint to Settings › Models and providers
+(/settings/llm), where provider keys are kept. It never names the workspace
+id either: the message reaches people, and a UUID tells them nothing.
 """
 
 from __future__ import annotations
@@ -130,7 +132,7 @@ def resolve_api_key(
     """Resolve an LLM API key for `provider` scoped to `workspace_id`.
 
     Never returns None or empty. On failure raises `LLMCredentialError` with a
-    message that points the user (or CLI operator) at the Connections page.
+    message that points the user (or CLI operator) at Models and providers.
     Secret values are guaranteed to be absent from the exception text.
 
     `workspace_id` selects the authoritative `ws:{id}` slot. Non-default
@@ -152,8 +154,8 @@ def resolve_api_key(
         if ep is not None:
             return ep.api_key
         raise LLMCredentialError(
-            f"no LiteLLM proxy (URL + key) for workspace {workspace_id!r}. "
-            "A workspace admin sets it in Settings → LLM."
+            "no LiteLLM proxy (URL + key) is set up for this workspace. "
+            "A workspace admin sets it in Settings › Models and providers."
         )
 
     # ── Tier 1 + 2: credentials store (user-scoped, then default user) ──
@@ -180,15 +182,15 @@ def resolve_api_key(
                 )
             except CredentialStoreError as exc:
                 # Fernet decryption failure → corrupted row. Surface a clear
-                # message so operator knows to re-add on Connections page
-                # (or rotate master key).
+                # message so operator knows to re-add it in Models and
+                # providers (or rotate master key). The slot is in the log.
                 logger.warning(
                     "llm_key_decrypt_failed provider=%s user=%s err=%s",
                     provider, lookup_user, exc,
                 )
                 raise LLMCredentialError(
-                    f"credentials corrupted for provider={provider!r}, "
-                    f"user={lookup_user!r}. Re-add on the Connections page "
+                    f"credentials corrupted for provider={provider!r}. Add the "
+                    f"key again in Settings › Models and providers "
                     f"(or run `analyzer credentials verify`)."
                 ) from exc
             if stored is not None and stored.secret:
@@ -202,8 +204,8 @@ def resolve_api_key(
                 if lookup_user != primary_slot:
                     logger.warning(
                         "llm_key_legacy_slot provider=%s workspace=%s slot=%s — "
-                        "resolved via a legacy shared slot; re-save this key on "
-                        "the Connections page to isolate it to this workspace",
+                        "resolved via a legacy shared slot; re-save this key in "
+                        "Models and providers to isolate it to this workspace",
                         provider, workspace_id, lookup_user,
                     )
                 return stored.secret
@@ -222,9 +224,15 @@ def resolve_api_key(
     if provider == "openai_compatible":
         return LOCAL_NO_KEY
 
+    # The workspace id stays in the log, not in the message: this text reaches
+    # the person (the assistant showed "no 'gemini' key for workspace
+    # '<uuid>'"), and it used to send them to the Connections page, which
+    # holds no model keys.
+    # Debug, not info: `has_key` asks this for every provider the UI lists.
+    logger.debug("llm_key_missing provider=%s workspace=%s", provider, workspace_id)
     raise LLMCredentialError(
-        f"no {provider!r} key for workspace {workspace_id!r}. "
-        f"Add it on the Connections page, or set {env_name} in your .env."
+        f"no {provider!r} key is set up for this workspace. "
+        f"Add it in Settings › Models and providers, or set {env_name} in your .env."
     )
 
 

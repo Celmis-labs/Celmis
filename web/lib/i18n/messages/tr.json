@@ -4345,6 +4345,7 @@
   "automation.assistant.planReady": "Plan hazır. Bir şey çalışmadan önce gözden geçirin.",
   "automation.assistant.composerLabel": "Sorun veya işi tarif edin",
   "automation.assistant.noProvider": "Hiçbir model sağlayıcı kurulu değil, bu yüzden asistan henüz istekleri okuyamıyor.",
+  "automation.assistant.noKey": "Bu çalışma alanının kullandığı modelin henüz API anahtarı yok, bu yüzden asistan istekleri okuyamıyor. Anahtarı Modeller ve sağlayıcılar bölümünde ekleyin.",
   "automation.assistant.introShort": "Planı görüp Çalıştır'a basmadan hiçbir şey çalışmaz.",
   "automation.plan.run": "Bu planı çalıştır",
   "automation.plan.runAgain": "Tekrar sor",

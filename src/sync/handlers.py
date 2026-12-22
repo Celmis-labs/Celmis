@@ -706,7 +706,8 @@ async def handle_automation_plan(job: dict[str, Any]) -> None:
         # person is looking at a spinner that has to end.
         logger.warning("automation_plan_failed run=%s err=%s", run_id, exc)
         await _finish_automation_plan(
-            run_id, status="failed", error=f"Could not read that: {exc}"[:500])
+            run_id, status="failed", error=f"Could not read that: {exc}"[:500],
+            result=_failure_code(exc))
         return
 
     if is_cancel_requested(job["id"]):
@@ -731,7 +732,7 @@ async def handle_automation_plan(job: dict[str, Any]) -> None:
         except Exception as exc:  # noqa: BLE001
             await _finish_automation_plan(
                 run_id, status="failed", steps=d["steps"], note=d["note"],
-                error=str(exc)[:500])
+                error=str(exc)[:500], result=_failure_code(exc))
             return
         note = d["note"]
         from src.automation.chat import ANSWER_READS, EXPLAINED_READS
@@ -965,6 +966,24 @@ async def _run_automation_reads(plan: Any, payload: dict[str, Any]) -> dict[str,
         return await execute(plan, actor, session,
                              caller=payload.get("caller"),
                              language=detect_language(payload.get("message")))
+
+
+def _failure_code(exc: BaseException) -> dict:
+    """``{"error_code": …}`` for a reading that failed on the model provider.
+
+    The page says "no key for this provider, add it in Models and providers"
+    in the person's language, and needs something steadier than the English
+    sentence in ``error`` to know that is what happened: the code
+    ``src.llm.errors.classify`` gives every provider failure (``no_api_key``,
+    ``invalid_key``, ``quota_exhausted``…). An unrecognised failure carries no
+    code, and the page shows the text as before."""
+    from src.llm.errors import classify
+
+    try:
+        code = classify(exc).code
+    except Exception:  # noqa: BLE001 - a code is a nicety; the row must be written
+        return {}
+    return {} if code == "generation_failed" else {"error_code": code}
 
 
 async def _finish_automation_plan(

@@ -4346,6 +4346,7 @@
   "automation.assistant.planReady": "План готовий. Перегляньте його, перш ніж щось запуститься.",
   "automation.assistant.composerLabel": "Запитайте або опишіть роботу",
   "automation.assistant.noProvider": "Провайдера моделей не налаштовано, тож асистент поки не може читати запити.",
+  "automation.assistant.noKey": "Модель цього воркспейсу ще не має API-ключа, тож асистент не може читати запити. Додай ключ у розділі Моделі та провайдери.",
   "automation.assistant.introShort": "Нічого не запускається, поки ви не побачите план і не натиснете «Виконати».",
   "automation.plan.run": "Виконати цей план",
   "automation.plan.runAgain": "Запитати ще раз",

@@ -4345,6 +4345,7 @@
   "automation.assistant.planReady": "계획이 준비되었습니다. 실행 전에 검토하세요.",
   "automation.assistant.composerLabel": "질문하거나 작업을 설명하세요",
   "automation.assistant.noProvider": "모델 제공자가 설정되지 않아 어시스턴트가 아직 요청을 읽을 수 없습니다.",
+  "automation.assistant.noKey": "이 워크스페이스가 사용하는 모델에 아직 API 키가 없어 어시스턴트가 요청을 읽을 수 없습니다. 모델 및 제공자에서 키를 추가하세요.",
   "automation.assistant.introShort": "계획을 확인하고 실행을 누르기 전에는 아무것도 실행되지 않습니다.",
   "automation.plan.run": "이 계획 실행",
   "automation.plan.runAgain": "다시 요청",

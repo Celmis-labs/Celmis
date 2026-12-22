@@ -4345,6 +4345,7 @@
   "automation.assistant.planReady": "プランの準備ができました。実行前に内容を確認してください。",
   "automation.assistant.composerLabel": "質問するか、作業内容を入力",
   "automation.assistant.noProvider": "モデルプロバイダーが設定されていないため、アシスタントはまだ依頼を読み取れません。",
+  "automation.assistant.noKey": "このワークスペースのモデルにはまだ API キーがないため、アシスタントは依頼を読み取れません。「モデルとプロバイダー」でキーを追加してください。",
   "automation.assistant.introShort": "プランを確認して「実行」を押すまで、何も実行されません。",
   "automation.plan.run": "このプランを実行",
   "automation.plan.runAgain": "もう一度依頼",
