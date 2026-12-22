@@ -122,6 +122,8 @@ export type FactoryArtifact = {
   /** Files whose diff the artifact does not show in full (kinds "diff" and
    *  "protected"): an approval names exactly these. */
   files_not_shown?: string[];
+  /** The questions a clarify run asked (kind "clarification"). */
+  questions?: string[];
 };
 
 export type FactoryApproval = {

@@ -3,7 +3,13 @@
 """A person's decisions at the factory's gates (design §4.1, §17.8, §17.9).
 
     POST /api/factory/tasks/{id}/plan/approve      {sha256, allowed_paths?}
-    POST /api/factory/tasks/{id}/plan/reject       {sha256, reason}   another plan
+    POST /api/factory/tasks/{id}/plan/reject       {sha256, reason?, comments?}  another plan
+                                                   (comments: [{quote, line?, text}], one batch)
+    POST /api/factory/tasks/{id}/answers           {sha256, answers}  the clarify run's questions
+    POST /api/factory/tasks/{id}/edit              {title?, description?}  a manual task's text;
+                                                   from the plan's gate on, the plan goes back
+                                                   (a path of its own: the reads' GET of the
+                                                   task is AGPL, in another router)
     POST /api/factory/tasks/{id}/patches/approve   {sha256, files_not_shown?}  the protected paths
     POST /api/factory/tasks/{id}/patches/reject    {sha256, reason}   the task is cancelled
     POST /api/factory/tasks/{id}/diff/approve      {sha256, files_not_shown?}  the branch and the PR
@@ -28,7 +34,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.api.deps import client_ip, get_users
 from src.api.routers.factory import (
@@ -43,7 +49,9 @@ from src.api.routers.factory import (
     uuid_or_404,
 )
 from src.api.validators import StorableText
-from src.ee.factory import pipeline
+from src.ee.factory import clarify, pipeline
+from src.ee.factory.clarify import MAX_ANSWER, MAX_QUESTIONS
+from src.factory.protocol import MAX_PLAN_COMMENTS
 from src.users import UserStore
 
 router = APIRouter(prefix="/api/factory", tags=["factory"])
@@ -70,6 +78,36 @@ class PlanApproval(Decision):
 
 class Rejection(Decision):
     reason: StorableText = Field(min_length=1, max_length=2000)
+
+
+class PlanCommentIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    #: The text of the plan line the comment is on, and its number (from 1).
+    quote: StorableText = Field(default="", max_length=4000)
+    line: int | None = Field(default=None, ge=1, le=100_000)
+    text: StorableText = Field(min_length=1, max_length=4000)
+
+
+class PlanRejection(Decision):
+    reason: StorableText = Field(default="", max_length=2000)
+    comments: list[PlanCommentIn] = Field(default_factory=list, max_length=MAX_PLAN_COMMENTS)
+
+
+class Answers(Decision):
+    answers: list[StorableText] = Field(min_length=1, max_length=MAX_QUESTIONS)
+
+    @field_validator("answers")
+    @classmethod
+    def _short(cls, v: list[str]) -> list[str]:
+        if any(len(a) > MAX_ANSWER for a in v):
+            raise ValueError(f"an answer is at most {MAX_ANSWER} characters")
+        return v
+
+
+class TaskEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: StorableText | None = Field(default=None, max_length=300)
+    description: StorableText | None = Field(default=None, max_length=20000)
 
 
 REVIEW_NEEDED = ("Deciding at a factory gate takes the review or admin permission on every "
@@ -123,11 +161,29 @@ def approve_plan(task_id: str, payload: PlanApproval, request: Request,
 
 
 @router.post("/tasks/{task_id}/plan/reject")
-def reject_plan(task_id: str, payload: Rejection, request: Request,
+def reject_plan(task_id: str, payload: PlanRejection, request: Request,
                 caller: Caller = Depends(require_factory_access),
                 users: UserStore = Depends(get_users)) -> dict[str, Any]:
     return _decide(task_id, caller, users, lambda s, t: pipeline.reject_plan(
         s, t, user=caller.user, sha256=payload.sha256, reason=payload.reason,
+        comments=[c.model_dump() for c in payload.comments], ip=client_ip(request)))
+
+
+@router.post("/tasks/{task_id}/answers")
+def answer_questions(task_id: str, payload: Answers, request: Request,
+                     caller: Caller = Depends(require_factory_access),
+                     users: UserStore = Depends(get_users)) -> dict[str, Any]:
+    return _decide(task_id, caller, users, lambda s, t: clarify.answer(
+        s, t, user=caller.user, sha256=payload.sha256, answers=list(payload.answers),
+        ip=client_ip(request)))
+
+
+@router.post("/tasks/{task_id}/edit")
+def edit_task(task_id: str, payload: TaskEdit, request: Request,
+              caller: Caller = Depends(require_factory_access),
+              users: UserStore = Depends(get_users)) -> dict[str, Any]:
+    return _decide(task_id, caller, users, lambda s, t: pipeline.edit_task(
+        s, t, user=caller.user, title=payload.title, description=payload.description,
         ip=client_ip(request)))
 
 

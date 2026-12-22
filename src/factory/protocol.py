@@ -76,6 +76,14 @@ MAX_TEXT = 16_000
 #: stage's prompt asks for it (src/factory/acp_engine.py ``default_prompt``).
 PLAN_FORMAT = ("End the plan with a section headed `## Files` that lists, one per line as "
                "`- path`, every file or glob the change may touch.")
+#: What the clarify stage answers with, so the pipeline can read its questions
+#: (src/ee/factory/clarify.py ``questions``).
+CLARIFY_FORMAT = ("Read the task and the code. If something about the task is unclear enough "
+                  "to change the plan, ask a person: write each question on its own line, "
+                  "starting with `Q:`. Ask nothing you can find out from the code. If nothing "
+                  "is unclear, write `No questions.`")
+#: Comments a person sends on one plan, at most.
+MAX_PLAN_COMMENTS = 50
 MAX_SHORT = 500
 #: Longest claim nonce (ClaimIn.nonce).
 MAX_NONCE = 128
@@ -257,6 +265,15 @@ class TaskFragment(_Strict):
     trusted: bool
 
 
+class PlanComment(_Strict):
+    """A person's comment on the previous plan: the text of the line it is on
+    (``quote``), that line's number, and what they said."""
+
+    quote: Text = ""
+    line: int | None = Field(default=None, ge=1, le=INT4_MAX)
+    text: Text = Field(min_length=1)
+
+
 #: A signed MCP bearer token is a JWT of a few hundred characters.
 MAX_TOKEN = 4096
 #: A run's model key: ``sk-celmis-run-`` and 43 url-safe characters
@@ -282,6 +299,10 @@ class Claim(_Strict):
     #: The approved plan (markdown) and its hash, for IMPLEMENT and VERIFY.
     plan: Text | None = None
     plan_sha256: Sha256 | None = None
+    #: PLAN only: the plan a person sent back, and their comments on it, all
+    #: of them in one batch: the new plan answers them together.
+    previous_plan: Text | None = None
+    plan_comments: list[PlanComment] = Field(default_factory=list, max_length=MAX_PLAN_COMMENTS)
     #: The files the approved plan may touch (globs); required with a plan.
     allowed_paths: list[Short] = Field(default_factory=list, max_length=500)
     #: Commands the runner itself runs after the agent (design §4.3).
@@ -364,6 +385,8 @@ class Claim(_Strict):
                 raise ValueError(f"{self.stage} needs the plan's file boundary")
             if not self.snapshot_hash:
                 raise ValueError(f"{self.stage} needs the tracker snapshot the plan was approved on")
+        if (self.previous_plan is not None or self.plan_comments) and self.stage is not Stage.PLAN:
+            raise ValueError("only a plan run carries the previous plan and its comments")
         if self.stage is Stage.IMPLEMENT and self.branch is None:
             raise ValueError("implement needs the branch the API assigned")
         return self
@@ -509,6 +532,7 @@ def check_result(claim: Claim, result: ServerResult | LocalResult) -> None:
 __all__ = [
     "BRANCH_PREFIX",
     "CLAIM_WAIT_SECONDS",
+    "CLARIFY_FORMAT",
     "EVENTS_ENDING_THE_WAIT",
     "EVENTS_NEEDING_A_PERSON",
     "INT4_MAX",
@@ -516,6 +540,7 @@ __all__ = [
     "LEASE_HEADER",
     "MAX_EVENTS_PER_BATCH",
     "MAX_NONCE",
+    "MAX_PLAN_COMMENTS",
     "MAX_REPOS",
     "MAX_TEXT",
     "MAX_TOKEN",
@@ -534,6 +559,7 @@ __all__ = [
     "LocalResult",
     "ModelSource",
     "PatchFile",
+    "PlanComment",
     "Placement",
     "PushedBranch",
     "RegisterIn",

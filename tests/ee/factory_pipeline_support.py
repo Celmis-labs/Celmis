@@ -125,6 +125,7 @@ async def pipeline_world(tmp_path: Path, monkeypatch):
         run_files.set_root(tmp_path / "factory-runs")
         clones.set_root(tmp_path / "factory-git")
         _runner_id, w.runner_token = server_runner(w)
+        set_policy(w)
         try:
             yield w
         finally:
@@ -148,8 +149,11 @@ def poll(w) -> list[str]:
 
 
 def set_policy(w, **values) -> None:
+    """The workspace's policy is ``values``; the clarify stage is off unless
+    they name it, so a test of the plan's path starts at the plan."""
     from src.db.models import FactoryPolicy
 
+    values.setdefault("clarify", "off")
     with Session(w.engine) as s:
         s.merge(FactoryPolicy(workspace_id="wsid-a", policy=values))
         s.commit()

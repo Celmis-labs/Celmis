@@ -256,6 +256,8 @@ def artifact_out(a: Any) -> dict[str, Any]:
         out["allowed_paths"] = [str(p) for p in structured.get("allowed_paths") or []]
     if a.kind in ("diff", "protected"):
         out["files_not_shown"] = [str(p) for p in structured.get("not_shown") or []]
+    if a.kind == "clarification":
+        out["questions"] = [str(q) for q in structured.get("questions") or []]
     if a.kind == "tracker_writeback":
         out["refused"] = bool(structured.get("refused"))
     return out
