@@ -130,12 +130,17 @@ class FactoryGit:
     factory's protocol allowlist, which permits ssh.
     """
 
+    def __init__(self, role: str = "runner") -> None:
+        if role not in ("api", "runner"):
+            raise ValueError(f"factory git role is 'api' or 'runner', not {role!r}")
+        self.role = role
+
     def run(self, args: list[str], *, git_dir: Path, work_tree: Path | None = None,
             env_extra=None, input: bytes | None = None,
             timeout: float) -> subprocess.CompletedProcess[bytes]:
         from src.factory import gitops
 
-        gitops.check_args(args)
+        _check_args(gitops, args, self.role)
         gitops.check_env_extra(env_extra)
         argv = ["git"]
         factory_keys = {item.split("=", 1)[0] for item in gitops.REQUIRED_CONFIG}
@@ -166,13 +171,26 @@ class FactoryGit:
             cwd=cwd, check=False)
 
 
-def install_factory_git() -> None:
-    """Install :class:`FactoryGit` as the factory's SafeGit, unless something
-    (a test) already installed one."""
+def _check_args(gitops, args: list[str], role: str) -> None:
+    """The factory's argument check for this process's role. A gitops with one
+    table for every role (no ``role`` parameter) is called without it."""
+    import inspect
+
+    if "role" in inspect.signature(gitops.check_args).parameters:
+        gitops.check_args(args, role=role)
+    else:
+        gitops.check_args(args)
+
+
+def install_factory_git(role: str = "runner") -> None:
+    """Install :class:`FactoryGit` for this process's ``role`` (``"api"`` in
+    the API, ``"runner"`` in the factory runner, the narrower list when none is
+    given) as the factory's SafeGit, unless something (a test) already
+    installed one."""
     from src.factory import gitops
 
     if isinstance(gitops.get_safe_git(), gitops._NotWired):  # noqa: SLF001 - the refusing default
-        gitops.set_safe_git(FactoryGit())
+        gitops.set_safe_git(FactoryGit(role))
 
 
 __all__ = ["FactoryGit", "git_allowed", "git_env", "install_factory_git", "run_git", "tracked_files"]

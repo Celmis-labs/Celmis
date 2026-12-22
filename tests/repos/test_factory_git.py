@@ -105,3 +105,40 @@ def test_installing_twice_keeps_the_first():
         assert isinstance(first, FactoryGit)
     finally:
         gitops.set_safe_git(previous)
+
+
+def test_the_role_reaches_the_factory_check(tmp_path, monkeypatch):
+    seen = []
+
+    def check_args(args, *, role="runner"):
+        seen.append(role)
+
+    monkeypatch.setattr(gitops, "check_args", check_args)
+    monkeypatch.setattr(subprocess, "run",
+                        lambda argv, **kw: subprocess.CompletedProcess(argv, 0, b"", b""))
+    FactoryGit("api").run(["write-tree"], git_dir=tmp_path, timeout=30)
+    FactoryGit().run(["write-tree"], git_dir=tmp_path, timeout=30)
+    assert seen == ["api", "runner"]
+
+
+def test_a_check_with_one_table_is_called_without_a_role(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(gitops, "check_args", lambda args: seen.append(args))
+    monkeypatch.setattr(subprocess, "run",
+                        lambda argv, **kw: subprocess.CompletedProcess(argv, 0, b"", b""))
+    FactoryGit("api").run(["write-tree"], git_dir=tmp_path, timeout=30)
+    assert seen == [["write-tree"]]
+
+
+def test_an_unknown_role_is_refused():
+    with pytest.raises(ValueError):
+        FactoryGit("admin")
+
+
+def test_the_api_installs_the_api_role():
+    previous = gitops.set_safe_git(None)
+    try:
+        install_factory_git(role="api")
+        assert gitops.get_safe_git().role == "api"
+    finally:
+        gitops.set_safe_git(previous)

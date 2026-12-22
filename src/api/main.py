@@ -583,7 +583,7 @@ def build_app() -> FastAPI:
     # (src/factory/gitops.py); without it every factory git call refuses.
     from src.repos.safe_git import install_factory_git
 
-    install_factory_git()
+    install_factory_git(role="api")
 
     app.include_router(auth_router.router)
     app.include_router(capabilities_router.router)
