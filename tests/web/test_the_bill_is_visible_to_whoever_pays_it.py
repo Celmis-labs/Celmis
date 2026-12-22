@@ -87,9 +87,13 @@ def test_the_page_gates_its_queries_and_says_why():
 def test_the_settings_spend_card_follows_the_same_rule():
     settings = _strip_comments(
         (ROOT / "web" / "app" / "(app)" / "settings" / "page.tsx").read_text(encoding="utf-8"))
+    # Account shows one line of usage (the dashboard card is gone) and only to
+    # people who may read spend: the query waits for the role, and the line is
+    # drawn for a workspace owner or admin alone. Nobody else is shown a refusal.
     assert "useCanManageWorkspace" in settings
-    assert settings.count("enabled: !!token && canReadSpend") >= 2
-    assert "common.spendAdminOnly" in settings
+    assert "enabled: !!token && canManage === true" in settings
+    assert "canManage === true && usage.data" in settings
+    assert "spendApi.daily" not in settings, "the usage dashboard is back on Account"
 
 
 def test_every_spend_route_needs_a_workspace_admin():

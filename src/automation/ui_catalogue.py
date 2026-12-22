@@ -105,6 +105,9 @@ class UiField:
     opener: str | None = None
     #: Settings with a value of their own carry the built-in one here.
     default: str = ""
+    #: The page this control is on when it is not the destination's own
+    #: route: a tab of the page that is not the one it opens on.
+    route: str | None = None
 
     @property
     def per_agent(self) -> bool:
@@ -150,6 +153,13 @@ def _sections() -> tuple[Destination, ...]:
         s("advanced", "Review settings > Advanced",
           "Per repository only: external evidence sources (MCP) and legacy "
           "folder rules.", repo_only=True),
+        # Workspace only: the page has no such section for a repository
+        # (WORKSPACE_ONLY_SECTIONS in web/lib/review-settings-routes.ts).
+        s("models", "Review settings > Models",
+          "Workspace-wide: the engine that runs a review, the PR Review base "
+          "model with its fallback and base reasoning, and each review "
+          "agent's own model, reasoning level and output limit.",
+          scoped=False),
         s("delivery", "Review settings > Delivery",
           "Workspace-wide: which repositories the delivery metrics read, how "
           "far the reading has got, and what counts as a deployment, a "
@@ -159,10 +169,11 @@ def _sections() -> tuple[Destination, ...]:
 
 DESTINATIONS: dict[str, Destination] = {d.id: d for d in (
     *_sections(),
-    Destination("llm", "/settings/llm", "Settings > LLM keys & models",
-                "Provider API keys, the base PR Review model and reasoning, "
-                "per-agent models, embeddings, Chat and the agent itself.",
-                anchor="llm-review-card"),
+    Destination("llm", "/settings/llm", "Settings > Models and providers",
+                "Provider API keys, and on Model choices the models of "
+                "embeddings, Chat and the agent itself. The PR Review model "
+                "and reasoning are in Review settings > Models.",
+                anchor="page-llm"),
     Destination("connections", "/connections", "Settings > Git connections",
                 "One token per git provider (GitHub, GitLab, Bitbucket) and "
                 "per tracker, saved once for the workspace.",
@@ -210,6 +221,9 @@ _G, _C, _F, _P = ("review_settings.general", "review_settings.categories",
                   "review_settings.filters", "review_settings.prompts")
 _S, _M, _CM, _L = ("review_settings.summary", "review_settings.messages",
                    "review_settings.commands", "review_settings.learning")
+_MODELS = "review_settings.models"
+#: The Model choices tab of /settings/llm; the page opens on Providers.
+_LLM_CHOICES = "/settings/llm?tab=choices"
 
 FIELDS: tuple[UiField, ...] = (
     # ── General ───────────────────────────────────────────────────────
@@ -403,27 +417,30 @@ FIELDS: tuple[UiField, ...] = (
     UiField("agent_max_output", _C, "review-agent-max-output:{agent}",
             "The output token cap of this agent; empty inherits.",
             opener="review-agent-toggle:{agent}", advanced=True),
-    # ── LLM settings page ─────────────────────────────────────────────
+    # ── Review settings > Models (workspace only) ─────────────────────
+    UiField("llm_review_model", _MODELS, "llm-review-card",
+            "The review model: provider, model and fallback every review "
+            "agent inherits."),
+    UiField("llm_base_reasoning", _MODELS, "llm-base-reasoning",
+            "The base reasoning level under the review model."),
+    UiField("llm_base_test", _MODELS, "llm-base-test",
+            'The "Test" button under the base reasoning level: a tiny call '
+            "that proves the model answers."),
+    UiField("llm_apply_all", _MODELS, "llm-apply-all",
+            'The "Apply to all agents" button beside the base reasoning '
+            "level."),
+    UiField("llm_review_agents", _MODELS, "llm-review-agents",
+            "Every review agent with its own model and limits."),
+    # ── Models and providers (/settings/llm) ──────────────────────────
     UiField("llm_provider_keys", "llm", "llm-provider-keys",
             "API keys for each LLM provider, saved encrypted per workspace."),
-    UiField("llm_review_model", "llm", "llm-review-card",
-            "The PR Review base card: provider, model and fallback every "
-            "agent inherits."),
-    UiField("llm_base_reasoning", "llm", "llm-base-reasoning",
-            "The base reasoning level of the PR Review card."),
-    UiField("llm_base_test", "llm", "llm-base-test",
-            'The "Test" button of the PR Review base card.'),
-    UiField("llm_apply_all", "llm", "llm-apply-all",
-            'The "Apply to all agents" button under the base reasoning '
-            "level."),
-    UiField("llm_review_agents", "llm", "llm-review-agents",
-            "Every review agent with its own model and limits."),
     UiField("llm_embeddings", "llm", "llm-embeddings-card",
-            "The embeddings model that indexes code for search."),
+            "The embeddings model that indexes code for search.",
+            route=_LLM_CHOICES),
     UiField("llm_chat", "llm", "llm-chat-card",
-            "The model behind Ask the code."),
+            "The model behind Ask the code.", route=_LLM_CHOICES),
     UiField("llm_agent", "llm", "llm-agent-card",
-            "The model behind this Celmis agent."),
+            "The model behind this Celmis agent.", route=_LLM_CHOICES),
     # ── Other pages ───────────────────────────────────────────────────
     UiField("connection_provider", "connections", "connection-provider:{agent}",
             "The card of one git provider (github, gitlab or bitbucket): "
@@ -689,6 +706,8 @@ def build_ui_action(
                 "text": written or _tidy(r["what"])}
         if "opener" in r:
             step["opener"] = r["opener"]
+        if FIELDS_BY_KEY[r["key"]].route:
+            step["route"] = FIELDS_BY_KEY[r["key"]].route
         steps.append(step)
         if len(steps) == MAX_FOCUS:
             break
@@ -696,7 +715,10 @@ def build_ui_action(
         steps.append({"target": dest.anchor, "text": _tidy(dest.what)})
     route = route_for(dest, slug or None, agent_hint)
     for s in steps:
-        s["route"] = route
+        s.setdefault("route", route)
+    # The page a link opens is the page of the first control, which is not
+    # the destination's own route when that control sits on another tab.
+    route = steps[0]["route"]
 
     action: dict[str, Any] = {
         "ok": True, "destination": dest.id, "title": dest.title,
@@ -791,7 +813,8 @@ Rules:
   Severity threshold → comment_min_severity. Verifier → review_settings.
   categories, verifier_enabled. Model or reasoning of ONE agent →
   review_settings.categories with agent_model:<agent> /
-  agent_reasoning:<agent>; the base model for all → llm.
+  agent_reasoning:<agent>; the base model, fallback or reasoning for all
+  agents → review_settings.models (no repo: it is workspace-wide).
 - `repo`: the repository the person named, as they wrote it. Several
   repositories, or "all", or a workspace-wide setting → omit `repo` (the page
   then edits the workspace defaults every repository inherits). If they

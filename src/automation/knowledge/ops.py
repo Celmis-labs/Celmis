@@ -42,8 +42,8 @@ email channel).
 2. "New binding": "Channel", "Event" (any, review_complete, breaking_change,
    agent_turn_done, alert_received), "Repo slug (blank = workspace-wide)",
    "Min severity". A channel without a binding never delivers anything.
-Personal browser push ("Notify me when work finishes") is on
-[Account](/settings).
+Personal browser push ("Notify me when a session or a review I started
+finishes") is on [Notifications to me](/settings/notifications).
 """,
     ),
     Section(

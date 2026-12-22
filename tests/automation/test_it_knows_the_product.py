@@ -137,9 +137,31 @@ def test_the_settings_sections_named_are_the_sections_on_screen():
                     .read_text(encoding="utf-8"))
     sections = [v for k, v in en.items() if k.startswith("reviewSettings.section.")]
     body = BY_ID["review-policies"].body
-    assert len(sections) == 11
+    assert len(sections) == 12
     for section in sections:
         assert f'"{section}"' in body, section
+
+
+def test_the_review_models_are_said_to_be_in_review_settings():
+    """The review engine, model, fallback, base reasoning and per-agent list
+    moved from Models and providers into Review settings › Models. A guide or
+    knowledge text that still put them on /settings/llm sends the person to a
+    page that no longer has them, while "show me" opens the right one."""
+    from src.automation.guide import GUIDE
+    from src.automation.knowledge import BY_ID
+
+    link = "`/review-settings?section=models`"
+    for name, text in (("guide", GUIDE),
+                       ("review-policies", BY_ID["review-policies"].body),
+                       ("llm-setup", BY_ID["llm-setup"].body)):
+        assert link in text, name
+    stale = ("model profile for each\n  surface: chat, review and agent",
+             '"PR Review" — "Engine"',
+             "review agents card on [LLM Setup](/settings/llm)",
+             "inherits [LLM Setup](/settings/llm)")
+    for text in (GUIDE, BY_ID["review-policies"].body, BY_ID["llm-setup"].body):
+        for phrase in stale:
+            assert phrase not in text, phrase
 
 
 def test_the_roles_section_reports_what_an_owner_may_grant():

@@ -13,10 +13,8 @@ export const dynamic = "force-dynamic";
 
 export default function OAuthConsentPage() {
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-10">
-      <Suspense fallback={null}>
-        <ConsentView />
-      </Suspense>
-    </main>
+    <Suspense fallback={null}>
+      <ConsentView />
+    </Suspense>
   );
 }

@@ -38,7 +38,7 @@ def test_the_page_knows_the_same_config_verbs_as_the_server():
 def test_the_plan_card_renders_the_change_for_a_config_step():
     assert "<ChangePreview preview={s.preview} said={said} />" in REPLY_BODY
     # Still inside the per-step block, before the Confirm button.
-    assert REPLY_BODY.index("<ChangePreview") < REPLY_BODY.index('t("automation.confirm")')
+    assert REPLY_BODY.index("<ChangePreview") < REPLY_BODY.index('t("automation.plan.run")')
 
 
 def test_every_rule_is_shown_whole_before_the_press():

@@ -1,36 +1,41 @@
 "use client";
 
 /**
- * How to point Claude Code or Cursor at this Celmis install.
+ * Settings > Personal > Editor access.
  *
- * The gap this closes: the only way to get an MCP token was
+ * Connect Claude Code, Cursor or another client so it can read this
+ * instance's code knowledge, then see and revoke what is connected. The first
+ * screen is the list of connected editors; instructions are one editor at a
+ * time, in a dialog. Tokens (for CI and editors that cannot open a browser)
+ * are their own section: the person's own list, and, where the instance
+ * allows it, generating one.
+ *
+ * The gap the token route closes: the only way to get an MCP token was
  * `analyzer mcp issue-token` on the server, which needs MCP_JWT_SECRET and a
  * shell. Connecting an editor to Celmis is something a developer does on their
- * own laptop, so "ask an administrator to SSH in" was not an instruction — it
- * was a description of a gap with a page around it.
- *
- * The page gives the config to paste and the token to paste into it, in that
- * order, because the config is the part somebody has to understand and the
- * token is the part they have to copy.
+ * own laptop, so "ask an administrator to SSH in" was not an instruction.
  */
 
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { CheckIcon, CopyIcon, KeyIcon, PlugIcon, TerminalIcon } from "lucide-react";
 
-import { api, mcpTokensApi, publicMcpUrl, type McpTokenRow } from "@/lib/api";
-import { useToken } from "@/lib/use-token";
-import { useT } from "@/lib/i18n";
+import { ConnectEditorDialog, ConnectedApps, useConnectedApps, useMcpAddress } from "@/components/connected-apps";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { SectionTabs } from "@/components/section-tabs";
-import {
-  Card, CardContent, CardDescription, CardHeader, CardTitle,
-} from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
+import { Checkbox } from "@/components/ui/checkbox";
+import { CodeBlock } from "@/components/ui/code-block";
+import {
+  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import { ErrorState } from "@/components/ui/error-state";
 import { InlineHelp } from "@/components/ui/inline-help";
-import { ConnectedApps } from "@/components/connected-apps";
+import { api, mcpTokensApi } from "@/lib/api";
+import { useT } from "@/lib/i18n";
+import { useToken } from "@/lib/use-token";
+import { TokensTable } from "./_components/tokens-table";
 
 type McpToken = {
   token: string;
@@ -40,11 +45,6 @@ type McpToken = {
   workspace_id: string;
 };
 
-/** Copy-to-clipboard that says whether it worked.
- *
- *  navigator.clipboard is unavailable over plain HTTP on some browsers, and a
- *  button that silently does nothing on the one page whose whole job is
- *  "copy this" is worse than no button. */
 /** The write scopes a token may ask for — the server's `WRITE_SCOPES`. */
 const WRITE_SCOPES = ["write:docs", "write:config", "write:repos", "write:reviews"];
 
@@ -52,55 +52,14 @@ const WRITE_SCOPES = ["write:docs", "write:config", "write:repos", "write:review
  *  the shell history. A box of its own, run alone (the step text says why). */
 const READ_TOKEN = "read -rs CELMIS_MCP_TOKEN && export CELMIS_MCP_TOKEN";
 
-/** The address is known only in the browser. Reading `window` during render made the
- *  server render and the first client render differ, which rebuilt the tree and lost
- *  the theme class on <html>; a store that never changes gives each side its own
- *  snapshot without a mismatch. */
-const noopSubscribe = () => () => {};
-
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const t = useT();
-  const [done, setDone] = useState(false);
-  return (
-    <Button
-      size="sm"
-      variant="outline"
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(text);
-          setDone(true);
-          setTimeout(() => setDone(false), 1500);
-        } catch {
-          toast.error(t("mcp.copyFailed"));
-        }
-      }}
-    >
-      {done ? <CheckIcon className="mr-1 h-3.5 w-3.5" />
-            : <CopyIcon className="mr-1 h-3.5 w-3.5" />}
-      {done ? t("mcp.copied") : label}
-    </Button>
-  );
-}
-
-function Snippet({ children }: { children: string }) {
-  return (
-    <pre className="mt-2 overflow-x-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)]/40 p-3 text-2xs leading-relaxed">
-      <code>{children}</code>
-    </pre>
-  );
-}
-
 export default function McpPage() {
   const t = useT();
   const token = useToken();
-  const [issued, setIssued] = useState<McpToken | null>(null);
-  // Write scopes are opt-in: nothing ticked is the read-only token it always
-  // was. The server refuses the ones the account's role cannot use.
-  const [writeScopes, setWriteScopes] = useState<string[]>([]);
-  const toggleScope = (scope: string) =>
-    setWriteScopes((cur) => cur.includes(scope) ? cur.filter((x) => x !== scope) : [...cur, scope]);
   const qc = useQueryClient();
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [tokenOpen, setTokenOpen] = useState(false);
 
+  const apps = useConnectedApps();
   // Tokens are issued by the superadmin unless the install turned self-service
   // on. Until the server has answered, nothing is offered: a button that then
   // answers 403 is the worse way to find out.
@@ -119,13 +78,95 @@ export default function McpPage() {
     onError: (e) => toast.error((e as Error).message),
   });
 
+  // When nothing is connected the empty state carries "Connect an editor";
+  // the header does not repeat it.
+  const nothingConnected = apps.isSuccess && (apps.data ?? []).length === 0;
+
+  return (
+    <PageShell>
+      <PageHeader
+        variant="current"
+        title={t("nav2.editorAccess")}
+        description={t("mcp.editor.subtitle")}
+        primary={nothingConnected ? undefined : (
+          <Button onClick={() => setConnectOpen(true)}>{t("mcp.editor.connect")}</Button>
+        )}
+        tabs={<SectionTabs set="settings" />}
+      />
+
+      <section aria-labelledby="mcp-connected" className="space-y-3">
+        <h2 id="mcp-connected" className="text-lg font-semibold tracking-tight">
+          {t("mcp.editor.connectedTitle")}
+        </h2>
+        <ConnectedApps query={apps} onConnect={() => setConnectOpen(true)} />
+      </section>
+
+      <section aria-labelledby="mcp-tokens" className="space-y-3 border-t border-[var(--color-border)] pt-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <h2 id="mcp-tokens" className="text-lg font-semibold tracking-tight">{t("mcp.editor.tokensTitle")}</h2>
+            <p className="text-sm text-[var(--color-muted-foreground)]">{t("mcp.editor.tokensHelp")}</p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {selfService ? (
+              <Button variant="outline" onClick={() => setTokenOpen(true)}>{t("mcp.issue")}</Button>
+            ) : (
+              <Button variant="ghost" onClick={() => setTokenOpen(true)}>{t("mcp.editor.useToken")}</Button>
+            )}
+          </div>
+        </div>
+        {mine.isError ? (
+          <ErrorState error={mine.error} onRetry={() => mine.refetch()} retrying={mine.isFetching} />
+        ) : (
+          <>
+            <TokensTable
+              rows={mine.data?.tokens ?? []}
+              loading={mine.isLoading}
+              onRevoke={(id) => revokeMine.mutate(id)}
+              revoking={revokeMine.isPending}
+            />
+            {/* Said where a member looks for it: who gives tokens. */}
+            {!mine.isLoading && (
+              <p className="text-sm text-[var(--color-muted-foreground)]">
+                {selfService ? t("mcp.selfServiceOn") : t("mcp.issuedByAdmin")}
+              </p>
+            )}
+          </>
+        )}
+      </section>
+
+      <ConnectEditorDialog open={connectOpen} onOpenChange={setConnectOpen} />
+      <TokenDialog open={tokenOpen} onOpenChange={setTokenOpen} selfService={selfService} />
+    </PageShell>
+  );
+}
+
+/** Getting a token (where the install allows it) and using one: the commands
+ *  and the file an editor that cannot sign in through the browser needs. */
+function TokenDialog({
+  open, onOpenChange, selfService,
+}: { open: boolean; onOpenChange: (open: boolean) => void; selfService: boolean }) {
+  const t = useT();
+  const token = useToken();
+  const qc = useQueryClient();
+  const [issued, setIssued] = useState<McpToken | null>(null);
+  // Write scopes are opt-in: nothing ticked is the read-only token it always
+  // was. The server refuses the ones the account's role cannot use.
+  const [writeScopes, setWriteScopes] = useState<string[]>([]);
+  const toggleScope = (scope: string) =>
+    setWriteScopes((cur) => cur.includes(scope) ? cur.filter((x) => x !== scope) : [...cur, scope]);
+
   const issue = useMutation({
     mutationFn: () =>
       api<McpToken>("/api/mcp/token", {
         method: "POST", token,
         json: writeScopes.length ? { scopes: writeScopes } : {},
       }),
-    onSuccess: (r) => { setIssued(r); toast.success(t("mcp.issued")); },
+    onSuccess: (r) => {
+      setIssued(r);
+      toast.success(t("mcp.issued"));
+      qc.invalidateQueries({ queryKey: ["mcp-tokens-me"] });
+    },
     onError: (e) => toast.error((e as Error).message),
   });
 
@@ -133,7 +174,7 @@ export default function McpPage() {
   // to generate anything first — the config is the part to understand.
   // One address for every token: /mcp/ serves the code-reading tools a developer
   // token opens as well as the rest (/mcp/dev/ stays as a legacy alias).
-  const ownUrl = useSyncExternalStore(noopSubscribe, () => publicMcpUrl("/mcp/"), () => "/mcp/");
+  const ownUrl = useMcpAddress();
   const url = issued?.url && issued.url !== "/mcp/" && issued.url !== "/mcp/dev/"
     ? issued.url
     : ownUrl;
@@ -165,191 +206,91 @@ export default function McpPage() {
     },
   }, null, 2);
 
+  const canWrite = issued?.scopes.some((x) => x.startsWith("write:")) ?? false;
+
   return (
-    <PageShell width="wide">
-      <PageHeader
-        icon={<PlugIcon className="h-6 w-6" />}
-        title={t("mcp.title")}
-        description={t("mcp.subtitle")}
-        tabs={<SectionTabs set="settings" />}
-      />
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // The token is on screen once: closing the dialog forgets it.
+        if (!next) { setIssued(null); setWriteScopes([]); }
+        onOpenChange(next);
+      }}
+    >
+      <DialogContent size="md" closeLabel={t("ui.forms.dialog.close")}>
+        <DialogHeader>
+          <DialogTitle>{t("mcp.editor.tokensTitle")}</DialogTitle>
+          <DialogDescription>{t("mcp.editor.tokensHelp")}</DialogDescription>
+        </DialogHeader>
 
-      {/* The recommended way: the app signs in through the browser. */}
-      <ConnectedApps />
-
-      {/* The person's own tokens: metadata and revoke, never a value. */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <KeyIcon className="h-4 w-4" /> {t("mcp.myTokensTitle")}
-          </CardTitle>
-          <CardDescription>
-            {selfService ? t("mcp.selfServiceOn") : t("mcp.issuedByAdmin")}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          {(mine.data?.tokens ?? []).length === 0 && !mine.isLoading && (
-            <div className="text-sm text-[var(--color-muted-foreground)]">{t("mcp.noTokens")}</div>
-          )}
-          {(mine.data?.tokens ?? []).map((row: McpTokenRow) => (
-            <div key={row.id} className="flex flex-wrap items-center gap-2 rounded-md border border-[var(--color-border)] p-2 text-xs">
-              <Badge variant={row.status === "active" ? "success" : "outline"}>{row.status}</Badge>
-              <span>{row.matched_repos.length > 0 ? row.matched_repos.length : row.repos.length} {t("mcp.reposCount")}</span>
-              {(row.shares ?? []).length > 0 && (
-                <Badge variant="info">{t("mcpTokens.shared.chip", { count: (row.shares ?? []).length })}</Badge>
-              )}
-              <span className="text-[var(--color-muted-foreground)]">
-                {t("mcp.expires", { date: row.expires_at.slice(0, 10) })}
-              </span>
-              {row.status === "active" && (
-                <Button size="sm" variant="outline" className="ml-auto"
-                        disabled={revokeMine.isPending}
-                        onClick={() => revokeMine.mutate(row.id)}>
-                  {t("mcp.revoke")}
-                </Button>
-              )}
-              {/* The repositories other workspaces share with this one that the token
-                  lists: by name, who gives them and until when. */}
-              {(row.shares ?? []).length > 0 && (
-                <ul className="basis-full space-y-0.5 text-[var(--color-muted-foreground)]">
-                  {(row.shares ?? []).map((sh) => (
-                    <li key={sh.share_id} className="break-words">
-                      <code>{sh.slug}</code>{" · "}
-                      {t("mcpTokens.shared.from", { name: sh.owner_name })}{" · "}
-                      {t("mcpTokens.shared.until", { date: sh.expires_at.slice(0, 10) })}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-
-      {/* Step 1 — the token, because everything below needs it. Only when the
-          install lets people issue their own. */}
-      {selfService && (
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <KeyIcon className="h-4 w-4" /> {t("mcp.step1Title")}
-          </CardTitle>
-          <CardDescription>{t("mcp.step1Body")}</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <fieldset className="space-y-1.5">
-            <legend className="text-xs font-medium">{t("mcp.writeScopes")}</legend>
-            <div className="flex flex-wrap gap-x-4 gap-y-1">
-              {WRITE_SCOPES.map((scope) => (
-                <label key={scope} className="flex items-center gap-1.5 text-xs">
-                  <input type="checkbox" checked={writeScopes.includes(scope)}
-                         onChange={() => toggleScope(scope)} />
-                  <code className="text-2xs">{scope}</code>
-                </label>
-              ))}
-            </div>
-            <p className="text-2xs text-[var(--color-muted-foreground)]">
-              {t("mcp.writeScopesHint")}
-            </p>
-          </fieldset>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" disabled={issue.isPending} onClick={() => issue.mutate()}>
-              {issue.isPending ? t("mcp.issuing") : t("mcp.issue")}
-            </Button>
-            {issued && (
-              <>
-                {issued.scopes.some((x) => x.startsWith("write:"))
-                  ? (
-                    <Badge variant="warning" className="text-2xs">
-                      {t("mcp.canWrite")}
-                    </Badge>
-                  )
-                  : (
-                    <Badge variant="success" className="text-2xs">
-                      {t("mcp.readOnly")}
-                    </Badge>
-                  )}
-                <span className="text-xs text-[var(--color-muted-foreground)]">
-                  {issued.scopes.join(" · ")}
-                </span>
-              </>
-            )}
-          </div>
-
-          {issued && (
-            <>
-              <div className="flex flex-wrap items-center gap-2">
-                <code className="flex-1 overflow-x-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)]/40 p-2 text-2xs">
-                  {issued.token}
-                </code>
-                <CopyButton text={issued.token} label={t("mcp.copyToken")} />
+        {selfService && (
+          <section className="space-y-3">
+            <h3 className="text-sm font-semibold">{t("mcp.editor.getToken")}</h3>
+            <p className="text-sm text-[var(--color-muted-foreground)]">{t("mcp.step1Body")}</p>
+            <fieldset className="space-y-1.5">
+              <legend className="text-xs font-medium">{t("mcp.writeScopes")}</legend>
+              <div className="flex flex-wrap gap-x-4 gap-y-1">
+                {WRITE_SCOPES.map((scope) => (
+                  <label key={scope} className="flex min-h-9 items-center gap-1.5 text-xs">
+                    <Checkbox checked={writeScopes.includes(scope)} onChange={() => toggleScope(scope)} />
+                    <code className="text-2xs">{scope}</code>
+                  </label>
+                ))}
               </div>
-              {/* Said once, plainly: this is the only time it is on screen. */}
-              <p className="text-xs text-[var(--color-muted-foreground)]">
-                {t("mcp.tokenOnceHint", {
-                  days: String(Math.round(issued.expires_in / 86400)),
-                })}
-              </p>
-            </>
-          )}
+              <p className="text-2xs text-[var(--color-muted-foreground)]">{t("mcp.writeScopesHint")}</p>
+            </fieldset>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" loading={issue.isPending} onClick={() => issue.mutate()}>
+                {issue.isPending ? t("mcp.issuing") : t("mcp.issue")}
+              </Button>
+              {issued && (
+                <>
+                  <span className="text-xs font-medium">{canWrite ? t("mcp.canWrite") : t("mcp.readOnly")}</span>
+                  <span className="text-xs text-[var(--color-muted-foreground)]">{issued.scopes.join(" · ")}</span>
+                </>
+              )}
+            </div>
+            {issued && (
+              // Said once, plainly: this is the only time it is on screen.
+              <CodeBlock
+                label={t("mcp.editor.tokenLabel")}
+                code={issued.token}
+                shownOnce={t("mcp.tokenOnceHint", { days: String(Math.round(issued.expires_in / 86400)) })}
+              />
+            )}
+            <InlineHelp question={t("mcp.whatCanItDo")}>
+              {t("mcp.whatCanItDoBody")}
+            </InlineHelp>
+          </section>
+        )}
 
-          <InlineHelp question={t("mcp.whatCanItDo")}>
-            {t("mcp.whatCanItDoBody")}
-          </InlineHelp>
-        </CardContent>
-      </Card>
-      )}
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold">{t("mcp.editor.useClaudeCode")}</h3>
+          <p className="text-sm text-[var(--color-muted-foreground)]">{t("mcp.step2Body")}</p>
+          <CodeBlock label={t("mcp.editor.labelRead")} code={READ_TOKEN} />
+          <CodeBlock label={t("mcp.editor.labelAdd")} code={claudeCode} />
+        </section>
 
-      {/* Step 2 — Claude Code, the one-liner. */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <TerminalIcon className="h-4 w-4" /> {t("mcp.step2Title")}
-          </CardTitle>
-          <CardDescription>{t("mcp.step2Body")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Snippet>{READ_TOKEN}</Snippet>
-          <div className="mt-2">
-            <CopyButton text={READ_TOKEN} label={t("mcp.copyCommand")} />
-          </div>
-          <Snippet>{claudeCode}</Snippet>
-          <div className="mt-2">
-            <CopyButton text={claudeCode} label={t("mcp.copyCommand")} />
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Step 3 — everything else, which is a JSON file. */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">{t("mcp.step3Title")}</CardTitle>
-          <CardDescription>{t("mcp.step3Body")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Snippet>{jsonConfig}</Snippet>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <CopyButton text={jsonConfig} label={t("mcp.copyConfig")} />
-          </div>
-          <InlineHelp className="mt-3" question={t("mcp.whereFile")}>
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold">{t("mcp.editor.useCursor")}</h3>
+          <p className="text-sm text-[var(--color-muted-foreground)]">{t("mcp.step3Body")}</p>
+          <CodeBlock label={t("mcp.editor.useCursor")} code={jsonConfig} />
+          <InlineHelp question={t("mcp.whereFile")}>
             {t("mcp.whereFileBody")}
           </InlineHelp>
-        </CardContent>
-      </Card>
+        </section>
 
-      {/* Step 4 — how to know it worked, which every setup guide forgets. */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">{t("mcp.verifyTitle")}</CardTitle>
-          <CardDescription>{t("mcp.verifyBody")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Snippet>{t("mcp.verifyExample")}</Snippet>
-          <InlineHelp className="mt-3" question={t("mcp.troubleTitle")}>
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold">{t("mcp.editor.useVerify")}</h3>
+          <p className="text-sm text-[var(--color-muted-foreground)]">{t("mcp.verifyBody")}</p>
+          <CodeBlock label={t("mcp.editor.useVerify")} code={t("mcp.verifyExample")} />
+          <InlineHelp question={t("mcp.troubleTitle")}>
             {t("mcp.troubleBody")}
           </InlineHelp>
-        </CardContent>
-      </Card>
-    </PageShell>
+        </section>
+
+        {!selfService && <Callout tone="info">{t("mcp.issuedByAdmin")}</Callout>}
+      </DialogContent>
+    </Dialog>
   );
 }

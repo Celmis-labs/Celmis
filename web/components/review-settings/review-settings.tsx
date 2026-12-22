@@ -62,6 +62,10 @@ import {
 import { ScopePicker } from "@/components/review-settings/scope-picker";
 import { SectionNav } from "@/components/review-settings/section-nav";
 import { DeliverySection } from "@/components/review-settings/section-delivery";
+import { ModelsSection } from "@/components/review-settings/section-models";
+import {
+  reviewLLMCalls, reviewLLMDiff, reviewLLMFrom, reviewLLMProblem,
+} from "@/components/review-settings/review-models";
 import { GeneralSection } from "@/components/review-settings/section-general";
 import { CategoriesSection } from "@/components/review-settings/section-categories";
 import { FiltersSection } from "@/components/review-settings/section-filters";
@@ -77,6 +81,7 @@ const SECTION_VIEW: Record<SectionId, () => React.ReactNode> = {
   general: GeneralSection,
   categories: CategoriesSection,
   filters: FiltersSection,
+  models: ModelsSection,
   prompts: PromptsSection,
   summary: SummarySection,
   rules: RulesSection,
@@ -144,7 +149,8 @@ export function ReviewSettings() {
   const dataKey = source
     ? `${scope.kind}:${repo ?? ""}|${JSON.stringify(source)}|${
       scope.kind === "workspace"
-        ? `${JSON.stringify(wsAgents.data ?? null)}|${JSON.stringify(defaults.data?.agents ?? null)}`
+        ? `${JSON.stringify(wsAgents.data ?? null)}|${JSON.stringify(defaults.data?.agents ?? null)}|${
+          JSON.stringify(llmConfig.data ? reviewLLMFrom(llmConfig.data) : null)}`
         : ""}`
     : "";
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -154,8 +160,20 @@ export function ReviewSettings() {
       && (!dirtyNow || scopeOf(loaded?.key ?? "") !== scopeOf(dataKey))) {
     const fresh = scope.kind === "repo"
       ? draftFromPolicy(policy.data!)
-      : draftFromDefaults(defaults.data!, wsAgents.data, defaults.data!.agents, llmNames);
+      : draftFromDefaults(defaults.data!, wsAgents.data, defaults.data!.agents, llmNames,
+        llmConfig.data ? reviewLLMFrom(llmConfig.data) : null);
     setLoaded({ key: dataKey, original: fresh, draft: fresh });
+  }
+  // The LLM config can arrive after the draft was built and typed into: give
+  // the draft its review model part then, without touching anything typed.
+  if (loaded && scope.kind === "workspace" && scopeOf(loaded.key) === "workspace:"
+      && loaded.draft.reviewLLM === null && llmConfig.data) {
+    const fromConfig = reviewLLMFrom(llmConfig.data);
+    setLoaded({
+      ...loaded,
+      original: { ...loaded.original, reviewLLM: fromConfig },
+      draft: { ...loaded.draft, reviewLLM: fromConfig },
+    });
   }
   const ready = !!loaded && scopeOf(loaded.key) === scopeOf(dataKey);
   const draft = ready ? loaded!.draft : emptyDraft();
@@ -171,6 +189,8 @@ export function ReviewSettings() {
   const setOwn = (key: InheritableKey, value: unknown) =>
     setDraft((d) => ({ ...d, own: { ...d.own, [key]: value } }));
   const patch = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }));
+  const rebase = (fn: (d: Draft) => Draft) =>
+    setLoaded((prev) => (prev ? { ...prev, original: fn(prev.original), draft: fn(prev.draft) } : prev));
 
   // ── per-agent models, at page level: Save has to refuse a ceiling above
   // what a model takes before the row that knows the ceiling has rendered ──
@@ -215,6 +235,12 @@ export function ReviewSettings() {
     blockers.push(t("reviewSettings.save.blockedGlobs"));
   }
   if (Object.values(maxOutErrors).some((e) => e !== null)) blockers.push(t("settings.llm.agents.saveBlocked"));
+  const modelDiff = reviewLLMDiff(original.reviewLLM, draft.reviewLLM, canEditDefaults);
+  const modelProblem = reviewLLMProblem(draft.reviewLLM, modelDiff);
+  if (modelProblem === "fallback") blockers.push(t("settings.llm.fallbackSameAsPrimary"));
+  else if (modelProblem) {
+    blockers.push(t("settings.llm.hub.saveBar.incomplete", { title: t("reviewSettings.nav.name.models") }));
+  }
   if (messagesBlocked(draft.own, placeholders)) blockers.push(t("reviewSettings.save.blockedMessages"));
   if (Object.entries(draft.workspacePrompts).some(([name, p]) => !p.reset
     && p.text !== wsAgents.data?.find((a) => a.name === name)?.system_prompt
@@ -233,13 +259,28 @@ export function ReviewSettings() {
     void qc.invalidateQueries({ queryKey: ["llm-config"] });
     void qc.invalidateQueries({ queryKey: ["agents"] });
   };
-  const markClean = () => setLoaded((prev) => (prev ? { ...prev, original: prev.draft } : prev));
+  const markClean = () => setLoaded((prev) => {
+    if (!prev) return prev;
+    // A self-hosted key is saved, never shown again: the box empties.
+    const draft = prev.draft.reviewLLM
+      ? { ...prev.draft, reviewLLM: { ...prev.draft.reviewLLM, localKey: "" } }
+      : prev.draft;
+    return { ...prev, draft, original: draft };
+  });
 
   const save = useMutation({
     mutationFn: async () => {
       if (scope.kind === "repo") {
         await reviewPoliciesApi.upsert(token!, scope.slug, policyPayload(draft, policy.data!, capsOnly));
         return;
+      }
+      // The review engine and model first: the server judges a per-agent
+      // reasoning level against the model this save ends up with.
+      if (canEditDefaults && draft.reviewLLM && original.reviewLLM) {
+        const diff = reviewLLMDiff(original.reviewLLM, draft.reviewLLM);
+        for (const call of reviewLLMCalls(original.reviewLLM, draft.reviewLLM, diff)) {
+          await llmApi.saveConfig(token!, call);
+        }
       }
       const agentsChanged = !sameValue(draft.agentLLM, original.agentLLM);
       const defaultsChanged = agentsChanged || !sameValue(
@@ -314,7 +355,7 @@ export function ReviewSettings() {
   }, [router, repo]);
 
   const ctx: SettingsContextValue = {
-    scope, draft, original, inh, setOwn, patch, canEdit,
+    scope, draft, original, inh, setOwn, patch, rebase, canEdit,
     canEditPrompts,
     meta: {
       choices: defaults.data?.setting_choices ?? policy.data?.setting_choices ?? {},
@@ -328,6 +369,12 @@ export function ReviewSettings() {
     policy: policy.data,
     wsAgents: wsAgents.data,
     llm,
+    llmConfig: llmConfig.data,
+    llmLoad: {
+      error: llmConfig.error as Error | null,
+      retry: () => void llmConfig.refetch(),
+      retrying: llmConfig.isFetching,
+    },
     focusAgent,
     goTo,
   };

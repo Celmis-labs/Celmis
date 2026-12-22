@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  SECTION_IDS, sectionFromParam, sectionsFor, settingsHref,
+  SECTION_IDS, modelsAnchorHref, sectionFromParam, sectionsFor, settingsHref,
 } from "@/lib/review-settings-routes";
 
 describe("review settings sections", () => {
@@ -31,5 +31,21 @@ describe("review settings sections", () => {
     expect(settingsHref({ section: "delivery" })).toBe("/review-settings?section=delivery");
     expect(settingsHref({ repo: "acme-api", section: "prompts", agent: "security" }))
       .toBe("/review-settings?repo=acme-api&section=prompts&agent=security");
+  });
+
+  it("lists models after filters, at the workspace only", () => {
+    expect(sectionsFor(false).indexOf("models")).toBe(sectionsFor(false).indexOf("filters") + 1);
+    expect(sectionsFor(true)).not.toContain("models");
+    expect(sectionFromParam("models", false)).toBe("models");
+    expect(sectionFromParam("models", true)).toBe("general");
+    expect(settingsHref({ section: "models" })).toBe("/review-settings?section=models");
+  });
+
+  it("forwards the anchors the LLM page used to carry to the Models section", () => {
+    expect(modelsAnchorHref("#review-agents")).toBe("/review-settings?section=models#review-agents");
+    expect(modelsAnchorHref("review-fallback")).toBe("/review-settings?section=models#review-fallback");
+    expect(modelsAnchorHref("#review-reasoning")).toBe("/review-settings?section=models#review-reasoning");
+    expect(modelsAnchorHref("#something-else")).toBeNull();
+    expect(modelsAnchorHref("")).toBeNull();
   });
 });
