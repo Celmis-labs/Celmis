@@ -3319,6 +3319,8 @@ export const pullRequestsApi = {
   list: (token: string, f: {
     q?: string; repo?: string; state?: string; review_status?: string;
     bucket?: PullRequestBucket | "";
+    /** Exactly this PR number: a link to one PR (pr-list-link.ts). */
+    number?: number;
     limit?: number; offset?: number;
   } = {}) =>
     api<ReviewedPullRequestList>(`/api/pull-requests${queryString(f)}`, { token }),

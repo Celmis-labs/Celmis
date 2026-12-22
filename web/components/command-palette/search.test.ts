@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   activeIndex, buildGroups, enterAction, flattenGroups, GROUP_LIMIT, isComposingKey, isPaletteShortcut,
-  paletteShortcutAction, paletteStep, rankItems, repoHref, scoreItem, type PaletteItem,
+  paletteShortcutAction, paletteStep, rankItems, repoHref, scoreItem, settledEnter, waitingEnter,
+  type PaletteItem,
 } from "./search";
 
 const page = (label: string, hint?: string, href = `/${label.toLowerCase().replace(/\W+/g, "-")}`): PaletteItem =>
@@ -294,5 +295,41 @@ describe("enterAction", () => {
 
   it("does nothing when nothing is shown and nothing is coming", () => {
     expect(enterAction(undefined, settled)).toBe("none");
+  });
+});
+
+describe("waitingEnter and settledEnter", () => {
+  const audit = page("Audit log");
+
+  it("opens the row the reader chose when the answer still has it", () => {
+    const before = [audit, pr(1, "old"), pr(2, "old")];
+    const waiting = waitingEnter(before, "pr:2");
+    expect(waiting).toEqual({ key: "pr:2" });
+    expect(settledEnter([audit, pr(9, "new"), pr(2, "old")], waiting)?.id).toBe("pr:2");
+  });
+
+  it("opens nothing when the answer dropped the chosen row, not the first row instead", () => {
+    const waiting = waitingEnter([audit, pr(1, "old"), pr(2, "old")], "pr:2");
+    expect(settledEnter([audit, pr(9, "new")], waiting)).toBeUndefined();
+    expect(settledEnter([], waiting)).toBeUndefined();
+  });
+
+  it("opens the answer's first row when no row was chosen", () => {
+    // Typed, then Enter at once: the highlight was the first row by default.
+    const waiting = waitingEnter([pr(1, "old")], null);
+    expect(waiting).toEqual({ key: null });
+    expect(settledEnter([pr(9, "new"), pr(1, "old")], waiting)?.id).toBe("pr:9");
+  });
+
+  it("opens the answer's first row when Enter came before any row was drawn", () => {
+    const waiting = waitingEnter([], null);
+    expect(settledEnter([pr(9, "new")], waiting)?.id).toBe("pr:9");
+    expect(settledEnter([], waiting)).toBeUndefined();
+  });
+
+  it("treats a chosen row that was already gone as no choice: the highlight was on the first row", () => {
+    const waiting = waitingEnter([pr(9, "new")], "pr:2");
+    expect(waiting).toEqual({ key: null });
+    expect(settledEnter([pr(9, "new")], waiting)?.id).toBe("pr:9");
   });
 });

@@ -8,12 +8,13 @@
  * was merged or closed — the state comes from the provider's webhook. A row
  * expands into its reviews, and each review into its stages.
  *
- * `?repo=…&q=#123` opens the list narrowed to one pull request: that is where
- * the command palette and other links to "this PR" land (pr-list-link.ts).
+ * `?repo=…&number=123` opens the list narrowed to one pull request: that is
+ * where the command palette and other links to "this PR" land
+ * (pr-list-link.ts).
  */
 
 import { Fragment, Suspense, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AnimatePresence } from "motion/react";
@@ -32,7 +33,7 @@ import {
   type ReviewedPullRequestList,
 } from "@/lib/api";
 import { clampedOffset } from "@/lib/paging";
-import { pullRequestListFilters } from "@/lib/pr-list-link";
+import { listLinkStep, pullRequestListFilters, type ListLinkState } from "@/lib/pr-list-link";
 import { useToken } from "@/lib/use-token";
 import { useT } from "@/lib/i18n";
 import { formatDate, formatDateTime } from "@/lib/format";
@@ -77,10 +78,14 @@ export default function PullRequestsPage() {
 function PullRequestsInner() {
   const t = useT();
   const token = useToken();
+  const router = useRouter();
   const params = useSearchParams();
   const linked = pullRequestListFilters(params);
   const [q, setQ] = useState(linked.q);
   const [repo, setRepo] = useState(linked.repo);
+  // The exact number a link narrows to; the field shows it as "#123" and
+  // editing the field drops it.
+  const [number, setNumber] = useState(linked.number);
   const [state, setState] = useState("");
   const [reviewStatus, setReviewStatus] = useState("");
   const [bucket, setBucket] = useState<PullRequestBucket | "">("");
@@ -91,19 +96,31 @@ function PullRequestsInner() {
   // names are applied here, and the others are cleared so none of them hides
   // the pull request. Adjusted during render, as the offset below is.
   const linkKey = params.toString();
-  const [seenLink, setSeenLink] = useState(linkKey);
-  if (linkKey !== seenLink) {
-    setSeenLink(linkKey);
-    setQ(linked.q);
-    setRepo(linked.repo);
-    setState("");
-    setReviewStatus("");
-    setBucket("");
-    setOffset(0);
+  const [link, setLink] = useState<ListLinkState>({ seen: linkKey, leaving: false });
+  const linkStep = listLinkStep(link, linkKey);
+  if (linkStep) {
+    setLink(linkStep.next);
+    if (linkStep.apply) {
+      setQ(linked.q);
+      setRepo(linked.repo);
+      setNumber(linked.number);
+      setState("");
+      setReviewStatus("");
+      setBucket("");
+      setOffset(0);
+    }
   }
+  // A filter changed by the reader takes the link off the URL, so the same
+  // link followed again is a new URL and narrows the list again.
+  const leaveLink = () => {
+    if (!linkKey || link.leaving) return;
+    setLink({ ...link, leaving: true });
+    router.replace("/pull-requests", { scroll: false });
+  };
 
   const filters = {
-    q, repo, state, review_status: reviewStatus, bucket, limit: PAGE, offset,
+    q, repo, number: number ?? undefined, state, review_status: reviewStatus, bucket,
+    limit: PAGE, offset,
   };
   // The cards follow the repository filter only: they are the overview, the
   // other filters narrow the list below them.
@@ -134,6 +151,7 @@ function PullRequestsInner() {
   const pick = (set: (v: string) => void) => (v: string) => {
     set(v);
     setOffset(0);
+    leaveLink();
   };
 
   return (
@@ -149,7 +167,7 @@ function PullRequestsInner() {
       <SummaryCards
         stats={stats.data}
         active={bucket}
-        onPick={(b) => { setBucket(b); setOffset(0); }}
+        onPick={(b) => { setBucket(b); setOffset(0); leaveLink(); }}
       />
 
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -159,7 +177,7 @@ function PullRequestsInner() {
             aria-label={t("prs.search")}
             placeholder={t("prs.search")}
             value={q}
-            onChange={(e) => pick(setQ)(e.target.value)}
+            onChange={(e) => { setNumber(null); pick(setQ)(e.target.value); }}
             className="pl-9"
           />
         </div>

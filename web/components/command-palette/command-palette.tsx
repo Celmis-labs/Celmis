@@ -44,7 +44,8 @@ import { cn } from "@/lib/utils";
 import { pageEntries, pageEntriesV2, paletteHint, type PaletteAccess } from "./pages";
 import {
   activeIndex, buildGroups, enterAction, flattenGroups, GROUP_LIMIT, isComposingKey,
-  paletteShortcutAction, paletteStep, repoHref, type PaletteGroupId, type PaletteItem,
+  paletteShortcutAction, paletteStep, repoHref, settledEnter, waitingEnter,
+  type PaletteGroupId, type PaletteItem, type WaitingEnter,
 } from "./search";
 import {
   closeCommandPalette, isCommandPaletteOpen, subscribeCommandPalette, takeCommandPaletteOpener,
@@ -227,8 +228,9 @@ function PaletteBody() {
   // The highlighted row, by id (activeIndex): null is the first row.
   const [activeKey, setActiveKey] = useState<string | null>(null);
   // Enter was pressed before the rows were the answer to what was typed
-  // (enterAction): open the highlighted row once they are.
-  const pickWhenSettled = useRef(false);
+  // (enterAction): the row it was pressed on, opened once they are
+  // (settledEnter). Null when no Enter is waiting.
+  const pickWhenSettled = useRef<WaitingEnter | null>(null);
 
   // The server is asked once typing pauses, not on every key.
   useEffect(() => {
@@ -273,17 +275,20 @@ function PaletteBody() {
   };
 
   const highlight = (index: number) => {
-    pickWhenSettled.current = false;
+    pickWhenSettled.current = null;
     setActiveKey(options[index]?.id ?? null);
   };
 
-  // A waiting Enter, once the answer is in: the highlighted row then is the
-  // one drawn under the highlight, so that is the one opened. Every render,
-  // not on a dependency list: it does nothing unless Enter is waiting.
+  // A waiting Enter, once the answer is in: the row it was pressed on, if
+  // the answer still has it, or the answer's first row if none was chosen.
+  // Every render, not on a dependency list: it does nothing unless Enter is
+  // waiting.
   useEffect(() => {
-    if (!pickWhenSettled.current || pending) return;
-    pickWhenSettled.current = false;
-    if (options[current]) go(options[current]);
+    const waiting = pickWhenSettled.current;
+    if (!waiting || pending) return;
+    pickWhenSettled.current = null;
+    const item = settledEnter(options, waiting);
+    if (item) go(item);
   });
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -295,16 +300,21 @@ function PaletteBody() {
     const jump = e.key === "Home" || e.key === "End";
     if (jump && !(e.ctrlKey || e.metaKey)) return;
     if (!jump && (e.ctrlKey || e.metaKey || e.altKey)) return;
+    // Enter is decided here, not by paletteStep: with no rows drawn yet
+    // there is nothing for the list to pick, but an answer may be coming,
+    // and Enter then waits for it.
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const item = options[current];
+      const action = enterAction(item, { prsSettled, reposSettled });
+      pickWhenSettled.current = action === "wait" ? waitingEnter(options, activeKey) : null;
+      if (action === "go" && item) go(item);
+      return;
+    }
     const step = paletteStep(e.key, current, options.length);
     if (!step.handled) return;
     e.preventDefault();
-    if (!step.pick) {
-      highlight(step.active);
-      return;
-    }
-    const action = enterAction(options[step.active], { prsSettled, reposSettled });
-    if (action === "go") go(options[step.active]);
-    pickWhenSettled.current = action === "wait";
+    highlight(step.active);
   };
 
   const status = pending
@@ -329,7 +339,7 @@ function PaletteBody() {
           aria-label={t("palette.title")}
           placeholder={t("palette.placeholder")}
           value={query}
-          onChange={(e) => { setQuery(e.target.value); pickWhenSettled.current = false; setActiveKey(null); }}
+          onChange={(e) => { setQuery(e.target.value); pickWhenSettled.current = null; setActiveKey(null); }}
           onKeyDown={onKeyDown}
           autoComplete="off"
           autoCorrect="off"

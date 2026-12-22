@@ -200,6 +200,33 @@ export function enterAction(
 }
 
 /**
+ * What a waiting Enter (enterAction "wait") was pressed on: the row the
+ * reader chose with the arrows or the pointer (`key`), or null when they
+ * chose none and the highlight was only the first row, where typing puts it.
+ * A chosen row that is no longer drawn is not a choice either: the highlight
+ * shown then was the first row (activeIndex).
+ */
+export type WaitingEnter = { key: string | null };
+
+export function waitingEnter(options: readonly PaletteItem[], key: string | null): WaitingEnter {
+  return { key: key !== null && options.some((o) => o.id === key) ? key : null };
+}
+
+/**
+ * The row a waiting Enter opens once the answer is in, or undefined for none.
+ * With no row chosen it is the first row of the answer, the one Enter opens
+ * after typing. A chosen row has to be in the answer: if the answer dropped
+ * it, Enter is cancelled rather than turned into a press on some other row
+ * the reader never picked.
+ */
+export function settledEnter(
+  options: readonly PaletteItem[], waiting: WaitingEnter,
+): PaletteItem | undefined {
+  if (waiting.key === null) return options[0];
+  return options.find((o) => o.id === waiting.key);
+}
+
+/**
  * Is this key press the palette's shortcut? Cmd+K or Ctrl+K, nothing else
  * held.
  *

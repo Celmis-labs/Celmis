@@ -1,11 +1,14 @@
 ### Fixed
 
 - **A pull request found in the command palette opens that pull request.** The row used to open the whole list;
-  it now opens Pull requests narrowed to that pull request's repository and number, with the other filters
-  cleared. Repository rows open the repository's own page.
+  it now opens Pull requests showing only that pull request: its repository and its exact number, with the
+  other filters cleared. Other pull requests with the same digits in their title or author no longer come
+  with it. Picking it again after changing a filter on the page shows it again. Repository rows open the
+  repository's own page.
 - **Enter in the command palette opens the row you highlighted.** The highlight stays on the same row when the
-  pull-request results arrive and the rows move, and Enter pressed on results from the previous search, or
-  before any are shown, waits for the answer and then opens the highlighted row.
+  pull-request results arrive and the rows move. Enter pressed on results from the previous search, or before
+  any row is shown, waits for the answer and then opens that row, or the first row if you had not picked
+  one. If the answer no longer has the row you picked, Enter does nothing instead of opening another row.
 - **Every tab names its panel.** Each tab of a tab row points at its own panel, and each panel is labelled by
   its tab; the Agent page's tabs and the tabs of Add repository now have panels at all.
 - **The list of repositories in the "visible to admins only" banner is readable in the light theme.** It is

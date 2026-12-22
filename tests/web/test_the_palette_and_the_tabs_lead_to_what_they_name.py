@@ -6,7 +6,11 @@ Live-check findings of the release run:
 * NAV-7: a repository row opened /repositories and a pull-request row opened
   /pull-requests, not the item found. A repository row opens the
   repository's page; a pull-request row opens the list narrowed to that pull
-  request (there is no page per pull request), and the list reads that link.
+  request by its exact number (there is no page per pull request), and the
+  list reads that link, again when it is followed a second time.
+* NAV-8: Enter typed before any row was drawn did nothing, and a waiting
+  Enter opened the first row when the answer dropped the row it was pressed
+  on.
 * NAV-6: tab rows on /claude and in Add repository had no `aria-controls` and
   no `tabpanel`. Each tab names its panel and the panel is labelled by its tab.
 * F4: the second line of the "visible to admins only" banner was the warning
@@ -47,6 +51,44 @@ def test_the_palette_keeps_the_highlight_on_the_row_and_waits_for_the_answer():
     assert "activeIndex(options, activeKey)" in src, "the highlight is a position again"
     assert "enterAction(" in src
     assert "pickWhenSettled" in src
+
+
+def test_enter_with_no_rows_drawn_yet_reaches_the_wait():
+    # paletteStep leaves Enter unhandled on an empty list; Enter gated on it
+    # never reached enterAction's "wait", so Enter typed before the first
+    # answer did nothing at all.
+    src = read("components/command-palette/command-palette.tsx")
+    body = src[src.index("const onKeyDown ="):src.index("const status =")]
+    enter = body.index('if (e.key === "Enter")')
+    assert enter < body.index("paletteStep("), "Enter is gated on the list step again"
+    branch = body[enter:body.index("paletteStep(")]
+    assert "enterAction(item, { prsSettled, reposSettled })" in branch
+    assert "waitingEnter(options, activeKey)" in branch
+    assert "step.pick" not in body
+
+
+def test_a_waiting_enter_opens_only_the_row_it_was_pressed_on():
+    src = read("components/command-palette/command-palette.tsx")
+    assert "settledEnter(options, waiting)" in src
+    # Not whatever row the highlight fell back to once the answer came in.
+    assert "go(options[current])" not in src
+
+
+def test_a_link_to_one_pull_request_is_its_exact_number():
+    src = read("app/(app)/pull-requests/page.tsx")
+    assert "useState(linked.number)" in src
+    assert "number: number ?? undefined" in src, "the list is asked by search text alone again"
+    # Editing the search field searches what is typed, not the linked number.
+    assert "onChange={(e) => { setNumber(null); pick(setQ)(e.target.value); }}" in src
+
+
+def test_the_same_link_followed_again_narrows_the_list_again():
+    src = read("app/(app)/pull-requests/page.tsx")
+    assert "listLinkStep(link, linkKey)" in src
+    assert 'router.replace("/pull-requests", { scroll: false })' in src
+    pick = src[src.index("const pick ="):src.index("return (", src.index("const pick ="))]
+    assert "leaveLink();" in pick, "a filter change keeps the link on the URL again"
+    assert "onPick={(b) => { setBucket(b); setOffset(0); leaveLink(); }}" in src
 
 
 def test_the_claude_tabs_have_panels():
