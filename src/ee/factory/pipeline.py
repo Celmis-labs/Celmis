@@ -84,7 +84,11 @@ The VERIFY stage (the plan's commands and hidden checks over ``git archive``
 of the applied commit, §17.8 item 5) does not run: no evidence of it is
 written, and the PR body does not claim any. Local runs are planned like
 server runs; their implementation results are not taken further by this
-pipeline. Tracker triggers create no tasks yet, so only manual tasks start.
+pipeline.
+
+A task starts from the page or from a tracker (src/ee/factory/triggers.py,
+``triggers.STARTABLE_SOURCES``); a polled or held-back one waits in
+needs_triage or awaiting_task_approval until a member accepts it.
 """
 
 from __future__ import annotations

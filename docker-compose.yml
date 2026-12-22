@@ -995,6 +995,15 @@ services:
       engine-host:
         condition: service_healthy
     command: ["python", "-m", "src.cli", "factory", "runner"]
+    # The api image's own healthcheck asks port 8000, which the runner does not
+    # serve: healthy is holding its state directory's lock, as a running
+    # runner does from start to stop.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys; from src.factory.runner import state_is_held; sys.exit(0 if state_is_held('/state') else 1)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
     environment:
       CELMIS_RUNNER_URL: "http://api:8000"
       CELMIS_RUNNER_TOKEN_FILE: /run/celmis/runner-token

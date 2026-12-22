@@ -36,6 +36,7 @@ from src.factory.runner import (
     refuse_project_env,
     refuse_secrets,
     settings_from_env,
+    state_is_held,
 )
 from src.factory.runner_client import (
     MAX_BATCH_BYTES,
@@ -518,6 +519,13 @@ def test_two_runners_do_not_share_a_state_directory(tmp_path):
         pass
     with hold_state_dir(tmp_path):        # free again once the first is gone
         pass
+
+
+def test_the_runner_is_healthy_while_it_holds_its_state_directory(tmp_path):
+    assert not state_is_held(tmp_path)            # never started
+    with hold_state_dir(tmp_path):
+        assert state_is_held(tmp_path)
+    assert not state_is_held(tmp_path)            # stopped: the lock file stays, unheld
 
 
 def test_the_token_comes_from_a_file_only_its_owner_reads(tmp_path):

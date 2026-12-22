@@ -168,6 +168,22 @@ def hold_state_dir(state_dir: Path) -> Iterator[None]:
         os.close(fd)
 
 
+def state_is_held(state_dir: str | Path) -> bool:
+    """Whether a runner holds ``<state_dir>/lock`` now: the container's
+    healthcheck, since the runner serves nothing to ask."""
+    try:
+        fd = os.open(Path(state_dir) / LOCK_FILE, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)
+    return False
+
+
 def _private_dir(path: Path, what: str) -> Path:
     path = path.expanduser()
     if not path.is_absolute():
