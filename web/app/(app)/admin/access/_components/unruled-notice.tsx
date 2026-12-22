@@ -25,7 +25,8 @@ export function asksForUnruled(token: string | null, canManage: boolean | undefi
  *  Reads the role itself, so no caller can send it for a member or an editor. */
 export function useUnruled() {
   const token = useToken();
-  const canManage = useCanManageWorkspace();
+  // A role still loading (undefined) counts as no.
+  const canManage = useCanManageWorkspace() === true;
   return useQuery({
     queryKey: ["access", "unruled"],
     queryFn: () => unruledApi.list(token!),
