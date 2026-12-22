@@ -13,6 +13,11 @@ first argument:
     big        writes two files of 1.2 MiB each (a series of more than 2 MiB),
                then says so
     ask        asks permission to run a command, and says which answer came
+    pipeline-plan       writes the pipeline's plan (with its ``## Files``) only
+               when the prompt holds the text of the second argument (the
+               plan format the runner must ask for)
+    pipeline-implement  rewrites app.py through fs/write_text_file, reports a
+               cost, then says what it did
 """
 
 import json
@@ -22,8 +27,11 @@ import sys
 SCENARIO = sys.argv[1] if len(sys.argv) > 1 else "plan"
 PLAN = "1. Change README.md to say hello to the world.\n2. Add src/new.py."
 
+#: tests/ee/factory_pipeline_support.py PLAN, as an agent would write it.
+PIPELINE_PLAN = "1. Make the fetch retry twice.\n\n## Files\n\n- `app.py`\n- tests/test_app.py\n"
+
 _next_id = 0
-_session = {"id": "sess-runner", "cwd": ""}
+_session = {"id": "sess-runner", "cwd": "", "prompt": ""}
 
 
 def send(message):
@@ -116,8 +124,29 @@ def ask():
     return "end_turn"
 
 
+def pipeline_plan():
+    wanted = sys.argv[2] if len(sys.argv) > 2 else ""
+    if not wanted or wanted not in _session["prompt"]:
+        say("NO PLAN FORMAT IN THE PROMPT")
+        return "end_turn"
+    say(PIPELINE_PLAN)
+    return "end_turn"
+
+
+def pipeline_implement():
+    path = os.path.join(_session["cwd"], "app.py")
+    if call("fs/write_text_file", {"path": path, "content": "def fetch():\n    return 2\n"}) != "ok":
+        say("COULD NOT WRITE app.py")
+        return "end_turn"
+    update({"sessionUpdate": "usage_update", "used": 1000, "size": 200000,
+            "cost": {"amount": 0.05, "currency": "USD"}})
+    say("Made the fetch retry twice.")
+    return "end_turn"
+
+
 SCENARIOS = {"plan": plan, "implement": implement, "budget": budget, "hang": wait_for_cancel,
-             "big": big, "ask": ask}
+             "big": big, "ask": ask, "pipeline-plan": pipeline_plan,
+             "pipeline-implement": pipeline_implement}
 
 
 def main():
@@ -132,6 +161,9 @@ def main():
             _session["cwd"] = params["cwd"]
             send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": _session["id"]}})
         elif method == "session/prompt":
+            _session["prompt"] = "\n".join(
+                str(block.get("text") or "") for block in params.get("prompt") or []
+                if isinstance(block, dict))
             reason = SCENARIOS[SCENARIO]()
             send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": reason}})
         elif rid is not None:
