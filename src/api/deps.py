@@ -220,7 +220,8 @@ def slug_from_pr_ref(pr_ref: str) -> str | None:
     return None
 
 
-def repo_grant_candidates(value: str, workspace_id: str | None) -> list[str]:
+def repo_grant_candidates(value: str, workspace_id: str | None, *,
+                          strict: bool = False) -> list[str]:
     """Every spelling this repository's grants may be stored under.
 
     The table is written by hand: PUT /teams/{id}/repos/{repo_slug:path} stores
@@ -237,6 +238,9 @@ def repo_grant_candidates(value: str, workspace_id: str | None) -> list[str]:
     comes from the workspace's own registered repositories, which hold both
     spellings, and the lookup accepts either. Rows written before this keep
     working; nothing has to be migrated under a running install.
+
+    An unreadable registry narrows the lookup to the literal spelling; with
+    ``strict`` it raises instead (src/access/resolver.py resolve_access_sync).
     """
     seen = [value]
     if not workspace_id:
@@ -253,6 +257,8 @@ def repo_grant_candidates(value: str, workspace_id: str | None) -> list[str]:
     except Exception:  # noqa: BLE001 — an unreadable registry narrows the
         # lookup to the literal spelling; it must not deny the request outright.
         logger.debug("repo_grant_candidates_unavailable repo=%r", value)
+        if strict:
+            raise
     return seen
 
 
