@@ -353,6 +353,38 @@ def mint_run_key(run, *, lifetime_seconds: int, now: datetime | None = None) -> 
                   expires_at=minted.expires_at)
 
 
+#: How long reading a run's spend from LiteLLM may take, at its result.
+SPEND_SECONDS = 3.0
+#: What LiteLLM, and an engine that passes its answer on, say when a key's
+#: ``max_budget`` is spent (HTTP 429 ``budget_exceeded``), and what the
+#: runner says when the cost an engine reported passed the budget.
+_BUDGET_REFUSED = re.compile(r"budget_exceeded|ExceededBudget|budget has been exceeded|"
+                             r"reached its budget", re.IGNORECASE)
+
+
+def budget_reason(budget_usd: float) -> str:
+    """Why a run that spent its budget ended, in the words the task shows."""
+    return f"the run reached its budget of {float(budget_usd):g} USD"
+
+
+def budget_refused(text: str) -> bool:
+    """Whether ``text`` (a run's error) is a budget refusal."""
+    return bool(_BUDGET_REFUSED.search(text or ""))
+
+
+def spent(run) -> float | None:  # noqa: ANN001
+    """What the run's own model key spent, as LiteLLM counted it, or None for
+    a run without one or when LiteLLM did not say. Read at the result,
+    before the key is deleted."""
+    from src.llm.gateway import admin_scope, is_enabled
+    from src.llm.run_keys import spend
+
+    if not needed(run) or not is_enabled():
+        return None
+    with admin_scope(seconds=SPEND_SECONDS):
+        return spend(alias=alias(run.id))
+
+
 def _forget(run_ids: list[str]) -> None:
     from src.llm.run_keys import delete
 
@@ -446,4 +478,5 @@ __all__ = ["BAD_FORWARDER", "BAD_PROXY_ADDRESS", "ENGINE_NOT_SERVED", "NO_LITELL
            "litellm_role_problem", "sweep_orphans", "ENV_FORWARDER", "NO_BUDGET", "NO_FORWARDER",
            "NO_GATEWAY", "NO_MODEL", "NO_OWN_KEY", "NOT_VENDOR_KEY", "KeyDenied", "RunKey", "Unsure",
            "Upstream", "alias", "configured", "deployment", "forget_run_keys", "forwarder_url",
-           "mint_run_key", "needed", "upstream", "why_not"]
+           "mint_run_key", "needed", "upstream", "why_not", "SPEND_SECONDS", "budget_reason",
+           "budget_refused", "spent"]

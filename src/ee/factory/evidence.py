@@ -1,0 +1,96 @@
+# Celmis Enterprise Edition. Licensed under LICENSE_EE, not the AGPL —
+# see LICENSING.md and ee/README.md in the repository root.
+"""What an applied implementation is shown with (design §4.3, §9.4 item 2).
+
+Read from the files git lists between the base and the bot commits (``(status,
+path)``, A/D/M/T, as src/factory/clones.py ``diff_view`` gives them), never
+from what the agent says about its change:
+
+    ci_files      files that run in CI (workflows, pipeline files) the change touched
+    test_changes  tests the change deleted or changed (a new test is not flagged)
+
+and the agent's own summary as a row of its own, labelled as its claim. The
+same facts go into the PR body (:func:`pr_lines`). The checks run on the
+applied commit are rows of the VERIFY run (src/ee/factory/pipeline.py), and
+the Celmis review on the PR is read back where the run's evidence is read
+(src/api/routers/factory.py).
+"""
+
+from __future__ import annotations
+
+import re
+from fnmatch import fnmatchcase
+from typing import Any
+
+#: Files a CI system runs from the repository.
+CI_GLOBS = (".github/workflows/*", ".github/actions/*", ".gitlab-ci.yml", ".gitlab-ci/*",
+            ".gitlab/ci/*", ".circleci/*", "Jenkinsfile", "azure-pipelines.yml",
+            ".azure-pipelines/*", "bitbucket-pipelines.yml", ".buildkite/*", ".travis.yml",
+            ".drone.yml", ".woodpecker.yml", ".woodpecker/*")
+_TEST = re.compile(r"(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]*$|_test\.[^/]+$|"
+                   r"\.(test|spec)\.[^/]+$|(^|/)conftest\.py$")
+
+
+def is_ci_file(path: str) -> bool:
+    return any(fnmatchcase(path, glob) for glob in CI_GLOBS)
+
+
+def is_test_file(path: str) -> bool:
+    return bool(_TEST.search(path))
+
+
+def _files(repos: dict[str, dict[str, Any]]) -> list[tuple[str, str, str]]:
+    """``(slug, status, path)`` of every changed file, in the repositories' order."""
+    return [(slug, str(status), str(path)) for slug, info in sorted(repos.items())
+            for status, path in info.get("files") or []]
+
+
+def ci_files(repos: dict[str, dict[str, Any]]) -> list[str]:
+    return [f"{slug}: {path}" for slug, _status, path in _files(repos) if is_ci_file(path)]
+
+
+def test_changes(repos: dict[str, dict[str, Any]]) -> dict[str, list[str]]:
+    """Tests that existed at the base and the change deleted or changed."""
+    out: dict[str, list[str]] = {"deleted": [], "changed": []}
+    for slug, status, path in _files(repos):
+        if is_test_file(path) and status in ("D", "M", "T"):
+            out["deleted" if status == "D" else "changed"].append(f"{slug}: {path}")
+    return out
+
+
+def rows(repos: dict[str, dict[str, Any]], summary: str) -> list[tuple]:
+    """The evidence rows of an applied implementation:
+    ``(kind, title, outcome, source, detail)``, for pipeline ``_evidence``."""
+    ci = ci_files(repos)
+    tests = test_changes(repos)
+    touched = tests["deleted"] + tests["changed"]
+    return [
+        ("ci_files", ("Files that run in CI changed: " + ", ".join(ci)) if ci
+         else "No file that runs in CI changed", "failed" if ci else "passed", "harness",
+         {"files": ci}),
+        ("test_changes", ("Existing tests deleted or changed: " + ", ".join(touched)) if touched
+         else "No existing test was deleted or changed", "failed" if touched else "passed",
+         "harness", tests),
+        ("agent_summary", "The agent's summary of its change: " + (summary.strip() or "(none)"),
+         "passed", "agent_claim", {"summary": summary}),
+    ]
+
+
+def pr_lines(repos: dict[str, dict[str, Any]], fenced) -> list[str]:  # noqa: ANN001
+    """The PR body's evidence lines; ``fenced`` puts a list in a code block."""
+    ci = ci_files(repos)
+    tests = test_changes(repos)
+    lines = ["- Files that run in CI: " + ("changed:" if ci else "none changed")]
+    if ci:
+        lines += ["", fenced("\n".join(ci))]
+    for what in ("deleted", "changed"):
+        if tests[what]:
+            lines += [f"- Existing tests {what}, read from the commits:", "",
+                      fenced("\n".join(tests[what]))]
+    if not tests["deleted"] and not tests["changed"]:
+        lines.append("- Tests: no existing test was deleted or changed")
+    return lines
+
+
+__all__ = ["CI_GLOBS", "ci_files", "is_ci_file", "is_test_file", "pr_lines", "rows",
+           "test_changes"]

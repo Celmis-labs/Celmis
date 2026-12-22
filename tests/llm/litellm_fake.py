@@ -54,6 +54,8 @@ class FakeLiteLLM:
     down: bool = False
     #: Seconds every call takes (the clock is advanced, nothing sleeps).
     slow: float = 0.0
+    #: key alias → what the proxy counted against the key (``spend``)
+    spend: dict[str, float] = field(default_factory=dict)
 
     # ─── what the tests read ──────────────────────────────────────────
 
@@ -123,6 +125,13 @@ class FakeLiteLLM:
             self.keys[alias or key] = {**body, "key": key}
             return httpx.Response(200, json={"key": key, "key_alias": alias,
                                              "expires": "2026-12-21T23:00:00Z"})
+        if path == "/key/list":
+            # ?key_alias=…&return_full_object=true: the key rows, with spend.
+            alias = request.url.params.get("key_alias")
+            rows = [{"key_alias": a, "spend": self.spend.get(a, 0.0),
+                     "max_budget": row.get("max_budget")}
+                    for a, row in self.keys.items() if alias is None or a == alias]
+            return httpx.Response(200, json={"keys": rows, "total_count": len(rows)})
         if path == "/key/delete":
             gone = []
             for alias in body.get("key_aliases") or []:

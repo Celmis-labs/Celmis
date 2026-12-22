@@ -49,6 +49,28 @@
   refused the proxy. engine-host has new settings for the checks image, the checks uid and the
   proxy's container (listed in `src/engine_host/config.py`).
 
+- **A factory PR comes with its evidence.** When an implementation becomes bot commits, it
+  gets evidence rows read from the commits, not from the agent. One row lists the files that
+  run in CI that it changed (`.github/workflows/*`, `.gitlab-ci.yml` and the like). Another
+  flags the existing tests it deleted or changed; a new test is not flagged. The agent's summary
+  is a row of its own, labelled as the agent's claim. The draft PR's body carries the same lines
+  beside the checks that passed.
+- **The Celmis review of a factory PR shows on its task as advice.** The task read
+  (`GET /api/factory/tasks/{id}`) and the run read read the review run back: whether it
+  finished, its findings count, its cost and a link to `/reviews/<id>`. The Evidence tab shows
+  "Findings of the Celmis review (advice)" with an "Advice" pill, never a passed or failed one.
+- **The task page keeps each run's evidence.** Each run in the task read comes with its
+  evidence, and the Evidence tab has a section per run, newest first. The implementation's
+  rows stay in sight once its checks have run.
+- **A run's spend is what LiteLLM counted.** At a server run's result, Celmis reads its model
+  key's spend from LiteLLM (`/key/list` by the key's alias) before the key is deleted, and
+  stores the larger of that and the engine's own figure. So an engine that reports no cost
+  still counts against the task's limit.
+- **A run that hits its budget says so.** A run that ends in error with its budget spent, or
+  on LiteLLM's `budget_exceeded` refusal, ends with "the run reached its budget of X USD". The
+  task page's Budget row is the task's spending since its latest start against the limit the
+  pipeline holds it to (`budget` in the task read).
+
 ### Fixed
 
 - No checks run starts in a workspace whose factory is switched off, or while the licence
@@ -78,3 +100,13 @@
   api, Postgres, Qdrant, LiteLLM and example.com do not.
   `test_no_checks_run_starts_once_the_factory_is_switched_off` and
   `test_an_output_with_nul_bytes_comes_back_without_them` cover the two fixes.
+- `tests/ee/test_the_evidence_review_and_budget.py` covers the new behaviour. It checks the CI
+  file row and the flag on deleted or changed tests, and the evidence lines in the PR body. It
+  checks that a finished review is read back as advice and that a review run from another
+  workspace is never read. It checks that each run keeps its own evidence on the task read.
+  It checks that a run whose engine reports no cost gets LiteLLM's spend (read before the key
+  is deleted), that a budget refusal or a spent budget ends the run with the budget reason, and
+  that another error keeps its own words. The LiteLLM fake answers `/key/list` with spend.
+  `tests/web/test_the_factory_task_shows_each_run_s_evidence.py` pins the per-run Evidence tab,
+  the advice pill and the task budget. `test_a_task_comes_with_its_versions_decisions_and_runs`
+  now expects the plan's `verify_commands`.

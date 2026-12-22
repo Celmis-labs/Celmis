@@ -122,9 +122,9 @@ ALLOWED_SRC: dict[str, Allowed] = {
                               "reads DATABASE_URL from the environment and normalises its "
                               "driver; the sweeper's one-off wind-down makes an engine from it"),
     "src.llm.gateway": Allowed(
-        frozenset({"is_enabled", "qualify_model"}),
-        "an environment test and a string join; the module talks to LiteLLM's admin API "
-        "through src.http.build_client and starts no program"),
+        frozenset({"admin_scope", "is_enabled", "qualify_model"}),
+        "an environment test, a string join and a time limit on admin calls; the module "
+        "talks to LiteLLM's admin API through src.http.build_client and starts no program"),
     "src.llm.profiles": Allowed(
         frozenset({"resolve_profile"}),
         "reads a workspace's model profile and its stored key; starts no program"),
@@ -137,9 +137,9 @@ ALLOWED_SRC: dict[str, Allowed] = {
         "and re-checks that address (a DNS lookup and an IP classifier); an exception "
         "class; starts no program"),
     "src.llm.run_keys": Allowed(
-        frozenset({"RunKeyError", "mint", "delete", "job_deployments"}),
-        "makes, lists and deletes runs' LiteLLM deployments and virtual keys over HTTP "
-        "(src.llm.gateway's client); starts no program"),
+        frozenset({"RunKeyError", "mint", "delete", "job_deployments", "spend"}),
+        "makes, lists and deletes runs' LiteLLM deployments and virtual keys and reads "
+        "their spend over HTTP (src.llm.gateway's client); starts no program"),
     "src.review.webhook": Allowed(
         frozenset({"_verify_github_signature", "_verify_gitlab_token"}),
         "two constant-time comparisons of a webhook's signature or token"),

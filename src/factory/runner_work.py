@@ -415,7 +415,7 @@ class _Run:
                 if isinstance(cost, int | float) and not isinstance(cost, bool):
                     out.cost = max(out.cost, float(cost))
                 if claim.budget_usd > 0 and out.cost > claim.budget_usd:
-                    out.errors.append(f"the run passed its budget of {claim.budget_usd} USD")
+                    out.errors.append(f"the run reached its budget of {claim.budget_usd:g} USD")
                     await self.stop("budget")
 
     async def copy_out(self) -> None:

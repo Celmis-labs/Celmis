@@ -44,6 +44,7 @@ import re
 import secrets
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from urllib.parse import quote
 
 from src.llm import gateway
 
@@ -168,6 +169,25 @@ def _delete(alias: str) -> bool:
     return clean
 
 
+def spend(*, alias: str) -> float | None:
+    """What LiteLLM has counted against the job's key so far, in USD, read
+    from the proxy (``/key/list`` by alias, the full rows), or None when it
+    did not say: the key is gone, the proxy is down, the gateway is off. The
+    proxy counts what it forwarded, so an engine that reports no cost of its
+    own still has this. Never raises."""
+    if not gateway.is_enabled():
+        return None
+    try:
+        resp = gateway._call("GET", f"/key/list?key_alias={quote(alias, safe='')}"
+                                    "&return_full_object=true")
+        rows = resp.data.get("keys") if resp.ok and isinstance(resp.data, dict) else None
+        mine = [r for r in rows or [] if isinstance(r, dict) and r.get("key_alias") == alias]
+        return sum(float(r.get("spend") or 0) for r in mine) if mine else None
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("litellm_job_key_spend_unread alias=%s err=%s", alias, type(exc).__name__)
+        return None
+
+
 def mint(*, workspace_id: str, name: str, alias: str, model: str, upstream_key: str,
          max_budget: float, seconds: int, metadata: dict[str, str],
          now: datetime | None = None, api_base: str | None = None) -> MintedKey:
@@ -264,4 +284,4 @@ def _mint(*, workspace_id: str, name: str, alias: str, model: str, upstream_key:
 __all__ = ["MAX_PARALLEL_REQUESTS", "MINT_SECONDS", "NOT_DEFINITE", "RPM_LIMIT",
            "RUN_KEY_PATTERN", "RUN_KEY_PREFIX", "JobDeployment", "MintedKey", "RunKeyError",
            "delete", "deployment_suffix", "job_deployments", "looks_like_run_key", "mint",
-           "new_key_value"]
+           "new_key_value", "spend"]
