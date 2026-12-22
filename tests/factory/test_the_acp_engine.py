@@ -370,3 +370,13 @@ async def test_an_engine_that_is_not_installed_fails_to_start(tree: Path) -> Non
     with pytest.raises(OSError):
         await AcpEngine(spec).start(EngineStart(claim=_claim(), workdir=tree, env=dict(GIVEN)))
 
+
+
+def test_the_plan_prompt_asks_for_the_files_section_the_pipeline_reads():
+    """A plan without ``## Files`` gives the approved change an empty
+    boundary: the plan stage's prompt asks for it, in the pipeline's words."""
+    from src.factory.protocol import PLAN_FORMAT
+
+    assert "## Files" in PLAN_FORMAT
+    assert PLAN_FORMAT in acp_engine.default_prompt(_claim(Stage.PLAN))
+    assert PLAN_FORMAT not in acp_engine.default_prompt(_claim(Stage.IMPLEMENT))

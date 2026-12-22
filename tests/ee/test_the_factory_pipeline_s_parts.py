@@ -209,6 +209,14 @@ async def test_a_policy_with_too_many_verify_commands_still_plans(tmp_path, monk
         assert run.engine == "claude-code" and "verify_commands" not in run.claim_spec
 
 
+def test_the_plan_prompt_asks_for_the_format_the_boundary_is_read_from():
+    from src.factory import protocol
+
+    assert pipeline.PLAN_FORMAT is protocol.PLAN_FORMAT
+    example = "1. change it\n\n## Files\n- src/app.py\n"
+    assert "`## Files`" in pipeline.PLAN_FORMAT and pipeline.plan_paths(example) == ["src/app.py"]
+
+
 def test_only_the_files_heading_names_the_boundary_and_never_the_whole_repository():
     plan = ("## Files I will not touch\n\n- secrets.py\n\n## Files\n\n- src/app.py\n- **\n"
             "- *\n- **/*.py\n- *.cfg\n- docs/**\n")

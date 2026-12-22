@@ -76,7 +76,7 @@ from src.factory.engine_launch import (
     LocalTree,
 )
 from src.factory.engines import EngineSpec, EngineStart
-from src.factory.protocol import MAX_SHORT, MAX_TEXT, Claim, Event, EventType
+from src.factory.protocol import MAX_SHORT, MAX_TEXT, PLAN_FORMAT, Claim, Event, EventType, Stage
 
 Decision = Literal["allow", "deny"]
 
@@ -175,7 +175,9 @@ def allow_commands(prefixes: Iterable[Sequence[str]], *,
 
 def default_prompt(claim: Claim) -> str:
     """The stage's prompt: the task title, the trusted tracker text as data,
-    the approved plan. Untrusted fragments are left out (design §15.3)."""
+    the approved plan; for PLAN, the shape the plan must end with
+    (:data:`~src.factory.protocol.PLAN_FORMAT`). Untrusted fragments are left
+    out (design §15.3)."""
     lines = [f"Task: {claim.title}", f"Stage: {claim.stage}"]
     if claim.read_only:
         lines.append("This stage is read-only: read the code, change nothing.")
@@ -193,6 +195,8 @@ def default_prompt(claim: Claim) -> str:
         lines += ["", "The approved plan:", "", claim.plan]
     if claim.allowed_paths:
         lines += ["", "Change only files matching: " + ", ".join(claim.allowed_paths)]
+    if claim.stage is Stage.PLAN:
+        lines += ["", "Write a plan for the change, and only the plan. " + PLAN_FORMAT]
     return "\n".join(lines)
 
 

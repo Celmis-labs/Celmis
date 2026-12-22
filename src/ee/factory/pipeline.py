@@ -107,7 +107,7 @@ from src.ee.factory import policy as policies
 from src.ee.factory import runner_service
 from src.ee.factory.hosting import HostingError, RemoteRepo, get_hosting
 from src.factory import clones, gitops, patches, run_files
-from src.factory.protocol import MAX_TEXT, Placement, Stage, plan_sha256
+from src.factory.protocol import MAX_TEXT, PLAN_FORMAT, Placement, Stage, plan_sha256
 from src.factory.states import RUN_LIVE, RunStatus, TaskStatus
 from src.factory.transitions import transition
 
@@ -139,9 +139,8 @@ BATCH = 100
 PR_CLOSED = "the pull request was closed without a merge"
 NO_GIT = ("the factory's git (SafeGit) is not installed in this process, so the code cannot "
           "be fetched")
-#: What the plan's file boundary is read from (and what a plan prompt asks for).
-PLAN_FORMAT = ("End the plan with a section headed `## Files` that lists, one per line as "
-               "`- path`, every file or glob the change may touch.")
+#: What the plan's file boundary is read from; the plan stage's prompt asks
+#: for it (src.factory.protocol.PLAN_FORMAT, imported above).
 
 _FILES_HEADING = re.compile(r"^\s{0,3}#{1,6}\s*files\s*#*\s*$", re.I)
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s")

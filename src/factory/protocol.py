@@ -71,6 +71,11 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 
 #: Ceilings. A tail of output is for a person to read, not a log archive.
 MAX_TEXT = 16_000
+#: What a plan must end with, so the pipeline can read the change's file
+#: boundary from it (src/ee/factory/pipeline.py ``plan_paths``). The plan
+#: stage's prompt asks for it (src/factory/acp_engine.py ``default_prompt``).
+PLAN_FORMAT = ("End the plan with a section headed `## Files` that lists, one per line as "
+               "`- path`, every file or glob the change may touch.")
 MAX_SHORT = 500
 #: Longest claim nonce (ClaimIn.nonce).
 MAX_NONCE = 128
@@ -515,6 +520,7 @@ __all__ = [
     "MAX_TEXT",
     "MAX_TOKEN",
     "PLANNED_STAGES",
+    "PLAN_FORMAT",
     "READ_ONLY_STAGES",
     "Claim",
     "ClaimIn",
