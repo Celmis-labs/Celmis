@@ -5,6 +5,14 @@
  * leave, and how a day is written in the interface language.
  */
 
+/** Is this the person's own personal workspace (slug `u-<user id>`, see
+ *  `personal_slug` in src/api/workspace_provision.py)? The server answers
+ *  "is there a free seat?" only in a team workspace and refuses it here
+ *  (src/api/routers/seats.py), so the page does not ask. */
+export function isOwnPersonalWorkspace(slug: string | undefined, myId: string): boolean {
+  return !!slug && !!myId && slug === `u-${myId}`;
+}
+
 export type InviteLike = {
   revoked: boolean;
   expires_at: string;

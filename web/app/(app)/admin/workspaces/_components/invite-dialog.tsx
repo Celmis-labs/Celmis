@@ -81,13 +81,15 @@ function InviteLinkBody({ link }: { link: string }) {
  * the dialog shows it once and asks to be told it was copied.
  */
 export function InviteDialog({
-  open, onOpenChange, wsId, wsSlug, grantable,
+  open, onOpenChange, wsId, wsSlug, grantable, personal = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   wsId: string;
   wsSlug: string;
   grantable: string[];
+  /** The inviter's own personal workspace: the seat question is refused there. */
+  personal?: boolean;
 }) {
   const t = useT();
   const token = useToken();
@@ -114,11 +116,12 @@ export function InviteDialog({
   };
 
   // Room for a person who has no account yet? The link is issued either way;
-  // what it can do depends on this (src/users/seats.py).
+  // what it can do depends on this (src/users/seats.py). Asked only in a team
+  // workspace: in a personal one the server answers 403 (src/api/routers/seats.py).
   const seat = useQuery({
     queryKey: ["invite-seats", wsId],
     queryFn: () => invitesApi.freeSeat(token!, wsSlug),
-    enabled: !!token && open,
+    enabled: !!token && open && !personal,
     retry: false,
   });
   const noFreeSeat = seat.data?.has_free_seat === false;
