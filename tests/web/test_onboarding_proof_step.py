@@ -270,6 +270,14 @@ def test_the_hygiene_shape_is_declared_once():
         "the page re-declares the hygiene shape instead of importing it; "
         "that is how line/excerpt went missing the first time"
     )
+    assert not re.search(r"\binterface\s+HygieneItem\b", body), (
+        "the page re-declares the hygiene shape as an interface"
+    )
+    # Not banning a copy is not enough: a copy under another name passes the
+    # checks above. The page has to keep using the shared type itself.
+    assert re.search(
+        r'import\s+(?:type\s+)?\{[^}]*\bHygieneItem\b[^}]*\}\s+from\s+"@/lib/api"', body
+    ), "the dependencies page no longer imports HygieneItem from @/lib/api"
     assert "type HygieneItem = {" in API, "the shared declaration is gone"
     for field in ("line?: number | null", "excerpt?: string"):
         assert field in API, f"the shared type lost {field}"
