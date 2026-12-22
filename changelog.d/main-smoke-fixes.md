@@ -9,8 +9,8 @@
   mistyped repository link showed the bare "404 | This page could not be
   found" with no sidebar and no way back. Signed in, you now see the "Not
   found" state inside the app with a link to the Overview; signed out, a plain
-  card with a link to sign in.
+  card with a link to sign in. It fades in like any other page.
 - **A closed tooltip no longer widens the page.** An invisible tooltip near
   the right edge still took up room, so /projects scrolled sideways by 78px at
   768px. A tooltip now takes no space until you hover or focus what it
-  belongs to.
+  belongs to, and it still fades in and fades out.

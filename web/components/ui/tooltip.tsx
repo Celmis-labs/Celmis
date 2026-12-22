@@ -46,9 +46,20 @@ export function Tooltip({
           // Closed means not laid out at all. An invisible (opacity-0) box is
           // still a box: a bubble near the right edge added 78px to the page
           // width of /projects at 768px. `display: none` until hover or focus
-          // takes it out of scrollWidth; @starting-style keeps the fade in.
-          "hidden opacity-100 shadow-[var(--shadow-md)] transition-[opacity,display] transition-discrete duration-100 starting:opacity-0",
-          "group-hover/tip:block group-focus-within/tip:block",
+          // takes it out of scrollWidth.
+          //
+          // Both fades survive the switch to display. Closing: opacity goes
+          // 1 -> 0 while allow-discrete holds `display: block` until the
+          // transition ends. Opening: @starting-style gives the first frame
+          // after `display: none` an opacity of 0 to fade from. The starting
+          // rule carries the same group variant as the open rule, because a
+          // bare `starting:opacity-0` (one class) loses on specificity to
+          // `group-hover/tip:opacity-100` (class plus :hover) and the bubble
+          // would pop in. Measured in Chromium, 20ms samples: in 0.02 ->
+          // 0.65 -> 0.92 -> 1, out 0.78 -> 0.35 -> 0.08 -> none.
+          "hidden opacity-0 shadow-[var(--shadow-md)] transition-[opacity,display] transition-discrete duration-100",
+          "group-hover/tip:block group-hover/tip:opacity-100 group-hover/tip:starting:opacity-0",
+          "group-focus-within/tip:block group-focus-within/tip:opacity-100 group-focus-within/tip:starting:opacity-0",
           placement,
         )}
       >

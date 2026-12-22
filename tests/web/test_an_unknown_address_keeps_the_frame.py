@@ -43,6 +43,16 @@ def test_a_signed_in_person_gets_it_inside_the_app_frame() -> None:
     assert "<AppLayout>" in ROOT and "<AppNotFoundPage />" in ROOT
 
 
+def test_it_gets_the_same_template_as_a_page_in_the_group() -> None:
+    # The group's template.tsx (fade-in, flex column) wraps pages inside the
+    # group only; outside it the root not-found has to add it itself.
+    assert 'import AppTemplate from "./(app)/template";' in ROOT
+    layout = ROOT.index("<AppLayout>")
+    template = ROOT.index("<AppTemplate>")
+    page = ROOT.index("<AppNotFoundPage />")
+    assert layout < template < page < ROOT.index("</AppTemplate>") < ROOT.index("</AppLayout>")
+
+
 def test_a_signed_out_visitor_gets_a_sign_in_link() -> None:
     assert "return <PublicNotFoundPage />;" in ROOT
     public = PAGES[PAGES.index("export function PublicNotFoundPage"):]
