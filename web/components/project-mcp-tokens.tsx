@@ -99,7 +99,7 @@ export function ProjectMcpTokens({ projectId }: { projectId: string }) {
           </div>
           <div>
             <Label htmlFor="pmcp-ttl">{t("projects.mcp.ttl")}</Label>
-            <Select value={ttl} onChange={setTtl}
+            <Select id="pmcp-ttl" value={ttl} onChange={setTtl}
               options={TTLS.map((o) => ({ value: o.value, label: t(o.key) }))} />
           </div>
           <Button size="sm" onClick={() => create.mutate()} disabled={create.isPending || !token}>
@@ -111,19 +111,20 @@ export function ProjectMcpTokens({ projectId }: { projectId: string }) {
           <div className="space-y-2 rounded border border-[var(--color-border)] p-2">
             <p className="text-xs font-medium">{t("projects.mcp.created")}</p>
             <code className="block break-all text-xs">{issued.token}</code>
-            <Button size="sm" variant="outline"
+            {/* Three "Copy" buttons: each name says what it copies. */}
+            <Button size="sm" variant="outline" aria-label={t("mcp.copyToken")}
               onClick={() => copy(issued.token, t("projects.mcp.copied"), t("projects.mcp.copyFailed"))}>
               {t("projects.mcp.copy")}
             </Button>
             <p className="text-xs font-medium">{t("projects.mcp.command")}</p>
             <p className="text-xs text-muted-foreground">{t("projects.mcp.prepare")}</p>
             <code className="block break-all text-xs">{READ_TOKEN}</code>
-            <Button size="sm" variant="outline"
+            <Button size="sm" variant="outline" aria-label={t("projects.mcp.copyFirstCommand")}
               onClick={() => copy(READ_TOKEN, t("projects.mcp.copied"), t("projects.mcp.copyFailed"))}>
               {t("projects.mcp.copy")}
             </Button>
             <code className="block break-all text-xs">{command}</code>
-            <Button size="sm" variant="outline"
+            <Button size="sm" variant="outline" aria-label={t("projects.mcp.copySecondCommand")}
               onClick={() => copy(command, t("projects.mcp.copied"), t("projects.mcp.copyFailed"))}>
               {t("projects.mcp.copy")}
             </Button>
@@ -137,11 +138,12 @@ export function ProjectMcpTokens({ projectId }: { projectId: string }) {
           {(list.data ?? []).map((row) => {
             const status = row.revoked_at ? "revoked"
               : new Date(row.expires_at) <= new Date() ? "expired" : "active";
+            const name = row.label || row.id.slice(0, 8);
             return (
               <div key={row.id}
                 className="flex items-center justify-between gap-2 rounded border px-2 py-1">
                 <div className="min-w-0 text-xs">
-                  <div className="truncate font-medium">{row.label || row.id.slice(0, 8)}</div>
+                  <div className="truncate font-medium">{name}</div>
                   <div className="text-muted-foreground">
                     {t("projects.mcp.expires")} {formatDateTime(row.expires_at)} ·{" "}
                     {row.last_used_at
@@ -155,7 +157,8 @@ export function ProjectMcpTokens({ projectId }: { projectId: string }) {
                     {t(`projects.mcp.status.${status}`)}
                   </Badge>
                   {status === "active" && (
-                    <Button size="sm" variant="ghost" onClick={() => revoke.mutate(row.id)}>
+                    <Button size="sm" variant="ghost" onClick={() => revoke.mutate(row.id)}
+                      aria-label={t("projects.mcp.revokeNamed", { name })}>
                       {t("projects.mcp.revoke")}
                     </Button>
                   )}

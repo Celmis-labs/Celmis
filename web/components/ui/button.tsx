@@ -18,9 +18,11 @@ import { cn } from "@/lib/utils";
  *   destructive  removes something for good. Paired with a confirm.
  *   link         inline navigation that happens to be a button.
  *
- * `loading` keeps the width, disables the button and swaps the leading icon
- * for a spinner, so a pending save cannot be pressed twice and the label
- * does not jump. Icons are sized by the button, so call sites pass a bare
+ * `loading` keeps the width, makes the button inert and swaps the leading
+ * icon for a spinner, so a pending save cannot be pressed twice and the label
+ * does not jump. It uses `aria-disabled`, not the native attribute: a button
+ * that turns natively disabled while focused drops keyboard focus to the
+ * page, and the person who pressed it loses their place (WCAG 2.4.3). Icons are sized by the button, so call sites pass a bare
  * <Icon /> and never a margin.
  */
 const buttonVariants = cva(
@@ -31,7 +33,7 @@ const buttonVariants = cva(
     "transition-[color,background-color,border-color,box-shadow,transform] duration-150 ease-out-quint",
     "active:scale-[0.98] motion-reduce:active:scale-100",
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)]",
-    "disabled:pointer-events-none disabled:opacity-50 aria-busy:cursor-progress",
+    "disabled:pointer-events-none disabled:opacity-50 aria-busy:cursor-progress aria-busy:opacity-50",
     "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-']):not([class*='_h-'])]:size-4",
   ].join(" "),
   {
@@ -73,13 +75,14 @@ const buttonVariants = cva(
 export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
-  /** In flight: disabled, `aria-busy`, and a spinner in place of the first
-   *  icon (or before the label when there is none). */
+  /** In flight: `aria-disabled` (presses are ignored, focus stays),
+   *  `aria-busy`, and a spinner in place of the first icon (or before the
+   *  label when there is none). */
   loading?: boolean;
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, loading = false, disabled, children, ...props }, ref) => {
+  ({ className, variant, size, loading = false, disabled, children, onClick, ...props }, ref) => {
     let content = children;
     if (loading) {
       const parts = React.Children.toArray(children);
@@ -92,9 +95,20 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       <button
         ref={ref}
         className={cn(buttonVariants({ variant, size }), className)}
-        disabled={disabled || loading}
+        disabled={disabled}
         aria-busy={loading || undefined}
         {...props}
+        aria-disabled={loading || props["aria-disabled"] || undefined}
+        onClick={(e) => {
+          // Also cancels a form submit, including the implicit one from Enter
+          // in a field, which native `disabled` used to block.
+          if (loading) {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
+          onClick?.(e);
+        }}
       >
         {content}
       </button>

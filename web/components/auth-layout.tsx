@@ -326,10 +326,11 @@ export function AuthHeading({
   );
 }
 
-/** A line with a word in the middle ("or"). */
+/** A line with a word in the middle ("or"). No `separator` role: it would
+ *  make the word presentational, and the word is the point. */
 export function AuthDivider({ label }: { label: string }) {
   return (
-    <div role="separator" className="flex items-center gap-3 text-xs text-[var(--color-muted-foreground)]">
+    <div className="flex items-center gap-3 text-xs text-[var(--color-muted-foreground)]">
       <span aria-hidden className="h-px flex-1 bg-[var(--color-border)]" />
       <span>{label}</span>
       <span aria-hidden className="h-px flex-1 bg-[var(--color-border)]" />

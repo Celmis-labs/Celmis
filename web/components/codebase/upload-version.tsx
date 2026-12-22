@@ -282,6 +282,11 @@ function UploadForm({ packId, onClose }: { packId: string; onClose: () => void }
           <p className="text-xs text-[var(--color-muted-foreground)]">
             {progress >= 1 ? t("codebase.upload.processing") : t("codebase.upload.sending", { percent: Math.round(progress * 100) })}
           </p>
+          {/* The phase alone, so the switch to processing is announced once
+              rather than every percent (the progress bar carries those). */}
+          <p role="status" className="sr-only">
+            {progress >= 1 ? t("codebase.upload.processing") : t("codebase.upload.uploading")}
+          </p>
         </div>
       )}
 
