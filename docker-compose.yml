@@ -1034,7 +1034,10 @@ services:
     security_opt:
       - no-new-privileges:true
     pids_limit: 512
-    mem_limit: 2g
+    # tmpfs pages count against this limit, so it is /work's size plus room
+    # for the runner itself; below that a large tree gets the runner killed
+    # in the middle of a run.
+    mem_limit: 7g
 
   # ─── engine-host — one container per factory run (design §17.3) ─────────
   #
@@ -1139,8 +1142,9 @@ volumes:
   # The factory-runner's own state (the claim nonce); nothing of the api's.
   factory_runner_state:
     driver: local
-  # engine-host's shared secret (written once, 0600, by engine-host); the
-  # factory runner mounts it read-only. Profile `factory` only.
+  # engine-host's shared secret, written once by engine-host and made 0640 in
+  # group CELMIS_ENGINE_HOST_SHARED_GID on every start; the factory runner
+  # (in that group) mounts it read-only. Profile `factory` only.
   factory_engine_host_secret:
     driver: local
 

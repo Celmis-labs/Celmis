@@ -55,3 +55,19 @@ def test_the_init_step_succeeds_again_on_a_directory_it_already_gave_away():
     assert {"CHOWN", "FOWNER"} <= set(init["cap_add"])
     depends = SERVICES["factory-runner"]["depends_on"]
     assert depends["factory-runner-init"]["condition"] == "service_completed_successfully"
+
+
+def _mebibytes(size: str) -> int:
+    units = {"k": 1 / 1024, "m": 1, "g": 1024}
+    size = size.strip().lower()
+    return int(float(size[:-1]) * units[size[-1]]) if size[-1] in units else int(size) // 2**20
+
+
+def test_the_runner_s_memory_holds_its_work_tmpfs_and_itself():
+    # A tmpfs's pages count against the container's memory limit: a /work as
+    # large as the limit gets the runner OOM-killed with a large tree in it.
+    runner = SERVICES["factory-runner"]
+    work = next(t for t in runner["tmpfs"] if t.startswith("/work:"))
+    work_size = next(o.split("=", 1)[1] for o in work.split(":", 1)[1].split(",")
+                     if o.startswith("size="))
+    assert _mebibytes(str(runner["mem_limit"])) >= _mebibytes(work_size) + 512
