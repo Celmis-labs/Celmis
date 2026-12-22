@@ -11,7 +11,8 @@ import { cn } from "@/lib/utils";
  *
  * Renders a wrapping <span aria-label> and shows the label on hover AND
  * keyboard focus (group-hover + group-focus-within), so it stays accessible
- * for keyboard users as long as the child is focusable.
+ * for keyboard users as long as the child is focusable. While closed the
+ * bubble is `display: none`, so it adds nothing to the page's width.
  */
 export function Tooltip({
   label,
@@ -42,8 +43,12 @@ export function Tooltip({
           // of overflowing, and never exceed the viewport.
           "pointer-events-none absolute z-50 max-w-[calc(100vw-2rem)] text-balance rounded-md border border-[var(--color-border)] sm:whitespace-nowrap",
           "bg-[var(--color-popover)] px-2 py-1 text-2xs text-[var(--color-popover-foreground)]",
-          "opacity-0 shadow-[var(--shadow-md)] transition-opacity duration-100",
-          "group-hover/tip:opacity-100 group-focus-within/tip:opacity-100",
+          // Closed means not laid out at all. An invisible (opacity-0) box is
+          // still a box: a bubble near the right edge added 78px to the page
+          // width of /projects at 768px. `display: none` until hover or focus
+          // takes it out of scrollWidth; @starting-style keeps the fade in.
+          "hidden opacity-100 shadow-[var(--shadow-md)] transition-[opacity,display] transition-discrete duration-100 starting:opacity-0",
+          "group-hover/tip:block group-focus-within/tip:block",
           placement,
         )}
       >

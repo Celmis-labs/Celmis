@@ -25,6 +25,7 @@ import { useCanManageWorkspace } from "@/lib/use-workspace-role";
 import { featureOff, useCapabilities, useFeatureOff } from "@/lib/use-capabilities";
 import { cn } from "@/lib/utils";
 import { tabsFor } from "@/lib/navigation";
+import { scrollLeftToReveal } from "@/components/section-tabs-scroll";
 import { useFactoryAccess } from "@/lib/use-nav-access";
 import { useUiVersion } from "@/components/ui-version";
 import {
@@ -316,17 +317,34 @@ export function SectionTabs({
   // On a phone the strip is wider than the screen: bring the current tab
   // into view inside the strip (never by scrolling the page), so a section
   // past the fold does not open with its own tab hidden off to the right.
+  //
+  // Keyed on the tabs themselves, not only on the route. The first render
+  // usually has no row at all, or a shorter one: the role and capability
+  // answers are still loading, and the tabs they gate (Memories for editors,
+  // Usage for workspace admins) arrive a moment later. An effect that ran
+  // once per pathname ran while the <nav> was not there yet and never again,
+  // so the strip stayed at scrollLeft 0. The fonts finishing loading widens
+  // every label too, so it measures once more then.
   const stripRef = useRef<HTMLElement>(null);
+  const tabsKey = tabs.map((tab) => `${tab.href}=${tab.label}`).join("|");
   useEffect(() => {
-    const strip = stripRef.current;
-    const current = strip?.querySelector<HTMLElement>('[aria-current="page"]');
-    if (!strip || !current) return;
-    const s = strip.getBoundingClientRect();
-    const c = current.getBoundingClientRect();
-    if (c.left < s.left) strip.scrollLeft -= s.left - c.left + 16;
-    else if (c.right > s.right) strip.scrollLeft += c.right - s.right + 16;
-  }, [pathname]);
-
+    const reveal = () => {
+      const strip = stripRef.current;
+      const current = strip?.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!strip || !current) return;
+      const next = scrollLeftToReveal(
+        strip.getBoundingClientRect(),
+        current.getBoundingClientRect(),
+        strip.scrollLeft,
+        strip.scrollWidth - strip.clientWidth,
+      );
+      if (next !== null) strip.scrollLeft = next;
+    };
+    reveal();
+    let live = true;
+    document.fonts?.ready.then(() => { if (live) reveal(); }, () => {});
+    return () => { live = false; };
+  }, [pathname, tabsKey]);
   if (tabs.length === 0 || (v2Tabs && tabs.length === 1)) return null;
   const primary = tabs.filter((tab) => !tab.more);
   const more = tabs.filter((tab) => tab.more);
