@@ -24,6 +24,7 @@ manifest pipeline could never supply: `transitive` and `source`.
 
 from __future__ import annotations
 
+import ast
 import json
 import logging
 import os
@@ -1052,37 +1053,97 @@ def go_direct_modules(text: str) -> set[str]:
     return out
 
 
+_GO_PUNCT = "()[]{},"
+#: What `_go_local_paths` returns for a quoted path it cannot decode: an
+#: absolute path that is never inside a clone, so the file is refused.
+_GO_UNDECODABLE = "/"
+
+
+def _go_tokens(line: str) -> list[str]:
+    """One go.mod/go.work line split the way go's modfile lexer splits it
+    (golang.org/x/mod/modfile/read.go `readToken`): spaces, tabs and `\\r`
+    separate; `()[]{},` are tokens of their own; a `"…"` or `` `…` `` string
+    is one token, `//` inside it included; `//` elsewhere starts a comment,
+    even in the middle of a word. `replace\\tx`, `replace(` and
+    `"..//..//x"` are what a split on spaces and on the first `//` misread."""
+    out: list[str] = []
+    i, n = 0, len(line)
+    while i < n:
+        c = line[i]
+        if c in " \t\r":
+            i += 1
+        elif line.startswith("//", i):
+            break
+        elif c in _GO_PUNCT:
+            out.append(c)
+            i += 1
+        elif c in "\"`":
+            j = i + 1
+            while j < n and line[j] != c:
+                j += 2 if (c == '"' and line[j] == "\\") else 1
+            out.append(line[i:j + 1])
+            i = j + 1
+        else:
+            j = i + 1   # one character at least: go stops at a \x0c, \x85, …
+            while (j < n and not line[j].isspace() and line[j] not in _GO_PUNCT
+                   and not line.startswith("//", j)):
+                j += 1
+            out.append(line[i:j])
+            i = j
+    return out
+
+
+def _go_unquote(token: str) -> str:
+    """A go.mod argument as go reads it (`parseString`): a `"…"` string is
+    unquoted with its escapes (`"\\x2e\\x2e/x"` is `../x`). Python's string
+    escapes are a superset of go's, so whatever go decodes decodes the same
+    here; what does not decode at all is refused."""
+    if token.startswith('"'):
+        try:
+            value = ast.literal_eval(token)
+        except (ValueError, SyntaxError, MemoryError, RecursionError):
+            return _GO_UNDECODABLE
+        return value if isinstance(value, str) else _GO_UNDECODABLE
+    return token
+
+
+def _go_is_directory_path(ns: str) -> bool:
+    """modfile.IsDirectoryPath: every path syntax go treats as a folder."""
+    return (ns in (".", "..") or ns.startswith(("./", ".\\", "../", "..\\", "/", "\\"))
+            or (len(ns) >= 2 and ns[0].isascii() and ns[0].isalpha() and ns[1] == ":"))
+
+
 def _go_local_paths(text: str) -> list[str]:
     """The filesystem paths a go.mod or go.work points at: the right side of
     a `replace … => ./dir` and every `use dir`. A module path never starts
     with `.` or `/`, so those are the only places go reads another folder."""
     out: list[str] = []
     block = ""
-    for raw in (text or "").splitlines():
-        line = raw.split("//", 1)[0].strip()
-        if not line:
+    # go ends a line at "\n" only; str.splitlines also splits at \x0c, \x85,
+    # U+2028 and others, which would hide the rest of a line from this check.
+    for raw in (text or "").split("\n"):
+        tokens = _go_tokens(raw)
+        if not tokens:
             continue
         if block:
-            if line.startswith(")"):
+            if tokens[0] == ")":
                 block = ""
                 continue
-            directive, body = block, line
+            directive, args = block, tokens
         else:
-            directive, _, body = line.partition(" ")
-            body = body.strip()
+            directive, args = tokens[0], tokens[1:]
             if directive not in ("replace", "use"):
                 continue
-            if body.startswith("("):
-                block, body = directive, body[1:].strip()
-                if not body:
+            if args[:1] == ["("]:
+                block, args = directive, args[1:]
+                if not args:
                     continue
         if directive == "replace":
-            if "=>" not in body:
+            if "=>" not in args:
                 continue
-            body = body.split("=>", 1)[1]
-        words = body.split()
-        target = words[0].strip("\"`") if words else ""
-        if target in (".", "..") or target.startswith(("./", "../", "/", ".\\", "..\\")):
+            args = args[args.index("=>") + 1:]
+        target = _go_unquote(args[0]) if args else ""
+        if _go_is_directory_path(target):
             out.append(target)
     return out
 
@@ -1104,8 +1165,10 @@ def _go_reaches_outside(repo_path: Path, directory: Path) -> str:
         name = _rel(repo_path, path) or path.name
         if text is None:
             return name
+        # Relative to where go found the file, not to where a link to it
+        # points: go never resolves the go.mod/go.work it reads.
         for target in _go_local_paths(text):
-            if _confined(root, real.parent / target) is None:
+            if _confined(root, path.parent / target) is None:
                 return name
     return ""
 
@@ -1326,11 +1389,14 @@ _MAX_REQUIREMENT_LINES = 10_000
 
 #: `name[extras] <specifiers> ; <markers>` and nothing else: no `@`, `:`, `/`,
 #: `$` or braces, so no URL, no path and no `${VAR}` expansion gets through.
+#: Blanks are a space or a tab, never `\s`, and the end is `\Z`, never `$`: a
+#: pyproject dependency is a TOML string, and `"x>=1\n-e .."` would otherwise
+#: match and write a second line, an option, into the copy uv reads.
 _SAFE_REQUIREMENT = re.compile(
     r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?"
-    r"\s*(?:\[[A-Za-z0-9._,\s-]*\])?"
-    r"\s*(?:\(?\s*[<>=!~][A-Za-z0-9.*+!<>=~,\s-]*\)?)?"
-    r"\s*(?:;[A-Za-z0-9_\s.'\"<>=!~(),*+-]*)?$")
+    r"[ \t]*(?:\[[A-Za-z0-9._, \t-]*\])?"
+    r"[ \t]*(?:\(?[ \t]*[<>=!~][A-Za-z0-9.*+!<>=~, \t-]*\)?)?"
+    r"[ \t]*(?:;[A-Za-z0-9_ \t.'\"<>=!~(),*+-]*)?\Z")
 #: Per-requirement options (`--hash=…`) start the first ` -x` / ` --x`.
 _REQUIREMENT_OPTIONS = re.compile(r"\s+--?[A-Za-z]")
 _COMMENT = re.compile(r"(^|\s+)#.*$")
@@ -1454,7 +1520,9 @@ def _pyproject_requirements(root: Path, path: Path, out: _SafeRequirements) -> N
     # project to learn them is exactly what never happens here.
     deps = project.get("dependencies") if isinstance(project, dict) else None
     for dep in deps if isinstance(deps, list) else []:
-        requirement = str(dep).strip()
+        # The same cut as a requirements line: ` --find-links ..` after a
+        # marker is an option to uv, never part of a PEP 508 string.
+        requirement = _REQUIREMENT_OPTIONS.split(str(dep).strip(), maxsplit=1)[0].strip()
         if _SAFE_REQUIREMENT.match(requirement):
             out.requirements.append(requirement)
         else:

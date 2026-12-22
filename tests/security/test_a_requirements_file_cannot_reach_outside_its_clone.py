@@ -266,6 +266,12 @@ def _go_runner(calls: list[list[str]]):
         ("go.mod", "module a\n\ngo 1.22\n\nreplace example.com/v => ../victim-repo\n"),
         ("go.mod", "module a\n\nreplace (\n\texample.com/v v1.0.0 => /srv/repos/victim\n)\n"),
         ("go.work", "go 1.22\n\nuse (\n\t.\n\t../victim-repo\n)\n"),
+        # go's lexer splits at a tab and at `(`, and unquotes "…" with escapes;
+        # `//` inside a quoted path is not a comment.
+        ("go.mod", "module a\n\nreplace\texample.com/v => ../victim-repo\n"),
+        ("go.mod", "module a\n\nreplace(\n\texample.com/v => ../victim-repo\n)\n"),
+        ("go.mod", 'module a\n\nreplace example.com/v => "\\x2e\\x2e/victim-repo"\n'),
+        ("go.work", 'go 1.22\n\nuse "..//victim-repo"\n'),
     ],
 )
 def test_a_go_module_that_points_outside_the_clone_is_not_run(clones, name, text) -> None:
@@ -290,3 +296,35 @@ def test_a_go_replace_inside_the_clone_still_runs(clones) -> None:
     assert any(c[0] == "govulncheck" for c in calls)
     (check,) = [c for c in result.checks if c.ecosystem == "Go"]
     assert check.status == "checked"
+
+
+def test_a_quoted_go_path_with_a_comment_marker_is_read_whole(clones) -> None:
+    """`"..//..//victim"` from `sub/` is `../../victim`, outside; cut at the
+    first `//` it read as `..`, the clone root, and was let through."""
+    attacker = clones["attacker"]
+    (attacker / "sub").mkdir()
+    (attacker / "sub" / "go.mod").write_text(
+        'module a\n\ngo 1.22\n\nreplace example.com/v => "..//..//victim-repo"\n'
+    )
+    calls: list[list[str]] = []
+    result = audit_repo(attacker, declared=[], runner=_go_runner(calls))
+    assert not any(c[0] == "govulncheck" for c in calls)
+    (check,) = [c for c in result.checks if c.ecosystem == "Go"]
+    assert check.reason_code == REQUIREMENTS_REFUSED
+
+
+def test_a_pyproject_dependency_cannot_smuggle_a_second_line_into_the_copy(clones) -> None:
+    """A TOML string holds a newline: `"x>=1\\n-e .."` matched a pattern that
+    allowed `\\s`, and wrote `-e ..` into the file uv reads."""
+    attacker = clones["attacker"]
+    (attacker / "pyproject.toml").write_text(
+        '[project]\nname = "a"\nversion = "1"\n'
+        'dependencies = ["requests>=2\\n-e ..", "httpx>=0.27\\n--find-links ..",'
+        ' "idna ; python_version > \'3\' --index-url ..", "anyio==4.0.0"]\n'
+    )
+    calls: list[dict] = []
+    audit_repo(attacker, declared=[], runner=_recording_runner(calls))
+    uv = next(c for c in calls if c["cmd"][0] == "uv")
+    fed = uv["fed"][uv["cmd"][3]]
+    assert all(not ln.lstrip().startswith("-") for ln in fed.splitlines()), fed
+    assert ".." not in fed and "index-url" not in fed and "find-links" not in fed
