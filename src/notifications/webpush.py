@@ -20,9 +20,11 @@ Two hard requirements the caller cannot work around:
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import os
+import re
 from datetime import UTC
 from typing import Any
 
@@ -47,6 +49,32 @@ PUSH_SERVICE_HOSTS: tuple[str, ...] = (
 )
 
 
+#: The whole authority of an endpoint, as typed: a host name and an optional
+#: port. Anything else there (a backslash, ``%``, ``@``, brackets, whitespace)
+#: is where URL parsers disagree about which host is meant.
+_AUTHORITY = re.compile(r"[A-Za-z0-9.\-]+(?::[0-9]{1,5})?")
+
+
+def _is_push_host(host: str) -> bool:
+    return any(host == h or host.endswith("." + h) for h in PUSH_SERVICE_HOSTS)
+
+
+def _is_ip_literal(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
+def _connect_target(url: str) -> tuple[str, str, int]:
+    """(scheme, host, port) the way urllib3, which actually dials, reads ``url``."""
+    from urllib3.util import parse_url
+
+    parsed = parse_url(url)
+    return ((parsed.scheme or "").lower(), (parsed.host or "").lower(), parsed.port or 443)
+
+
 def endpoint_problem(endpoint: object) -> str | None:
     """Why ``endpoint`` is not a push service's address, or None.
 
@@ -54,37 +82,74 @@ def endpoint_problem(endpoint: object) -> str | None:
     followed redirects, so an endpoint of any shape was a request from the API
     container to any host, internal ones and the cloud metadata address
     included, with the answer's class reported back.
+
+    Checking one parser's idea of the host is not enough: for
+    ``https://169.254.169.254\\.fcm.googleapis.com/`` `urllib.parse` sees a
+    host ending in ``.fcm.googleapis.com`` while urllib3 stops the authority at
+    the backslash and dials 169.254.169.254. So the authority is held to host
+    name characters, and the host is read the way `urllib.parse`, urllib3 and a
+    prepared `requests` request read it; all three must agree and be on the list.
     """
     from urllib.parse import urlsplit
 
     if not isinstance(endpoint, str) or not endpoint or len(endpoint) > 2000:
         return "a push endpoint is a URL of at most 2000 characters"
-    try:
-        parts = urlsplit(endpoint)
-        _ = parts.port
-    except ValueError:
+    if not endpoint.isascii() or any(c <= " " or c in "\\\x7f" for c in endpoint):
+        # urllib.parse silently drops tab and newline; others keep them.
         return "a push endpoint must be a valid URL"
-    if parts.scheme != "https":
+    scheme, sep, rest = endpoint.partition("://")
+    if not sep or scheme.lower() != "https":
         return "a push endpoint must use https"
-    if "@" in parts.netloc or parts.port not in (None, 443):
+    authority = re.split(r"[/?#]", rest, maxsplit=1)[0]
+    if not _AUTHORITY.fullmatch(authority):
         return "a push endpoint must be a push service's own address"
-    host = (parts.hostname or "").lower().rstrip(".")
-    if not any(host == h or host.endswith("." + h) for h in PUSH_SERVICE_HOSTS):
+    host, _, port = authority.partition(":")
+    host = host.lower()
+    if port and int(port) != 443:
+        return "a push endpoint must be a push service's own address"
+    if _is_ip_literal(host) or any(not label for label in host.split(".")):
+        return "a push endpoint must be a push service's own address"
+    if not _is_push_host(host):
         return "a push endpoint must belong to a browser push service"
+
+    try:
+        import requests
+
+        parts = urlsplit(endpoint)
+        seen = {
+            ("https", (parts.hostname or "").lower(), parts.port or 443),
+            _connect_target(endpoint),
+            _connect_target(requests.Request("POST", endpoint).prepare().url or ""),
+        }
+    except Exception:  # noqa: BLE001 — any parser refusing it is a refusal
+        return "a push endpoint must be a valid URL"
+    if seen != {("https", host, 443)}:
+        return "a push endpoint must be a push service's own address"
     return None
 
 
 def _session():
-    """A requests session that never follows a redirect: a push service
-    answers a delivery itself, and a 3xx is a failure, not directions."""
+    """A requests session that never follows a redirect and only connects to a
+    push service: a push service answers a delivery itself, and a 3xx is a
+    failure, not directions. The prepared URL is checked again as urllib3 will
+    dial it, so whatever reaches the wire is held to the same list."""
     import requests
 
-    class _NoRedirects(requests.Session):
+    class _PushServicesOnly(requests.Session):
         def request(self, *args, **kwargs):  # noqa: ANN002, ANN003, ANN202
             kwargs["allow_redirects"] = False
             return super().request(*args, **kwargs)
 
-    return _NoRedirects()
+        def send(self, request, **kwargs):  # noqa: ANN001, ANN003, ANN202
+            scheme, host, port = _connect_target(request.url or "")
+            if scheme != "https" or port != 443 or _is_ip_literal(host) or not _is_push_host(host):
+                raise requests.exceptions.InvalidURL(
+                    "refusing to send a push to a host that is not a push service"
+                )
+            kwargs["allow_redirects"] = False
+            return super().send(request, **kwargs)
+
+    return _PushServicesOnly()
 
 
 def vapid_public_key() -> str:
