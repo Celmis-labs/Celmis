@@ -19,7 +19,12 @@ export function BrandMark({
         dim,
         className,
       )}
-      aria-label="Celmis"
+      // The monogram is drawn for the eye. Whatever holds it gives the name:
+      // the word beside it, or a hidden "Celmis" where it stands alone.
+      // "Celmis" as the label of a box that shows "Cl" is a name that does
+      // not match what is written (WCAG 2.5.3), and a label on a plain <div>
+      // is not read anyway.
+      aria-hidden
     >
       Cl
     </div>

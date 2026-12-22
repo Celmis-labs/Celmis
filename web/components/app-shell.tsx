@@ -1,14 +1,15 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import { AnimatePresence, useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
-import { ActivityIcon, BotIcon, BookMarkedIcon, BuildingIcon, GaugeIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, FolderGit2Icon, GitPullRequestIcon, LayoutDashboardIcon, LogOutIcon, MessagesSquareIcon, PanelLeftIcon, PlusIcon, SettingsIcon, ShieldIcon, UsersIcon } from "lucide-react";
+import { ActivityIcon, BotIcon, BookMarkedIcon, BuildingIcon, GaugeIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, FolderGit2Icon, GitPullRequestIcon, LayoutDashboardIcon, LogOutIcon, MessagesSquareIcon, PanelLeftIcon, PlusIcon, SearchIcon, SettingsIcon, ShieldIcon, UsersIcon } from "lucide-react";
 import { toast } from "sonner";
 import { BrandMark, BrandWord } from "@/components/brand-mark";
+import { openCommandPalette } from "@/components/command-palette";
 import { matchesTab, SECTION_TABS, type TabDef } from "@/components/section-tabs";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,6 +18,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FloatingTooltip } from "@/components/ui/tooltip";
+import { useMenuKeyboard } from "@/components/ui/use-menu-keyboard";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { UiVersionToggle } from "@/components/ui-version";
@@ -173,6 +175,8 @@ export function WorkspaceSwitcher({
   // guard tests grepped the file rather than rendering it, so it shipped.
   const boxRef = useRef<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuId = useId();
 
   // Where to paint the panel. It is rendered into document.body rather than
   // beside the button, so the coordinates have to be measured.
@@ -214,6 +218,14 @@ export function WorkspaceSwitcher({
     document.addEventListener("pointerdown", onDown, true);
     return () => document.removeEventListener("pointerdown", onDown, true);
   }, [open]);
+
+  // A menu from the keyboard as well: focus goes to the active workspace when
+  // the panel appears, the arrows, Home and End move, Escape and Tab close it
+  // and give focus back to this button. Without it the panel, a portal at the
+  // end of <body>, was some thirty Tab presses away and Escape did nothing.
+  const onMenuKey = useMenuKeyboard({
+    shown: open && anchor !== null, menuRef, triggerRef, close: () => setOpen(false),
+  });
 
   if (!jwt) return null;
 
@@ -257,6 +269,8 @@ export function WorkspaceSwitcher({
   return (
     <div className={cn("relative", placement === "sidebar" && "w-full")} ref={boxRef}>
       <button
+        ref={triggerRef}
+        type="button"
         onClick={() => {
           // Opening re-reads the list, so a workspace granted meanwhile is there.
           if (!open) setReloadKey((k) => k + 1);
@@ -264,6 +278,7 @@ export function WorkspaceSwitcher({
         }}
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
         data-tour="workspace"
         title={t("shell.workspace")}
         className={cn(
@@ -318,6 +333,10 @@ export function WorkspaceSwitcher({
       {open && anchor && typeof document !== "undefined" && createPortal(
         <div
           ref={menuRef}
+          id={menuId}
+          role="menu"
+          aria-label={t("shell.workspace")}
+          onKeyDownCapture={onMenuKey}
           style={{ position: "fixed", top: anchor.top, right: anchor.right, left: anchor.left }}
           className="z-50 max-h-[60dvh] w-64 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-lg border border-[var(--color-border)] bg-[var(--color-popover)] shadow-[var(--shadow-lg)]"
         >
@@ -330,6 +349,10 @@ export function WorkspaceSwitcher({
               {list.map((w: any) => (
                 <button
                   key={w.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={w.id === me?.active_id}
+                  tabIndex={-1}
                   onClick={() => switchWs(w.slug, w.name)}
                   className={cn(
                     "flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-[var(--color-accent)] sm:min-h-0",
@@ -342,7 +365,7 @@ export function WorkspaceSwitcher({
                       {w.slug} · {w.role}
                     </div>
                   </div>
-                  {w.id === me?.active_id && <CheckIcon className="h-3.5 w-3.5 shrink-0" />}
+                  {w.id === me?.active_id && <CheckIcon aria-hidden className="h-3.5 w-3.5 shrink-0" />}
                 </button>
               ))}
             </div>
@@ -351,6 +374,9 @@ export function WorkspaceSwitcher({
                 already has a personal workspace of their own. */}
             {data?.isSuperadmin && (
             <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
               onClick={() => { setOpen(false); setName(""); setDialogOpen(true); }}
               className="flex w-full items-center gap-2 border-t border-[var(--color-border)] px-3 py-2 text-xs font-medium text-[var(--color-primary)] transition-colors hover:bg-[var(--color-accent)]"
             >
@@ -494,6 +520,7 @@ export function RailAccount({ expanded = false }: {
   const [anchor, setAnchor] = useState<{ bottom: number; left: number; width?: number } | null>(null);
   const boxRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const menuId = useId();
 
   useEffect(() => {
     if (!open) return;
@@ -503,14 +530,17 @@ export function RailAccount({ expanded = false }: {
       if (menuRef.current?.contains(target)) return;
       setOpen(false);
     };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
     document.addEventListener("pointerdown", onDown, true);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onDown, true);
-      document.removeEventListener("keydown", onKey);
-    };
+    return () => document.removeEventListener("pointerdown", onDown, true);
   }, [open]);
+
+  // Focus into the menu when it opens, the arrows, Home and End between its
+  // rows (the language and theme buttons among them), Escape and Tab back to
+  // this button. The panel is a portal at the end of <body>: without this,
+  // its first row was some twenty Tab presses away.
+  const onMenuKey = useMenuKeyboard({
+    shown: open && anchor !== null, menuRef, triggerRef: boxRef, close: () => setOpen(false),
+  });
 
   const toggle = () => {
     const r = boxRef.current?.getBoundingClientRect();
@@ -536,14 +566,19 @@ export function RailAccount({ expanded = false }: {
           onClick={toggle}
           aria-haspopup="menu"
           aria-expanded={open}
-          aria-label={t("shell.account")}
+          aria-controls={open ? menuId : undefined}
+          // The name starts with what the button shows (WCAG 2.5.3): the full
+          // row is named by the name and email written on it, the round one,
+          // which shows only the initial, by the name the initial is taken
+          // from. "Account" stays on the round button's tooltip.
+          aria-label={expanded ? undefined : name}
           className={expanded
             ? "flex min-h-11 w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-xs transition-colors hover:bg-[var(--color-accent)]"
             : "grid size-8 place-items-center rounded-full bg-[var(--color-primary-soft)] text-xs font-semibold text-[var(--color-primary)] ring-offset-2 ring-offset-[var(--color-card)] transition-shadow hover:ring-2 hover:ring-[var(--color-ring)]/40"}
         >
           {expanded ? (
             <>
-              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[var(--color-primary-soft)] text-xs font-semibold text-[var(--color-primary)]">
+              <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full bg-[var(--color-primary-soft)] text-xs font-semibold text-[var(--color-primary)]">
                 {initial}
               </span>
               <span className="min-w-0 flex-1">
@@ -552,7 +587,7 @@ export function RailAccount({ expanded = false }: {
                 </span>
                 <span className="block truncate text-[var(--color-muted-foreground)]">{data?.user?.email}</span>
               </span>
-              <ChevronDownIcon className={cn("h-3 w-3 shrink-0 text-[var(--color-muted-foreground)] transition-transform", !open && "rotate-180")} />
+              <ChevronDownIcon aria-hidden className={cn("h-3 w-3 shrink-0 text-[var(--color-muted-foreground)] transition-transform", !open && "rotate-180")} />
             </>
           ) : initial}
         </button>
@@ -562,7 +597,10 @@ export function RailAccount({ expanded = false }: {
         // block for the language list's fixed click-away layer.
         <m.div
           ref={menuRef}
+          id={menuId}
           role="menu"
+          aria-label={t("shell.account")}
+          onKeyDownCapture={onMenuKey}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.12 }}
@@ -583,6 +621,7 @@ export function RailAccount({ expanded = false }: {
           <button
             type="button"
             role="menuitem"
+            tabIndex={-1}
             onClick={() => { forgetAgentSession(); void endSession(); }}
             className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--color-accent)]"
           >
@@ -869,9 +908,12 @@ export function ClassicSidebar({ chrome }: { chrome: ShellChrome }) {
         mobileOpen ? "translate-x-0 shadow-[var(--shadow-lg)]" : "-translate-x-full invisible",
       )}
     >
+      {/* Named by the word beside the mark, which stays in the page while
+          the rail hides it. No aria-label: "Celmis" over a link that shows
+          "Cl" is a name that does not start with what is written on it
+          (WCAG 2.5.3), and the mark is drawn for the eye only. */}
       <Link
         href="/dashboard"
-        aria-label="Celmis"
         className="flex h-14 shrink-0 items-center gap-2 overflow-hidden px-2.5"
       >
         {/* Same 28px mark at the same x in both widths: px-2.5 centres it
@@ -885,6 +927,29 @@ export function ClassicSidebar({ chrome }: { chrome: ShellChrome }) {
           <BrandWord className="text-base" />
         </m.span>
       </Link>
+
+      {/* Search on a phone: the command palette, opened the way the new
+          shell's search row opens it (app-shell-v2.tsx). Above md the
+          palette is one ⌘K / Ctrl+K away and this row is not drawn; on a
+          phone there is no keyboard for that, and the classic shell had no
+          other way into search at all. */}
+      <div data-slot="classic-search" className="shrink-0 px-1.5 pb-1 md:hidden">
+        <button
+          type="button"
+          onClick={() => {
+            // The palette takes the drawer's place rather than opening on
+            // top of a second modal.
+            setMobileOpen(false);
+            openCommandPalette();
+          }}
+          aria-keyshortcuts="Meta+K Control+K"
+          aria-haspopup="dialog"
+          className="flex min-h-11 w-full items-center gap-2.5 overflow-hidden rounded-md border border-[var(--color-border)] px-2.5 text-sm text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)]"
+        >
+          <SearchIcon aria-hidden className="h-4 w-4 shrink-0" />
+          <span className="truncate whitespace-nowrap">{t("nav.search")}</span>
+        </button>
+      </div>
 
       {/* The only part that scrolls. `min-h-0` because a flex item's
           automatic minimum size is its content, which would push the

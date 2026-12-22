@@ -38,8 +38,12 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
       type="button"
       onClick={toggle}
       title={t("shell.theme")}
-      aria-label={t("shell.theme")}
-      aria-pressed={dark}
+      // The icon alone is a switch named Theme, pressed while it is dark. With
+      // the word written beside it, the name starts with that word (WCAG
+      // 2.5.3: "Theme" over a button that reads "Light" is a name that does
+      // not match), and the word already says which theme is on.
+      aria-label={compact ? t("shell.theme") : `${dark ? t("shell.dark") : t("shell.light")} · ${t("shell.theme")}`}
+      aria-pressed={compact ? dark : undefined}
       className={cn(
         "inline-flex items-center gap-1.5 rounded text-xs text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)]",
         compact
@@ -47,7 +51,7 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
           : "min-h-11 px-2 py-0.5 sm:min-h-0 sm:px-1.5 sm:text-2xs",
       )}
     >
-      {dark ? <MoonIcon className="h-3.5 w-3.5" /> : <SunIcon className="h-3.5 w-3.5" />}
+      {dark ? <MoonIcon aria-hidden className="h-3.5 w-3.5" /> : <SunIcon aria-hidden className="h-3.5 w-3.5" />}
       {!compact && (dark ? t("shell.dark") : t("shell.light"))}
     </button>
   );

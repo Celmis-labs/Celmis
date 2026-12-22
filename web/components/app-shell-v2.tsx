@@ -224,8 +224,11 @@ export function SidebarV2({
     >
       {/* Top: the workspace, then the way to search. */}
       <div className={cn("shrink-0 px-1.5 pt-2", expanded ? "flex items-center gap-1.5" : "flex flex-col items-center gap-1.5")}>
-        <Link href="/dashboard" aria-label="Celmis" className="shrink-0 px-1">
+        {/* Named by hidden text, not aria-label: the mark shows "Cl", and a
+            name has to start with what is written on the link (WCAG 2.5.3). */}
+        <Link href="/dashboard" className="shrink-0 px-1">
           <BrandMark size="sm" />
+          <span className="sr-only">Celmis</span>
         </Link>
         <div className={cn("min-w-0", expanded && "flex-1")}>
           <WorkspaceSwitcher placement={expanded ? "sidebar" : "rail"} />

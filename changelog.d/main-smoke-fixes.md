@@ -18,3 +18,24 @@
   an editor saw an Audit log tab that led to a locked page, while Usage and
   cost, locked for them in the same way, was hidden. Both tabs now show only to
   someone who can manage the workspace.
+- **Ctrl+K and Teams stop knocking on doors that are locked for you.** The
+  command palette no longer offers a member or an editor the Audit log, now
+  that the tab row does not either, and Teams and Code access no longer ask a
+  member or an editor for the count of repositories without a rule, which
+  only workspace administrators may read and which answered them with a 403.
+- **The workspace switcher works from the keyboard.** Opening it puts focus on
+  the active workspace; the arrow keys, Home and End move between workspaces,
+  and Escape or Tab closes it and puts focus back on the button. Screen
+  readers hear a menu with the current workspace checked. Before, its first
+  workspace was some thirty Tab presses away and Escape did nothing.
+- **So does the account menu.** Focus moves into it when it opens, the arrow
+  keys, Home and End move between language, theme, the navigation switch and
+  Sign out, and Escape or Tab returns to the account button. Its first row
+  was some twenty Tab presses away.
+- **Search on a phone in the classic navigation.** The drawer now starts with
+  a Search row that opens the command palette, as the new navigation's
+  sidebar does. Before, a phone had no way into search at all.
+- **Controls are named by what they show.** The logo link is "Celmis" without
+  a label over the "Cl" mark, the account row is named by the name and email
+  written on it, and the theme button by the word beside it ("Light" or
+  "Dark"), so voice control and screen readers hear the words on screen.
