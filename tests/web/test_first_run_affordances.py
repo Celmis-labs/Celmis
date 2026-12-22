@@ -26,7 +26,13 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "web"
 DASHBOARD = (WEB / "app" / "(app)" / "dashboard" / "page.tsx").read_text()
-DEPENDENCIES = (WEB / "app" / "(app)" / "dependencies" / "page.tsx").read_text()
+DEPENDENCIES = (
+    "\n".join(
+        p.read_text()
+        for p in [WEB / "app" / "(app)" / "dependencies" / "page.tsx",
+                  *sorted((WEB / "app" / "(app)" / "dependencies" / "_components").glob("*.ts*"))]
+    )
+)  # the page is split into page-local components; read them as one
 MESSAGES = WEB / "lib" / "i18n" / "messages"
 EN = json.loads((MESSAGES / "en.json").read_text(encoding="utf-8"))
 
