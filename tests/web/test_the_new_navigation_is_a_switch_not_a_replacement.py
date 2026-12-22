@@ -245,17 +245,20 @@ def test_the_tab_row_follows_the_new_model_only_when_it_is_on() -> None:
 # ─── the Factory grant ───────────────────────────────────────────────
 
 
-def test_the_factory_grant_is_read_in_one_place_and_is_no_until_it_exists() -> None:
-    """Factory will be for people the superadmin or a workspace owner gave it
-    to. That grant is another change; until it lands the answer is a plain
-    no, with no request made up to ask for it, and both readers of the model
-    (the sidebar, the tab row) take it from the same function."""
+def test_the_factory_grant_is_read_in_one_place_from_the_status_document() -> None:
+    """Factory is for people the superadmin or a workspace owner gave it to.
+    The grant is the status document's `has_access`, asked only when a
+    grant-only tab exists, the new navigation draws it and the server has the
+    factory; anything short of an explicit true is no. Both readers of the model (the sidebar, the tab row) take it from
+    the same function."""
     access = _code("lib", "use-nav-access.ts")
-    hook = access[access.index("export function useFactoryAccess(): boolean {"):]
+    hook = access[access.index("export function useFactoryAccess(needed = true): boolean {"):]
     hook = hook[:hook.index("\n}")]
-    assert hook.strip().splitlines()[1:] == ["  return false;"], hook
+    assert "useFactoryStatus({ enabled: ask }).data?.has_access === true" in hook, hook
+    assert "const ask = GRANT_TABS && needed && available;" in hook, hook
+    assert "return ask && has;" in hook, hook
     assert "const hasFactoryAccess = useFactoryAccess();" in access
-    assert "const hasFactoryAccess = useFactoryAccess();" in _code("components", "section-tabs.tsx")
+    assert "const hasFactoryAccess = useFactoryAccess(v2 && !items);" in _code("components", "section-tabs.tsx")
     assert "(!entry.factoryOnly || access.hasFactoryAccess)" in MODEL
 
 

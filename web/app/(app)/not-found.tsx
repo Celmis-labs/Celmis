@@ -1,13 +1,13 @@
 "use client";
 
-import { NotFoundState } from "@/components/ui/not-found-state";
+import { AppNotFoundPage } from "@/components/not-found-page";
 
 /**
  * What a page inside the app shows when it calls `notFound()`: the shell
- * stays, the region says the page does not exist or is not visible. No page
- * calls `notFound()` yet, so nothing renders this today; it is the landing
- * place for the pages that will.
+ * stays, the region says the page does not exist or is not visible. An
+ * address that matches no route at all is answered by app/not-found.tsx,
+ * which puts the same state inside the same frame.
  */
 export default function AppNotFound() {
-  return <NotFoundState />;
+  return <AppNotFoundPage />;
 }

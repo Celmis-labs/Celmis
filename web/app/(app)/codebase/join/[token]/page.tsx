@@ -25,11 +25,9 @@ import { codebaseApi } from "@/lib/api";
 import { forgetAgentSession } from "@/lib/agent-session";
 import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
-import { PageHeader, PageShell } from "@/components/page-shell";
+import { PageShell } from "@/components/page-shell";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/empty-state";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
@@ -64,62 +62,69 @@ export default function CodebaseJoinPage({ params }: { params: Promise<{ token: 
   });
 
   const p = preview.data;
+  const invalid = preview.isError;
+  // The title says what the page is in the state it is in: an invalid link is
+  // not "You were invited".
+  const title = invalid ? t("codebase.join.invalid") : p ? t("codebase.join.title") : t("codebase.join.crumb");
 
   return (
     <PageShell>
-      <PageHeader
-        tour="page-codebase-join"
-        icon={<LinkIcon className="h-6 w-6" />}
-        title={t("codebase.join.title")}
-        description={t("codebase.join.subtitle")}
-      />
+      <section
+        data-tour="page-codebase-join"
+        aria-labelledby="join-title"
+        className="mx-auto w-full max-w-md space-y-5 rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] p-6 shadow-[var(--shadow-sm)]"
+      >
+        <div className="flex items-start gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)] text-[var(--color-muted-foreground)]">
+            {invalid ? <LinkIcon aria-hidden className="size-5" /> : <BookMarkedIcon aria-hidden className="size-5" />}
+          </span>
+          <div className="min-w-0 space-y-1">
+            <h1 id="join-title" className="text-lg font-semibold leading-7 tracking-tight">{title}</h1>
+            {invalid && (
+              <p className="text-sm text-[var(--color-muted-foreground)]">{t("codebase.join.invalidDesc")}</p>
+            )}
+          </div>
+        </div>
 
-      {(preview.isPending || !token) && !preview.isError && <SkeletonRows rows={3} />}
+        {(preview.isPending || !token) && !invalid && <SkeletonRows rows={3} />}
 
-      {preview.isError && (
-        <EmptyState
-          icon={LinkIcon}
-          title={t("codebase.join.invalid")}
-          description={t("codebase.join.invalidDesc")}
-          action={
-            <Link href="/codebase" className={cn(buttonVariants({ variant: "outline" }))}>
-              {t("codebase.join.toCatalogue")}
-            </Link>
-          }
-        />
-      )}
+        {invalid && (
+          <Link href="/codebase" className={cn(buttonVariants({ variant: "default" }))}>
+            {t("codebase.join.toCatalogue")}
+          </Link>
+        )}
 
-      {p && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-lg">
-              <BookMarkedIcon aria-hidden className="size-5" /> {p.pack_title}
-            </CardTitle>
-            {p.pack_description && <CardDescription>{p.pack_description}</CardDescription>}
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <p className="text-sm">
-              {t("codebase.join.workspace", { workspace: p.workspace_name })}
-            </p>
+        {p && (
+          <>
+            <div className="space-y-1">
+              <p className="break-words text-base font-medium">{p.pack_title}</p>
+              {p.pack_description && (
+                <p className="text-sm text-[var(--color-muted-foreground)]">{p.pack_description}</p>
+              )}
+              <p className="text-sm">{t("codebase.join.workspace", { workspace: p.workspace_name })}</p>
+            </div>
             {p.already_member ? (
               <Callout tone="success" className="flex items-start gap-2">
                 <CheckCircle2Icon aria-hidden className="mt-0.5 size-4 shrink-0" />
                 <span>{t("codebase.join.already")}</span>
               </Callout>
             ) : (
-              <p className="text-xs text-[var(--color-muted-foreground)]">
-                {t("codebase.join.grants")}
-              </p>
+              <div className="space-y-1 text-sm">
+                <p>{t("codebase.join.subtitle")}</p>
+                <p className="text-xs text-[var(--color-muted-foreground)]">{t("codebase.join.grants")}</p>
+              </div>
             )}
-            <Button
-              loading={join.isPending} disabled={joined || !token}
-              onClick={() => join.mutate()}
-            >
-              {p.already_member ? t("codebase.join.open") : t("codebase.join.button")}
-            </Button>
-          </CardContent>
-        </Card>
-      )}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button loading={join.isPending} disabled={joined || !token} onClick={() => join.mutate()}>
+                {p.already_member ? t("codebase.join.open") : t("codebase.join.button")}
+              </Button>
+              <Link href="/codebase" className={buttonVariants({ variant: "outline" })}>
+                {t("codebase.join.notNow")}
+              </Link>
+            </div>
+          </>
+        )}
+      </section>
     </PageShell>
   );
 }

@@ -355,16 +355,22 @@ def test_the_capabilities_endpoint_resolves_a_bare_id_by_itself() -> None:
 
 def test_the_row_asks_about_the_model_string_it_was_given() -> None:
     """The positive half: the query is keyed on the raw override or the
-    server-resolved `effective_model`, with nothing in between."""
-    code = _strip_comments(_source())
-    start = code.index("const effectiveModels = REVIEW_AGENTS.map(")
+    server-resolved `effective_model`, with nothing in between.
+
+    The per-agent rows are rendered by Review settings now (Models and
+    Categories); the string they ask about is built once, in the page shell."""
+    code = _strip_comments(_source(WEB / "components" / "review-settings" / "review-settings.tsx"))
+    start = code.index("const models = Object.fromEntries(")
     body = code[start:code.index(");", start)]
-    assert "draft[agent].model.trim()" in body, body
+    assert '(draft.agentLLM[a]?.model ?? "").trim()' in body, body
     assert "effective_model" in body, body
     # Nothing else may be CALLED on the way out. `.trim()` is the one allowed
-    # call (whitespace is not part of a model id); any other pair of parens in
-    # the arrow body is a transformation, which is the bug coming back.
-    calls = body.split("=>", 1)[1].replace(".trim()", "")
+    # call (whitespace is not part of a model id); the rest is how the map is
+    # built. Any other pair of parens in the arrow body is a transformation,
+    # which is the bug coming back.
+    calls = body.split("=>", 1)[1]
+    for allowed in ('(draft.agentLLM[a]?.model ?? "")', ".trim()"):
+        calls = calls.replace(allowed, "")
     assert "(" not in calls, (
         "something is transforming the model id between the form and the "
         "capabilities call:\n" + textwrap.indent(body, "    ")

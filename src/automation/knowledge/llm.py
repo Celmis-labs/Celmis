@@ -56,10 +56,12 @@ Models per surface — a card each with "Provider", "Model" and "Save":
 - "Chat / Q&A" — streamed answers; also "Documentation language" and
   "Documentation engine" ("API model — one prompt" or "Claude Code agent — researches the code").
 - "Celmis agent" — this assistant; a fast cheap model is usually right.
-- "PR Review" — "Engine" ("API models (BYOK)" or "Claude Code (subscription)"), "Review language", "Fallback review model".
-- "Per-agent overrides" — "Model", "Max output tokens", "Reasoning",
-  "Temperature" per review agent; empty inherits from the review card. A
-  repository's policy can override these again (policy → "Models & limits").
+- The review models are not on this page: the "Engine" ("API models (BYOK)" or
+  "Claude Code (subscription)"), the review model, the "Fallback review model",
+  the base reasoning and the per-agent model, output limit and reasoning are
+  in [Code review settings](/review-settings), section "Models" (link:
+  `/review-settings?section=models`). A repository can override single agents
+  again (its "Review categories" → "Model & limits").
 - "Embeddings" — installation-wide, changed by a global admin only; see the
   embeddings section.
 Self-hosted (Ollama, vLLM, LM Studio): choose "Self-hosted (OpenAI-compatible)" as the provider on Chat, Review or Agent, fill "Base URL" (e.g. `http://host.docker.internal:11434/v1`), the exact model name and

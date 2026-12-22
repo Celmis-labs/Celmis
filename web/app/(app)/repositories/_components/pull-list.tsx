@@ -156,8 +156,11 @@ export function PullList({ slug, repo }: { slug: string; repo: RepoOut }) {
             queryKey={["repo-branches", slug]}
             leadingOptions={[{ value: "", label: t("repositories.allTargetBranches") }]}
             disabled={!token}
+            ariaLabel={t("repositories.sectionTargets")}
             className="h-9 max-w-[16rem] rounded-lg border-[var(--color-input)] bg-[var(--color-card)] px-2 text-sm sm:h-8 sm:text-xs"
           />
+          {/* The trigger says only the value ("newest"); the group names it. */}
+          <div role="group" aria-label={t("repositories.sortTitle")}>
           <Select
             value={sort}
             onChange={(v) => pick(setSort)(v as typeof sort)}
@@ -168,7 +171,9 @@ export function PullList({ slug, repo }: { slug: string; repo: RepoOut }) {
             ]}
             className="h-9 px-2 text-sm sm:h-8 sm:text-xs"
           />
+          </div>
           {patterns && (
+            <div role="group" aria-label={t("repositories.prTargetFilter")}>
             <Select
               value={targetedOnly}
               onChange={(v) => pick(setTargetedOnly)(v as "" | "true")}
@@ -178,6 +183,7 @@ export function PullList({ slug, repo }: { slug: string; repo: RepoOut }) {
               ]}
               className="h-9 px-2 text-sm sm:h-8 sm:text-xs"
             />
+            </div>
           )}
         </div>
         {tooMany && (
@@ -253,7 +259,8 @@ export function PullList({ slug, repo }: { slug: string; repo: RepoOut }) {
                       rel="noreferrer"
                       className="inline-flex min-h-9 items-center gap-0.5 text-xs text-[var(--color-muted-foreground)] hover:underline"
                     >
-                      {t("repositories.viewLink")} <ExternalLinkIcon className="h-3 w-3" />
+                      {t("repositories.viewLink")} <ExternalLinkIcon aria-hidden className="h-3 w-3" />
+                      <span className="sr-only">#{pr.number}</span>
                     </a>
                     <Button
                       size="sm"

@@ -35,6 +35,7 @@ import {
   sessionMaxAgeSeconds,
 } from "@/lib/auth-options";
 import { seatLimitCodeOf, type SeatLimitCode } from "@/lib/seats";
+import { tooManyAttemptsCodeOf, type TOO_MANY_ATTEMPTS } from "@/lib/sign-in-refusal";
 import { OIDC_EXCHANGE_PATH, OIDC_PROVIDER_ID, oidcProviders } from "@/ee/sso/oidc-provider";
 
 /** How often the jwt callback re-reads /api/auth/me (is_admin). */
@@ -56,6 +57,15 @@ function seatLimitUrl(code: SeatLimitCode): string {
  *  how the sign-up form tells this apart from a taken address. */
 class SeatLimitSignIn extends CredentialsSignin {
   constructor(code: SeatLimitCode) {
+    super();
+    this.code = code;
+  }
+}
+
+/** A password log-in the API paused after too many attempts (429): the code
+ *  reaches the form the same way, so it does not say "invalid password". */
+class TooManyAttemptsSignIn extends CredentialsSignin {
+  constructor(code: typeof TOO_MANY_ATTEMPTS) {
     super();
     this.code = code;
   }
@@ -177,6 +187,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           // A full installation is not a wrong password: say which.
           const full = err instanceof ApiError ? seatLimitCodeOf(err.body) : null;
           if (full) throw new SeatLimitSignIn(full);
+          // Sign-in paused (src/security/login_lockout.py): not a wrong password either.
+          const paused = mode === "login" && err instanceof ApiError ? tooManyAttemptsCodeOf(err.status) : null;
+          if (paused) throw new TooManyAttemptsSignIn(paused);
           return null;
         }
       },

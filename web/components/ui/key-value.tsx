@@ -35,8 +35,11 @@ export function KeyValueList({
   initialCopied?: string;
   className?: string;
 }) {
+  // No margin utility here: preflight already zeroes the <dl>'s default margin,
+  // and a class like `m-0` outranks the parent's `space-y-*` (a zero-specificity
+  // :where() rule in Tailwind 4), which glued the list to the heading after it.
   return (
-    <dl className={cn("m-0 space-y-2", className)}>
+    <dl className={cn("space-y-2", className)}>
       {items.map((item) => (
         <KeyValueRow key={item.key} item={item} copiedAtStart={initialCopied === item.key} />
       ))}

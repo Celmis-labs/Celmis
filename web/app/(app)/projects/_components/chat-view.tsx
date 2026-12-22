@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import {
@@ -111,6 +111,8 @@ export function ChatView({ projectId, chatId }: { projectId: string | null; chat
   const [railMsgId, setRailMsgId] = useState<string | null>(null);
   const [sheetMsgId, setSheetMsgId] = useState<string | null>(null);
   const { remember, onCloseAutoFocus } = useReturnFocus();
+  // The rail a desktop "Sources (n)" button fills, for its aria-controls.
+  const railDomId = useId();
 
   const sse = useSSE();
   const sendCount = useRef(0);
@@ -352,6 +354,7 @@ export function ChatView({ projectId, chatId }: { projectId: string | null; chat
           size="xs"
           className="hidden lg:inline-flex"
           aria-pressed={railMsgId === id}
+          aria-controls={railDomId}
           onClick={() => setRailMsgId(id)}
         >
           <FileTextIcon aria-hidden />
@@ -634,6 +637,7 @@ export function ChatView({ projectId, chatId }: { projectId: string | null; chat
         </ChatThread>
 
         <aside
+          id={railDomId}
           aria-label={t("projects.ask.sourcesHeading")}
           className="hidden w-80 shrink-0 overflow-y-auto overscroll-contain border-l border-[var(--color-border)] p-4 lg:block"
         >

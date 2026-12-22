@@ -5,7 +5,9 @@ import { hostLabel, type Translate } from "./repo-model";
 
 const MARKS: Record<string, { cls: string; label: string }> = {
   github: { cls: "bg-[var(--color-provider-github)] text-[var(--color-provider-foreground)]", label: "GH" },
-  gitlab: { cls: "bg-[var(--color-provider-gitlab)] text-[var(--color-provider-foreground)]", label: "GL" },
+  // White on the GitLab orange is 3.6:1; the provider palette's own dark ink
+  // (#18181b in both themes) is 4.9:1, enough for the 2xs label (WCAG 1.4.3).
+  gitlab: { cls: "bg-[var(--color-provider-gitlab)] text-[var(--color-provider-github)]", label: "GL" },
   bitbucket: { cls: "bg-[var(--color-provider-bitbucket)] text-[var(--color-provider-foreground)]", label: "BB" },
 };
 

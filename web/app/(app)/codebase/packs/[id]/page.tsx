@@ -12,10 +12,9 @@
  */
 
 import { use, useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeftIcon, BookMarkedIcon, DownloadIcon, Trash2Icon, UploadIcon } from "lucide-react";
+import { UploadIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { ApiError, codebaseApi } from "@/lib/api";
@@ -23,21 +22,22 @@ import { formatDate } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
 import { AudienceBadge } from "@/components/codebase/audience";
+import { BriefButton } from "@/components/codebase/brief-panel";
 import { ContentTab } from "@/components/codebase/content-tab";
 import { ItemViewer } from "@/components/codebase/item-viewer";
 import { SharingTab } from "@/components/codebase/sharing-tab";
 import { UploadVersionDialog } from "@/components/codebase/upload-version";
 import { UsageTab } from "@/components/codebase/usage-tab";
 import { VersionsTab } from "@/components/codebase/versions-tab";
-import { PageHeader, PageShell } from "@/components/page-shell";
-import { SectionTabs } from "@/components/section-tabs";
-import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { PageHeader, PageShell, type PageHeaderMenuItem } from "@/components/page-shell";
+import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { EmptyState } from "@/components/ui/empty-state";
-import { QueryState } from "@/components/ui/query-state";
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import { DetailRail, DetailRailSection } from "@/components/ui/detail-rail";
+import { ErrorState } from "@/components/ui/error-state";
+import { KeyValueList } from "@/components/ui/key-value";
+import { NotFoundState } from "@/components/ui/not-found-state";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 type Tab = "content" | "versions" | "sharing" | "usage";
 const TABS: readonly Tab[] = ["content", "versions", "sharing", "usage"];
@@ -117,97 +117,104 @@ export default function PackPage({ params }: { params: Promise<{ id: string }> }
   const tabs: Tab[] = maintainer ? ["content", "versions", "sharing", "usage"] : ["content", "versions"];
   const active: Tab = tabs.includes(tab) ? tab : "content";
 
+  // Download and Delete are not next to the primary button: a destructive
+  // command beside the one the page exists for is a misclick waiting.
+  const overflow: PageHeaderMenuItem[] = data ? [
+    ...(data.current_version
+      ? [{ key: "download", label: t("codebase.pack.download"), onSelect: () => void download(), disabled: downloading }]
+      : []),
+    ...(maintainer
+      ? [{ key: "delete", label: t("common.delete"), onSelect: () => void onDelete(), danger: true, disabled: remove.isPending }]
+      : []),
+  ] : [];
+
+  const tabList = (
+    <TabsList>
+      {tabs.map((value) => (
+        <TabsTrigger key={value} value={value}>
+          {t(`codebase.pack.tab.${value}`)}
+          {value === "content" && data && (
+            <span className="ml-1.5 tabular-nums text-xs text-[var(--color-muted-foreground)]">{data.items.length}</span>
+          )}
+        </TabsTrigger>
+      ))}
+    </TabsList>
+  );
+
   return (
     <PageShell width="wide">
-      <PageHeader
-        tour="page-codebase-pack"
-        icon={<BookMarkedIcon className="h-6 w-6" />}
-        title={data?.title ?? t("codebase.pack.title")}
-        badge={data && (
-          <AudienceBadge audience={data.audience} teamCount={data.can_maintain ? data.teams.length : undefined} />
-        )}
-        description={data?.description || (data ? undefined : t("codebase.pack.subtitle"))}
-        actions={data && (
-          <>
-            {data.current_version && (
-              <Button variant="outline" loading={downloading} onClick={() => void download()}>
-                <DownloadIcon />{t("codebase.pack.download")}
-              </Button>
-            )}
-            {maintainer && (
-              <Button onClick={() => setUploading(true)}>
-                <UploadIcon />{t("codebase.upload.open")}
-              </Button>
-            )}
-            {maintainer && (
-              <Button variant="outline" loading={remove.isPending} onClick={() => void onDelete()}>
-                <Trash2Icon />{t("common.delete")}
-              </Button>
-            )}
-          </>
-        )}
-        tabs={<SectionTabs set="codebase" />}
-      />
+      <Tabs value={active} onValueChange={(v) => setTab(v as Tab)} className="gap-6">
+        <PageHeader
+          variant="current"
+          tour="page-codebase-pack"
+          backHref="/codebase"
+          backLabel={t("codebase.tab.packs")}
+          identifier={data?.slug}
+          title={data?.title ?? t("codebase.pack.title")}
+          loading={pack.isPending && !missing}
+          status={data && (
+            <AudienceBadge audience={data.audience} teamCount={data.can_maintain ? data.teams.length : undefined} />
+          )}
+          description={data?.description || undefined}
+          primary={maintainer ? (
+            <Button onClick={() => setUploading(true)}>
+              <UploadIcon />{t("codebase.upload.open")}
+            </Button>
+          ) : undefined}
+          overflow={overflow}
+          tabs={data && !missing ? tabList : undefined}
+        />
 
-      {missing ? (
-        <Card>
-          <CardContent>
-            <EmptyState
-              icon={BookMarkedIcon}
-              title={t("codebase.pack.notFoundTitle")}
-              description={t("codebase.pack.notFoundDesc")}
-              action={
-                <Link href="/codebase" className={buttonVariants({ variant: "outline" })}>
-                  <ArrowLeftIcon />{t("codebase.pack.back")}
-                </Link>
-              }
-            />
-          </CardContent>
-        </Card>
-      ) : (
-        <QueryState query={pack}>
-          {(p) => (
-            <>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[var(--color-muted-foreground)]">
-                <code>{p.slug}</code>
-                {p.current_version ? (
-                  <Badge variant="outline">{t("codebase.card.version", { number: p.current_version.number })}</Badge>
-                ) : (
-                  <Badge variant="warning">{t("codebase.card.noVersion")}</Badge>
+        {missing ? (
+          <NotFoundState object={t("codebase.pack.noun")} backHref="/codebase" backLabel={t("codebase.pack.back")} />
+        ) : pack.isError ? (
+          <ErrorState error={pack.error} onRetry={() => void pack.refetch()} retrying={pack.isFetching} />
+        ) : !data ? (
+          <div className="space-y-3" aria-busy="true">
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-9 w-full" />
+          </div>
+        ) : (
+          <div className="flex flex-col gap-6 lg:flex-row">
+            <DetailRail className="lg:order-last">
+              <DetailRailSection title={t("codebase.rail.about")}>
+                {data.description && (
+                  <p className="mb-3 text-sm leading-relaxed text-[var(--color-muted-foreground)]">{data.description}</p>
                 )}
-                <span>{t("codebase.card.files", { count: p.counts.files })}</span>
-                <span>{t("codebase.card.skills", { count: p.counts.skills })}</span>
-                <span>{t("codebase.card.updated", { date: formatDate(p.updated_at) })}</span>
-                {p.created_by && <span>{t("codebase.pack.createdBy", { who: p.created_by })}</span>}
-                {!maintainer && <span>{t("codebase.pack.readOnly")}</span>}
-              </div>
+                <KeyValueList
+                  items={[
+                    { key: t("codebase.col.version"), value: data.current_version ? `v${data.current_version.number}` : t("codebase.card.noVersion"), mono: true },
+                    { key: t("codebase.rail.files"), value: String(data.counts.files), mono: true },
+                    { key: t("codebase.rail.skills"), value: String(data.counts.skills), mono: true },
+                    { key: t("codebase.col.updated"), value: formatDate(data.updated_at), mono: true },
+                    ...(data.created_by ? [{ key: t("codebase.rail.createdBy"), value: data.created_by }] : []),
+                  ]}
+                />
+                {!maintainer && (
+                  <p className="mt-3 text-xs text-[var(--color-muted-foreground)]">{t("codebase.pack.readOnly")}</p>
+                )}
+              </DetailRailSection>
+              <DetailRailSection title={t("codebase.rail.agents")}>
+                <BriefButton />
+              </DetailRailSection>
+            </DetailRail>
 
-              <SegmentedControl
-                semantics="tabs"
-                label={t("codebase.pack.sections")}
-                value={active}
-                onValueChange={setTab}
-                segments={tabs.map((value) => ({
-                  value,
-                  label: t(`codebase.pack.tab.${value}`),
-                  count: value === "content" ? p.items.length : undefined,
-                }))}
-              />
-
+            <div className="min-w-0 flex-1">
               {active === "content" && (
                 <ContentTab
-                  pack={p}
+                  pack={data}
                   onOpen={setOpenItem}
                   onUpload={maintainer ? () => setUploading(true) : undefined}
                 />
               )}
-              {active === "versions" && <VersionsTab pack={p} />}
-              {active === "sharing" && maintainer && <SharingTab pack={p} />}
-              {active === "usage" && maintainer && <UsageTab pack={p} />}
-            </>
-          )}
-        </QueryState>
-      )}
+              {active === "versions" && <VersionsTab pack={data} />}
+              {active === "sharing" && maintainer && <SharingTab pack={data} />}
+              {active === "usage" && maintainer && <UsageTab pack={data} />}
+            </div>
+          </div>
+        )}
+      </Tabs>
 
       {maintainer && <UploadVersionDialog packId={id} open={uploading} onOpenChange={setUploading} />}
       <ItemViewer packId={id} itemId={openItem} onClose={() => setOpenItem(null)} />
