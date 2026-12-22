@@ -325,7 +325,7 @@ async def test_revoking_a_grant_stops_the_persons_running_work_and_revokes_their
 
 
 @gap("revoking a grant revokes the runner at once (401): the run is not told to "
-     "stop and cannot push the work it has done")
+     "stop and cannot push the work it has done", raises=AssertionError)
 async def test_revoking_a_grant_stops_the_running_work_with_its_work_pushed(
         tmp_path, monkeypatch):
     """A3: the plan wants the running work stopped WITH its work pushed: the
@@ -354,7 +354,7 @@ async def test_revoking_a_grant_stops_the_running_work_with_its_work_pushed(
 
 
 @gap("no product path turns a tracker delivery into a task: there is no tracker "
-     "webhook route, and TrackerDelivery is never written")
+     "webhook route, and TrackerDelivery is never written", raises=AssertionError)
 async def test_a_tracker_trigger_by_a_linked_person_without_the_grant_starts_no_task(
         tmp_path, monkeypatch):
     """A4: the issue is labelled by a person linked to member_a, who has no grant:

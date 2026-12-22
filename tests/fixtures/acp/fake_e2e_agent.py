@@ -12,7 +12,6 @@ harness starts through the real AcpEngine. The scenario is the first argument:
                (``ENV`` and a JSON list), then a plan
     ask        asks permission to run a command and says which answer came
     budget     reports a cost far above any budget, then waits to be cancelled
-    hang       waits to be cancelled
 
 Scenario names follow tests/fixtures/acp/fake_runner_agent.py on the runner
 branch, so the harness can move to either agent without changing its tests.
@@ -28,7 +27,6 @@ SUMMARY = "Changed README.md and added src/feature.py."
 
 _next_id = 0
 _session = {"id": "sess-e2e", "cwd": ""}
-_cancelled = False
 
 
 def send(message):
@@ -54,7 +52,7 @@ def say(text):
 
 def call(method, params):
     """A request to the client; returns ("ok", result) or ("error", message)."""
-    global _next_id, _cancelled
+    global _next_id
     _next_id += 1
     rid = _next_id
     send({"jsonrpc": "2.0", "id": rid, "method": method,
@@ -62,7 +60,6 @@ def call(method, params):
     while True:
         message = read()
         if message.get("method") == "session/cancel":
-            _cancelled = True
             continue
         if message.get("id") == rid and "method" not in message:
             if "error" in message:
@@ -135,13 +132,8 @@ def budget():
     return wait_for_cancel()
 
 
-def hang():
-    say("working")
-    return wait_for_cancel()
-
-
 SCENARIOS = {"plan": plan, "implement": implement, "protected": protected, "env": env,
-             "ask": ask, "budget": budget, "hang": hang}
+             "ask": ask, "budget": budget}
 
 
 def main():

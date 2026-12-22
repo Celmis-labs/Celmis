@@ -26,6 +26,7 @@ from tests.ee.factory_e2e_support import (
     run_row,
     seed_run,
     stored_events,
+    task_key,
 )
 from tests.ee.factory_runner_support import server_runner
 
@@ -51,8 +52,11 @@ async def test_a_manual_task_is_planned_then_implemented_onto_a_celmis_ref(tmp_p
         assert row.status == "complete"
         assert row.spent_usd and row.spent_usd > 0
         assert row.finished_at is not None
-        kinds = [e["event"] for e in stored_events(w, plan_run)]
-        assert kinds, "the run page shows the run's events"
+        stored = stored_events(w, plan_run)
+        assert [e["seq"] for e in stored] == list(range(len(stored))), "in order, none lost"
+        assert {e["run_id"] for e in stored} == {plan_run}
+        said = "".join(e["text"] for e in stored if e["event"] == "message")
+        assert PLAN in said, "the run page shows the plan the agent wrote"
 
         impl_run = seed_run(w, task_id, stage="implement", plan=PLAN)
         done = await runner.work(make_engine("implement"))
@@ -63,9 +67,9 @@ async def test_a_manual_task_is_planned_then_implemented_onto_a_celmis_ref(tmp_p
         assert patch.commits == 1
         assert done.result["patches"][0]["sha256"] == patch.sha256
 
-        shas = land_patches(w, done, task_key="TASK-1")
+        shas = land_patches(w, done)
         refs = w.host.celmis_refs()
-        assert refs == {"refs/celmis/TASK-1-a1": shas[-1]}
+        assert refs == {f"refs/celmis/{task_key(task_id)}-a1": shas[-1]}
         assert w.host.show(shas[-1], "README.md") == "hello world\n"
         assert "return 42" in w.host.show(shas[-1], "src/feature.py")
         assert "refs/heads/main" in w.host.refs(), "main is never touched"

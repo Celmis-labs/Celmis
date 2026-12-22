@@ -255,7 +255,7 @@ async def test_a_trial_refuses_its_third_task_and_after_it_ends_only_reading_is_
 
 
 @gap("a trial that runs out stops nothing: the runner routes refuse the run's "
-     "heartbeat and result, so its work cannot be pushed")
+     "heartbeat and result, so its work cannot be pushed", raises=AssertionError)
 async def test_work_running_when_a_trial_ends_is_stopped_with_its_work_pushed(
         tmp_path, monkeypatch):
     """L4: the run a runner holds when the trial ends is told to stop and may
@@ -316,7 +316,8 @@ async def test_a_clock_set_back_more_than_a_day_stops_the_trial_and_less_does_no
 
 
 @gap("the clock is checked only when a task is created and when the licence is "
-     "loaded: the status and the runner routes keep a trial on with the clock behind")
+     "loaded: the status and the runner routes keep a trial on with the clock behind",
+     raises=AssertionError)
 async def test_a_clock_set_back_more_than_a_day_turns_the_running_trial_off(
         tmp_path, monkeypatch):
     """L5: with the clock more than a day behind, the trial in force is off at

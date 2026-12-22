@@ -25,6 +25,8 @@ and real engine binaries against real vendors (E1).
 from __future__ import annotations
 
 import dataclasses
+import importlib
+import importlib.util
 import json
 import sys
 from datetime import UTC, datetime, timedelta
@@ -32,6 +34,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy.orm import Session
 
+from src.factory.engine_registry import NotAnAcpEngine
 from tests.ee.factory_e2e_support import (
     API,
     ENGINE,
@@ -50,14 +53,17 @@ from tests.ee.factory_e2e_support import (
     register_local,
     run_row,
     seed_run,
+    task_key,
 )
 from tests.ee.factory_runner_support import server_runner
 
 PLAN = "1. Change README.md to say hello to the world.\n2. Add src/feature.py."
 #: What a runner's own environment may hold and no engine may see.
+#: Not shaped like real tokens (ghp_ and 36 letters or digits, Anthropic's
+#: sk-ant-api03-…): no scanner takes them for leaked ones.
 RUNNER_SECRETS = {
-    "GITHUB_TOKEN": "ghp_e2eLocalRunnerTokenThatMustNeverLeak00",
-    "ANTHROPIC_API_KEY": "sk-ant-e2e-the-developers-own-key-000000",
+    "GITHUB_TOKEN": "ghp_e2e-local-fake-never-leaks",
+    "ANTHROPIC_API_KEY": "sk-ant-e2e-fake-own-key",
 }
 #: The proxy a run reaches its model through, with a key made for the run.
 PROXY = ("https://llm-proxy.test:4000", "sk-celmis-run-e2e-virtual-key", "e2e-model")
@@ -125,7 +131,7 @@ async def test_registering_a_device_makes_a_local_runner_with_a_runner_token(
     claims; a runner asking to be a server runner is refused (422); a client
     that names no protocol version is told to update (426)."""
     from src.db.models import FactoryRunner
-    from src.factory.protocol import PROTOCOL_HEADER, PROTOCOL_VERSION
+    from src.factory.protocol import PROTOCOL_HEADER, PROTOCOL_SUPPORTED, PROTOCOL_VERSION
 
     async with e2e_world(tmp_path, monkeypatch) as w:
         assert (await grant_access(w, "editor_a")).status_code == 204
@@ -161,7 +167,8 @@ async def test_registering_a_device_makes_a_local_runner_with_a_runner_token(
         old = await w.client.post(f"{RUNNER}/register", headers=w.h("editor_a", "ws-a"),
                                   json=body)
         assert old.status_code == 426
-        assert old.json()["detail"]["supported"] == {"min": 1, "max": 1}
+        low, high = PROTOCOL_SUPPORTED
+        assert old.json()["detail"]["supported"] == {"min": low, "max": high}
         assert len(actions(w, "factory.runner_registered")) == 1
 
 
@@ -233,7 +240,7 @@ async def test_the_companion_takes_only_its_owners_run_and_pushes_the_branch_it_
         done = await editor_laptop.work(make_engine("implement"))
         assert done.run_id == theirs, "an older run of another person's is passed over"
         assert done.claim.repos[0].remote_url == w.host.url
-        assert done.claim.branch == f"celmis/{task_id[:8]}-a1"
+        assert done.claim.branch == f"celmis/{task_key(task_id)}-a1"
         assert done.result_status == 200, done.result
         [pushed] = done.result["pushed"]
         assert pushed["branch"] == done.claim.branch
@@ -373,7 +380,7 @@ async def test_a_local_claim_loads_user_settings_by_default_and_a_server_one_non
 
 @gap("no runner engine starts Claude Code on a developer's machine: engine_for "
      "refuses it (NotAnAcpEngine) and nothing launches `claude -p` with the "
-     "claim's setting sources", raises=LookupError)
+     "claim's setting sources", raises=NotAnAcpEngine)
 async def test_a_local_claude_code_run_starts_claude_with_user_settings_only(
         tmp_path, monkeypatch):
     """LM4 and E1 (Claude Code locally on a subscription): the companion is
@@ -391,8 +398,23 @@ async def test_a_local_claude_code_run_starts_claude_with_user_settings_only(
 
 # ─── E1: engines × placements × model sources ────────────────────────
 
+#: The engines a server run on an API key can reach its model with: on the
+#: integration branch, those the model forwarder serves (``model_key``; a run
+#: of another is cancelled with ``ENGINE_NOT_SERVED``); on main, every engine
+#: the terms allow there (None).
+SERVED_ON_THE_SERVER = (
+    importlib.import_module("src.factory.model_key").SERVED_ENGINES
+    if importlib.util.find_spec("src.factory.model_key") is not None else None)
+
+
+def _served(engine: str, placement: str, source: str) -> bool:
+    return (SERVED_ON_THE_SERVER is None or (placement, source) != ("server", "api_key")
+            or engine in SERVED_ON_THE_SERVER)
+
+
 #: Cells the terms allow, one per engine of the plan's list, run through ACP on
-#: main. (Claude Code is apart: its own path on main.)
+#: main. (Claude Code is apart: its own path on main.) Each is worked to its
+#: end, unless the forwarder does not serve it (:func:`_served`).
 WORKED_CELLS = [
     ("opencode", "server", "api_key", PROXY),
     ("opencode", "server", "local_model", PROXY),
@@ -414,7 +436,11 @@ async def test_each_engine_the_terms_allow_is_handed_its_run_and_completes_a_sma
     that placement that has the engine; the product's engine for it (its spec,
     its model setup through the proxy with the run's key, or nothing for a
     subscription) completes a plan; the run page names the engine and source.
-    The engine sees the setup's variables and none of the runner's secrets."""
+    The engine sees the setup's variables and none of the runner's secrets.
+
+    Where the model forwarder does not serve the cell (integration: a server
+    run on an API key of an engine whose model API it does not pass), the run
+    is handed to no runner and is cancelled with that reason instead."""
     from src.factory.protocol import Placement
 
     for name, value in RUNNER_SECRETS.items():
@@ -424,6 +450,16 @@ async def test_each_engine_the_terms_allow_is_handed_its_run_and_completes_a_sma
         token = (server_runner(w)[1] if placement == "server"
                  else (await register_local(w, "owner_a"))[1])
         run_id = seed_run(w, task_id, placement=placement, engine=engine, model_source=source)
+        if not _served(engine, placement, source):
+            not_served = importlib.import_module("src.factory.model_key").ENGINE_NOT_SERVED
+            got = await FakeRunner(w, token, engines=[engine]).claim()
+            assert got.status_code == 204, got.text
+            row = run_row(w, run_id)
+            assert (row.status, row.runner_id) == ("cancelled", None)
+            assert row.status_reason, "the run says why"
+            assert not_served.format(engine=engine).startswith(row.status_reason), (
+                row.status_reason)
+            return
         env = product_env(endpoint)
 
         worked = await FakeRunner(w, token, engines=[engine]).work(
@@ -454,7 +490,7 @@ async def test_each_engine_the_terms_allow_is_handed_its_run_and_completes_a_sma
 
 
 @pytest.mark.parametrize(("engine", "placement", "source"), [
-    ("codex", "server", "api_key"), ("grok-build", "local", "subscription")])
+    ("opencode", "server", "api_key"), ("grok-build", "local", "subscription")])
 async def test_one_engine_per_placement_implements_a_task_onto_the_host(
         tmp_path, monkeypatch, engine, placement, source):
     """E1: one small task to the code for an engine of each placement: on the
@@ -473,7 +509,7 @@ async def test_one_engine_per_placement_implements_a_task_onto_the_host(
         assert run_row(w, done.run_id).status == "complete"
         if placement == "server":
             shas = land_patches(w, done)
-            assert w.host.celmis_refs() == {"refs/celmis/TASK-1-a1": shas[-1]}
+            assert w.host.celmis_refs() == {f"refs/celmis/{task_key(task_id)}-a1": shas[-1]}
             head = shas[-1]
         else:
             [pushed] = done.result["pushed"]

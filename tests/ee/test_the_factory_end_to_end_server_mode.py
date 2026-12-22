@@ -43,6 +43,7 @@ from tests.ee.factory_e2e_support import (
     run_row,
     seed_run,
     sh,
+    task_key,
 )
 from tests.ee.factory_runner_support import SECRET, server_runner
 
@@ -52,7 +53,9 @@ PLAN = "1. Change README.md to say hello to the world.\n2. Add src/feature.py."
 SECRETS = {
     # A valid Fernet key: the credential store reads it at start.
     "CREDENTIAL_MASTER_KEY": "ZTJlLWNyZWRlbnRpYWwtbWFzdGVyLWtleS0wMDAwMCE=",
-    "GITHUB_TOKEN": "ghp_e2eGitTokenThatMustNeverLeak000000000",
+    # Not shaped like a real token (ghp_ and 36 letters or digits): no scanner
+    # takes it for a leaked one.
+    "GITHUB_TOKEN": "ghp_e2e-fake-never-leaks",
 }
 
 
@@ -90,7 +93,6 @@ async def started(w, runner: FakeRunner, scenario: str):  # noqa: ANN201
     r = await runner.claim()
     assert r.status_code == 200, r.text
     claim = Claim.model_validate(r.json())
-    runner.seq = 0
     workdir = w.host.checkout(w.tmp / f"work-{claim.run_id}", claim.repos[0].base_sha)
     home = w.tmp / f"home-{claim.run_id}"
     home.mkdir()
@@ -122,12 +124,12 @@ async def test_a_manual_task_is_planned_implemented_and_lands_as_bot_commits_on_
         assert planned.patch is None, "a plan run changes nothing"
         assert done.claim.plan == PLAN
         assert done.claim.plan_sha256 == plan_sha256(PLAN)
-        assert done.claim.branch == f"celmis/{task_id[:8]}-a1"
+        assert done.claim.branch == f"celmis/{task_key(task_id)}-a1"
         assert done.result_status == 200, done.result
         assert run_row(w, done.run_id).result["patches"] == [done.patch[0].model_dump(mode="json")]
 
-        shas = land_patches(w, done, task_key="TASK-1")
-        assert w.host.celmis_refs() == {"refs/celmis/TASK-1-a1": shas[-1]}
+        shas = land_patches(w, done)
+        assert w.host.celmis_refs() == {f"refs/celmis/{task_key(task_id)}-a1": shas[-1]}
         assert w.host.refs()["refs/heads/main"] == w.host.base_sha, "main is never touched"
         commit = sh(w.host.path, "log", "-1", "--format=%an <%ae>|%cn|%B", shas[-1])
         assert commit.startswith(f"{AGENT_GIT_NAME} <{AGENT_GIT_EMAIL}>|{AGENT_GIT_NAME}|")
@@ -246,7 +248,7 @@ async def test_a_task_goes_through_a_rejected_plan_to_a_draft_pr_with_the_review
 
 
 @gap("clarify: nothing carries a person's answer back to the agent; heartbeat "
-     "Control is always 'continue' and no route takes an answer")
+     "Control is always 'continue' and no route takes an answer", raises=AssertionError)
 async def test_a_question_before_the_plan_is_answered_by_a_person_and_reaches_the_agent(
         tmp_path, monkeypatch):
     """S1 clarify: the agent asks before it plans; the run waits for a person;
@@ -267,7 +269,7 @@ async def test_a_question_before_the_plan_is_answered_by_a_person_and_reaches_th
 
 
 @gap("batched plan comments: no route takes line comments on a plan, so none "
-     "make a plan v2")
+     "make a plan v2", raises=AssertionError)
 async def test_batched_comments_on_a_plan_make_plan_v2(tmp_path, monkeypatch):
     """S1: a person leaves several comments on the plan and sends them as one
     batch; the next plan run carries every comment."""
@@ -284,7 +286,7 @@ async def test_batched_comments_on_a_plan_make_plan_v2(tmp_path, monkeypatch):
 
 
 @gap("checks run by the system: nothing runs the verify commands after the agent "
-     "or records their outcome as evidence of the run")
+     "or records their outcome as evidence of the run", raises=AssertionError)
 async def test_the_system_runs_the_checks_after_the_agent_and_shows_them_as_evidence(
         tmp_path, monkeypatch):
     """S1: the implement run's checks are run by the system, not by the agent,
@@ -407,7 +409,7 @@ async def test_a_patch_to_ci_and_gitattributes_is_held_and_nothing_is_pushed_bef
         assert w.host.celmis_refs() == {}
 
         shas = land_patches(w, done, approval=held.value.approval_token)
-        assert w.host.celmis_refs() == {"refs/celmis/TASK-1-a1": shas[-1]}
+        assert w.host.celmis_refs() == {f"refs/celmis/{task_key(task_id)}-a1": shas[-1]}
         assert "on: push" in w.host.show(shas[-1], ".github/workflows/ci.yml")
 
 
@@ -448,14 +450,14 @@ async def test_a_symlink_out_of_the_tree_or_a_gitmodules_change_is_held(
         assert w.host.celmis_refs() == {}
 
         shas = land_patches(w, worked, approval=held.value.approval_token)
-        assert w.host.celmis_refs() == {"refs/celmis/TASK-1-a1": shas[-1]}
+        assert w.host.celmis_refs() == {f"refs/celmis/{task_key(task_id)}-a1": shas[-1]}
         assert len(shas) == 2
 
 # ─── S5: the task changes after the plan was approved ────────────────
 
 
 @gap("no route edits a task, so a change of its text cannot send an approved "
-     "plan back for approval")
+     "plan back for approval", raises=AssertionError)
 async def test_changing_the_task_text_after_the_plan_was_approved_sends_the_plan_back(
         tmp_path, monkeypatch):
     """S5: the task's description changes once its plan is approved; the
@@ -499,7 +501,7 @@ async def test_a_run_past_its_budget_has_its_cost_recorded_and_shown(tmp_path, m
 
 
 @gap("budget stop: the API does not compare a run's reported cost with its budget; "
-     "heartbeat Control is always 'continue'")
+     "heartbeat Control is always 'continue'", raises=AssertionError)
 async def test_a_run_past_its_budget_is_told_to_stop_with_the_reason(tmp_path, monkeypatch):
     """S6: once the run's events report a cost above its budget, the next
     heartbeat tells the runner to stop, and the run ends with a clear reason."""
@@ -518,7 +520,7 @@ async def test_a_run_past_its_budget_is_told_to_stop_with_the_reason(tmp_path, m
         assert "budget" in run_row(w, run_id).status_reason
 
 
-@gap("kill switch: nothing stops every run of a workspace at once")
+@gap("kill switch: nothing stops every run of a workspace at once", raises=AssertionError)
 async def test_the_kill_switch_stops_every_run_in_the_workspace(tmp_path, monkeypatch):
     """S6: the owner throws the workspace's kill switch; each of its runs is
     stopped and its runner told so."""

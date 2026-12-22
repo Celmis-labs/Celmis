@@ -41,7 +41,7 @@ import subprocess
 import sys
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -61,8 +61,6 @@ from tests.ee.factory_runner_support import (
 #: The pipeline (tasks move by themselves, gates, pull requests) is on the
 #: integration branch, not on main.
 HAS_PIPELINE = importlib.util.find_spec("src.ee.factory.pipeline") is not None
-#: The runner process (``src.factory.runner.serve``), likewise.
-HAS_RUNNER_PROCESS = importlib.util.find_spec("src.factory.runner") is not None
 
 needs_integration = pytest.mark.skipif(
     not HAS_PIPELINE, reason="needs the factory pipeline of the integration branch")
@@ -77,7 +75,8 @@ def gap(reason: str, *, raises=None):  # noqa: ANN001, ANN201
 
 
 API = "/api/factory"
-#: The operator's switch: ``0`` (the default) mounts no factory route at all.
+#: The operator's switch, planned: ``0`` (the default) will mount no factory
+#: route at all. The switch is on no branch yet.
 FACTORY_SWITCH = "CELMIS_FACTORY_ENABLED"
 RUNNER = BASE
 FAKE_AGENT = Path(__file__).resolve().parents[1] / "fixtures" / "acp" / "fake_e2e_agent.py"
@@ -167,8 +166,8 @@ async def e2e_world(tmp_path: Path, monkeypatch, features=("factory",),
     from src.factory import gitops
     from tests.factory._safe_git_for_tests import SubprocessSafeGit
 
-    # The operator's switch (integration branch; off by default). Main reads
-    # no such variable, so setting it changes nothing there.
+    # The operator's switch, planned: the switch is on no branch yet, so no
+    # code reads this variable and setting it changes nothing today.
     if switch is None:
         monkeypatch.delenv(FACTORY_SWITCH, raising=False)
     else:
@@ -206,12 +205,20 @@ def claim_spec(w, placement: str, *, plan: str | None = None, allowed_paths=("**
              else {"remote_url": w.host.url})
     out: dict[str, Any] = {"repos": [{"slug": r, "base_sha": w.host.base_sha, **where}
                                      for r in repos],
-                           "deadline_seconds": 600}
+                           # The engine's prompt timeout: a stuck agent fails
+                           # the test in two minutes, not ten.
+                           "deadline_seconds": 120}
     if plan is not None:
         out.update(plan=plan, plan_sha256=plan_sha256(plan), allowed_paths=list(allowed_paths),
                    snapshot_hash="c" * 64)
     out.update(over)
     return out
+
+
+def task_key(task_id: str) -> str:
+    """The key a task's refs are named by when it has no tracker key, as the
+    integration branch's pipeline makes it: ``T-<first 8 of the id>``."""
+    return f"T-{task_id[:8]}"
 
 
 def seed_run(w, task_id: str, *, stage: str = "plan", placement: str = "server",
@@ -221,6 +228,7 @@ def seed_run(w, task_id: str, *, stage: str = "plan", placement: str = "server",
     """A pending run of ``task_id``: what the pipeline makes on the integration
     branch, put in the queue directly on main."""
     from src.db.models import FactoryRun, FactoryTask
+    from src.factory.patches import attempt_ref
 
     with Session(w.engine) as s:
         task = s.get(FactoryTask, task_id)
@@ -229,7 +237,11 @@ def seed_run(w, task_id: str, *, stage: str = "plan", placement: str = "server",
             id=str(uuid.uuid4()), workspace_id=ws, task_id=task_id, stage=stage,
             attempt=attempt, placement=placement, engine=engine, model_source=model_source,
             status="pending", repo_slugs=list(repos), budget_usd=budget_usd,
-            branch=f"celmis/{task_id[:8]}-a{attempt}" if stage == "implement" else "",
+            branch=(attempt_ref(task_key(task_id), attempt, as_branch=True)
+                    if stage == "implement" else ""),
+            # With microseconds: the database's default counts seconds, and the
+            # task page orders runs by it.
+            created_at=datetime.now(UTC),
             claim_spec=spec if spec is not None else claim_spec(
                 w, placement, plan=plan, repos=repos))
         s.add(run)
@@ -304,7 +316,6 @@ class Worked:
     result_status: int
     workdir: Path | None = None
     patch: tuple[Any, bytes] | None = None
-    controls: list[str] = field(default_factory=list)
 
 
 class FakeRunner:
@@ -316,7 +327,11 @@ class FakeRunner:
         self.token = token
         self.engines = list(engines)
         self.batch = batch
-        self.seq = 0
+        #: The next event number of each run, so a run's events count on
+        #: across batches and claims.
+        self.seq: dict[str, int] = {}
+        #: Runs the server ended (404 or 409 on events or heartbeat).
+        self.ended: set[str] = set()
 
     @property
     def headers(self) -> dict[str, str]:
@@ -332,30 +347,45 @@ class FakeRunner:
                                         json=body)
 
     async def heartbeat(self, run_id: str, lease: str):
-        return await self.post(run_id, "heartbeat", {"lease": lease})
+        r = await self.post(run_id, "heartbeat", {"lease": lease})
+        if r.status_code in _ENDED:
+            self.ended.add(run_id)
+        return r
 
     async def send(self, run_id: str, lease: str, events: list) -> Any:
-        """One batch, numbered on from what this runner sent before."""
+        """One batch, numbered on from what this runner sent of the run before.
+        Returns the response: 200, or 404/409 when the server has ended the run
+        (which is then in ``ended``)."""
+        seq = self.seq.get(run_id, 0)
         body = {"lease": lease, "events": []}
         for ev in events:
-            body["events"].append({**_event_json(ev), "seq": self.seq})
-            self.seq += 1
+            body["events"].append({**_event_json(ev), "seq": seq})
+            seq += 1
+        self.seq[run_id] = seq
         r = await self.post(run_id, "events", body)
-        assert r.status_code == 200, r.text
+        if r.status_code in _ENDED:
+            self.ended.add(run_id)
+        else:
+            assert r.status_code == 200, r.text
         return r
 
     async def work(self, engine_for: Callable[[Any], Any], *, answer: Answerer | None = None,
-                   keep_tree: bool = False, finish: bool = True,
+                   finish: bool = True,
                    env_for: Callable[[Any, Path], dict[str, str]] | None = None) -> Worked:
         """Claim one run and work it to its result. ``env_for(claim, home)``
-        builds the engine's whole environment (default: PATH, HOME, LC_ALL)."""
+        builds the engine's whole environment (default: PATH, HOME, LC_ALL).
+
+        A heartbeat that says ``stop``, or any refused one, stops the engine
+        and the run is reported ``cancelled``. When the server has ended the
+        run itself (404/409 on events or heartbeat) there is nothing to report
+        to: no result is posted and ``result_status`` is 0."""
         from src.factory.engines import EngineStart
         from src.factory.protocol import Claim, EventType
 
         r = await self.claim()
         assert r.status_code == 200, f"no run to claim: {r.status_code} {r.text}"
         claim = Claim.model_validate(r.json())
-        self.seq = 0
+        run_id = claim.run_id
         workdir = self.w.tmp / f"work-{claim.run_id}"
         repo = claim.repos[0]
         self.w.host.checkout(workdir, repo.base_sha)
@@ -366,26 +396,27 @@ class FakeRunner:
         session = await engine_for(claim).start(EngineStart(claim=claim, workdir=workdir, env=env))
         seen: list[Any] = []
         pending: list[Any] = []
-        controls: list[str] = []
         stopped = False
 
-        async def flush() -> None:
+        async def halt() -> None:
             nonlocal stopped
-            if pending:
-                await self.send(claim.run_id, claim.lease, pending)
+            if not stopped:
+                stopped = True
+                await session.stop()
+
+        async def flush() -> None:
+            if run_id in self.ended:
                 pending.clear()
-            hb = await self.heartbeat(claim.run_id, claim.lease)
-            if hb.status_code == 200:
-                action = hb.json().get("action", "continue")
-                controls.append(action)
-                if action == "stop" and not stopped:
-                    stopped = True
-                    await session.stop()
-            else:
-                controls.append(f"http {hb.status_code}")
-                if not stopped:
-                    stopped = True
-                    await session.stop()
+                return
+            if pending:
+                await self.send(run_id, claim.lease, pending)
+                pending.clear()
+                if run_id in self.ended:
+                    await halt()
+                    return
+            hb = await self.heartbeat(run_id, claim.lease)
+            if hb.status_code != 200 or hb.json().get("action", "continue") == "stop":
+                await halt()
 
         try:
             async for ev in session.events():
@@ -393,10 +424,13 @@ class FakeRunner:
                 pending.append(ev)
                 if ev.type in (EventType.PERMISSION, EventType.QUESTION):
                     await flush()
-                    reply = await answer(claim.run_id, ev) if answer else "deny"
+                    if stopped:
+                        continue  # the engine was stopped: nothing waits for an answer
+                    reply = await answer(run_id, ev) if answer else "deny"
                     pending.append(_resolved(reply))
                     await flush()
-                    await session.answer(reply)
+                    if not stopped:
+                        await session.answer(reply)
                 elif len(pending) >= self.batch:
                     await flush()
             await flush()
@@ -404,19 +438,26 @@ class FakeRunner:
             await session.stop()
         messages = "".join(e.text for e in seen if e.type is EventType.MESSAGE)
         cost = sum(float(e.data.get("cost") or 0) for e in seen if e.type is EventType.USAGE)
-        outcome = "cancelled" if stopped else "complete"
+        ended = run_id in self.ended
+        outcome = "cancelled" if stopped or ended else "complete"
         summary = messages.strip()[-2000:] or "the engine said nothing"
+        if ended:
+            return Worked(run_id, claim, outcome, summary, messages, seen, {}, 0, workdir)
         patch = None
         if claim.stage == "implement" and outcome == "complete":
             patch = commit_and_series(workdir, repo.base_sha, repo.slug)
         body = _result_body(claim, outcome, summary, cost, patch, self.w)
         if not finish:
-            return Worked(claim.run_id, claim, outcome, summary, messages, seen, body, 0,
-                          workdir, patch, controls)
-        res = await self.post(claim.run_id, "result", body)
-        worked = Worked(claim.run_id, claim, outcome, summary, messages, seen, body,
-                        res.status_code, workdir if keep_tree else None, patch, controls)
-        return worked
+            return Worked(run_id, claim, outcome, summary, messages, seen, body, 0,
+                          workdir, patch)
+        res = await self.post(run_id, "result", body)
+        return Worked(run_id, claim, outcome, summary, messages, seen, body,
+                      res.status_code, workdir, patch)
+
+
+#: What the runner API answers for a run that is not this runner's any more
+#: (404) or is over (409).
+_ENDED = frozenset({404, 409})
 
 
 def _event_json(ev) -> dict:  # noqa: ANN001
@@ -468,24 +509,25 @@ def _result_body(claim, outcome: str, summary: str, cost: float, patch, w) -> di
 # ─── the API's part of a server run's patches (main) ─────────────────
 
 
-def land_patches(w, worked: Worked, *, task_key: str = "TASK-1", attempt: int = 1,
+def land_patches(w, worked: Worked, *, key: str | None = None, attempt: int = 1,
                  approval=None) -> list[str]:
     """What the API does with a server run's patch series: bot commits in its
     own bare clone, pushed to ``refs/celmis/<key>-a<N>`` on the host, verified
-    there. On main nothing calls this after a result (no upload route); the
+    there. ``key`` defaults to the task's (:func:`task_key`). On main nothing calls this after a result (no upload route); the
     harness calls the product's library itself. Raises ``ProtectedChange``
     for paths a person must approve first."""
     from src.factory.patches import attempt_ref, build_commits, push_commits
 
     assert worked.patch is not None, "the run produced no patch"
     patch, data = worked.patch
+    key = key if key is not None else task_key(worked.claim.task_id)
     bare = w.tmp / f"api-clone-{worked.run_id}.git"
     if not bare.exists():
         sh(w.tmp, "clone", "-q", "--bare", str(w.host.path), str(bare))
     shas = build_commits(bare, worked.claim.repos[0].base_sha, patch, data,
-                         run_id=worked.run_id, task_key=task_key,
+                         run_id=worked.run_id, task_key=key,
                          agent_summary=worked.summary, approval=approval, git=w.git)
-    ref = attempt_ref(task_key, attempt)
+    ref = attempt_ref(key, attempt)
     push_commits(bare, w.host.file_url, ref, shas[-1], None,
                  schemes=frozenset({"https", "ssh", "file"}), git=w.git)
     return shas

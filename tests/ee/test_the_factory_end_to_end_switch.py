@@ -4,9 +4,10 @@
 factory does not exist on the server, whatever the licence says. No route of
 the UI's API nor of the runner API is mounted; each answers 404.
 
-The switch lands with the factory's integration branch; on main the licence
-is the only gate, so the off case does not hold there yet (xfail, not strict:
-it must start passing the day the switch lands, and then the marker goes).
+Planned: the switch is on no branch yet (main and the integration branch
+alike gate on the licence only), so the off case does not hold anywhere yet
+(xfail, not strict: it starts passing the day the switch lands, and then the
+marker goes).
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ ROUTES = (
 )
 
 
-@pytest.mark.xfail(strict=False, reason="CELMIS_FACTORY_ENABLED lands with the integration branch")
+@pytest.mark.xfail(strict=False, reason="planned: the switch is on no branch yet")
 @pytest.mark.parametrize("value", ["0", None], ids=["0", "unset"])
 async def test_with_the_switch_off_no_factory_route_is_mounted(tmp_path, monkeypatch, value):
     """Off by default: unset is the same as ``0``. A licence that grants
@@ -41,7 +42,8 @@ async def test_with_the_switch_off_no_factory_route_is_mounted(tmp_path, monkeyp
 
 
 async def test_with_the_switch_on_the_licensed_routes_answer(tmp_path, monkeypatch):
-    """The harness's own world runs with the switch on: the routes are there."""
+    """The harness's own world sets the switch on (planned, read by no code
+    yet): the licensed routes are there."""
     async with e2e_world(tmp_path, monkeypatch) as w:
         r = await w.client.get(f"{API}/tasks", headers=w.h("owner_a", "ws-a"))
         assert r.status_code == 200, r.text
