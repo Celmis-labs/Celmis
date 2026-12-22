@@ -30,7 +30,7 @@ def _pr() -> PullRequest:
     return PullRequest(
         provider="github", repo="acme/shop", number=31, title="PROJ-6066 export csv",
         description="", author="a", base_ref="develop", base_sha="x", head_ref="feat",
-        head_sha="abcdef1234567890", state="open",
+        head_sha="abcdef1234567890", state="open", repo_private=True,
         hunks=[Hunk(file_path="src/export.py", old_file_path="src/export.py", old_start=1,
                     old_count=1, new_start=1, new_count=2, content="@@ -1 +1,2 @@\n+x = 1\n")],
         raw_diff="diff --git a/src/export.py b/src/export.py\n@@ -1 +1,2 @@\n+x = 1\n",
