@@ -9,7 +9,7 @@ It is **off by default and stays off** until you turn it on deliberately. This
 document covers what to set, in what order, how to check it, and how to turn
 it off again.
 
-> **Draft, written ahead of the factory's integration branch.** Each part is
+> **Written ahead of the factory's release.** Each part is
 > marked by where it holds:
 > - no mark: on `main` today;
 > - **(integration)**: on the branch `feat/factory-integration`, true once it
@@ -28,7 +28,7 @@ it off again.
 | Mode | Where the agent runs | Model account | State |
 |---|---|---|---|
 | **Server (b)** | an engine container on this host, one per run | the workspace's own provider key, through the LiteLLM gateway and the model forwarder | **(integration)** |
-| **Local (a)** | the developer's machine | the developer's own API key or subscription | **not in this release.** The runner API carries local runners, but there is no local client, and the pipeline makes server runs only |
+| **Local (a)** | the developer's machine | the developer's own API key or Claude Code subscription | **(integration)** through the desktop companion (`celmis runner login`, the celmis-desktop repository) and "Start on my machine" on a task |
 
 A runner is a client the API does not control. It claims a run over HTTP
 (`/api/factory/runner/*`), reports events and a heartbeat, and ends the run
@@ -37,18 +37,50 @@ token. **(integration)** A server runner uploads a patch series, and the API
 turns it into bot commits on `refs/celmis/<task-key>-a<N>`. Nothing is pushed
 to a branch a person did not approve.
 
+**What reaches the git host, and when.** `refs/celmis/<task-key>-a<N>` is
+pushed as soon as an attempt's commits are built, before the diff gate (after
+the protected-path gate, when there is one). It is not a branch: no CI runs
+on it, no PR is opened from it, and a host's branch list does not show it. It
+keeps the attempt's work on the host, so a stopped or failed task still hands
+it back. The branch `celmis/<task-key>-a<N>` and the draft PR come only once a
+person approves the diff; `push_before_diff_review: true` in the workspace's
+policy lifts that gate. A change to `.github/workflows/*` needs a repository
+connection whose token may change workflows (GitHub: the Workflows permission,
+read and write; a classic token's `workflow` scope); without it the push is
+refused and the task says so.
+
+## Quick start (server mode)
+
+On the api, in `.env`, all of these (each is explained in §2):
+
+```bash
+CELMIS_FACTORY_ENABLED=true
+COMPOSE_PROFILES=gateway,factory
+CELMIS_FACTORY_FORWARDER_URL=http://factory-forwarder:4100
+# LiteLLM's own Postgres password: 16+ characters, not POSTGRES_PASSWORD.
+LITELLM_DB_PASSWORD=<generated>
+# The server engines the runner offers (claude-code is the default engine).
+CELMIS_FACTORY_RUNNER_ENGINES=claude-code,opencode
+```
+
+Then, in this order: a licence that grants `factory`; the workspace's own
+provider key on Connections; `docker build -f Dockerfile.engine -t
+celmis-engine:local .`; a server runner token **for the workspace the tasks
+are in** (§4 step 6); `docker compose up -d`; grant people access. Each
+missing piece answers with a sentence that names it.
+
 ## 1. The switches
 
 All of them must be on for a task to run:
 
 | Switch | Where | What it controls |
 |---|---|---|
-| `CELMIS_FACTORY_ENABLED=1` **(planned)** | server `.env`, passed to the api | whether the factory **exists on this server at all**. Default `0` |
+| `CELMIS_FACTORY_ENABLED=1` **(integration)** | server `.env`, passed to the api | whether the factory **exists on this server at all**. Default `0` |
 | A licence that grants `factory` | `CELMIS_LICENSE_KEY` / `CELMIS_LICENSE_FILE`, or the licence page | whether the factory's licensed routes are **mounted** |
 | A factory grant per person | `PUT /api/factory/access/{user_id}` (there is no UI for it yet) | **who** may create tasks, start runs and register runners |
 | `COMPOSE_PROFILES=gateway,factory` **(integration)** | server `.env` | whether the server-mode **containers exist** |
 
-**(planned)** With `CELMIS_FACTORY_ENABLED` unset or `0`:
+**(integration)** With `CELMIS_FACTORY_ENABLED` unset or `0`:
 - no factory route is mounted, neither the UI's API nor the runner API, and
   each answers 404;
 - the lease sweeper and the pipeline do not start;
@@ -107,7 +139,7 @@ the api only if the api's `environment:` block names it. A line you add to
 ### On the api
 
 ```bash
-# (planned) The operator's switch. 0, the default: no factory at all.
+# (integration) The operator's switch. 0, the default: no factory at all.
 CELMIS_FACTORY_ENABLED=1
 
 # The licence. The key wins over the file; the file is a path inside the container.
@@ -217,7 +249,7 @@ Hardening:
 
 ## 4. Turning it on — order matters
 
-0. **(planned) The switch.** Set `CELMIS_FACTORY_ENABLED=1` and recreate the
+0. **(integration) The switch.** Set `CELMIS_FACTORY_ENABLED=1` and recreate the
    api: `docker compose up -d api`.
 1. **Licence.** Apply a key that grants `factory`. Check that
    `GET /api/factory/status` answers `licensed: true`.
@@ -329,7 +361,7 @@ It serves claude-code, opencode and grok-build only.
 
   Stop the runner before the engine host, so its runs end cleanly. Remove any
   leftovers the two `--filter` commands show.
-- **(planned) The whole factory:** set `CELMIS_FACTORY_ENABLED=0` and recreate
+- **(integration) The whole factory:** set `CELMIS_FACTORY_ENABLED=0` and recreate
   the api. Every factory route answers 404 and the background work stops. The
   tasks and runs stay in the database. Removing the licence instead keeps the
   task and run pages readable.
