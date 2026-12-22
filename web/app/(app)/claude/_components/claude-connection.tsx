@@ -33,6 +33,10 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { StatusPill } from "@/components/ui/status";
 
+import {
+  connectFormState, DEFAULT_CONNECT_SCOPE, type ConnectScope,
+} from "./claude-connection-logic";
+
 export function ClaudeConnection({
   status, onChanged, open, onOpenChange,
 }: {
@@ -45,7 +49,7 @@ export function ClaudeConnection({
   const t = useT();
   const token = useToken();
   const [helpOpen, setHelpOpen] = useState(false);
-  const [scope, setScope] = useState<"personal" | "workspace">("personal");
+  const [scope, setScope] = useState<ConnectScope>(DEFAULT_CONNECT_SCOPE);
   const [oat, setOat] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
   // Set when the server refused for want of the acknowledgement, so the
@@ -53,22 +57,26 @@ export function ClaudeConnection({
   // server's `credential_kind`.
   const [serverAsked, setServerAsked] = useState(false);
   // A subscription token goes to the personal slot only past a named risk
-  // (src/api/routers/claude_code.py SUBSCRIPTION_TERMS); a key needs none.
-  const needsAck = scope === "personal"
-    && (serverAsked || oat.trim().startsWith("sk-ant-oat"));
+  // (src/api/routers/claude_code.py SUBSCRIPTION_TERMS), and never to the
+  // shared slot; a key needs none. See claude-connection-logic.ts.
+  const { needsAck, workspaceRefusesToken, canSave } = connectFormState({
+    scope, token: oat, acknowledged, serverAsked,
+  });
   // An acknowledgement is for the token on screen; a new token, scope or
   // dialog asks again.
   const resetAck = () => { setAcknowledged(false); setServerAsked(false); };
   const changeOat = (v: string) => { setOat(v); resetAck(); };
-  const changeOpen = (v: boolean) => { onOpenChange(v); if (!v) { setOat(""); resetAck(); } };
+  // A dialog opened again starts over: no token, no acknowledgement, and the
+  // default scope rather than the one picked last time.
+  const resetForm = () => { setOat(""); setScope(DEFAULT_CONNECT_SCOPE); resetAck(); };
+  const changeOpen = (v: boolean) => { onOpenChange(v); if (!v) resetForm(); };
 
   const connect = useMutation({
     mutationFn: () => claudeApi.connect(token!, oat.trim(), scope, acknowledged),
     onSuccess: () => {
       toast.success(t("claude.connected"));
       onOpenChange(false);
-      setOat("");
-      resetAck();
+      resetForm();
       onChanged();
     },
     onError: (e) => {
@@ -157,7 +165,7 @@ export function ClaudeConnection({
         description={t("claude.connectHowTo")}
         submitLabel={t("claude.saveToken")}
         submitting={connect.isPending}
-        submitDisabled={!oat.trim() || (needsAck && !acknowledged)}
+        submitDisabled={!canSave}
         onSubmit={() => connect.mutate()}
       >
         <Field label={t("claude.connection.scope")}>
@@ -165,7 +173,7 @@ export function ClaudeConnection({
             <Select
               id={p.id}
               value={scope}
-              onChange={(v) => { setScope(v as "personal" | "workspace"); resetAck(); }}
+              onChange={(v) => { setScope(v as ConnectScope); resetAck(); }}
               className="w-full"
               options={[
                 { value: "personal", label: t("claude.scopePersonal") },
@@ -174,10 +182,15 @@ export function ClaudeConnection({
             />
           )}
         </Field>
-        {scope === "workspace" && (
+        {/* Once a subscription token is pasted for the shared slot the same
+            words move under the field, as the reason Save is off. */}
+        {scope === "workspace" && !workspaceRefusesToken && (
           <Callout tone="warning" variant="soft">{t("claude.workspaceWarning")}</Callout>
         )}
-        <Field label={t("claude.connection.key")}>
+        <Field
+          label={t("claude.connection.key")}
+          error={workspaceRefusesToken ? t("claude.workspaceWarning") : undefined}
+        >
           {(p) => (
             <Input
               {...p}
