@@ -23,6 +23,7 @@ import {
 } from "@/app/(app)/factory/_components/states";
 import { TaskStatusPill } from "@/app/(app)/factory/_components/parts";
 import { NewTaskDialog } from "@/ee/factory/new-task-dialog";
+import { TrackerSettings } from "@/ee/factory/tracker-settings";
 import { WorkspaceSwitch } from "@/ee/factory/workspace-switch";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
@@ -80,6 +81,7 @@ function TaskList({ status }: { status: FactoryStatusDoc }) {
     <Shell
       actions={
         <div className="flex flex-wrap items-center gap-2">
+          <TrackerSettings status={status} />
           <WorkspaceSwitch status={status} />
           {canCreate && (
             <Button onClick={openNew}>

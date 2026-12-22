@@ -23,6 +23,15 @@
   repaired); Jira and Linear deliver to the factory's own webhook address, signed with the
   connection's secret.
 
+- **Connect trackers and link people from the Factory page.** The workspace's owner, or the
+  superadmin, opens "Trackers" to connect Jira Cloud, Jira Data Center, Linear, GitHub issues or
+  GitLab issues: the bot's account, the trigger label, the repositories Jira and Linear tasks are
+  built in, how often to read the tracker, and the bot's token and webhook secret. The token and
+  the secret are stored encrypted with the workspace's other credentials, are never shown again,
+  and are kept when the field is left empty; another site needs the token again. In the same
+  place they link each person's tracker account to a member of the workspace. Every change is in
+  the audit log.
+
 ### Changed
 
 - **Stopped work is kept, not thrown away.** When a person's factory access is taken away, when
@@ -60,3 +69,6 @@
 - GitHub and GitLab issue events reach the factory through the review receiver, verified as
   before and only on a workspace's own address; Jira deliveries to the factory's route make one
   task, a forged one is refused, and one the tracker could not answer for is answered for retry.
+- Only the owner or the superadmin reads or changes tracker connections and links; no secret
+  comes back in a response or an audit row; a stored token is not moved to another site; a link
+  names a member of the workspace.
