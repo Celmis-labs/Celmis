@@ -151,10 +151,11 @@ def _router_for(feature: str) -> APIRouter:
         from src.ee.sharing.router import router
         return router
     if feature == "factory":
-        # The licensed acts of the Software Factory: a task typed in by hand, and
-        # who may use it. The reads (src/api/routers/factory.py) are AGPL and always
-        # mounted, so a lapsed licence leaves everything that exists readable.
-        from src.ee.factory.router import router
+        # The licensed acts of the Software Factory: a task typed in by hand, who
+        # may use it, and the runner protocol, combined in src/ee/factory/__init__.py.
+        # The reads (src/api/routers/factory.py) are AGPL and always mounted, so a
+        # lapsed licence leaves everything that exists readable.
+        from src.ee.factory import licensed_router as router
         return router
     raise KeyError(feature)
 
