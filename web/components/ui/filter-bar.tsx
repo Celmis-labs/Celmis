@@ -136,6 +136,7 @@ export function FilterBar({
       onChange={f.onChange}
       options={withAll(f, t)}
       placeholder={f.label}
+      aria-label={f.label}
       className={SELECT_CLASS}
     />
   );
@@ -207,6 +208,7 @@ export function FilterBar({
               onChange={sort.onChange}
               options={sort.options}
               placeholder={sort.label ?? t("ui.data.filter.sort")}
+              aria-label={sort.label ?? t("ui.data.filter.sortLabel")}
               className={SELECT_CLASS}
             />
           )}
@@ -275,19 +277,19 @@ export function FilterBar({
           <div className="space-y-4">
             {filters.map((f) => (
               <SheetRow key={f.id} label={f.label}>
-                {(id) => (
-                  <Select id={id} value={f.value} onChange={f.onChange} options={withAll(f, t)} placeholder={f.label} className="w-full" />
+                {(id, labelId) => (
+                  <Select id={id} aria-labelledby={labelId} value={f.value} onChange={f.onChange} options={withAll(f, t)} placeholder={f.label} className="w-full" />
                 )}
               </SheetRow>
             ))}
             {sort && (
               <SheetRow label={sort.label ?? t("ui.data.filter.sortLabel")}>
-                {(id) => <Select id={id} value={sort.value} onChange={sort.onChange} options={sort.options} className="w-full" />}
+                {(id, labelId) => <Select id={id} aria-labelledby={labelId} value={sort.value} onChange={sort.onChange} options={sort.options} className="w-full" />}
               </SheetRow>
             )}
             {viewOptions?.map((g) => (
               <SheetRow key={g.id} label={g.label}>
-                {(id) => <Select id={id} value={g.value} onChange={g.onChange} options={g.options} className="w-full" />}
+                {(id, labelId) => <Select id={id} aria-labelledby={labelId} value={g.value} onChange={g.onChange} options={g.options} className="w-full" />}
               </SheetRow>
             ))}
           </div>
@@ -302,14 +304,20 @@ export function FilterBar({
   );
 }
 
-function SheetRow({ label, children }: { label: string; children: (id: string) => React.ReactNode }) {
+/** A labelled row of the phone sheet. The Select is named through
+ *  `aria-labelledby` (label, then value): a <label> alone would name the button
+ *  "Status" and drop the value it shows. The label is also bound by `htmlFor`,
+ *  but a click on it does not open the Select: the menu opens on pointerdown or
+ *  a key, not on the click a label passes on to its button. */
+function SheetRow({ label, children }: { label: string; children: (id: string, labelId: string) => React.ReactNode }) {
   const id = React.useId();
+  const labelId = React.useId();
   return (
     <div className="space-y-1.5">
-      <Label htmlFor={id} className="text-[var(--color-muted-foreground)]">
+      <Label id={labelId} htmlFor={id} className="text-[var(--color-muted-foreground)]">
         {label}
       </Label>
-      {children(id)}
+      {children(id, labelId)}
     </div>
   );
 }

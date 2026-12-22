@@ -4126,6 +4126,7 @@
   "ui.forms.meter.near": "Nähert sich dem Limit",
   "ui.forms.meter.reached": "Limit erreicht",
   "ui.forms.meter.over": "Limit um {n} überschritten",
+  "ui.forms.meter.overText": "{value}, über dem Limit von {limit}",
   "ui.forms.file.drag": "Datei hierher ziehen oder",
   "ui.forms.file.dropHere": "Datei ablegen, um sie auszuwählen",
   "ui.forms.file.choose": "Datei wählen",

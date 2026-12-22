@@ -4126,6 +4126,7 @@
   "ui.forms.meter.near": "Sınıra yaklaşılıyor",
   "ui.forms.meter.reached": "Sınıra ulaşıldı",
   "ui.forms.meter.over": "Sınırı {n} aşıyor",
+  "ui.forms.meter.overText": "{value}, {limit} sınırının üzerinde",
   "ui.forms.file.drag": "Bir dosyayı buraya sürükleyin veya",
   "ui.forms.file.dropHere": "Seçmek için dosyayı bırakın",
   "ui.forms.file.choose": "Dosya seç",

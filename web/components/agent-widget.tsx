@@ -173,7 +173,9 @@ export function AgentWidget() {
       </AnimatePresence>
 
       {/* Bottom-right, clear of the home indicator and the notch's side
-          insets. Toasts are at the top-right, so the two never meet. z-[25]:
+          insets. Toasts are at the top-right, so the two never meet; they
+          move to the bottom-left only while a SidePanel is open, and that
+          panel (z-40) covers this corner then (lib/toast-placement). z-[25]:
           above the page and its sticky bar (z-10), below the phone drawer's
           backdrop (z-30) so opening the menu dims it like everything else. */}
       <m.button
