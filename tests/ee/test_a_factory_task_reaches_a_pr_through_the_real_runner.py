@@ -315,6 +315,46 @@ async def test_a_task_reaches_a_merged_pr_through_the_runner_and_engine_host(
                 assert minted.encode() not in transcript
 
 
+async def test_a_change_to_ci_and_gitattributes_waits_for_a_person_before_any_push(
+        tmp_path, monkeypatch):
+    """The same real runner and engine-host, with an agent that also writes
+    .github/workflows/ci.yml and .gitattributes: nothing reaches the git host
+    until a person approves those paths by the held artifact's sha256."""
+    async with pipeline_world(tmp_path, monkeypatch) as w, engine_host(tmp_path) as host:
+        task_id = await new_task(w)
+        tick(w)
+        await _serve(w, tmp_path / "plan", monkeypatch, host, w.runner_token, "pipeline-plan")
+        plan = artifact(w, task_id, "plan")
+        assert (await decide(w, task_id, "plan", "approve",
+                             sha256=plan.sha256)).status_code == 200
+        await _serve(w, tmp_path / "implement", monkeypatch, host, w.runner_token, "protected")
+        [impl] = [x for x in runs(w, task_id) if x.stage == "implement"]
+        assert impl.status == "complete", impl.status_reason
+
+        tick(w)
+        assert task(w, task_id).status == "awaiting_patch_approval"
+        assert not [r for r in remote_refs(w) if r.startswith("refs/celmis/")]
+        held = artifact(w, task_id, "protected")
+        assert ".github/workflows/ci.yml" in held.content
+        assert ".gitattributes" in held.content
+        assert w.hosting.pulls == []
+
+        r = await decide(w, task_id, "patches", "approve", sha256=held.sha256)
+        assert r.status_code == 200, r.text
+        assert r.json()["status"] == "awaiting_diff_review"
+        task_key = pipeline.task_key(task(w, task_id))
+        head = remote_refs(w)[f"refs/celmis/{task_key}-a1"]
+        changed = sorted(sh(w.origin, "diff", "--name-only", w.base_sha, head).split())
+        assert changed == [".gitattributes", ".github/workflows/ci.yml", "app.py"]
+
+        diff = artifact(w, task_id, "diff")
+        r = await decide(w, task_id, "diff", "approve", sha256=diff.sha256)
+        assert r.status_code == 200, r.text
+        assert r.json()["status"] == "pr_open"
+        [pull] = w.hosting.pulls
+        assert pull["head"] == f"celmis/{task_key}-a1"
+
+
 async def test_with_the_factory_off_the_runner_is_told_there_is_no_runner_api(
         tmp_path, monkeypatch):
     async with runner_world(tmp_path, monkeypatch, factory=False) as w:

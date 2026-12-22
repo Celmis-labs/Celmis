@@ -19,6 +19,8 @@ first argument:
                plan format the runner must ask for)
     pipeline-implement  rewrites app.py through fs/write_text_file, reports a
                cost, then says what it did
+    protected  rewrites app.py and also writes .github/workflows/ci.yml and
+               .gitattributes, two paths a person must approve before any push
 """
 
 import json
@@ -154,9 +156,25 @@ def pipeline_implement():
     return "end_turn"
 
 
+def protected():
+    cwd = _session["cwd"]
+    files = {"app.py": "def fetch():\n    return 2\n",
+             os.path.join(".github", "workflows", "ci.yml"):
+                 "on: push\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n"
+                 "      - run: pytest -q\n",
+             ".gitattributes": "*.py text eol=lf\n"}
+    for name, body in files.items():
+        if call("fs/write_text_file", {"path": os.path.join(cwd, name), "content": body}) != "ok":
+            say("COULD NOT WRITE " + name)
+            return "end_turn"
+    say("Made the fetch retry twice and added CI.")
+    return "end_turn"
+
+
 SCENARIOS = {"plan": plan, "implement": implement, "budget": budget, "hang": wait_for_cancel,
              "big": big, "ask": ask, "pipeline-plan": pipeline_plan,
-             "pipeline-implement": pipeline_implement, "write-then-hang": write_then_hang}
+             "pipeline-implement": pipeline_implement, "write-then-hang": write_then_hang,
+             "protected": protected}
 
 
 def main():
