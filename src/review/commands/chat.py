@@ -225,8 +225,18 @@ _MENTION = re.compile(
 # backticks at column 0, closed by a line that is exactly ```, and found as the
 # same block by the scan. A ~~~ fence, an indented one, a longer one, one
 # never closed, or one the scan pairs differently is not exempt.
+#
+# The fences are read line by line, without the containers and HTML blocks
+# CommonMark reads around them, so the reading is trusted only up to the first
+# line where the two could part: a fence opened with an indent (it may sit in
+# a list item, which a less indented line ends, fence and all, so the next
+# fence line opens where this reading closes), a line outside a fence that
+# starts with `<` (an HTML block, which takes a fence line in as HTML), a
+# GitLab `>>>` blockquote, or front matter. After it nothing is exempt.
 _GITLAB_OLD_CODE = re.compile(r"^```.+?\n```$", re.MULTILINE | re.DOTALL)
 _GITLAB_EXEMPT_OPEN = re.compile(r"```(?!`)[^`]*")
+_GITLAB_UNSURE = re.compile(r" {0,3}<|>>>")
+_FRONT_MATTER = re.compile(r"\s*(?:---|\+\+\+|;;;)")
 
 
 def _gitlab_exempt_lines(lines: list[str]) -> set[int]:
@@ -246,15 +256,22 @@ def _gitlab_exempt_lines(lines: list[str]) -> set[int]:
     exempt: set[int] = set()
     fence: str | None = None
     start = 0
+    # GitLab reads front matter only at the top of the note.
+    head = [ln for ln in lines if ln.strip()][:2]
+    sure = not any(_FRONT_MATTER.match(ln) for ln in head)
     for i, line in enumerate(lines):
         if fence is None:
             opened = _FENCE_OPEN.match(line)
             if opened:
                 fence, start = opened.group(1) or opened.group(2), i
+                if line[:1] == " ":
+                    sure = False
+            elif _GITLAB_UNSURE.match(line):
+                sure = False
             continue
         found = _FENCE_CLOSE.match(line)
         if found and found.group(1)[0] == fence[0] and len(found.group(1)) >= len(fence):
-            if (line == "```" and _GITLAB_EXEMPT_OPEN.fullmatch(lines[start])
+            if (sure and line == "```" and _GITLAB_EXEMPT_OPEN.fullmatch(lines[start])
                     and (start, i) in old):
                 exempt.update(range(start + 1, i))
             fence = None

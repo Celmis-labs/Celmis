@@ -159,3 +159,93 @@ def test_a_github_suggestion_is_posted_byte_for_byte():
     code = "x = 1\n```\n/usr/bin/env"
     body = _format_finding_body(_finding(code), committable=SUGGESTION_GITHUB)
     assert f"````suggestion\n{code}\n````" in body
+
+
+# ─── Where the line-by-line reading of fences and CommonMark part ─────
+
+
+def _paragraph_lines(text: str) -> list[str]:
+    """The `/word` lines a GitLab that reads the note as Markdown would run:
+    those in a top-level paragraph. A CommonMark parser decides, not another
+    regex; it comes in through rich, so the skip only bites without it."""
+    MarkdownIt = pytest.importorskip("markdown_it").MarkdownIt  # noqa: N806
+
+    lines = text.split("\n")
+    out: list[str] = []
+    for tok in MarkdownIt("commonmark").parse(text):
+        if tok.type == "paragraph_open" and tok.level == 0 and tok.map:
+            out += [ln for ln in lines[tok.map[0]:tok.map[1]]
+                    if re.match(r"/[A-Za-z_]", ln)]
+    return out
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # The list item ends at " ```", fence and all; CommonMark opens a
+        # fence there, closes it at the next ``` and reads /approve as a
+        # paragraph, while the line reading had paired the two ``` around it.
+        "- a\n  ```\n ```\n```\n/approve\n```",
+        "- a\n   ```\n ```\n  - b\n```\n/approve\n```  ",
+        # An HTML block takes the ``` line in, a blank line ends it.
+        "<div>\n```\n\n/approve\n```",
+        # GitLab-only blocks the line reading does not see.
+        ">>>\n```\n>>>\n```\n```\n/approve\n```",
+        "---\n```\n---\n```\n```\n/approve\n```",
+    ],
+    ids=["list-fence", "nested-list-fence", "html-block", "multiline-quote", "front-matter"],
+)
+def test_a_block_only_the_line_reading_sees_hides_no_slash_line(text):
+    out = defuse_quick_actions(text)
+    assert _paragraph_lines(out) == [], out
+    assert "`/approve`" in out
+
+
+def test_a_chat_answer_with_a_fence_in_a_list_carries_no_live_line():
+    out = clean_answer("Steps:\n\n- a\n  ```\n ```\n```\n/approve\n```")
+    assert _paragraph_lines(out) == [] and _live(out) == [], out
+
+
+def test_a_finding_body_with_a_fence_in_a_list_carries_no_live_line():
+    f = _finding(None)
+    f.body = "- a\n  ```\n ```\n```\n/approve\n```"
+    for committable in (None, SUGGESTION_GITLAB):
+        body = _format_finding_body(f, committable=committable)
+        assert _paragraph_lines(body) == [], body
+
+
+def test_a_closed_block_at_column_0_after_plain_prose_is_still_exempt():
+    text = "Run this, as root:\n\n```sh\n/usr/bin/env python\n```"
+    assert defuse_quick_actions(text) == text
+
+
+# ─── The summary and the description, which are posted as us too ──────
+
+
+def test_an_overview_that_starts_with_a_slash_word_is_escaped():
+    from src.review.pr_summary import sanitize_prose
+
+    assert sanitize_prose("/approve this change", 600) == "`/approve` this change"
+    assert sanitize_prose("Adds /approve support", 600) == "Adds /approve support"
+
+
+def test_a_complement_cut_inside_a_block_carries_no_live_line():
+    from types import SimpleNamespace
+
+    from src.review.pr_summary import COMPLEMENT_MAX_CHARS, complement_description
+
+    raw = "intro\n\n```\n/approve\n" + "x" * COMPLEMENT_MAX_CHARS + "\n```\n"
+    client = SimpleNamespace(generate=lambda **kw: SimpleNamespace(
+        text=raw, input_tokens=1, output_tokens=1, cost_usd=None))
+    pr = SimpleNamespace(number=1, repo_slug="acme/api")
+    out = complement_description(pr, "author", "insights", llm_client=client)
+    assert out.text and _live(out.text) == [], out.text[:80]
+
+
+def test_a_merged_description_cannot_unpair_the_authors_block():
+    from src.review.pr_actions import _complemented
+
+    merged = defuse_prose("Merged summary.\n\n```")   # a fence it left open
+    out = _complemented("Author text\n\n```\n/approve\n```", "insights",
+                        lambda author, insights: merged)
+    assert _live(out) == [] and _paragraph_lines(out) == [], out
