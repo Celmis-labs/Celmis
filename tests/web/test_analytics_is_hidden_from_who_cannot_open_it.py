@@ -65,7 +65,9 @@ def test_the_route_renders_the_enterprise_view_unless_told_it_is_off() -> None:
     route = _code(ROUTE)
     assert 'from "@/ee/analytics/analytics-view"' in route
     assert 'featureOff(caps.data, "review_analytics")' in route
-    assert 't("enterprise.analytics.title")' in route
+    # The note for an unlicensed install is the shared LockedState (module
+    # variant) under the Insights header, not the old "Enterprise" empty block.
+    assert '<LockedState' in route and 'variant="module"' in route
     assert "<AnalyticsView />" in route
 
 
