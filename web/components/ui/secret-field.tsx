@@ -139,7 +139,7 @@ export function SecretField({
                 onClick={() => setRevealed((r) => !r)}
                 className="absolute right-0.5 top-1/2 -translate-y-1/2"
               >
-                {revealed ? <EyeOffIcon /> : <EyeIcon />}
+                {revealed ? <EyeOffIcon aria-hidden /> : <EyeIcon aria-hidden />}
               </Button>
             )}
           </div>

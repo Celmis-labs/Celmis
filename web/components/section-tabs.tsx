@@ -118,8 +118,16 @@ export const SECTION_TABS = {
     { href: "/chats", labelKey: "nav.chats" },
     { href: "/search", labelKey: "nav.search" },
   ],
+  // The Software Factory (design §7.1), tasks handed to an agent that plans,
+  // changes and checks them, sits beside the sessions it runs, as Tasks sits
+  // beside Sessions under Factory in the new navigation; its task and run
+  // pages are under /factory and belong to it by prefix. The classic row
+  // shows it wherever the server has the factory, because what a person
+  // without a licence or access sees is a page that says what the factory is
+  // and whom to ask (design §7.2a), not a missing entry.
   agent: [
     { href: "/claude", labelKey: "nav.sessions" },
+    { href: "/factory", labelKey: "nav.factory", requiresFeature: "software_factory" },
   ],
   // Alerts came in under "Agent" and the channels that deliver them sat in
   // "Settings", two clicks and one mental leap apart, while the server log
@@ -149,7 +157,6 @@ export const SECTION_TABS = {
   settings: [
     { href: "/settings", labelKey: "nav.account", exact: true },
     { href: "/settings/llm", labelKey: "nav.llm" },
-    { href: "/settings/models", labelKey: "nav.models" },
     { href: "/connections", labelKey: "nav.connections", workspaceAdminOnly: true },
     { href: "/settings/mcp", labelKey: "nav.mcp" },
   ],
@@ -274,7 +281,8 @@ export function SectionTabs({
   // to, filtered by the same answers as above. A destination with one tab
   // draws no row, and neither does Settings, whose sidebar lists its pages.
   const { v2 } = useUiVersion();
-  const hasFactoryAccess = useFactoryAccess();
+  // The classic row has no grant-only tab, so only the new one asks.
+  const hasFactoryAccess = useFactoryAccess(v2 && !items);
   const v2Tabs: SectionTab[] | undefined = v2 && !items
     ? tabsFor(pathname, {
         isAdmin,

@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Toaster } from "sonner";
 
 import { I18nProvider, type Locale } from "@/lib/i18n";
+import { useToastPlacement } from "@/lib/toast-placement";
 
 export function Providers({
   children,
@@ -18,6 +19,7 @@ export function Providers({
   initialDict?: Record<string, string>;
   askBrowser?: boolean;
 }) {
+  const toasts = useToastPlacement();
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -53,8 +55,16 @@ export function Providers({
           </LazyMotion>
           {/* Toned by globals.css (Toasts): a card with a tinted icon in either
               theme, instead of sonner's saturated rich colours, which did
-              not follow the theme toggle. */}
-          <Toaster position="top-right" closeButton />
+              not follow the theme toggle.
+              Top-right, clear of the agent launcher and chat panel at the
+              bottom-right; bottom-left above the footer while a SidePanel is
+              open, whose header is at the top-right (lib/toast-placement). */}
+          <Toaster
+            position={toasts.position}
+            offset={toasts.offset}
+            mobileOffset={toasts.mobileOffset}
+            closeButton
+          />
         </QueryClientProvider>
       </I18nProvider>
     </SessionProvider>

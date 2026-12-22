@@ -55,6 +55,7 @@ const EVENTS: Record<string, string[]> = {
 };
 
 function CopyLine({ value, label }: { value: string; label: string }) {
+  const t = useT();
   const [copied, setCopied] = useState(false);
   return (
     <div className="flex items-center gap-2">
@@ -62,7 +63,7 @@ function CopyLine({ value, label }: { value: string; label: string }) {
         {value}
       </code>
       <Button
-        type="button" size="sm" variant="outline" className="h-8 shrink-0"
+        type="button" size="icon-sm" variant="outline" className="shrink-0"
         title={label} aria-label={label}
         onClick={() => {
           void navigator.clipboard.writeText(value);
@@ -70,8 +71,10 @@ function CopyLine({ value, label }: { value: string; label: string }) {
           setTimeout(() => setCopied(false), 1500);
         }}
       >
-        {copied ? <CheckIcon className="h-3.5 w-3.5" /> : <CopyIcon className="h-3.5 w-3.5" />}
+        {copied ? <CheckIcon aria-hidden className="h-3.5 w-3.5" /> : <CopyIcon aria-hidden className="h-3.5 w-3.5" />}
       </Button>
+      {/* The tick is for the eye; this says it. */}
+      <span role="status" className="sr-only">{copied ? t("mcp.copied") : ""}</span>
     </div>
   );
 }
@@ -127,8 +130,8 @@ export function RepairOutdatedHooks({ repos }: { repos: RepoOut[] }) {
           onClick={() => repair.mutate()}
         >
           {repair.isPending
-            ? <Loader2Icon className="h-3.5 w-3.5 animate-spin" />
-            : <WebhookIcon className="h-3.5 w-3.5" />}
+            ? <Loader2Icon aria-hidden className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+            : <WebhookIcon aria-hidden className="h-3.5 w-3.5" />}
           {t("repoWebhook.repairAll")}
         </Button>
       </div>
@@ -187,18 +190,15 @@ export function RepoWebhookControl({ repo }: { repo: RepoOut }) {
         title={installed ? t("repoWebhook.repairTitle") : t("repoWebhook.installTitle")}
       >
         {install.isPending
-          ? <Loader2Icon className="h-3.5 w-3.5 animate-spin" />
-          : <WebhookIcon className="h-3.5 w-3.5" />}
+          ? <Loader2Icon aria-hidden className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+          : <WebhookIcon aria-hidden className="h-3.5 w-3.5" />}
         {installed ? t("repoWebhook.repair") : t("repoWebhook.install")}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogTrigger asChild>
-          <button
-            type="button"
-            className="inline-flex min-h-9 items-center hover:underline"
-          >
+          <Button type="button" variant="link" size="sm" className="text-[var(--color-muted-foreground)]">
             {t("repoWebhook.manual")}
-          </button>
+          </Button>
         </DialogTrigger>
         <DialogContent>
           <DialogHeader>

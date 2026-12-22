@@ -268,6 +268,10 @@ FEATURES: tuple[Feature, ...] = (
     # own: `/api/sharing` would not cover it, because a claim matches a whole path
     # segment, and it must not be satisfied by the free routes above.
     Feature("repo_sharing_grant", ("/api/sharing-grants",), (), license_feature="sharing"),
+    # Software Factory: the reads are mounted in every build; creating a task and
+    # giving access (src/ee/factory) share the prefix, and `GET /api/factory/status`
+    # is what tells a client whether the licence allows them.
+    Feature("software_factory", ("/api/factory",), ()),
 
     # Backend-only capabilities: no page of their own, but a client that knows
     # they are off can say so instead of offering a setup flow that dead-ends.

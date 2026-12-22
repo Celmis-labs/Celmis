@@ -82,7 +82,7 @@ function v2VisibleRoutes(access: NavAccess): string[] {
   ];
 }
 
-const FEATURES = ["codebase", "productivity", "repo_sharing"] as const;
+const FEATURES = ["codebase", "productivity", "repo_sharing", "software_factory"] as const;
 
 function access(flags: Partial<Omit<NavAccess, "featureOff">> = {}, off: readonly string[] = []): NavAccess {
   return {
@@ -114,7 +114,7 @@ const ROLES: Record<string, NavAccess> = {
 function everyAccess(): { name: string; access: NavAccess }[] {
   const out: { name: string; access: NavAccess }[] = [];
   for (let bits = 0; bits < 32; bits += 1) {
-    for (let offBits = 0; offBits < 8; offBits += 1) {
+    for (let offBits = 0; offBits < 16; offBits += 1) {
       const off = FEATURES.filter((_, i) => offBits & (1 << i));
       const flags = {
         isAdmin: Boolean(bits & 1),
@@ -218,10 +218,12 @@ describe("every page has one place", () => {
   });
 
   it("finds the redirect stubs, and they are the old review and key pages", () => {
-    // Seven today. A number rather than a list of addresses: more is a new
-    // redirect somebody should look at, fewer is a stub this test stopped
-    // recognising, and either way every page is still held to one place above.
-    expect(REDIRECTS).toHaveLength(7);
+    // Eight today: the seven old review and key pages, and /settings/models,
+    // whose prices and catalogue are tabs of Models and providers now. A
+    // number rather than a list of addresses: more is a new redirect somebody
+    // should look at, fewer is a stub this test stopped recognising, and
+    // either way every page is still held to one place above.
+    expect(REDIRECTS).toHaveLength(8);
     expect(REDIRECTS.filter((route) => route.startsWith("/admin/"))).toHaveLength(5);
     for (const route of REDIRECTS) {
       expect(allEntries().some((entry) => matchesEntry(route, entry)), route).toBe(false);
@@ -243,7 +245,7 @@ describe("nobody sees more or less than in the classic navigation", () => {
 
   it("holds for every combination of roles and switched-off features", () => {
     const people = everyAccess();
-    expect(people).toHaveLength(256);
+    expect(people).toHaveLength(512);
     for (const { name, access: who } of people) {
       expect(sorted(v2VisibleRoutes(who)), name).toEqual(sorted(classicVisibleRoutes(who)));
     }
@@ -292,7 +294,8 @@ describe("the shape of the model", () => {
 
   it("has no destination with a single tab, except the documented one", () => {
     for (const destination of DESTINATIONS) {
-      if (destination.tabs.length === 1) {
+      const own = destination.tabs.filter((tab) => !tab.factoryOnly && tab.requiresFeature !== "software_factory");
+      if (own.length === 1) {
         expect(SINGLE_TAB_DESTINATIONS[destination.id], `${destination.id} has one tab and no reason`).toBeTruthy();
       } else {
         expect(SINGLE_TAB_DESTINATIONS[destination.id], `${destination.id} is no longer a single tab`).toBeUndefined();
@@ -316,7 +319,10 @@ describe("the shape of the model", () => {
 
   it("keeps the agent sessions page in Factory, as Sessions", () => {
     const factory = DESTINATIONS.find((d) => d.id === "factory");
-    expect(factory?.tabs).toEqual([{ href: "/claude", labelKey: "nav.sessions" }]);
+    expect(factory?.tabs).toEqual([
+      { href: "/claude", labelKey: "nav.sessions" },
+      { href: "/factory", labelKey: "nav2.tasks", requiresFeature: "software_factory" },
+    ]);
   });
 
   it("uses a label that exists in the English dictionary for every entry", () => {
@@ -361,12 +367,27 @@ describe("Factory is for people who were given it", () => {
     expect(isEntryVisible(policies, access({ hasFactoryAccess: true, canManageWorkspace: true }))).toBe(true);
   });
 
-  it("leaves Sessions on the rules it has today: no grant needed, and the grant changes nothing", () => {
+  it("leaves Sessions and Tasks on the rules of the classic row: no grant needed, and the grant changes nothing", () => {
     const factory = DESTINATIONS.find((d) => d.id === "factory")!;
-    const sessions = factory.tabs.find((tab) => tab.href === "/claude")!;
-    expect(sessions.factoryOnly).toBeUndefined();
-    expect(isEntryVisible(sessions, ROLES.viewer)).toBe(true);
+    for (const href of ["/claude", "/factory"]) {
+      const tab = factory.tabs.find((entry) => entry.href === href)!;
+      expect(tab.factoryOnly, href).toBeUndefined();
+      expect(isEntryVisible(tab, ROLES.viewer), href).toBe(true);
+    }
     expect(v2VisibleRoutes(access({ hasFactoryAccess: true }))).toEqual(v2VisibleRoutes(access()));
+  });
+
+  it("hides Tasks where the server has no factory, leaving Sessions alone", () => {
+    const off = access({}, ["software_factory"]);
+    const factory = visibleDestinations(off).find(({ destination }) => destination.id === "factory")!;
+    expect(factory.tabs.map((tab) => tab.href)).toEqual(["/claude"]);
+  });
+
+  it("gives the task list and the task and run pages under it to the Tasks tab", () => {
+    for (const route of ["/factory", "/factory/abc", "/factory/runs/abc"]) {
+      const where = locate(route);
+      expect(where?.kind === "destination" && where.destination.id, route).toBe("factory");
+    }
   });
 
   it("marks nothing outside Factory with the grant", () => {

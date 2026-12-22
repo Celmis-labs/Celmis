@@ -29,6 +29,7 @@ export function SegmentedControl<V extends string>({
   label,
   semantics = "radio",
   size = "default",
+  tone = "default",
   className,
 }: {
   value: V;
@@ -37,6 +38,11 @@ export function SegmentedControl<V extends string>({
   label: string;
   semantics?: "radio" | "tabs";
   size?: "sm" | "default";
+  /** "neutral" is the look for list filters: counts are mono digits in
+   *  neutral colours (never the accent), and a row wider than its box
+   *  scrolls sideways with the chosen segment kept in view. "default" keeps
+   *  the tinted counts the existing pages use. */
+  tone?: "default" | "neutral";
   className?: string;
 }) {
   const listRef = React.useRef<HTMLDivElement>(null);
@@ -58,6 +64,14 @@ export function SegmentedControl<V extends string>({
       thumb.style.opacity = "1";
       thumb.style.width = `${active.offsetWidth}px`;
       thumb.style.transform = `translateX(${active.offsetLeft}px)`;
+      // A row that scrolls (a phone) keeps the chosen segment in view. Set on
+      // the list itself: scrollIntoView would also scroll the page.
+      if (list.scrollWidth > list.clientWidth) {
+        const left = active.offsetLeft;
+        const right = left + active.offsetWidth;
+        if (left < list.scrollLeft) list.scrollLeft = left;
+        else if (right > list.scrollLeft + list.clientWidth) list.scrollLeft = right - list.clientWidth;
+      }
       if (!placed.current) {
         void thumb.offsetWidth;
         thumb.style.transition = "";
@@ -85,7 +99,7 @@ export function SegmentedControl<V extends string>({
       role={isTabs ? "tablist" : "radiogroup"}
       aria-label={label}
       className={cn(
-        "relative inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)] p-0.5 [scrollbar-width:none]",
+        "relative inline-flex max-w-full items-center gap-0.5 overflow-x-auto overscroll-x-contain rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)] p-0.5 [scrollbar-width:none]",
         className,
       )}
     >
@@ -126,10 +140,18 @@ export function SegmentedControl<V extends string>({
             {s.count !== undefined && (
               <span
                 className={cn(
-                  "rounded px-1 text-2xs tabular-nums leading-4 transition-colors",
-                  active
-                    ? "bg-[var(--color-primary-soft)] text-[var(--color-primary-soft-foreground)]"
-                    : "bg-[var(--color-neutral-soft)] text-[var(--color-muted-foreground)]",
+                  "text-2xs tabular-nums leading-4 transition-colors",
+                  tone === "neutral"
+                    ? cn(
+                        "font-mono",
+                        active ? "text-[var(--color-foreground)]" : "text-[var(--color-subtle-foreground)]",
+                      )
+                    : cn(
+                        "rounded px-1",
+                        active
+                          ? "bg-[var(--color-primary-soft)] text-[var(--color-primary-soft-foreground)]"
+                          : "bg-[var(--color-neutral-soft)] text-[var(--color-muted-foreground)]",
+                      ),
                 )}
               >
                 {s.count}
