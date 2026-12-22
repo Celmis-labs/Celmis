@@ -187,3 +187,17 @@ def test_the_section_is_reachable_and_follows_the_capability() -> None:
     factory = factory[:factory.index("\n  },")]
     assert '{ href: "/factory", labelKey: "nav2.tasks", requiresFeature: "software_factory" }' in factory
     assert "/factory" not in _code(WEB / "components" / "app-shell.tsx")
+
+
+def test_a_gate_is_decided_only_by_who_the_server_would_take_it_from() -> None:
+    """The gate buttons are drawn only with a licence in force and the review
+    permission the server asks (`can_review`); each decision names the sha256
+    of the artifact shown, and its POST lives on the licensed side."""
+    gates = _code(PAGES / "_components" / "gates.tsx")
+    assert 'licensed && task.can_review === true' in gates
+    assert 'if (!may) return <Callout tone="info">{t("factory.gates.noReview")}</Callout>;' in gates
+    assert "sha256: artifact.sha256, reason" in gates
+    api = _code(EE / "factory-api.ts")
+    assert "/${gate}/${verb}`" in api and "sha256: plan.sha256" in api
+    page = _code(PAGES / "[id]" / "page.tsx")
+    assert "<PlanGate task={task} />" in page and "<ChangesTab task={task} />" in page

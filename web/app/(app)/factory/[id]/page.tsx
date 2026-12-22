@@ -4,17 +4,19 @@
  * /factory/[id] — one task: its brief and plan, what the checks found, and the
  * run history on the right (design §7.2).
  *
- * Plan shows the newest plan artifact and the brief it answers, read-only:
- * approving and commenting arrive with the pipeline. Changes and Log say so
- * rather than drawing an empty frame. Evidence is the newest run's, with the
- * agent's own claims kept apart from checks (see EvidenceList).
+ * Plan shows the newest plan artifact and the brief it answers; Changes the
+ * protected paths or the diff. Their decisions are in _components/gates.tsx.
+ * Log says it is not there yet rather than drawing an empty frame. Evidence
+ * is the newest run's, with the agent's own claims kept apart from checks
+ * (see EvidenceList).
  */
 
 import { use } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeftIcon, ExternalLinkIcon, FileDiffIcon, ScrollTextIcon } from "lucide-react";
+import { ArrowLeftIcon, ExternalLinkIcon, ScrollTextIcon } from "lucide-react";
 
+import { ChangesTab, PlanGate } from "@/app/(app)/factory/_components/gates";
 import { FactoryGate, LicenceBanner, NotFound } from "@/app/(app)/factory/_components/states";
 import {
   EvidenceList, LocalModelNote, Row, RunPill, TaskStatusPill, WritebackNote, stageLabelKey,
@@ -122,10 +124,13 @@ function TaskView({ id, status }: { id: string; status: FactoryStatusDoc }) {
   );
 }
 
+/** A task waiting at these opens on the Changes tab, where they are decided. */
+const CHANGES_GATES = ["awaiting_patch_approval", "awaiting_diff_review"];
+
 function TaskTabs({ task }: { task: FactoryTaskDetail }) {
   const t = useT();
   return (
-    <Tabs defaultValue="plan">
+    <Tabs defaultValue={CHANGES_GATES.includes(task.status) ? "changes" : "plan"}>
       <TabsList className="self-start">
         <TabsTrigger value="plan">{t("factory.tab.plan")}</TabsTrigger>
         <TabsTrigger value="changes">{t("factory.tab.changes")}</TabsTrigger>
@@ -136,15 +141,7 @@ function TaskTabs({ task }: { task: FactoryTaskDetail }) {
         <PlanTab task={task} />
       </TabsContent>
       <TabsContent value="changes">
-        <Card>
-          <CardContent>
-            <EmptyState
-              icon={FileDiffIcon}
-              title={t("factory.changes.title")}
-              description={t("factory.changes.body")}
-            />
-          </CardContent>
-        </Card>
+        <ChangesTab task={task} />
       </TabsContent>
       <TabsContent value="evidence">
         <EvidenceTab task={task} />
@@ -203,6 +200,7 @@ function PlanTab({ task }: { task: FactoryTaskDetail }) {
               {/* A plan is written by an agent from text others wrote: images
                   are shown as their alt text, never fetched. */}
               <Markdown text={plan.content} images="alt" className="text-sm" />
+              <PlanGate task={task} />
             </>
           ) : (
             <p className="text-sm text-[var(--color-muted-foreground)]">{t("factory.plan.none")}</p>

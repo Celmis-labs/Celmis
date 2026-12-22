@@ -117,6 +117,11 @@ export type FactoryArtifact = {
   content: string;
   /** A tracker write-back the tracker refused (kind "tracker_writeback"). */
   refused?: boolean;
+  /** A plan's file boundary, as Celmis read it from the plan (kind "plan"). */
+  allowed_paths?: string[];
+  /** Files whose diff the artifact does not show in full (kinds "diff" and
+   *  "protected"): an approval names exactly these. */
+  files_not_shown?: string[];
 };
 
 export type FactoryApproval = {
@@ -135,6 +140,9 @@ export type FactoryTaskDetail = FactoryTask & {
   approvals: FactoryApproval[];
   /** Oldest first. */
   runs: FactoryRun[];
+  /** The caller holds review (or admin) on every repository of the task, so
+   *  the server takes their decision at its gates. */
+  can_review?: boolean;
 };
 
 export type FactoryTaskPage = { tasks: FactoryTask[]; next_cursor: string | null };
