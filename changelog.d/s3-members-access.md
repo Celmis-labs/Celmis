@@ -1,3 +1,11 @@
+### Changed
+
+- **Members and teams is one page with Members, Teams and Invitations tabs.** People are in a
+  table on arrival, and inviting, changing a role, removing someone and deleting the workspace
+  each have their own dialog or menu. Code access lists its rules as a table edited in one dialog
+  and says what a repository with no rule defaults to. Sharing dims an expired share and opens a
+  share's details in a side panel.
+
 ### Fixed
 
 - **Code access tells a member or editor whom to ask.** The page was the administrator's page
