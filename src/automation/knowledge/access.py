@@ -146,7 +146,7 @@ Invite somebody by email or link ("Invitations"):
 3. The person opens `/invite/<token>`, signs in or creates an account, and
    presses "Join workspace". Signing in with Google or SSO with the invited
    (verified) address joins automatically; a password account must press
-   the button. "Revoke this invite?" removes a pending one.
+   the button. "Revoke this invitation?" removes a pending one.
 Invite errors: not valid (copied incompletely), revoked, expired, already
 used, or issued for a different email address — ask for a new one.
 
