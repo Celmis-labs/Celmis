@@ -976,9 +976,18 @@ def _failure_code(exc: BaseException) -> dict:
     sentence in ``error`` to know that is what happened: the code
     ``src.llm.errors.classify`` gives every provider failure (``no_api_key``,
     ``invalid_key``, ``quota_exhausted``…). An unrecognised failure carries no
-    code, and the page shows the text as before."""
-    from src.llm.errors import classify
+    code, and the page shows the text as before.
 
+    ``classify`` calls every ``LLMCredentialError`` ``no_api_key``, a stored
+    key that cannot be decrypted included. "The model has no API key yet" is
+    the wrong sentence for somebody who saved one, so that case is
+    ``key_unreadable`` here, and the page asks for the key to be saved again.
+    Only here: the other readers of ``classify`` have no sentence for it."""
+    from src.llm.errors import classify
+    from src.llm.keys import LLMCredentialUnreadable
+
+    if isinstance(exc, LLMCredentialUnreadable):
+        return {"error_code": "key_unreadable"}
     try:
         code = classify(exc).code
     except Exception:  # noqa: BLE001 - a code is a nicety; the row must be written

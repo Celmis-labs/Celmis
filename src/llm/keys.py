@@ -33,6 +33,16 @@ class LLMCredentialError(RuntimeError):
     """Provider key missing, corrupted, or explicitly placeholder-blacklisted."""
 
 
+class LLMCredentialUnreadable(LLMCredentialError):
+    """A key IS stored for the provider, and it cannot be decrypted.
+
+    Still an `LLMCredentialError` for every caller that only asks "is there a
+    usable key". A caller that tells the person what happened needs the
+    difference: "add a key" is the wrong thing to say to somebody who has one,
+    and the assistant says "save it again" for this one
+    (`src.sync.handlers._failure_code`)."""
+
+
 # Legacy credentials-store `user_id` under which single-tenant provider keys
 # lived before per-workspace isolation. Still readable, but ONLY for the
 # "default" transition tenant — see `_slot_chain`.
@@ -188,7 +198,7 @@ def resolve_api_key(
                     "llm_key_decrypt_failed provider=%s user=%s err=%s",
                     provider, lookup_user, exc,
                 )
-                raise LLMCredentialError(
+                raise LLMCredentialUnreadable(
                     f"credentials corrupted for provider={provider!r}. Add the "
                     f"key again in Settings › Models and providers "
                     f"(or run `analyzer credentials verify`)."
