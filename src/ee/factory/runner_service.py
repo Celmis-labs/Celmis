@@ -1379,10 +1379,15 @@ def store_result(session, runner: RunnerRef, run_id: str,
         target, reason = RunStatus.CANCELLED, stop[:MAX_SHORT]
         stored[stops.STOP_KEY] = (run.result or {}).get(stops.STOP_KEY)
     # What the run's model key spent, as LiteLLM counted it, read before the
-    # key is deleted: an engine that reports no cost still counts. A run that
-    # ended in error with its budget spent, or on LiteLLM's budget refusal,
-    # ended because of its budget, and says so.
-    spent = max(result.usage.cost_usd, model_key.spent(run) or 0.0)
+    # key is deleted: that is what was charged, and the budget LiteLLM holds
+    # the key to. The engine's own figure comes from its own price table and
+    # can be higher (Claude Code priced Sonnet 5.6's cache reads at twice
+    # their price), so it counts only when LiteLLM said nothing, or nothing
+    # yet: the proxy writes its spend in batches. A run that ended in error
+    # with its budget spent, or on LiteLLM's budget refusal, ended because of
+    # its budget, and says so.
+    counted = model_key.spent(run)
+    spent = counted if counted else result.usage.cost_usd
     budget = float(run.budget_usd or 0)
     if target is RunStatus.ERROR and budget > 0 and (
             spent >= budget - 1e-9 or model_key.budget_refused(result.summary)):

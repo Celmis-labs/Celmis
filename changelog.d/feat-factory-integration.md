@@ -164,6 +164,10 @@
   rework that fails the same way three polls in a row says so on the task
   ("Celmis could not hand the PR back to the agent: …") instead of leaving
   the PR open in silence.
+- A server run's spending is what the gateway charged its key, not the
+  engine's own estimate. Claude Code priced Sonnet 5.6's cache reads at
+  twice their price, so runs showed up to 25% more than was paid, and tasks
+  reached their limit early.
 
 ### Changed
 

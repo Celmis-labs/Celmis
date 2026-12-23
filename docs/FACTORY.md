@@ -671,6 +671,11 @@ as dear as its last would ("the run reached its budget of 2 USD: it spent
 counts a key's spend after each call, so one large call can still go past
 the budget; the runner's guess stops the run a step before that.
 
+What a run spent, as its page, its task's limit and the spending totals show
+it, is what the gateway counted against the run's key: the amount charged.
+The engine's own figure comes from the engine's price table and can be
+higher. It counts only for a run the gateway has not counted yet.
+
 ## 8. Why a run was cancelled
 
 A run is checked when a runner of its workspace, of the same placement

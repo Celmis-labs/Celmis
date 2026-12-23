@@ -211,6 +211,27 @@ async def test_an_engine_reporting_no_cost_still_counts_its_spend(tmp_path, monk
             i for i, s in enumerate(w.litellm.sent) if s.path == "/key/delete")
 
 
+async def test_a_run_counts_what_litellm_charged_not_the_engine_s_own_price(tmp_path,
+                                                                             monkeypatch):
+    """The engine prices its turns from its own table, which can be dearer
+    than what was charged (Claude Code reported 2.49 USD for a key LiteLLM
+    stopped at 2.00): the run, its task's limit and the person see LiteLLM's
+    figure. Until LiteLLM has written any spend, the engine's figure stands."""
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        task_id = await new_task(w)
+        tick(w)
+        claimed = await take(w)
+        w.litellm.spend[model_key.alias(claimed["run_id"])] = 0.2
+        await report(w, claimed, summary="1. Do it.\n\n## Files\n\n- `app.py`\n",
+                     usage={"tokens_in": 1, "tokens_out": 1, "cost_usd": 0.25})
+        assert runs(w, task_id)[0].spent_usd == pytest.approx(0.2)
+        other = await new_task(w)
+        tick(w)
+        await report(w, await take(w), outcome="error", summary="the engine stopped",
+                     usage={"tokens_in": 1, "tokens_out": 1, "cost_usd": 0.25})
+        assert runs(w, other)[0].spent_usd == pytest.approx(0.25)
+
+
 async def test_a_litellm_budget_refusal_ends_with_the_budget_reason(tmp_path, monkeypatch):
     async with pipeline_world(tmp_path, monkeypatch) as w:
         set_policy(w, run_budget_usd=0.05)
