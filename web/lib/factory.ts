@@ -105,6 +105,10 @@ export type FactoryTask = {
   size_class: string;
   repo_slugs: string[];
   accountable_user: { id: string; name: string } | null;
+  /** The complex task this is a step of. */
+  parent_id?: string | null;
+  /** Ids of the steps of the same complex task that merge first. */
+  depends_on?: string[];
   created_at: string;
   updated_at: string;
   latest_run: FactoryRun | null;
@@ -133,7 +137,32 @@ export type FactoryArtifact = {
   }[];
   /** The questions a clarify run asked (kind "clarification"). */
   questions?: string[];
+  /** A complex task's plan (kind "plan"): its steps rather than a file
+   *  boundary, and the docs step Celmis adds last. Read with `planSteps`. */
+  decompose?: boolean;
+  steps?: PlanStep[];
+  docs_step?: PlanStep | null;
 };
+
+/** One step of a complex task's plan: it becomes a task of its own. */
+export type PlanStep = {
+  n: number;
+  title: string;
+  repos: string[];
+  /** Numbers of the steps that merge first. */
+  depends_on: number[];
+  /** Markdown. */
+  body?: string;
+};
+
+/** A complex task's plan as its steps and docs step (empty when it has none);
+ *  null for a plan that is a file boundary, not steps. */
+export function planSteps(a: Pick<FactoryArtifact, "decompose" | "steps" | "docs_step"> | undefined):
+  { steps: PlanStep[]; docs: PlanStep | null } | null {
+  if (!a) return null;
+  if (!a.decompose) return null;
+  return { steps: a.steps ?? [], docs: a.docs_step ?? null };
+}
 
 export type FactoryApproval = {
   id: string;
@@ -172,6 +201,10 @@ export type FactoryTaskDetail = FactoryTask & {
   /** The caller holds review (or admin) on every repository of the task, so
    *  the server takes their decision at its gates. */
   can_review?: boolean;
+  /** A failed task can be run again from here: "implement" while its plan
+   *  is still approved for the text it has, else "start" (planned again);
+   *  null when it has not failed. */
+  retry_from?: "implement" | "start" | null;
 };
 
 export type FactoryTaskPage = { tasks: FactoryTask[]; next_cursor: string | null };

@@ -16,7 +16,8 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeftIcon, ExternalLinkIcon, ScrollTextIcon } from "lucide-react";
 
-import { ChangesTab, PlanGate } from "@/app/(app)/factory/_components/gates";
+import { ComplexView } from "@/app/(app)/factory/_components/complex-view";
+import { ChangesTab, PlanGate, SpecGate } from "@/app/(app)/factory/_components/gates";
 import { FactoryGate, LicenceBanner, NotFound } from "@/app/(app)/factory/_components/states";
 import {
   EvidenceList, LocalModelNote, Row, RunPill, TaskStatusPill, WritebackNote, stageLabelKey,
@@ -33,36 +34,102 @@ import { AcceptTask } from "@/ee/factory/accept-task";
 import { ClarifyAnswers } from "@/ee/factory/clarify-answers";
 import { EditTask } from "@/ee/factory/edit-task";
 import { canCommentOnPlan, PlanComments } from "@/ee/factory/plan-comments";
+import { RequestChanges } from "@/ee/factory/request-changes";
+import { RetryTask } from "@/ee/factory/retry-task";
 import { StartOnMyMachine } from "@/ee/factory/start-on-my-machine";
 import { ApiError } from "@/lib/api";
 import {
-  agentRun, authorKind, factoryApi, latestArtifact, safeHref, usd, useRepoNames,
+  agentRun, authorKind, factoryApi, latestArtifact, planSteps, safeHref, usd, useRepoNames,
   type FactoryStatusDoc, type FactoryTaskDetail,
 } from "@/lib/factory";
+import { isMockComplexId, useComplexTask } from "@/lib/factory-complex";
 import { formatDateTime } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
 
 export default function FactoryTaskPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  return <FactoryGate>{(status) => <TaskView id={id} status={status} />}</FactoryGate>;
+  return (
+    <FactoryGate>
+      {(status) => isMockComplexId(id)
+        ? <ComplexLoader id={id} />
+        : <TaskView id={id} status={status} />}
+    </FactoryGate>
+  );
 }
 
-function Frame({ children, title, badge, description }: {
+/** A complex task's own page, with `log` (the task's own gates and runs) as
+ *  its Log tab; `plain`, the page any task has, while the complex view cannot
+ *  be read. */
+function ComplexLoader({ id, plain, log, ownGate }: {
+  id: string;
+  plain?: React.ReactNode;
+  log?: React.ReactNode;
+  ownGate?: React.ReactNode;
+}) {
+  const t = useT();
+  const complex = useComplexTask(id);
+  if (complex.isPending) {
+    return (
+      <Frame title={t("factory.loading")}>
+        <SkeletonRows rows={4} />
+      </Frame>
+    );
+  }
+  if (!complex.data) {
+    return plain ?? <NotFound title={t("factory.task.missingTitle")} body={t("factory.task.missingBody")} />;
+  }
+  return <ComplexView task={complex.data} log={log} ownGate={ownGate} />;
+}
+
+/** A complex task's own decision while it waits for a person: its spec, or
+ *  the steps its plan splits it into. `plan` false leaves the steps to the
+ *  Plan tab, where a plain page already decides them. */
+function OwnGate({ task, plan = true }: { task: FactoryTaskDetail; plan?: boolean }) {
+  const t = useT();
+  if (task.status === "awaiting_spec_approval") {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("factory.gates.spec.title")}</CardTitle>
+          <p className="text-sm text-[var(--color-muted-foreground)]">{t("factory.gates.spec.intro")}</p>
+        </CardHeader>
+        <CardContent><SpecGate task={task} /></CardContent>
+      </Card>
+    );
+  }
+  const steps = plan && task.status === "awaiting_plan_approval"
+    ? planSteps(latestArtifact(task.artifacts, "plan"))
+    : null;
+  if (!steps) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("factory.gates.steps.cardTitle")}</CardTitle>
+        <p className="text-sm text-[var(--color-muted-foreground)]">{t("factory.gates.steps.intro")}</p>
+      </CardHeader>
+      <CardContent><PlanGate task={task} /></CardContent>
+    </Card>
+  );
+}
+
+function Frame({ children, title, badge, description, parentId }: {
   children: React.ReactNode;
   title: React.ReactNode;
   badge?: React.ReactNode;
   description?: React.ReactNode;
+  /** A step's complex task: the way back leads there, not to the list. */
+  parentId?: string | null;
 }) {
   const t = useT();
   return (
     <PageShell width="wide">
       <Link
-        href="/factory"
+        href={parentId ? `/factory/${encodeURIComponent(parentId)}` : "/factory"}
         className="inline-flex items-center gap-1 text-sm text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]"
       >
         <ArrowLeftIcon aria-hidden className="size-4" />
-        {t("factory.back")}
+        {parentId ? t("factory.complex.backToParent") : t("factory.back")}
       </Link>
       <PageHeader
         title={title}
@@ -108,27 +175,56 @@ function TaskView({ id, status }: { id: string; status: FactoryStatusDoc }) {
   }
 
   const d = task.data;
+  if (d.size_class === "complex") {
+    return (
+      <ComplexLoader
+        id={id}
+        plain={<PlainTask task={d} status={status} />}
+        log={<div className="space-y-4"><TaskBody task={d} status={status} /></div>}
+        ownGate={<OwnGate task={d} />}
+      />
+    );
+  }
+  return <PlainTask task={d} status={status} />;
+}
+
+function PlainTask({ task: d, status }: { task: FactoryTaskDetail; status: FactoryStatusDoc }) {
   return (
     <Frame
       title={d.title}
       badge={<TaskStatusPill task={d} />}
       description={d.external_key || undefined}
+      parentId={d.parent_id}
     >
+      {d.size_class === "complex" && <OwnGate task={d} plan={false} />}
+      <TaskBody task={d} status={status} />
+    </Frame>
+  );
+}
+
+/** Everything of a task under its header: also the Log tab of a complex task,
+ *  so its own gates and runs stay where they are on any task. */
+function TaskBody({ task: d, status }: { task: FactoryTaskDetail; status: FactoryStatusDoc }) {
+  return (
+    <>
       <LicenceBanner status={status} />
       <LocalModelNote runs={d.runs} />
       <WritebackNote artifacts={d.artifacts} />
-      <EndReason task={d} />
+      <EndReason task={d} action={<RetryTask task={d} status={status} />} />
       {status.licensed && <AcceptTask task={d} status={status} />}
       {status.licensed && <EditTask task={d} status={status} />}
       {status.licensed && <StartOnMyMachine task={d} status={status} />}
       {status.licensed && <ClarifyAnswers task={d} status={status} />}
+      <RequestChanges task={d} status={status} />
       {/* Side by side only where the diff keeps room to be read (its file list
-          takes 15rem of the main column); narrower, the details come under it. */}
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
+          takes 15rem of the main column); narrower, the details come under it.
+          The column may shrink below its content: a long code line of a plan
+          scrolls in its own box instead of widening the page on a phone. */}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <TaskTabs task={d} status={status} />
         <SidePanel task={d} />
       </div>
-    </Frame>
+    </>
   );
 }
 
@@ -136,11 +232,16 @@ function TaskView({ id, status }: { id: string; status: FactoryStatusDoc }) {
 const CHANGES_GATES = ["awaiting_patch_approval", "awaiting_diff_review"];
 
 /** Why a task failed or was cancelled, in words, under its title. */
-function EndReason({ task }: { task: FactoryTaskDetail }) {
-  if (!task.status_reason || (task.status !== "failed" && task.status !== "cancelled")) return null;
+function EndReason({ task, action }: { task: FactoryTaskDetail; action?: React.ReactNode }) {
+  const t = useT();
+  const failed = task.status === "failed";
+  if (!failed && (task.status !== "cancelled" || !task.status_reason)) return null;
   return (
-    <Callout tone={task.status === "failed" ? "danger" : "warning"} variant="soft">
-      {task.status_reason}
+    <Callout tone={failed ? "danger" : "warning"} variant="soft">
+      <div className="space-y-3">
+        <p>{task.status_reason || t("factory.retryTask.noReason")}</p>
+        {failed && action}
+      </div>
     </Callout>
   );
 }
@@ -148,7 +249,7 @@ function EndReason({ task }: { task: FactoryTaskDetail }) {
 function TaskTabs({ task, status }: { task: FactoryTaskDetail; status: FactoryStatusDoc }) {
   const t = useT();
   return (
-    <Tabs defaultValue={CHANGES_GATES.includes(task.status) ? "changes" : "plan"}>
+    <Tabs defaultValue={CHANGES_GATES.includes(task.status) ? "changes" : "plan"} className="min-w-0">
       <TabsList className="self-start">
         <TabsTrigger value="plan">{t("factory.tab.plan")}</TabsTrigger>
         <TabsTrigger value="changes">{t("factory.tab.changes")}</TabsTrigger>
@@ -232,7 +333,7 @@ function PlanTab({ task, status }: { task: FactoryTaskDetail; status: FactorySta
               ) : (
                 /* A plan is written by an agent from text others wrote: images
                    are shown as their alt text, never fetched. */
-                <Markdown text={plan.content} images="alt" className="text-sm" />
+                <Markdown text={plan.content} images="alt" className="text-sm [overflow-wrap:anywhere]" />
               )}
               <PlanGate task={task} />
             </>
@@ -325,7 +426,7 @@ function SidePanel({ task }: { task: FactoryTaskDetail }) {
   const tracker = safeHref(task.external_url);
 
   return (
-    <aside aria-label={t("factory.side.title")}>
+    <aside aria-label={t("factory.side.title")} className="min-w-0">
       <Card>
         <CardContent className="space-y-4 pt-5 text-sm sm:pt-6">
           <dl className="space-y-3">

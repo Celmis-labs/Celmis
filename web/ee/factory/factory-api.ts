@@ -27,6 +27,9 @@ export type NewFactoryTask = {
   title: string;
   description: string;
   repo_slugs: string[];
+  /** "complex": researched, decided (ADRs), split into steps and taken to a
+   *  verified deploy. "small" (the default) is one change. */
+  size_class?: "small" | "complex";
 };
 
 export type FactorySwitchOut = {
@@ -187,16 +190,39 @@ export const factoryWriteApi = {
   setPlacement: (token: string, taskId: string, placement: "local" | "server") =>
     api<FactoryTask>(`/api/factory/tasks/${encodeURIComponent(taskId)}/placement`,
       { method: "POST", token, json: { placement } }),
+  /** Changes asked of an open pull request (`pr_open` → `changes_requested`),
+   *  naming the sha256 of the newest `pr` artifact: the server reworks the same
+   *  branch with a new commit on top and the same pull request is updated. */
+  requestChanges: (token: string, taskId: string, body: RequestChangesBody) =>
+    api<FactoryTask>(`/api/factory/tasks/${encodeURIComponent(taskId)}/request-changes`,
+      { method: "POST", token, json: body }),
+  /** A failed task run again (`failed` → `new`): from the start, planned
+   *  again, or from implementation while its approved plan still holds. */
+  retry: (token: string, taskId: string, from: "start" | "implement") =>
+    api<FactoryTask>(`/api/factory/tasks/${encodeURIComponent(taskId)}/retry`,
+      { method: "POST", token, json: { from } }),
   /** A manual task's title and text; from the plan's gate on, the plan goes back. */
   editTask: (token: string, taskId: string, body: { title: string; description: string }) =>
     api<FactoryTask>(`/api/factory/tasks/${encodeURIComponent(taskId)}/edit`,
       { method: "POST", token, json: body }),
 };
 
+/** What `request-changes` takes: the request in words, and optionally notes
+ *  on files (at most 50). */
+export type RequestChangesBody = {
+  sha256: string;
+  text: string;
+  comments?: { path: string; line: number | null; text: string }[];
+};
+
+/** The longest request and note the server takes. */
+export const REQUEST_TEXT_MAX = 4000;
+
 // ─── the gates ───────────────────────────────────────────────────────
 
-/** The gates' paths: the plan, the protected paths ("patches"), the diff. */
-export type Gate = "plan" | "patches" | "diff";
+/** The gates' paths: a complex task's decision ("spec"), the plan, the
+ *  protected paths ("patches"), the diff. */
+export type Gate = "spec" | "plan" | "patches" | "diff";
 
 export type GateBody = {
   sha256: string;
@@ -206,6 +232,7 @@ export type GateBody = {
 };
 
 const WAITS: Record<string, [Gate, string]> = {
+  awaiting_spec_approval: ["spec", "spec"],
   awaiting_plan_approval: ["plan", "plan"],
   awaiting_patch_approval: ["patches", "protected"],
   awaiting_diff_review: ["diff", "diff"],

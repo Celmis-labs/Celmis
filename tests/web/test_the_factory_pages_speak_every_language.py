@@ -35,8 +35,11 @@ MESSAGES = WEB / "lib" / "i18n" / "messages"
 PAGES = WEB / "app" / "(app)" / "factory"
 EE = WEB / "ee" / "factory"
 LIB = WEB / "lib" / "factory.ts"
+# The words of the overview and of a complex task (stages, autonomy, hard
+# stops, gates) are literal maps there, not built at run time.
+COMPLEX = WEB / "lib" / "factory-complex.ts"
 SOURCES = sorted(
-    [*PAGES.rglob("*.tsx"), *EE.rglob("*.tsx"), LIB]
+    [*PAGES.rglob("*.tsx"), *EE.rglob("*.tsx"), LIB, COMPLEX]
     + [WEB / "components" / "section-tabs.tsx", WEB / "components" / "app-shell.tsx"]
 )
 LOCALES = sorted(p.stem for p in MESSAGES.glob("*.json"))

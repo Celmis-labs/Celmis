@@ -1,7 +1,14 @@
 "use client";
 
 /**
- * /factory — the Software Factory's tasks (design §7.1, §7.2a).
+ * /factory — the Software Factory at a glance (design §7.1, §7.2a; the
+ * factory brief of 23.12).
+ *
+ * The strip says what needs a person, what runs, what is blocked and what the
+ * week cost; the panel under it lists them. Then the complex tasks, each on
+ * its way to a verified deploy, and the other tasks in a tab beside them. A
+ * server that has no complex tasks yet draws the strip from the task list and
+ * the table alone.
  *
  * What is drawn follows the status document and nothing else: no licence is
  * the page that explains the factory, no access is the page that says whom to
@@ -13,81 +20,99 @@
  * The form that creates a task is enterprise (web/ee/factory).
  */
 
-import { useRef, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 import Link from "next/link";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { FactoryIcon, PlusIcon } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { EllipsisIcon, PlusIcon } from "lucide-react";
 
 import {
   FactoryGate, LicenceBanner, Shell, TrialStrip,
 } from "@/app/(app)/factory/_components/states";
-import { TaskStatusPill } from "@/app/(app)/factory/_components/parts";
+import {
+  AutonomyChip, ComplexList, NowPanel, OverviewStrip,
+} from "@/app/(app)/factory/_components/overview";
+import { SettingsDialog } from "@/app/(app)/factory/_components/settings-dialog";
+import { TaskList } from "@/app/(app)/factory/_components/task-list";
 import { EngineChoice } from "@/ee/factory/engine-choice";
 import { NewTaskDialog } from "@/ee/factory/new-task-dialog";
+import { RetryButton } from "@/ee/factory/retry-task";
 import { TrackerSettings } from "@/ee/factory/tracker-settings";
 import { WorkspaceSwitch } from "@/ee/factory/workspace-switch";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
-import { Card, CardContent } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/empty-state";
-import { SkeletonRows } from "@/components/ui/skeleton";
-import { Select } from "@/components/ui/select";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { api, type RepoOut } from "@/lib/api";
-import {
-  TASK_STATUSES, canCreateTask, factoryApi, useRepoNames, type FactoryStatusDoc, type FactoryTask,
-} from "@/lib/factory";
-import { formatDateTime } from "@/lib/format";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { canCreateTask, type FactoryStatusDoc } from "@/lib/factory";
+import { useFactoryOverview } from "@/lib/factory-complex";
 import { useT } from "@/lib/i18n";
-import { useToken } from "@/lib/use-token";
+import { cn } from "@/lib/utils";
 
 export default function FactoryPage() {
-  return <FactoryGate>{(status) => <TaskList status={status} />}</FactoryGate>;
+  // useSearchParams needs a Suspense boundary on a statically rendered page.
+  return (
+    <Suspense fallback={null}>
+      <FactoryGate>{(status) => <Overview status={status} />}</FactoryGate>
+    </Suspense>
+  );
 }
 
-const ANY = "";
-
-function TaskList({ status }: { status: FactoryStatusDoc }) {
+function Overview({ status }: { status: FactoryStatusDoc }) {
   const t = useT();
-  const repoName = useRepoNames();
-  const token = useToken();
-  const [taskStatus, setTaskStatus] = useState(ANY);
-  const [repo, setRepo] = useState(ANY);
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const overview = useFactoryOverview();
   const [creating, setCreating] = useState(false);
+  // On a phone the settings-like actions fold behind "⋯" so the work comes
+  // first. They stay mounted (hidden, not removed): a dialog one of them has
+  // open lives on.
+  const [more, setMore] = useState(false);
   // The button that opened the dialog gets focus back when it closes.
   const opener = useRef<HTMLButtonElement | null>(null);
   const openNew = (e: React.MouseEvent<HTMLButtonElement>) => {
     opener.current = e.currentTarget;
     setCreating(true);
   };
-
-  const repos = useQuery({
-    queryKey: ["repos"],
-    queryFn: () => api<RepoOut[]>("/api/repos", { token }),
-    enabled: !!token,
-  });
-  const tasks = useInfiniteQuery({
-    queryKey: ["factory-tasks", taskStatus, repo],
-    queryFn: ({ pageParam }) =>
-      factoryApi.tasks(token!, { status: taskStatus, repo, cursor: pageParam }),
-    initialPageParam: null as string | null,
-    getNextPageParam: (last) => last.next_cursor,
-    enabled: !!token,
-  });
-
-  const rows: FactoryTask[] = tasks.data?.pages.flatMap((p) => p.tasks) ?? [];
-  const filtered = taskStatus !== ANY || repo !== ANY;
   const canCreate = canCreateTask(status);
+
+  const complex = overview.data?.complex ?? null;
+  const tab = params?.get("tab") === "tasks" ? "tasks" : "complex";
+  const setTab = (v: string) => {
+    const q = new URLSearchParams(params?.toString());
+    if (v === "tasks") q.set("tab", "tasks");
+    else q.delete("tab");
+    const qs = q.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  };
 
   return (
     <Shell
+      badge={overview.data?.autonomy ? <AutonomyChip level={overview.data.autonomy} /> : undefined}
       actions={
-        <div className="flex flex-wrap items-center gap-2">
-          <TrackerSettings status={status} />
-          <WorkspaceSwitch status={status} />
-          <Link href="/factory/runners" className={buttonVariants({ variant: "outline" })}>
-            {t("factory.runner.list.title")}
-          </Link>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button
+            variant="outline"
+            size="icon"
+            className="sm:hidden"
+            aria-expanded={more}
+            aria-controls="factory-more-actions"
+            aria-label={t("ui.frame.header.moreActions")}
+            onClick={() => setMore((v) => !v)}
+          >
+            <EllipsisIcon aria-hidden className="size-4" />
+          </Button>
+          <div
+            id="factory-more-actions"
+            className={cn("flex flex-wrap items-center justify-end gap-2 max-sm:order-last max-sm:w-full", !more && "max-sm:hidden")}
+          >
+            <TrackerSettings status={status} />
+            {status.can_grant && status.licensed && (
+              <SettingsDialog><EngineChoice status={status} /></SettingsDialog>
+            )}
+            <WorkspaceSwitch status={status} />
+            <Link href="/factory/runners" className={buttonVariants({ variant: "outline" })}>
+              {t("factory.runner.list.title")}
+            </Link>
+          </div>
           {canCreate && (
             <Button onClick={openNew}>
               <PlusIcon aria-hidden className="size-4" />
@@ -99,144 +124,43 @@ function TaskList({ status }: { status: FactoryStatusDoc }) {
     >
       <LicenceBanner status={status} />
       <TrialStrip status={status} />
-      <EngineChoice status={status} />
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Select
-          value={taskStatus}
-          onChange={setTaskStatus}
-          options={[
-            { value: ANY, label: t("factory.filter.anyStatus") },
-            ...TASK_STATUSES.map((s) => ({ value: s, label: t(`factory.status.${s}`) })),
-          ]}
+      <OverviewStrip overview={overview.data} loading={overview.isPending} />
+      {overview.isError && (
+        <Callout tone="danger">{overview.error.message || t("factory.loadFailed")}</Callout>
+      )}
+      {overview.data && (
+        <NowPanel
+          overview={overview.data}
+          blockedAction={(item) => item.what === "failed_run"
+            ? <RetryButton taskId={item.task_id} canReview={item.can_review} status={status} />
+            : null}
         />
-        <Select
-          value={repo}
-          onChange={setRepo}
-          options={[
-            { value: ANY, label: t("factory.filter.anyRepo") },
-            ...(repos.data ?? []).map((r) => ({ value: r.slug, label: r.full_name || r.slug })),
-          ]}
-        />
-      </div>
+      )}
 
-      <Card>
-        <CardContent className="pt-5 sm:pt-6">
-          {tasks.isPending ? (
-            <SkeletonRows rows={4} />
-          ) : tasks.isError ? (
-            <div className="space-y-3">
-              <Callout tone="danger">{tasks.error.message || t("factory.loadFailed")}</Callout>
-              <Button variant="outline" size="sm" onClick={() => tasks.refetch()}>
-                {t("factory.retry")}
-              </Button>
-            </div>
-          ) : rows.length === 0 ? (
-            filtered ? (
-              <EmptyState
-                icon={FactoryIcon}
-                title={t("factory.empty.filteredTitle")}
-                description={t("factory.empty.filteredBody")}
-                action={
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      setTaskStatus(ANY);
-                      setRepo(ANY);
-                    }}
-                  >
-                    {t("factory.filter.clear")}
-                  </Button>
-                }
-              />
-            ) : (
-              <EmptyState
-                icon={FactoryIcon}
-                title={t("factory.empty.title")}
-                description={t(canCreate ? "factory.empty.body" : "factory.empty.bodyReadOnly")}
-                action={
-                  canCreate ? (
-                    <Button onClick={openNew}>
-                      <PlusIcon aria-hidden className="size-4" />
-                      {t("factory.new.button")}
-                    </Button>
-                  ) : undefined
-                }
-              />
-            )
-          ) : (
-            <>
-              <Table>
-                <THead>
-                  <TR>
-                    <TH>{t("factory.col.task")}</TH>
-                    <TH>{t("factory.col.status")}</TH>
-                    <TH className="hidden md:table-cell">{t("factory.col.repos")}</TH>
-                    <TH className="hidden md:table-cell">{t("factory.col.accountable")}</TH>
-                    <TH className="hidden md:table-cell">{t("factory.col.updated")}</TH>
-                  </TR>
-                </THead>
-                <TBody>
-                  {rows.map((task) => (
-                    <TR key={task.id}>
-                      <TD className="max-w-[28rem]">
-                        <Link
-                          href={`/factory/${task.id}`}
-                          className="block font-medium hover:underline"
-                        >
-                          {task.external_key && (
-                            <span className="mr-2 font-mono text-xs text-[var(--color-muted-foreground)]">
-                              {task.external_key}
-                            </span>
-                          )}
-                          {task.title}
-                        </Link>
-                        {/* Below md the secondary columns are stacked here
-                            instead of hiding behind a sideways scroll. */}
-                        <dl className="mt-1 space-y-0.5 text-xs text-[var(--color-muted-foreground)] md:hidden">
-                          <div className="flex gap-1">
-                            <dt className="shrink-0">{t("factory.col.repos")}:</dt>
-                            <dd className="min-w-0 break-words">{task.repo_slugs.map(repoName).join(", ") || "—"}</dd>
-                          </div>
-                          <div className="flex gap-1">
-                            <dt className="shrink-0">{t("factory.col.accountable")}:</dt>
-                            <dd className="min-w-0 break-words">{task.accountable_user?.name ?? "—"}</dd>
-                          </div>
-                          <div className="flex gap-1">
-                            <dt className="shrink-0">{t("factory.col.updated")}:</dt>
-                            <dd>{formatDateTime(task.updated_at)}</dd>
-                          </div>
-                        </dl>
-                      </TD>
-                      <TD>
-                        <TaskStatusPill task={task} />
-                      </TD>
-                      <TD className="hidden text-[var(--color-muted-foreground)] md:table-cell">
-                        {task.repo_slugs.map(repoName).join(", ") || "—"}
-                      </TD>
-                      <TD className="hidden md:table-cell">{task.accountable_user?.name ?? "—"}</TD>
-                      <TD className="hidden whitespace-nowrap text-[var(--color-muted-foreground)] md:table-cell">
-                        {formatDateTime(task.updated_at)}
-                      </TD>
-                    </TR>
-                  ))}
-                </TBody>
-              </Table>
-              {tasks.hasNextPage && (
-                <div className="flex justify-center pt-4">
-                  <Button
-                    variant="outline"
-                    onClick={() => tasks.fetchNextPage()}
-                    loading={tasks.isFetchingNextPage}
-                  >
-                    {t("factory.loadMore")}
-                  </Button>
-                </div>
-              )}
-            </>
-          )}
-        </CardContent>
-      </Card>
+      {complex === null ? (
+        <TaskList canCreate={canCreate} openNew={openNew} />
+      ) : (
+        <Tabs value={tab} onValueChange={setTab}>
+          <TabsList aria-label={t("factory.overview.tabs")} className="max-w-full self-start justify-start overflow-x-auto">
+            <TabsTrigger value="complex">
+              {t("factory.overview.tabComplex", { count: complex.length })}
+            </TabsTrigger>
+            <TabsTrigger value="tasks">
+              {t("factory.overview.tabTasks", { count: overview.data?.standalone_tasks ?? 0 })}
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="complex">
+            <ComplexList tasks={complex} />
+          </TabsContent>
+          <TabsContent value="tasks">
+            <TaskList canCreate={canCreate} openNew={openNew} />
+          </TabsContent>
+        </Tabs>
+      )}
+
+      {/* Room for the assistant's round button over the lower right corner. */}
+      <div aria-hidden className="h-12" />
 
       {canCreate && <NewTaskDialog
         open={creating}

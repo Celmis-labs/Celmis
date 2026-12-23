@@ -84,9 +84,12 @@ export function FactoryGate({
 export function Shell({
   children,
   actions,
+  badge,
 }: {
   children: React.ReactNode;
   actions?: React.ReactNode;
+  /** Beside the title (the workspace's autonomy level). */
+  badge?: React.ReactNode;
 }) {
   const t = useT();
   return (
@@ -96,6 +99,7 @@ export function Shell({
         // A product name: the same in every language.
         title={t("factory.title")}
         description={t("factory.subtitle")}
+        badge={badge}
         actions={actions}
         tabs={<SectionTabs set="agent" />}
       />
