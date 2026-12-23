@@ -7361,5 +7361,7 @@
   "factory.gates.sendBackConfirm": "Damit zurückgeben",
   "factory.gates.sentBack": "Zurückgegeben. Der Agent setzt die Aufgabe erneut um.",
   "factory.gates.rejectCancel": "Ablehnen und Aufgabe abbrechen",
-  "factory.blocker.cancelled_step": "Schritt abgebrochen: die folgenden Schritte warten"
+  "factory.blocker.cancelled_step": "Schritt abgebrochen: die folgenden Schritte warten",
+  "factory.blocker.no_server_runner": "Wartet auf einen Server-Runner: keiner läuft",
+  "factory.blocker.noRunnerHint": "Ein Administrator des Servers startet einen:"
 }

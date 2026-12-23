@@ -7361,5 +7361,7 @@
   "factory.gates.sendBackConfirm": "按此退回",
   "factory.gates.sentBack": "已退回。代理正在重新实现任务。",
   "factory.gates.rejectCancel": "拒绝并取消任务",
-  "factory.blocker.cancelled_step": "步骤已取消：后续步骤正在等待"
+  "factory.blocker.cancelled_step": "步骤已取消：后续步骤正在等待",
+  "factory.blocker.no_server_runner": "正在等待服务器运行器：当前没有运行中的运行器",
+  "factory.blocker.noRunnerHint": "服务器管理员可以这样启动一个："
 }

@@ -7361,5 +7361,7 @@
   "factory.gates.sendBackConfirm": "Renvoyer avec ce texte",
   "factory.gates.sentBack": "Renvoyée. L’agent réalise à nouveau la tâche.",
   "factory.gates.rejectCancel": "Rejeter et annuler la tâche",
-  "factory.blocker.cancelled_step": "Étape annulée : les étapes suivantes attendent"
+  "factory.blocker.cancelled_step": "Étape annulée : les étapes suivantes attendent",
+  "factory.blocker.no_server_runner": "En attente d’un runner serveur : aucun ne tourne",
+  "factory.blocker.noRunnerHint": "Un administrateur du serveur en démarre un :"
 }

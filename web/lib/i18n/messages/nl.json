@@ -7361,5 +7361,7 @@
   "factory.gates.sendBackConfirm": "Hiermee terugsturen",
   "factory.gates.sentBack": "Teruggestuurd. De agent voert de taak opnieuw uit.",
   "factory.gates.rejectCancel": "Afwijzen en de taak annuleren",
-  "factory.blocker.cancelled_step": "Stap geannuleerd: de volgende stappen wachten"
+  "factory.blocker.cancelled_step": "Stap geannuleerd: de volgende stappen wachten",
+  "factory.blocker.no_server_runner": "Wacht op een serverrunner: er draait er geen",
+  "factory.blocker.noRunnerHint": "Een beheerder van de server start er een:"
 }

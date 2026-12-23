@@ -7361,5 +7361,7 @@
   "factory.gates.sendBackConfirm": "Devolver com isto",
   "factory.gates.sentBack": "Devolvida. O agente está a implementar a tarefa de novo.",
   "factory.gates.rejectCancel": "Rejeitar e cancelar a tarefa",
-  "factory.blocker.cancelled_step": "Passo cancelado: os passos seguintes aguardam"
+  "factory.blocker.cancelled_step": "Passo cancelado: os passos seguintes aguardam",
+  "factory.blocker.no_server_runner": "À espera de um runner do servidor: nenhum está a correr",
+  "factory.blocker.noRunnerHint": "Um administrador do servidor inicia um:"
 }

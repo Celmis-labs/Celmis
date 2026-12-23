@@ -7361,5 +7361,7 @@
   "factory.gates.sendBackConfirm": "Send back with this",
   "factory.gates.sentBack": "Sent back. The agent is implementing it again.",
   "factory.gates.rejectCancel": "Reject and cancel the task",
-  "factory.blocker.cancelled_step": "Step cancelled: the steps after it wait"
+  "factory.blocker.cancelled_step": "Step cancelled: the steps after it wait",
+  "factory.blocker.no_server_runner": "Waiting for a server runner: none is running",
+  "factory.blocker.noRunnerHint": "An administrator of the server starts one:"
 }
