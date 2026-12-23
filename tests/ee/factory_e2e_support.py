@@ -819,14 +819,18 @@ def task_row(w, task_id: str):  # noqa: ANN201
 
 
 def runs_of(w, task_id: str) -> list:
-    """The task's runs, oldest first."""
+    """The task's runs, oldest first.
+
+    created_at is the database's now(), whole seconds on SQLite, so runs made
+    in one second tie; rowid (the world is always SQLite) keeps them in the
+    order they were inserted, where the random id would not."""
     import sqlalchemy as sa
 
     from src.db.models import FactoryRun
 
     with Session(w.engine) as s:
         rows = list(s.scalars(sa.select(FactoryRun).where(FactoryRun.task_id == task_id)
-                              .order_by(FactoryRun.created_at, FactoryRun.id)))
+                              .order_by(FactoryRun.created_at, sa.text("rowid"))))
         for r in rows:
             s.expunge(r)
         return rows
