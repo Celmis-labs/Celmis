@@ -76,6 +76,9 @@ export type OverviewItem = {
   hard_stop?: HardStop | null;
   placement?: FactoryRun["placement"];
   since: string;
+  /** The caller holds review (or admin) on every repository of the task:
+   *  the right its gates, a retry and a change request ask. */
+  can_review?: boolean;
 };
 
 export type ComplexTaskSummary = {

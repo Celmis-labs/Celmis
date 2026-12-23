@@ -7313,7 +7313,6 @@
   "factory.retryTask.implement": "De la implementare (planul este deja aprobat)",
   "factory.retryTask.done": "Pornită din nou.",
   "factory.retryTask.changed": "Sarcina s-a schimbat: nu mai este eșuată sau textul ei s-a schimbat după aprobarea planului. Pagina a fost citită din nou.",
-  "factory.retryTask.noAccess": "Repornirea unei sarcini revine unui membru cu acces la Software Factory.",
   "factory.retryTask.unavailable": "Acest server nu poate încă reporni o sarcină eșuată.",
   "factory.retryTask.failed": "Sarcina nu a putut fi pornită din nou.",
   "factory.retryTask.noReason": "Sarcina a eșuat."

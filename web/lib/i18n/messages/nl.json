@@ -7313,7 +7313,6 @@
   "factory.retryTask.implement": "Vanaf de implementatie (het plan is al goedgekeurd)",
   "factory.retryTask.done": "Opnieuw gestart.",
   "factory.retryTask.changed": "De taak is veranderd: ze is niet meer mislukt, of haar tekst is veranderd sinds het plan is goedgekeurd. De pagina is opnieuw gelezen.",
-  "factory.retryTask.noAccess": "Een taak opnieuw starten is voor een lid met toegang tot Software Factory.",
   "factory.retryTask.unavailable": "Deze server kan een mislukte taak nog niet opnieuw starten.",
   "factory.retryTask.failed": "De taak kon niet opnieuw worden gestart.",
   "factory.retryTask.noReason": "De taak is mislukt."

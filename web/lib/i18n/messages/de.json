@@ -7313,7 +7313,6 @@
   "factory.retryTask.implement": "Ab der Umsetzung (der Plan ist bereits freigegeben)",
   "factory.retryTask.done": "Erneut gestartet.",
   "factory.retryTask.changed": "Die Aufgabe hat sich geändert: Sie ist nicht mehr fehlgeschlagen, oder ihr Text hat sich seit der Freigabe des Plans geändert. Die Seite wurde neu geladen.",
-  "factory.retryTask.noAccess": "Eine Aufgabe erneut starten kann ein Mitglied mit Zugriff auf die Software Factory.",
   "factory.retryTask.unavailable": "Dieser Server kann eine fehlgeschlagene Aufgabe noch nicht erneut starten.",
   "factory.retryTask.failed": "Die Aufgabe konnte nicht erneut gestartet werden.",
   "factory.retryTask.noReason": "Die Aufgabe ist fehlgeschlagen."

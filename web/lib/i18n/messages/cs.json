@@ -7313,7 +7313,6 @@
   "factory.retryTask.implement": "Od implementace (plán je již schválen)",
   "factory.retryTask.done": "Spuštěno znovu.",
   "factory.retryTask.changed": "Úloha se změnila: už není v chybě, nebo se její text od schválení plánu změnil. Stránka byla načtena znovu.",
-  "factory.retryTask.noAccess": "Znovu spustit úlohu může člen s přístupem k Software Factory.",
   "factory.retryTask.unavailable": "Tento server zatím neumí znovu spustit neúspěšnou úlohu.",
   "factory.retryTask.failed": "Úlohu se nepodařilo znovu spustit.",
   "factory.retryTask.noReason": "Úloha selhala."

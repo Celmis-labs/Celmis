@@ -7313,7 +7313,6 @@
   "factory.retryTask.implement": "Uygulamadan (plan zaten onaylı)",
   "factory.retryTask.done": "Yeniden başlatıldı.",
   "factory.retryTask.changed": "Görev değişti: artık başarısız değil ya da plan onaylandıktan sonra metni değişti. Sayfa yeniden okundu.",
-  "factory.retryTask.noAccess": "Bir görevi yeniden çalıştırmak Software Factory erişimi olan bir üyenin işidir.",
   "factory.retryTask.unavailable": "Bu sunucu başarısız bir görevi henüz yeniden çalıştıramıyor.",
   "factory.retryTask.failed": "Görev yeniden başlatılamadı.",
   "factory.retryTask.noReason": "Görev başarısız oldu."

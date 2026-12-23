@@ -7313,7 +7313,6 @@
   "factory.retryTask.implement": "Desde la implementación (el plan ya está aprobado)",
   "factory.retryTask.done": "Iniciada de nuevo.",
   "factory.retryTask.changed": "La tarea cambió: ya no está fallida o su texto cambió desde que se aprobó el plan. Se volvió a leer la página.",
-  "factory.retryTask.noAccess": "Volver a ejecutar una tarea corresponde a un miembro con acceso a Software Factory.",
   "factory.retryTask.unavailable": "Este servidor aún no puede volver a ejecutar una tarea fallida.",
   "factory.retryTask.failed": "No se pudo iniciar la tarea de nuevo.",
   "factory.retryTask.noReason": "La tarea falló."

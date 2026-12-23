@@ -7313,7 +7313,6 @@
   "factory.retryTask.implement": "実装から（計画は承認済み）",
   "factory.retryTask.done": "再開しました。",
   "factory.retryTask.changed": "タスクが変わりました。失敗状態ではなくなったか、計画の承認後にテキストが変わっています。ページを読み直しました。",
-  "factory.retryTask.noAccess": "タスクの再実行は Software Factory へのアクセス権を持つメンバーが行います。",
   "factory.retryTask.unavailable": "このサーバーはまだ失敗したタスクを再実行できません。",
   "factory.retryTask.failed": "タスクを再開できませんでした。",
   "factory.retryTask.noReason": "タスクは失敗しました。"

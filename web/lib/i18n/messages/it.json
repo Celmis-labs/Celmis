@@ -7313,7 +7313,6 @@
   "factory.retryTask.implement": "Dall’implementazione (il piano è già approvato)",
   "factory.retryTask.done": "Riavviata.",
   "factory.retryTask.changed": "L’attività è cambiata: non è più fallita, oppure il suo testo è cambiato dopo l’approvazione del piano. La pagina è stata riletta.",
-  "factory.retryTask.noAccess": "Riavviare un’attività spetta a un membro con accesso a Software Factory.",
   "factory.retryTask.unavailable": "Questo server non può ancora riavviare un’attività fallita.",
   "factory.retryTask.failed": "Impossibile riavviare l’attività.",
   "factory.retryTask.noReason": "L’attività non è riuscita."

@@ -9,6 +9,9 @@
  * still holds (`retry_from === "implement"`), from implementation. The server
  * answers 409 when the task is no longer failed or its text changed since the
  * plan was approved; the task is read again then.
+ *
+ * Offered to who may decide the task's gates (`can_review`: review or admin
+ * on every repository of the task), the right the server asks for a retry.
  */
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -35,7 +38,7 @@ function useRetry(taskId: string) {
       const code = err instanceof ApiError ? err.status : 0;
       toast.error(
         code === 409 ? t("factory.retryTask.changed")
-          : code === 403 ? t("factory.retryTask.noAccess")
+          : code === 403 ? t("factory.gates.noReview")
             : code === 404 || code === 405 ? t("factory.retryTask.unavailable")
               : err.message || t("factory.retryTask.failed"),
       );
@@ -53,7 +56,7 @@ function useRetry(taskId: string) {
 export function RetryTask({ task, status }: { task: FactoryTaskDetail; status: FactoryStatusDoc }) {
   const t = useT();
   const retry = useRetry(task.id);
-  if (!status.licensed || !status.has_access || task.status !== "failed") return null;
+  if (!status.licensed || task.can_review !== true || task.status !== "failed") return null;
   const pending = retry.isPending ? retry.variables : null;
   return (
     <div className="flex flex-wrap gap-2">
@@ -78,10 +81,15 @@ export function RetryTask({ task, status }: { task: FactoryTaskDetail; status: F
 
 /** A failed task's line in the overview's "Blocked": run it again from the
  *  start. The choice of step is on the task's page. */
-export function RetryButton({ taskId, status }: { taskId: string; status: FactoryStatusDoc }) {
+export function RetryButton({ taskId, canReview, status }: {
+  taskId: string;
+  /** The line's `can_review`: absent is no. */
+  canReview?: boolean;
+  status: FactoryStatusDoc;
+}) {
   const t = useT();
   const retry = useRetry(taskId);
-  if (!status.licensed || !status.has_access) return null;
+  if (!status.licensed || canReview !== true) return null;
   return (
     <Button size="sm" variant="outline" loading={retry.isPending} onClick={() => retry.mutate("start")}>
       <RotateCcwIcon aria-hidden className="size-4" />

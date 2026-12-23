@@ -7313,7 +7313,6 @@
   "factory.retryTask.implement": "З реалізації (план уже затверджено)",
   "factory.retryTask.done": "Запущено знову.",
   "factory.retryTask.changed": "Задача змінилася: вона вже не в стані помилки або її текст змінився після затвердження плану. Сторінку перечитано.",
-  "factory.retryTask.noAccess": "Повторно запускає задачу учасник з доступом до Software Factory.",
   "factory.retryTask.unavailable": "Цей сервер ще не вміє повторно запускати задачу, що не вдалася.",
   "factory.retryTask.failed": "Не вдалося запустити задачу знову.",
   "factory.retryTask.noReason": "Задача не вдалася."

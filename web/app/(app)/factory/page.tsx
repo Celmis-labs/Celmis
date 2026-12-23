@@ -133,7 +133,7 @@ function Overview({ status }: { status: FactoryStatusDoc }) {
         <NowPanel
           overview={overview.data}
           blockedAction={(item) => item.what === "failed_run"
-            ? <RetryButton taskId={item.task_id} status={status} />
+            ? <RetryButton taskId={item.task_id} canReview={item.can_review} status={status} />
             : null}
         />
       )}

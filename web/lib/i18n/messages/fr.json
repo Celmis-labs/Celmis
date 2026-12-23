@@ -7313,7 +7313,6 @@
   "factory.retryTask.implement": "Depuis l’implémentation (le plan est déjà approuvé)",
   "factory.retryTask.done": "Relancée.",
   "factory.retryTask.changed": "La tâche a changé : elle n’est plus en échec, ou son texte a changé depuis l’approbation du plan. La page a été relue.",
-  "factory.retryTask.noAccess": "Relancer une tâche revient à un membre ayant accès à Software Factory.",
   "factory.retryTask.unavailable": "Ce serveur ne peut pas encore relancer une tâche en échec.",
   "factory.retryTask.failed": "Impossible de relancer la tâche.",
   "factory.retryTask.noReason": "La tâche a échoué."
