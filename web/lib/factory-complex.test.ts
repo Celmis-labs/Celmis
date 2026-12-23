@@ -36,6 +36,7 @@ describe("whatKey", () => {
     expect(whatKey("needs_you", "decision")).toBe("factory.gate.decision");
     expect(whatKey("running", "implement")).toBe("factory.stage.implement");
     expect(whatKey("blocked", "dependency")).toBe("factory.blocker.dependency");
+    expect(whatKey("blocked", "cancelled_step")).toBe("factory.blocker.cancelled_step");
   });
   it("says nothing for a word it does not know", () => {
     expect(whatKey("needs_you", "something_new")).toBeNull();

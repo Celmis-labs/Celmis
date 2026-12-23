@@ -7360,5 +7360,6 @@
   "factory.gates.sendBackNote": "Agent úlohu znovu provede podle schváleného plánu, s vaším textem a změnou, kterou udělal. Nic se neruší.",
   "factory.gates.sendBackConfirm": "Vrátit s tímto textem",
   "factory.gates.sentBack": "Vráceno. Agent úlohu provádí znovu.",
-  "factory.gates.rejectCancel": "Zamítnout a zrušit úlohu"
+  "factory.gates.rejectCancel": "Zamítnout a zrušit úlohu",
+  "factory.blocker.cancelled_step": "Krok zrušen: další kroky čekají"
 }

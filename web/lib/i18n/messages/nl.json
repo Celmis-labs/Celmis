@@ -7360,5 +7360,6 @@
   "factory.gates.sendBackNote": "De agent voert de taak opnieuw uit volgens het goedgekeurde plan, met wat u schreef en de wijziging die hij maakte. Er wordt niets geannuleerd.",
   "factory.gates.sendBackConfirm": "Hiermee terugsturen",
   "factory.gates.sentBack": "Teruggestuurd. De agent voert de taak opnieuw uit.",
-  "factory.gates.rejectCancel": "Afwijzen en de taak annuleren"
+  "factory.gates.rejectCancel": "Afwijzen en de taak annuleren",
+  "factory.blocker.cancelled_step": "Stap geannuleerd: de volgende stappen wachten"
 }

@@ -7360,5 +7360,6 @@
   "factory.gates.sendBackNote": "L’agent réalise à nouveau la tâche selon le plan approuvé, avec ce que vous avez écrit et la modification qu’il a faite. Rien n’est annulé.",
   "factory.gates.sendBackConfirm": "Renvoyer avec ce texte",
   "factory.gates.sentBack": "Renvoyée. L’agent réalise à nouveau la tâche.",
-  "factory.gates.rejectCancel": "Rejeter et annuler la tâche"
+  "factory.gates.rejectCancel": "Rejeter et annuler la tâche",
+  "factory.blocker.cancelled_step": "Étape annulée : les étapes suivantes attendent"
 }

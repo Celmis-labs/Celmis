@@ -7360,5 +7360,6 @@
   "factory.gates.sendBackNote": "Agentul implementează din nou sarcina după planul aprobat, cu ce ați scris și cu modificarea pe care a făcut-o. Nu se anulează nimic.",
   "factory.gates.sendBackConfirm": "Trimite înapoi cu acest text",
   "factory.gates.sentBack": "Trimisă înapoi. Agentul implementează din nou sarcina.",
-  "factory.gates.rejectCancel": "Respinge și anulează sarcina"
+  "factory.gates.rejectCancel": "Respinge și anulează sarcina",
+  "factory.blocker.cancelled_step": "Pas anulat: pașii următori așteaptă"
 }

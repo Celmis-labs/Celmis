@@ -7360,5 +7360,6 @@
   "factory.gates.sendBackNote": "L’agente implementa di nuovo l’attività secondo il piano approvato, con ciò che ha scritto e la modifica che aveva fatto. Nulla viene annullato.",
   "factory.gates.sendBackConfirm": "Rimanda con questo testo",
   "factory.gates.sentBack": "Rimandata. L’agente implementa di nuovo l’attività.",
-  "factory.gates.rejectCancel": "Rifiuta e annulla l’attività"
+  "factory.gates.rejectCancel": "Rifiuta e annulla l’attività",
+  "factory.blocker.cancelled_step": "Passaggio annullato: i passaggi successivi attendono"
 }
