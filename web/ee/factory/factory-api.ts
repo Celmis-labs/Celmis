@@ -193,6 +193,11 @@ export const factoryWriteApi = {
   requestChanges: (token: string, taskId: string, body: RequestChangesBody) =>
     api<FactoryTask>(`/api/factory/tasks/${encodeURIComponent(taskId)}/request-changes`,
       { method: "POST", token, json: body }),
+  /** A failed task run again (`failed` → `new`): from the start, planned
+   *  again, or from implementation while its approved plan still holds. */
+  retry: (token: string, taskId: string, from: "start" | "implement") =>
+    api<FactoryTask>(`/api/factory/tasks/${encodeURIComponent(taskId)}/retry`,
+      { method: "POST", token, json: { from } }),
   /** A manual task's title and text; from the plan's gate on, the plan goes back. */
   editTask: (token: string, taskId: string, body: { title: string; description: string }) =>
     api<FactoryTask>(`/api/factory/tasks/${encodeURIComponent(taskId)}/edit`,

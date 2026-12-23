@@ -7308,5 +7308,13 @@
   "factory.requestChanges.done": "Inviato. L’agente sta rielaborando la pull request.",
   "factory.requestChanges.changed": "La pull request è cambiata o non è più aperta. La pagina è stata riletta; la guardi prima di chiedere.",
   "factory.requestChanges.unavailable": "Questo server non accetta ancora richieste di modifiche.",
-  "factory.requestChanges.failed": "Impossibile inviare la richiesta."
+  "factory.requestChanges.failed": "Impossibile inviare la richiesta.",
+  "factory.retryTask.start": "Riprova",
+  "factory.retryTask.implement": "Dall’implementazione (il piano è già approvato)",
+  "factory.retryTask.done": "Riavviata.",
+  "factory.retryTask.changed": "L’attività è cambiata: non è più fallita, oppure il suo testo è cambiato dopo l’approvazione del piano. La pagina è stata riletta.",
+  "factory.retryTask.noAccess": "Riavviare un’attività spetta a un membro con accesso a Software Factory.",
+  "factory.retryTask.unavailable": "Questo server non può ancora riavviare un’attività fallita.",
+  "factory.retryTask.failed": "Impossibile riavviare l’attività.",
+  "factory.retryTask.noReason": "L’attività non è riuscita."
 }

@@ -7308,5 +7308,13 @@
   "factory.requestChanges.done": "Sent. The agent is reworking the pull request.",
   "factory.requestChanges.changed": "The pull request changed or is no longer open. The page was read again; look before you ask.",
   "factory.requestChanges.unavailable": "This server does not take change requests yet.",
-  "factory.requestChanges.failed": "Could not send the request."
+  "factory.requestChanges.failed": "Could not send the request.",
+  "factory.retryTask.start": "Try again",
+  "factory.retryTask.implement": "From implementation (the plan is already approved)",
+  "factory.retryTask.done": "Started again.",
+  "factory.retryTask.changed": "The task changed: it is no longer failed, or its text changed since the plan was approved. The page was read again.",
+  "factory.retryTask.noAccess": "Running a task again is for a member with access to Software Factory.",
+  "factory.retryTask.unavailable": "This server cannot run a failed task again yet.",
+  "factory.retryTask.failed": "Could not start the task again.",
+  "factory.retryTask.noReason": "The task failed."
 }

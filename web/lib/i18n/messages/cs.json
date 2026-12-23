@@ -7308,5 +7308,13 @@
   "factory.requestChanges.done": "Odesláno. Agent přepracovává pull request.",
   "factory.requestChanges.changed": "Pull request se změnil nebo už není otevřený. Stránka byla načtena znovu; prohlédněte si ji, než požádáte.",
   "factory.requestChanges.unavailable": "Tento server zatím žádosti o změny nepřijímá.",
-  "factory.requestChanges.failed": "Žádost se nepodařilo odeslat."
+  "factory.requestChanges.failed": "Žádost se nepodařilo odeslat.",
+  "factory.retryTask.start": "Zkusit znovu",
+  "factory.retryTask.implement": "Od implementace (plán je již schválen)",
+  "factory.retryTask.done": "Spuštěno znovu.",
+  "factory.retryTask.changed": "Úloha se změnila: už není v chybě, nebo se její text od schválení plánu změnil. Stránka byla načtena znovu.",
+  "factory.retryTask.noAccess": "Znovu spustit úlohu může člen s přístupem k Software Factory.",
+  "factory.retryTask.unavailable": "Tento server zatím neumí znovu spustit neúspěšnou úlohu.",
+  "factory.retryTask.failed": "Úlohu se nepodařilo znovu spustit.",
+  "factory.retryTask.noReason": "Úloha selhala."
 }

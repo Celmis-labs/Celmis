@@ -172,6 +172,10 @@ export type FactoryTaskDetail = FactoryTask & {
   /** The caller holds review (or admin) on every repository of the task, so
    *  the server takes their decision at its gates. */
   can_review?: boolean;
+  /** A failed task can be run again from here: "implement" while its plan
+   *  is still approved for the text it has, else "start" (planned again);
+   *  null when it has not failed. */
+  retry_from?: "implement" | "start" | null;
 };
 
 export type FactoryTaskPage = { tasks: FactoryTask[]; next_cursor: string | null };

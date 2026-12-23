@@ -35,6 +35,7 @@ import { SettingsDialog } from "@/app/(app)/factory/_components/settings-dialog"
 import { TaskList } from "@/app/(app)/factory/_components/task-list";
 import { EngineChoice } from "@/ee/factory/engine-choice";
 import { NewTaskDialog } from "@/ee/factory/new-task-dialog";
+import { RetryButton } from "@/ee/factory/retry-task";
 import { TrackerSettings } from "@/ee/factory/tracker-settings";
 import { WorkspaceSwitch } from "@/ee/factory/workspace-switch";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -128,7 +129,14 @@ function Overview({ status }: { status: FactoryStatusDoc }) {
       {overview.isError && (
         <Callout tone="danger">{overview.error.message || t("factory.loadFailed")}</Callout>
       )}
-      {overview.data && <NowPanel overview={overview.data} />}
+      {overview.data && (
+        <NowPanel
+          overview={overview.data}
+          blockedAction={(item) => item.what === "failed_run"
+            ? <RetryButton taskId={item.task_id} status={status} />
+            : null}
+        />
+      )}
 
       {complex === null ? (
         <TaskList canCreate={canCreate} openNew={openNew} />

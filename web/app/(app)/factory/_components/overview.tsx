@@ -95,7 +95,11 @@ function WeekNote({ week }: { week: FactoryMoney | null }) {
 
 /** "Needs you", "Running" and "Blocked", side by side; a list with nothing in
  *  it is left out, and with all three empty the panel is not drawn. */
-export function NowPanel({ overview }: { overview: Pick<FactoryOverview, "needs_you" | "running" | "blocked"> }) {
+export function NowPanel({ overview, blockedAction }: {
+  overview: Pick<FactoryOverview, "needs_you" | "running" | "blocked">;
+  /** What a blocked line offers (a failed run: run it again). */
+  blockedAction?: (item: OverviewItem) => React.ReactNode;
+}) {
   const t = useT();
   const lists = ([
     ["needs_you", t("factory.overview.needsYou"), overview.needs_you],
@@ -111,7 +115,12 @@ export function NowPanel({ overview }: { overview: Pick<FactoryOverview, "needs_
             <h2 className="mb-2 text-sm font-semibold">{title}</h2>
             <ul className="divide-y divide-[var(--color-border)]">
               {items.slice(0, LIST_LIMIT).map((item) => (
-                <NowLine key={`${id}-${item.task_id}-${item.what}`} list={id} item={item} />
+                <NowLine
+                  key={`${id}-${item.task_id}-${item.what}`}
+                  list={id}
+                  item={item}
+                  action={id === "blocked" ? blockedAction?.(item) : undefined}
+                />
               ))}
             </ul>
             {items.length > LIST_LIMIT && (
@@ -126,10 +135,11 @@ export function NowPanel({ overview }: { overview: Pick<FactoryOverview, "needs_
   );
 }
 
-export function NowLine({ list, item, showParent = true }: {
+export function NowLine({ list, item, showParent = true, action }: {
   list: "needs_you" | "running" | "blocked";
   item: OverviewItem;
   showParent?: boolean;
+  action?: React.ReactNode;
 }) {
   const t = useT();
   const key = whatKey(list, item.what);
@@ -153,6 +163,7 @@ export function NowLine({ list, item, showParent = true }: {
         )}
         <span>{formatDateTime(item.since)}</span>
       </p>
+      {action && <div className="mt-1.5">{action}</div>}
     </li>
   );
 }

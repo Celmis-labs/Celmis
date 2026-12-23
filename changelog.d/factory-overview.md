@@ -23,6 +23,10 @@
   branch and the same pull request gets a new commit on top, with no force
   push. A pull request that changed meanwhile is read again rather than
   asked about blind.
+- **A failed task can be run again.** Beside its error on the task page:
+  Try again, which plans it again, and, while the approved plan still holds
+  for its text, From implementation. A failed run in the overview's Blocked
+  list offers Try again on its line.
 
 ### Fixed
 

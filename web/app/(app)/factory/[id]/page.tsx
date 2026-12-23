@@ -35,6 +35,7 @@ import { ClarifyAnswers } from "@/ee/factory/clarify-answers";
 import { EditTask } from "@/ee/factory/edit-task";
 import { canCommentOnPlan, PlanComments } from "@/ee/factory/plan-comments";
 import { RequestChanges } from "@/ee/factory/request-changes";
+import { RetryTask } from "@/ee/factory/retry-task";
 import { StartOnMyMachine } from "@/ee/factory/start-on-my-machine";
 import { ApiError } from "@/lib/api";
 import {
@@ -168,7 +169,7 @@ function TaskBody({ task: d, status }: { task: FactoryTaskDetail; status: Factor
       <LicenceBanner status={status} />
       <LocalModelNote runs={d.runs} />
       <WritebackNote artifacts={d.artifacts} />
-      <EndReason task={d} />
+      <EndReason task={d} action={<RetryTask task={d} status={status} />} />
       {status.licensed && <AcceptTask task={d} status={status} />}
       {status.licensed && <EditTask task={d} status={status} />}
       {status.licensed && <StartOnMyMachine task={d} status={status} />}
@@ -188,11 +189,16 @@ function TaskBody({ task: d, status }: { task: FactoryTaskDetail; status: Factor
 const CHANGES_GATES = ["awaiting_patch_approval", "awaiting_diff_review"];
 
 /** Why a task failed or was cancelled, in words, under its title. */
-function EndReason({ task }: { task: FactoryTaskDetail }) {
-  if (!task.status_reason || (task.status !== "failed" && task.status !== "cancelled")) return null;
+function EndReason({ task, action }: { task: FactoryTaskDetail; action?: React.ReactNode }) {
+  const t = useT();
+  const failed = task.status === "failed";
+  if (!failed && (task.status !== "cancelled" || !task.status_reason)) return null;
   return (
-    <Callout tone={task.status === "failed" ? "danger" : "warning"} variant="soft">
-      {task.status_reason}
+    <Callout tone={failed ? "danger" : "warning"} variant="soft">
+      <div className="space-y-3">
+        <p>{task.status_reason || t("factory.retryTask.noReason")}</p>
+        {failed && action}
+      </div>
     </Callout>
   );
 }

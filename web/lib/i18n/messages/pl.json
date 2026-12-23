@@ -7308,5 +7308,13 @@
   "factory.requestChanges.done": "Wysłano. Agent przerabia pull request.",
   "factory.requestChanges.changed": "Pull request się zmienił lub nie jest już otwarty. Strona została wczytana ponownie; przejrzyj ją, zanim poprosisz.",
   "factory.requestChanges.unavailable": "Ten serwer nie przyjmuje jeszcze próśb o zmiany.",
-  "factory.requestChanges.failed": "Nie udało się wysłać prośby."
+  "factory.requestChanges.failed": "Nie udało się wysłać prośby.",
+  "factory.retryTask.start": "Spróbuj ponownie",
+  "factory.retryTask.implement": "Od implementacji (plan jest już zatwierdzony)",
+  "factory.retryTask.done": "Uruchomiono ponownie.",
+  "factory.retryTask.changed": "Zadanie się zmieniło: nie jest już nieudane albo jego tekst zmienił się po zatwierdzeniu planu. Strona została wczytana ponownie.",
+  "factory.retryTask.noAccess": "Ponowne uruchomienie zadania należy do członka z dostępem do Software Factory.",
+  "factory.retryTask.unavailable": "Ten serwer nie potrafi jeszcze ponownie uruchomić nieudanego zadania.",
+  "factory.retryTask.failed": "Nie udało się ponownie uruchomić zadania.",
+  "factory.retryTask.noReason": "Zadanie się nie powiodło."
 }

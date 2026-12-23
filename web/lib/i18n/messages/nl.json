@@ -7308,5 +7308,13 @@
   "factory.requestChanges.done": "Verstuurd. De agent herwerkt de pull request.",
   "factory.requestChanges.changed": "De pull request is veranderd of niet meer open. De pagina is opnieuw gelezen; bekijk haar voordat u vraagt.",
   "factory.requestChanges.unavailable": "Deze server neemt nog geen wijzigingsverzoeken aan.",
-  "factory.requestChanges.failed": "Het verzoek kon niet worden verstuurd."
+  "factory.requestChanges.failed": "Het verzoek kon niet worden verstuurd.",
+  "factory.retryTask.start": "Opnieuw proberen",
+  "factory.retryTask.implement": "Vanaf de implementatie (het plan is al goedgekeurd)",
+  "factory.retryTask.done": "Opnieuw gestart.",
+  "factory.retryTask.changed": "De taak is veranderd: ze is niet meer mislukt, of haar tekst is veranderd sinds het plan is goedgekeurd. De pagina is opnieuw gelezen.",
+  "factory.retryTask.noAccess": "Een taak opnieuw starten is voor een lid met toegang tot Software Factory.",
+  "factory.retryTask.unavailable": "Deze server kan een mislukte taak nog niet opnieuw starten.",
+  "factory.retryTask.failed": "De taak kon niet opnieuw worden gestart.",
+  "factory.retryTask.noReason": "De taak is mislukt."
 }

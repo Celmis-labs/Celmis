@@ -7308,5 +7308,13 @@
   "factory.requestChanges.done": "Envoyé. L’agent reprend la pull request.",
   "factory.requestChanges.changed": "La pull request a changé ou n’est plus ouverte. La page a été relue ; regardez-la avant de demander.",
   "factory.requestChanges.unavailable": "Ce serveur n’accepte pas encore les demandes de modifications.",
-  "factory.requestChanges.failed": "Impossible d’envoyer la demande."
+  "factory.requestChanges.failed": "Impossible d’envoyer la demande.",
+  "factory.retryTask.start": "Réessayer",
+  "factory.retryTask.implement": "Depuis l’implémentation (le plan est déjà approuvé)",
+  "factory.retryTask.done": "Relancée.",
+  "factory.retryTask.changed": "La tâche a changé : elle n’est plus en échec, ou son texte a changé depuis l’approbation du plan. La page a été relue.",
+  "factory.retryTask.noAccess": "Relancer une tâche revient à un membre ayant accès à Software Factory.",
+  "factory.retryTask.unavailable": "Ce serveur ne peut pas encore relancer une tâche en échec.",
+  "factory.retryTask.failed": "Impossible de relancer la tâche.",
+  "factory.retryTask.noReason": "La tâche a échoué."
 }
