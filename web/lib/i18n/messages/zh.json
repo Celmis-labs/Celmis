@@ -6797,6 +6797,7 @@
   "factory.policy.budgetHint": "一个任务最多可花费此金额的 {multiple} 倍，即 {limit}。",
   "factory.policy.budgetInvalid": "请输入大于 0 且不超过 100 000 的金额。",
   "factory.policy.save": "保存策略",
+  "factory.policy.unchanged": "尚未做任何更改。",
   "factory.policy.saved": "已保存。新的运行将遵循它。",
   "factory.policy.failed": "无法保存策略。",
   "factory.switchedOff.title": "此工作区已关闭。",

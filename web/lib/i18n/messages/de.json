@@ -6797,6 +6797,7 @@
   "factory.policy.budgetHint": "Eine Aufgabe darf {multiple} × so viel ausgeben, {limit}.",
   "factory.policy.budgetInvalid": "Geben Sie einen Betrag über 0 und bis 100 000 ein.",
   "factory.policy.save": "Richtlinie speichern",
+  "factory.policy.unchanged": "Noch nichts geändert.",
   "factory.policy.saved": "Gespeichert. Neue Läufe folgen ihr.",
   "factory.policy.failed": "Die Richtlinie konnte nicht gespeichert werden.",
   "factory.switchedOff.title": "In diesem Arbeitsbereich ausgeschaltet.",

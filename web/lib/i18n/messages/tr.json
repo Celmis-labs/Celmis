@@ -6797,6 +6797,7 @@
   "factory.policy.budgetHint": "Bir görev bunun {multiple} katını, {limit} harcayabilir.",
   "factory.policy.budgetInvalid": "0'dan büyük ve en fazla 100 000 olan bir tutar girin.",
   "factory.policy.save": "Politikayı kaydet",
+  "factory.policy.unchanged": "Henüz bir şey değişmedi.",
   "factory.policy.saved": "Kaydedildi. Yeni çalıştırmalar buna uyar.",
   "factory.policy.failed": "Politika kaydedilemedi.",
   "factory.switchedOff.title": "Bu çalışma alanında kapalı.",

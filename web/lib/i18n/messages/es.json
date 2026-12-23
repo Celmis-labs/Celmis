@@ -6797,6 +6797,7 @@
   "factory.policy.budgetHint": "Una tarea puede gastar {multiple} × esto, {limit}.",
   "factory.policy.budgetInvalid": "Introduzca un importe mayor que 0 y de hasta 100 000.",
   "factory.policy.save": "Guardar política",
+  "factory.policy.unchanged": "Aún no hay cambios.",
   "factory.policy.saved": "Guardado. Las nuevas ejecuciones la siguen.",
   "factory.policy.failed": "No se pudo guardar la política.",
   "factory.switchedOff.title": "Desactivada en este espacio de trabajo.",

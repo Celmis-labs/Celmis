@@ -6797,6 +6797,7 @@
   "factory.policy.budgetHint": "Задача може витратити {multiple} × цю суму, {limit}.",
   "factory.policy.budgetInvalid": "Введіть суму більшу за 0 і до 100 000.",
   "factory.policy.save": "Зберегти політику",
+  "factory.policy.unchanged": "Ще нічого не змінено.",
   "factory.policy.saved": "Збережено. Нові запуски йдуть за нею.",
   "factory.policy.failed": "Не вдалося зберегти політику.",
   "factory.switchedOff.title": "Вимкнено в цьому воркспейсі.",

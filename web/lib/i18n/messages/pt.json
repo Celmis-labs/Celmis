@@ -6797,6 +6797,7 @@
   "factory.policy.budgetHint": "Uma tarefa pode gastar {multiple} × isto, {limit}.",
   "factory.policy.budgetInvalid": "Informe um valor acima de 0 e até 100 000.",
   "factory.policy.save": "Salvar política",
+  "factory.policy.unchanged": "Nada foi alterado ainda.",
   "factory.policy.saved": "Salvo. As novas execuções a seguem.",
   "factory.policy.failed": "Não foi possível salvar a política.",
   "factory.switchedOff.title": "Desligada neste espaço de trabalho.",

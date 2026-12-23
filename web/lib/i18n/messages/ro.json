@@ -6797,6 +6797,7 @@
   "factory.policy.budgetHint": "O sarcină poate cheltui de {multiple} × atât, {limit}.",
   "factory.policy.budgetInvalid": "Introduceți o sumă mai mare de 0 și de cel mult 100 000.",
   "factory.policy.save": "Salvați politica",
+  "factory.policy.unchanged": "Nimic nu s-a schimbat încă.",
   "factory.policy.saved": "Salvat. Rulările noi o urmează.",
   "factory.policy.failed": "Politica nu a putut fi salvată.",
   "factory.switchedOff.title": "Oprită în acest spațiu de lucru.",

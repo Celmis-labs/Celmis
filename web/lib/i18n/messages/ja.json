@@ -6797,6 +6797,7 @@
   "factory.policy.budgetHint": "1 つのタスクはこの {multiple} 倍、{limit} まで使えます。",
   "factory.policy.budgetInvalid": "0 より大きく 100 000 以下の金額を入力してください。",
   "factory.policy.save": "ポリシーを保存",
+  "factory.policy.unchanged": "まだ変更はありません。",
   "factory.policy.saved": "保存しました。新しい実行はこれに従います。",
   "factory.policy.failed": "ポリシーを保存できませんでした。",
   "factory.switchedOff.title": "このワークスペースでは停止中です。",

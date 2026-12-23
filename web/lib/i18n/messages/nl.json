@@ -6797,6 +6797,7 @@
   "factory.policy.budgetHint": "Een taak mag {multiple} × dit uitgeven, {limit}.",
   "factory.policy.budgetInvalid": "Voer een bedrag in boven 0 en tot 100 000.",
   "factory.policy.save": "Beleid opslaan",
+  "factory.policy.unchanged": "Nog niets gewijzigd.",
   "factory.policy.saved": "Opgeslagen. Nieuwe runs volgen het.",
   "factory.policy.failed": "Het beleid kon niet worden opgeslagen.",
   "factory.switchedOff.title": "Uitgeschakeld in deze werkruimte.",

@@ -161,9 +161,13 @@ function PolicyFields({ doc }: { doc: FactoryPolicyDoc }) {
         </p>
       </div>
 
-      <Button type="submit" size="sm" disabled={!dirty || !languageValid || !budgetValid} loading={save.isPending}>
-        {t("factory.policy.save")}
-      </Button>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" size="sm" disabled={!dirty || !languageValid || !budgetValid} loading={save.isPending}>
+          {t("factory.policy.save")}
+        </Button>
+        {/* Said, so a disabled button does not read as a broken one. */}
+        {!dirty && <span className="text-xs text-[var(--color-muted-foreground)]">{t("factory.policy.unchanged")}</span>}
+      </div>
     </form>
   );
 }

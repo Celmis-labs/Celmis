@@ -6797,6 +6797,7 @@
   "factory.policy.budgetHint": "Zadanie może wydać {multiple} × tę kwotę, {limit}.",
   "factory.policy.budgetInvalid": "Wpisz kwotę większą od 0 i nie większą niż 100 000.",
   "factory.policy.save": "Zapisz politykę",
+  "factory.policy.unchanged": "Nic jeszcze nie zmieniono.",
   "factory.policy.saved": "Zapisano. Nowe uruchomienia jej przestrzegają.",
   "factory.policy.failed": "Nie udało się zapisać polityki.",
   "factory.switchedOff.title": "Wyłączona w tym obszarze roboczym.",

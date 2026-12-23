@@ -6797,6 +6797,7 @@
   "factory.policy.budgetHint": "Un'attività può spendere {multiple} × questo, {limit}.",
   "factory.policy.budgetInvalid": "Inserisci un importo maggiore di 0 e fino a 100 000.",
   "factory.policy.save": "Salva policy",
+  "factory.policy.unchanged": "Nessuna modifica ancora.",
   "factory.policy.saved": "Salvato. Le nuove esecuzioni la seguono.",
   "factory.policy.failed": "Impossibile salvare la policy.",
   "factory.switchedOff.title": "Disattivata in questo spazio di lavoro.",

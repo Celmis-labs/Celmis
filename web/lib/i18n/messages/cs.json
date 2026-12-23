@@ -6797,6 +6797,7 @@
   "factory.policy.budgetHint": "Úloha smí utratit {multiple} × tolik, {limit}.",
   "factory.policy.budgetInvalid": "Zadejte částku větší než 0 a nejvýše 100 000.",
   "factory.policy.save": "Uložit politiku",
+  "factory.policy.unchanged": "Zatím se nic nezměnilo.",
   "factory.policy.saved": "Uloženo. Nové běhy se jí řídí.",
   "factory.policy.failed": "Politiku se nepodařilo uložit.",
   "factory.switchedOff.title": "Vypnuto v tomto pracovním prostoru.",

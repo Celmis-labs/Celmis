@@ -6797,6 +6797,7 @@
   "factory.policy.budgetHint": "Úloha smie minúť {multiple} × toľko, {limit}.",
   "factory.policy.budgetInvalid": "Zadajte sumu väčšiu ako 0 a najviac 100 000.",
   "factory.policy.save": "Uložiť politiku",
+  "factory.policy.unchanged": "Zatiaľ sa nič nezmenilo.",
   "factory.policy.saved": "Uložené. Nové behy sa ňou riadia.",
   "factory.policy.failed": "Politiku sa nepodarilo uložiť.",
   "factory.switchedOff.title": "Vypnuté v tomto pracovnom priestore.",

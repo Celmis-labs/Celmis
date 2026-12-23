@@ -6797,6 +6797,7 @@
   "factory.policy.budgetHint": "A task may spend {multiple} × this, {limit}.",
   "factory.policy.budgetInvalid": "Enter an amount above 0 and up to 100 000.",
   "factory.policy.save": "Save policy",
+  "factory.policy.unchanged": "Nothing changed yet.",
   "factory.policy.saved": "Saved. New runs follow it.",
   "factory.policy.failed": "The policy could not be saved.",
   "factory.switchedOff.title": "Switched off in this workspace.",
