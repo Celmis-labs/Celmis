@@ -100,6 +100,7 @@
 - **A diff opens with a head per repository**: its name, base → head, the ref, the file count, and whether it was pushed from a developer's machine or touches files outside the plan. Celmis's record of the diff, which an approval covers, is folded under it.
 - **Approve and Reject show they are working** while the decision is sent, and cannot be pressed twice.
 - **"Approved by" reads without gendered brackets** in Ukrainian, Czech, Polish and Slovak, and the section tabs no longer sit between a task's title and its own tabs.
+- **`GET /api/factory/overview`** answers the factory's landing view: what waits for a person, what runs now (with where), what failed this week, and the week's spend with a subscription's estimate apart (web/lib/factory-complex.ts `FactoryOverview`; `complex` is null until complex tasks land).
 
 ### Tests
 

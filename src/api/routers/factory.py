@@ -523,6 +523,72 @@ def may_review(caller: Caller, slugs: Any) -> bool:
     return True
 
 
+_WEEK_SECONDS = 7 * 24 * 3600
+#: How many of the workspace's newest tasks the overview reads.
+OVERVIEW_TASKS = 500
+
+
+def _item(task: Any, what: str, since: str | None, placement: str | None = None) -> dict[str, Any]:
+    return {"task_id": task.id, "title": task.title, "parent_id": None, "parent_title": None,
+            "what": what, "hard_stop": None, "placement": placement, "since": since}
+
+
+def overview_out(tasks: list[Any], runs: list[Any], now: datetime) -> dict[str, Any]:
+    """The overview of ``tasks`` (the caller may read each) and their ``runs``
+    (web/lib/factory-complex.ts ``FactoryOverview``): what waits for a person
+    (``what`` is the task's status), what runs now (its stage), what failed
+    this week, and the week's spend with a subscription's CLI estimate apart.
+    ``complex`` is null until this server has complex tasks."""
+    by_task: dict[str, list[Any]] = {}
+    for r in runs:
+        by_task.setdefault(r.task_id, []).append(r)
+    since = now.timestamp() - _WEEK_SECONDS
+    needs_you: list[dict[str, Any]] = []
+    running: list[dict[str, Any]] = []
+    blocked: list[dict[str, Any]] = []
+    for t in tasks:
+        own = by_task.get(t.id, [])
+        newest = _newest(own)
+        word = attention_word(t.status, newest.status if newest is not None else None)
+        if word in ("needs_you", "waiting"):
+            needs_you.append(_item(t, t.status, iso(t.updated_at),
+                                   newest.placement if newest is not None else None))
+        for r in own:
+            if r.status in (RunStatus.ACTIVE.value, RunStatus.AWAITING_INPUT.value):
+                running.append(_item(t, r.stage, iso(r.started_at or r.created_at), r.placement))
+        if t.status == TaskStatus.FAILED.value and _utc(t.updated_at).timestamp() >= since:
+            blocked.append(_item(t, "failed_run", iso(t.updated_at)))
+    week = [r for r in runs if r.created_at is not None and _utc(r.created_at).timestamp() >= since]
+    money = {"spent_usd": round(sum(float(r.spent_usd or 0) for r in week
+                                    if r.model_source != "subscription"), 4),
+             "cap_usd": None,
+             "subscription_usd": round(sum(float(r.spent_usd or 0) for r in week
+                                           if r.model_source == "subscription"), 4)}
+    return {"needs_you": needs_you, "running": running, "blocked": blocked, "week": money,
+            "complex": None, "autonomy": None, "standalone_tasks": len(tasks)}
+
+
+@router.get("/overview")
+def get_overview(
+    caller: Caller = Depends(require_factory_access),
+) -> dict[str, Any]:
+    """The factory's landing view (web/lib/factory-complex.ts), over
+    the workspace's newest tasks whose every repository the caller may read."""
+    from src.db.models import FactoryRun, FactoryTask
+
+    ws = caller.workspace_id
+    with _session() as s:
+        seen = Visible(s, caller)
+        tasks = [t for t in s.scalars(
+            sa.select(FactoryTask).where(FactoryTask.workspace_id == ws)
+            .order_by(FactoryTask.updated_at.desc(), FactoryTask.id.desc())
+            .limit(OVERVIEW_TASKS)) if seen.all_of(t.repo_slugs)]
+        ids = [t.id for t in tasks]
+        runs = list(s.scalars(sa.select(FactoryRun).where(
+            FactoryRun.workspace_id == ws, FactoryRun.task_id.in_(ids)))) if ids else []
+        return overview_out(tasks, runs, datetime.now(UTC))
+
+
 @router.get("/tasks/{task_id}")
 def get_task(
     task_id: str,
