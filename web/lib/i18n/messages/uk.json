@@ -7364,5 +7364,14 @@
   "factory.blocker.cancelled_step": "Крок скасовано: наступні кроки чекають",
   "factory.blocker.no_server_runner": "Чекає на серверний ранер: жоден не працює",
   "factory.blocker.noRunnerHint": "Адміністратор сервера запускає його так:",
-  "factory.progress.budgetStep": "продовжує (крок бюджету {n})"
+  "factory.progress.budgetStep": "продовжує (крок бюджету {n})",
+  "factory.gate.step_failed": "Крок не вдався: спробуйте ще раз",
+  "factory.eta.stopped": "Зупинено: чекає на вас",
+  "factory.complex.stoppedAt": "Зупинено на етапі «{stage}»",
+  "factory.stopped.stepFailed": "Крок {n} не вдався:",
+  "factory.stopped.stepCancelled": "Крок {n} скасовано:",
+  "factory.stopped.overCap": "Перевищено грошовий ліміт задачі: {spent} з {cap}.",
+  "factory.stopped.overCapWhy": "Запуск може коштувати до {budget}, тому наступний не стартує.",
+  "factory.stopped.raiseCap": "Власник робочого простору підвищує ліміт (бюджет запуску × кратність вартості задачі) у",
+  "factory.stopped.openSettings": "налаштуваннях фабрики"
 }

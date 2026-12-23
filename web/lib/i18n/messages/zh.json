@@ -7364,5 +7364,14 @@
   "factory.blocker.cancelled_step": "步骤已取消：后续步骤正在等待",
   "factory.blocker.no_server_runner": "正在等待服务器运行器：当前没有运行中的运行器",
   "factory.blocker.noRunnerHint": "服务器管理员可以这样启动一个：",
-  "factory.progress.budgetStep": "继续中（预算步骤 {n}）"
+  "factory.progress.budgetStep": "继续中（预算步骤 {n}）",
+  "factory.gate.step_failed": "有步骤失败：请重试",
+  "factory.eta.stopped": "已停止：等待您处理",
+  "factory.complex.stoppedAt": "已停止于 {stage}",
+  "factory.stopped.stepFailed": "第 {n} 步失败：",
+  "factory.stopped.stepCancelled": "第 {n} 步已取消：",
+  "factory.stopped.overCap": "超出任务的费用上限：{spent} / {cap}。",
+  "factory.stopped.overCapWhy": "一次运行最多可能花费 {budget}，因此下一次运行不会开始。",
+  "factory.stopped.raiseCap": "工作区所有者可在以下位置提高上限（运行预算 × 任务费用倍数）：",
+  "factory.stopped.openSettings": "工厂设置"
 }

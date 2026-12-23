@@ -107,7 +107,7 @@ function Overview({ status }: { status: FactoryStatusDoc }) {
           >
             <TrackerSettings status={status} />
             {status.can_grant && status.licensed && (
-              <SettingsDialog>
+              <SettingsDialog defaultOpen={params?.get("settings") === "1"}>
                 <EngineChoice status={status} />
                 <PolicyForm status={status} />
               </SettingsDialog>

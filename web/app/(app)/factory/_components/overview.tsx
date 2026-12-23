@@ -208,7 +208,10 @@ export function AutonomyChip({ level }: { level: AutonomyLevel }) {
 }
 
 /** "≈ 3–6 h, plus about 2 h waiting for people", or why there is no number. */
-export function etaText(t: T, eta: FactoryEta | null): string {
+/** The time to production; "stopped" while something stops the task until
+ *  a person acts (the server sends no estimate then). */
+export function etaText(t: T, eta: FactoryEta | null, stopped?: ComplexTaskSummary["stopped"]): string {
+  if (stopped) return t("factory.eta.stopped");
   if (!eta || eta.basis === "no_history" || eta.low_hours == null || eta.high_hours == null) {
     return eta && eta.gates_left > 0
       ? t("factory.eta.unknownGates", { gates: eta.gates_left })
@@ -246,7 +249,7 @@ export function stageSentence(t: T, stage: string): string {
  * count of their own on the right, so the two scales are not mixed.
  */
 export function StageTrack({ task, labels = false, className }: {
-  task: Pick<ComplexTaskSummary, "stage" | "steps_done" | "steps_total">;
+  task: Pick<ComplexTaskSummary, "stage" | "steps_done" | "steps_total" | "stopped">;
   /** Name every stage under its segment (from sm up). */
   labels?: boolean;
   className?: string;
@@ -255,6 +258,8 @@ export function StageTrack({ task, labels = false, className }: {
   const at = stageIndex(task.stage);
   const done = task.stage === "done";
   const failed = task.stage === "rolled_back";
+  // Stopped until a person acts: the stage it stands at is not moving.
+  const stopped = !!task.stopped && !done && !failed;
   return (
     <div className={cn("space-y-1.5", className)}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 text-xs">
@@ -275,7 +280,8 @@ export function StageTrack({ task, labels = false, className }: {
                 className={cn(
                   "block h-1.5 rounded-full",
                   past && "bg-[var(--color-status-success)]",
-                  current && (failed ? "bg-[var(--color-status-failed)]" : "bg-[var(--color-primary)]"),
+                  current && (failed ? "bg-[var(--color-status-failed)]"
+                    : stopped ? "bg-[var(--color-attention)]" : "bg-[var(--color-primary)]"),
                   !past && !current && "bg-[var(--color-muted)] ring-1 ring-inset ring-[var(--color-border)]",
                 )}
               />
@@ -299,10 +305,13 @@ export function StageTrack({ task, labels = false, className }: {
 
 /** The stage as a plain word; a stage that ended as its state (done, rolled
  *  back, cancelled). Whether a person is wanted is said apart. */
-export function StageBadge({ stage }: { stage: string }) {
+export function StageBadge({ stage, stopped = false }: { stage: string; stopped?: boolean }) {
   const t = useT();
   const ended = endStatus(stage);
   if (ended) return <StatusPill status={ended} label={stageLabel(t, stage)} icon />;
+  if (stopped) {
+    return <StatusPill status="waiting" label={t("factory.complex.stoppedAt", { stage: stageLabel(t, stage) })} icon />;
+  }
   return (
     <span className="inline-flex items-center whitespace-nowrap rounded-full border border-[var(--color-border)] bg-[var(--color-muted)] px-2 py-0.5 text-xs font-medium text-[var(--color-muted-foreground)]">
       {stageLabel(t, stage)}
@@ -357,7 +366,7 @@ function ComplexRow({ task }: { task: ComplexTaskSummary }) {
             <p className="text-xs"><HardStopMark stop={task.hard_stop} /></p>
           )}
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-4">
-            <Fact label={t("factory.complex.eta")} value={etaText(t, task.eta)} />
+            <Fact label={t("factory.complex.eta")} value={etaText(t, task.eta, task.stopped)} />
             <Fact
               label={t("factory.complex.spent")}
               value={moneyText(t, task.money)}

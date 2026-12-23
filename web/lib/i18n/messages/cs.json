@@ -7364,5 +7364,14 @@
   "factory.blocker.cancelled_step": "Krok zrušen: další kroky čekají",
   "factory.blocker.no_server_runner": "Čeká na serverový runner: žádný neběží",
   "factory.blocker.noRunnerHint": "Správce serveru ho spustí takto:",
-  "factory.progress.budgetStep": "pokračuje (krok rozpočtu {n})"
+  "factory.progress.budgetStep": "pokračuje (krok rozpočtu {n})",
+  "factory.gate.step_failed": "Krok selhal: zkuste ho znovu",
+  "factory.eta.stopped": "Zastaveno: čeká na vás",
+  "factory.complex.stoppedAt": "Zastaveno ve fázi {stage}",
+  "factory.stopped.stepFailed": "Krok {n} selhal:",
+  "factory.stopped.stepCancelled": "Krok {n} byl zrušen:",
+  "factory.stopped.overCap": "Nad finančním limitem úlohy: {spent} z {cap}.",
+  "factory.stopped.overCapWhy": "Běh může stát až {budget}, proto další nezačne.",
+  "factory.stopped.raiseCap": "Vlastník pracovního prostoru zvýší limit (rozpočet běhu × násobek nákladů úlohy) v",
+  "factory.stopped.openSettings": "nastavení továrny"
 }

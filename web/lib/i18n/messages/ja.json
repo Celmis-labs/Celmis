@@ -7364,5 +7364,14 @@
   "factory.blocker.cancelled_step": "ステップが取り消されました。後続のステップは待機中です",
   "factory.blocker.no_server_runner": "サーバーランナーを待っています。稼働中のものはありません",
   "factory.blocker.noRunnerHint": "サーバーの管理者が次のコマンドで起動します:",
-  "factory.progress.budgetStep": "続行中（予算ステップ {n}）"
+  "factory.progress.budgetStep": "続行中（予算ステップ {n}）",
+  "factory.gate.step_failed": "ステップが失敗しました: もう一度試してください",
+  "factory.eta.stopped": "停止中: あなたの対応待ち",
+  "factory.complex.stoppedAt": "{stage} で停止中",
+  "factory.stopped.stepFailed": "ステップ {n} が失敗しました:",
+  "factory.stopped.stepCancelled": "ステップ {n} は取り消されました:",
+  "factory.stopped.overCap": "タスクの費用上限を超えています: {spent} / {cap}。",
+  "factory.stopped.overCapWhy": "1 回の実行に最大 {budget} かかるため、次の実行は始まりません。",
+  "factory.stopped.raiseCap": "ワークスペースのオーナーが上限 (実行予算 × タスク費用倍率) を次の場所で引き上げます:",
+  "factory.stopped.openSettings": "ファクトリーの設定"
 }

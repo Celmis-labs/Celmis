@@ -15,9 +15,14 @@ import {
 } from "@/components/ui/dialog";
 import { useT } from "@/lib/i18n";
 
-export function SettingsDialog({ children }: { children: React.ReactNode }) {
+export function SettingsDialog({ children, defaultOpen = false }: {
+  children: React.ReactNode;
+  /** Open on arrival (`/factory?settings=1`, from a task stopped by its
+   *  money limit). */
+  defaultOpen?: boolean;
+}) {
   const t = useT();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   return (
     <>
       <Button variant="outline" onClick={() => setOpen(true)}>

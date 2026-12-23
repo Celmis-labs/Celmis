@@ -38,6 +38,7 @@ describe("whatKey", () => {
     expect(whatKey("blocked", "dependency")).toBe("factory.blocker.dependency");
     expect(whatKey("blocked", "cancelled_step")).toBe("factory.blocker.cancelled_step");
     expect(whatKey("blocked", "no_server_runner")).toBe("factory.blocker.no_server_runner");
+    expect(whatKey("needs_you", "step_failed")).toBe("factory.gate.step_failed");
   });
   it("says nothing for a word it does not know", () => {
     expect(whatKey("needs_you", "something_new")).toBeNull();

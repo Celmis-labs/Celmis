@@ -7364,5 +7364,14 @@
   "factory.blocker.cancelled_step": "Stap geannuleerd: de volgende stappen wachten",
   "factory.blocker.no_server_runner": "Wacht op een serverrunner: er draait er geen",
   "factory.blocker.noRunnerHint": "Een beheerder van de server start er een:",
-  "factory.progress.budgetStep": "gaat verder (budgetstap {n})"
+  "factory.progress.budgetStep": "gaat verder (budgetstap {n})",
+  "factory.gate.step_failed": "Een stap is mislukt: probeer hem opnieuw",
+  "factory.eta.stopped": "Gestopt: wacht op u",
+  "factory.complex.stoppedAt": "Gestopt bij {stage}",
+  "factory.stopped.stepFailed": "Stap {n} is mislukt:",
+  "factory.stopped.stepCancelled": "Stap {n} is geannuleerd:",
+  "factory.stopped.overCap": "Boven de geldlimiet van de taak: {spent} van {cap}.",
+  "factory.stopped.overCapWhy": "Een run kan tot {budget} kosten, dus de volgende start niet.",
+  "factory.stopped.raiseCap": "De eigenaar van de werkruimte verhoogt de limiet (runbudget × kostenveelvoud van de taak) in de",
+  "factory.stopped.openSettings": "fabrieksinstellingen"
 }

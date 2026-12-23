@@ -35,7 +35,7 @@ import { ClarifyAnswers } from "@/ee/factory/clarify-answers";
 import { EditTask } from "@/ee/factory/edit-task";
 import { canCommentOnPlan, PlanComments } from "@/ee/factory/plan-comments";
 import { RequestChanges } from "@/ee/factory/request-changes";
-import { RetryTask } from "@/ee/factory/retry-task";
+import { RetryButton, RetryTask } from "@/ee/factory/retry-task";
 import { StartOnMyMachine } from "@/ee/factory/start-on-my-machine";
 import { ApiError } from "@/lib/api";
 import {
@@ -62,8 +62,9 @@ export default function FactoryTaskPage({ params }: { params: Promise<{ id: stri
 /** A complex task's own page, with `log` (the task's own gates and runs) as
  *  its Log tab; `plain`, the page any task has, while the complex view cannot
  *  be read. */
-function ComplexLoader({ id, plain, log, ownGate, ownWait }: {
+function ComplexLoader({ id, plain, log, ownGate, ownWait, retryStep }: {
   id: string;
+  retryStep?: (stepId: string) => React.ReactNode;
   plain?: React.ReactNode;
   log?: React.ReactNode;
   ownGate?: React.ReactNode;
@@ -81,7 +82,7 @@ function ComplexLoader({ id, plain, log, ownGate, ownWait }: {
   if (!complex.data) {
     return plain ?? <NotFound title={t("factory.task.missingTitle")} body={t("factory.task.missingBody")} />;
   }
-  return <ComplexView task={complex.data} log={log} ownGate={ownGate} ownWait={ownWait} />;
+  return <ComplexView task={complex.data} log={log} ownGate={ownGate} ownWait={ownWait} retryStep={retryStep} />;
 }
 
 /** What a task waits for a person to do, in words, or null while it does not
@@ -212,6 +213,12 @@ function TaskView({ id, status }: { id: string; status: FactoryStatusDoc }) {
         log={<div className="space-y-4"><TaskBody task={d} status={status} /></div>}
         ownGate={<OwnGate task={d} status={status} />}
         ownWait={ownWait}
+        // A stopped step runs again from implementation while its plan
+        // holds, else from the start; offered to who decides the task's
+        // gates (the server asks the same right of the step).
+        retryStep={(stepId) => (
+          <RetryButton taskId={stepId} canReview={d.can_review} status={status} from="implement-or-start" />
+        )}
       />
     );
   }

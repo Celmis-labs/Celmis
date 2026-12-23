@@ -7364,5 +7364,14 @@
   "factory.blocker.cancelled_step": "Step cancelled: the steps after it wait",
   "factory.blocker.no_server_runner": "Waiting for a server runner: none is running",
   "factory.blocker.noRunnerHint": "An administrator of the server starts one:",
-  "factory.progress.budgetStep": "continues (budget step {n})"
+  "factory.progress.budgetStep": "continues (budget step {n})",
+  "factory.gate.step_failed": "A step failed: try it again",
+  "factory.eta.stopped": "Stopped: waits for you",
+  "factory.complex.stoppedAt": "Stopped at {stage}",
+  "factory.stopped.stepFailed": "Step {n} failed:",
+  "factory.stopped.stepCancelled": "Step {n} was cancelled:",
+  "factory.stopped.overCap": "Over the task's money limit: {spent} of {cap}.",
+  "factory.stopped.overCapWhy": "A run may cost up to {budget}, so the next one does not start.",
+  "factory.stopped.raiseCap": "The workspace owner raises the limit (the run budget times the task cost multiple) in",
+  "factory.stopped.openSettings": "Factory settings"
 }

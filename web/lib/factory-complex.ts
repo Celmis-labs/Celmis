@@ -330,6 +330,7 @@ const GATE_KEY: Record<string, string> = {
   diff: "factory.gate.diff",
   pr: "factory.gate.pr",
   decision: "factory.gate.decision",
+  step_failed: "factory.gate.step_failed",
 };
 
 /** A task status that waits for a person, as the gate it waits at. */

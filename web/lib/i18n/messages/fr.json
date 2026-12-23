@@ -7364,5 +7364,14 @@
   "factory.blocker.cancelled_step": "Étape annulée : les étapes suivantes attendent",
   "factory.blocker.no_server_runner": "En attente d’un runner serveur : aucun ne tourne",
   "factory.blocker.noRunnerHint": "Un administrateur du serveur en démarre un :",
-  "factory.progress.budgetStep": "se poursuit (étape de budget {n})"
+  "factory.progress.budgetStep": "se poursuit (étape de budget {n})",
+  "factory.gate.step_failed": "Une étape a échoué : réessayez-la",
+  "factory.eta.stopped": "Arrêtée : attend votre action",
+  "factory.complex.stoppedAt": "Arrêtée à l’étape {stage}",
+  "factory.stopped.stepFailed": "L’étape {n} a échoué :",
+  "factory.stopped.stepCancelled": "L’étape {n} a été annulée :",
+  "factory.stopped.overCap": "Au-delà de la limite de coût de la tâche : {spent} sur {cap}.",
+  "factory.stopped.overCapWhy": "Une exécution peut coûter jusqu’à {budget}, la suivante ne démarre donc pas.",
+  "factory.stopped.raiseCap": "Le propriétaire de l’espace de travail relève la limite (budget d’exécution × multiple de coût de la tâche) dans les",
+  "factory.stopped.openSettings": "paramètres de la fabrique"
 }
