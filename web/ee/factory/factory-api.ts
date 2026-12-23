@@ -205,8 +205,10 @@ export const factoryWriteApi = {
     api<void>(`/api/factory/runner/runners/${encodeURIComponent(runnerId)}/revoke`,
       { method: "POST", token }),
   /** A person's decision at a gate (src/ee/factory/gates.py), naming the
-   *  sha256 of exactly the artifact shown. Answers the task as it now is. */
-  decide: (token: string, taskId: string, gate: Gate, verb: "approve" | "reject", body: GateBody) =>
+   *  sha256 of exactly the artifact shown. Answers the task as it now is.
+   *  `send-back` (the diff gate only, with a reason) implements it again;
+   *  `reject` cancels the task. */
+  decide: (token: string, taskId: string, gate: Gate, verb: GateVerb, body: GateBody) =>
     api<FactoryTask>(`/api/factory/tasks/${encodeURIComponent(taskId)}/${gate}/${verb}`,
       { method: "POST", token, json: body }),
   /** Answers to the clarify run's questions, one per question, in order. */
@@ -228,7 +230,7 @@ export const factoryWriteApi = {
   requestChanges: (token: string, taskId: string, body: RequestChangesBody) =>
     api<FactoryTask>(`/api/factory/tasks/${encodeURIComponent(taskId)}/request-changes`,
       { method: "POST", token, json: body }),
-  /** A failed task run again (`failed` → `new`): from the start, planned
+  /** A failed or cancelled task run again (→ `new`): from the start, planned
    *  again, or from implementation while its approved plan still holds. */
   retry: (token: string, taskId: string, from: "start" | "implement") =>
     api<FactoryTask>(`/api/factory/tasks/${encodeURIComponent(taskId)}/retry`,
@@ -255,6 +257,8 @@ export const REQUEST_TEXT_MAX = 4000;
 /** The gates' paths: a complex task's decision ("spec"), the plan, the
  *  protected paths ("patches"), the diff. */
 export type Gate = "spec" | "plan" | "patches" | "diff";
+
+export type GateVerb = "approve" | "reject" | "send-back";
 
 export type GateBody = {
   sha256: string;

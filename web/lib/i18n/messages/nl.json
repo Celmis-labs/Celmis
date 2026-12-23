@@ -7343,7 +7343,7 @@
   "factory.retryTask.start": "Opnieuw proberen",
   "factory.retryTask.implement": "Vanaf de implementatie (het plan is al goedgekeurd)",
   "factory.retryTask.done": "Opnieuw gestart.",
-  "factory.retryTask.changed": "De taak is veranderd: ze is niet meer mislukt, of haar tekst is veranderd sinds het plan is goedgekeurd. De pagina is opnieuw gelezen.",
+  "factory.retryTask.changed": "De taak is veranderd: ze is niet meer mislukt of geannuleerd, of haar tekst is veranderd sinds het plan is goedgekeurd. De pagina is opnieuw gelezen.",
   "factory.retryTask.unavailable": "Deze server kan een mislukte taak nog niet opnieuw starten.",
   "factory.retryTask.failed": "De taak kon niet opnieuw worden gestart.",
   "factory.retryTask.noReason": "De taak is mislukt.",
@@ -7354,5 +7354,11 @@
   "factory.deploy.mergeLine": "{repo}: gemerged in {base} als {sha}",
   "factory.deploy.revertLine": "{repo}: revert-pull-request, door een persoon te mergen",
   "factory.hold.title": "Waarom deze wacht",
-  "factory.hold.fix": "Wat te doen:"
+  "factory.hold.fix": "Wat te doen:",
+  "factory.gates.sendBack": "Terugsturen",
+  "factory.gates.sendBackLabel": "Wat er moet veranderen",
+  "factory.gates.sendBackNote": "De agent voert de taak opnieuw uit volgens het goedgekeurde plan, met wat u schreef en de wijziging die hij maakte. Er wordt niets geannuleerd.",
+  "factory.gates.sendBackConfirm": "Hiermee terugsturen",
+  "factory.gates.sentBack": "Teruggestuurd. De agent voert de taak opnieuw uit.",
+  "factory.gates.rejectCancel": "Afwijzen en de taak annuleren"
 }

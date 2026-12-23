@@ -7343,7 +7343,7 @@
   "factory.retryTask.start": "Riprova",
   "factory.retryTask.implement": "Dall’implementazione (il piano è già approvato)",
   "factory.retryTask.done": "Riavviata.",
-  "factory.retryTask.changed": "L’attività è cambiata: non è più fallita, oppure il suo testo è cambiato dopo l’approvazione del piano. La pagina è stata riletta.",
+  "factory.retryTask.changed": "L’attività è cambiata: non è più fallita né annullata, oppure il suo testo è cambiato dopo l’approvazione del piano. La pagina è stata riletta.",
   "factory.retryTask.unavailable": "Questo server non può ancora riavviare un’attività fallita.",
   "factory.retryTask.failed": "Impossibile riavviare l’attività.",
   "factory.retryTask.noReason": "L’attività non è riuscita.",
@@ -7354,5 +7354,11 @@
   "factory.deploy.mergeLine": "{repo}: unito in {base} come {sha}",
   "factory.deploy.revertLine": "{repo}: pull request di revert, la unisce una persona",
   "factory.hold.title": "Perché è in attesa",
-  "factory.hold.fix": "Cosa fare:"
+  "factory.hold.fix": "Cosa fare:",
+  "factory.gates.sendBack": "Rimanda indietro",
+  "factory.gates.sendBackLabel": "Cosa cambiare",
+  "factory.gates.sendBackNote": "L’agente implementa di nuovo l’attività secondo il piano approvato, con ciò che ha scritto e la modifica che aveva fatto. Nulla viene annullato.",
+  "factory.gates.sendBackConfirm": "Rimanda con questo testo",
+  "factory.gates.sentBack": "Rimandata. L’agente implementa di nuovo l’attività.",
+  "factory.gates.rejectCancel": "Rifiuta e annulla l’attività"
 }

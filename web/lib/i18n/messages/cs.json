@@ -7343,7 +7343,7 @@
   "factory.retryTask.start": "Zkusit znovu",
   "factory.retryTask.implement": "Od implementace (plán je již schválen)",
   "factory.retryTask.done": "Spuštěno znovu.",
-  "factory.retryTask.changed": "Úloha se změnila: už není v chybě, nebo se její text od schválení plánu změnil. Stránka byla načtena znovu.",
+  "factory.retryTask.changed": "Úloha se změnila: už není v chybě ani zrušená, nebo se její text od schválení plánu změnil. Stránka byla načtena znovu.",
   "factory.retryTask.unavailable": "Tento server zatím neumí znovu spustit neúspěšnou úlohu.",
   "factory.retryTask.failed": "Úlohu se nepodařilo znovu spustit.",
   "factory.retryTask.noReason": "Úloha selhala.",
@@ -7354,5 +7354,11 @@
   "factory.deploy.mergeLine": "{repo}: sloučeno do {base} jako {sha}",
   "factory.deploy.revertLine": "{repo}: pull request na vrácení, sloučí ho člověk",
   "factory.hold.title": "Proč čeká",
-  "factory.hold.fix": "Co udělat:"
+  "factory.hold.fix": "Co udělat:",
+  "factory.gates.sendBack": "Vrátit k přepracování",
+  "factory.gates.sendBackLabel": "Co změnit",
+  "factory.gates.sendBackNote": "Agent úlohu znovu provede podle schváleného plánu, s vaším textem a změnou, kterou udělal. Nic se neruší.",
+  "factory.gates.sendBackConfirm": "Vrátit s tímto textem",
+  "factory.gates.sentBack": "Vráceno. Agent úlohu provádí znovu.",
+  "factory.gates.rejectCancel": "Zamítnout a zrušit úlohu"
 }

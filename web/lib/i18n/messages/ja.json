@@ -7343,7 +7343,7 @@
   "factory.retryTask.start": "再試行",
   "factory.retryTask.implement": "実装から（計画は承認済み）",
   "factory.retryTask.done": "再開しました。",
-  "factory.retryTask.changed": "タスクが変わりました。失敗状態ではなくなったか、計画の承認後にテキストが変わっています。ページを読み直しました。",
+  "factory.retryTask.changed": "タスクが変わりました。失敗状態でも取り消し状態でもなくなったか、計画の承認後にテキストが変わっています。ページを読み直しました。",
   "factory.retryTask.unavailable": "このサーバーはまだ失敗したタスクを再実行できません。",
   "factory.retryTask.failed": "タスクを再開できませんでした。",
   "factory.retryTask.noReason": "タスクは失敗しました。",
@@ -7354,5 +7354,11 @@
   "factory.deploy.mergeLine": "{repo}：{base} に {sha} としてマージ",
   "factory.deploy.revertLine": "{repo}：取り消しのプルリクエスト（マージは人が行います）",
   "factory.hold.title": "待機している理由",
-  "factory.hold.fix": "対応方法:"
+  "factory.hold.fix": "対応方法:",
+  "factory.gates.sendBack": "差し戻す",
+  "factory.gates.sendBackLabel": "変更してほしい点",
+  "factory.gates.sendBackNote": "エージェントは、あなたが書いた内容と前回の変更をもとに、承認済みの計画でタスクを実装し直します。何も取り消されません。",
+  "factory.gates.sendBackConfirm": "この内容で差し戻す",
+  "factory.gates.sentBack": "差し戻しました。エージェントがタスクを実装し直しています。",
+  "factory.gates.rejectCancel": "却下してタスクを取り消す"
 }

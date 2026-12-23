@@ -7343,7 +7343,7 @@
   "factory.retryTask.start": "다시 시도",
   "factory.retryTask.implement": "구현부터 (계획은 이미 승인됨)",
   "factory.retryTask.done": "다시 시작했습니다.",
-  "factory.retryTask.changed": "작업이 바뀌었습니다. 더 이상 실패 상태가 아니거나 계획 승인 후 텍스트가 바뀌었습니다. 페이지를 다시 읽었습니다.",
+  "factory.retryTask.changed": "작업이 바뀌었습니다. 더 이상 실패나 취소 상태가 아니거나 계획 승인 후 텍스트가 바뀌었습니다. 페이지를 다시 읽었습니다.",
   "factory.retryTask.unavailable": "이 서버는 아직 실패한 작업을 다시 실행할 수 없습니다.",
   "factory.retryTask.failed": "작업을 다시 시작하지 못했습니다.",
   "factory.retryTask.noReason": "작업이 실패했습니다.",
@@ -7354,5 +7354,11 @@
   "factory.deploy.mergeLine": "{repo}: {base}에 {sha}(으)로 병합",
   "factory.deploy.revertLine": "{repo}: 되돌리기 풀 리퀘스트(병합은 사람이 함)",
   "factory.hold.title": "대기 중인 이유",
-  "factory.hold.fix": "해야 할 일:"
+  "factory.hold.fix": "해야 할 일:",
+  "factory.gates.sendBack": "되돌려 보내기",
+  "factory.gates.sendBackLabel": "바꿀 점",
+  "factory.gates.sendBackNote": "에이전트가 작성하신 내용과 이전 변경을 바탕으로 승인된 계획에 따라 작업을 다시 구현합니다. 취소되는 것은 없습니다.",
+  "factory.gates.sendBackConfirm": "이 내용으로 되돌려 보내기",
+  "factory.gates.sentBack": "되돌려 보냈습니다. 에이전트가 작업을 다시 구현하고 있습니다.",
+  "factory.gates.rejectCancel": "거부하고 작업 취소"
 }
