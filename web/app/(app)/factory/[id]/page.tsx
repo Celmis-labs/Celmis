@@ -34,6 +34,7 @@ import { AcceptTask } from "@/ee/factory/accept-task";
 import { ClarifyAnswers } from "@/ee/factory/clarify-answers";
 import { EditTask } from "@/ee/factory/edit-task";
 import { canCommentOnPlan, PlanComments } from "@/ee/factory/plan-comments";
+import { RequestChanges } from "@/ee/factory/request-changes";
 import { StartOnMyMachine } from "@/ee/factory/start-on-my-machine";
 import { ApiError } from "@/lib/api";
 import {
@@ -172,6 +173,7 @@ function TaskBody({ task: d, status }: { task: FactoryTaskDetail; status: Factor
       {status.licensed && <EditTask task={d} status={status} />}
       {status.licensed && <StartOnMyMachine task={d} status={status} />}
       {status.licensed && <ClarifyAnswers task={d} status={status} />}
+      <RequestChanges task={d} status={status} />
       {/* Side by side only where the diff keeps room to be read (its file list
           takes 15rem of the main column); narrower, the details come under it. */}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">

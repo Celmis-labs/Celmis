@@ -7297,5 +7297,16 @@
   "factory.source.run": "Execução {name}",
   "factory.settings.open": "Definições",
   "factory.settings.title": "Definições da Software Factory",
-  "factory.settings.intro": "Como a fábrica funciona neste espaço de trabalho."
+  "factory.settings.intro": "Como a fábrica funciona neste espaço de trabalho.",
+  "factory.requestChanges.hint": "O pull request está aberto. Se algo tiver de mudar, diga o quê: o agente refaz o mesmo branch com um novo commit por cima.",
+  "factory.requestChanges.button": "Pedir alterações",
+  "factory.requestChanges.title": "Pedir alterações",
+  "factory.requestChanges.description": "O agente refaz o mesmo branch; o pull request recebe um novo commit, sem force push.",
+  "factory.requestChanges.label": "O que alterar",
+  "factory.requestChanges.placeholder": "Por exemplo: mantenha o endpoint antigo a funcionar até à próxima versão e adicione um teste para uma lista vazia.",
+  "factory.requestChanges.submit": "Enviar ao agente",
+  "factory.requestChanges.done": "Enviado. O agente está a refazer o pull request.",
+  "factory.requestChanges.changed": "O pull request mudou ou já não está aberto. A página foi lida de novo; veja-a antes de pedir.",
+  "factory.requestChanges.unavailable": "Este servidor ainda não aceita pedidos de alterações.",
+  "factory.requestChanges.failed": "Não foi possível enviar o pedido."
 }

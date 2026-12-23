@@ -7297,5 +7297,16 @@
   "factory.source.run": "运行 {name}",
   "factory.settings.open": "设置",
   "factory.settings.title": "Software Factory 设置",
-  "factory.settings.intro": "工厂在此工作区中的运行方式。"
+  "factory.settings.intro": "工厂在此工作区中的运行方式。",
+  "factory.requestChanges.hint": "拉取请求已打开。如需修改，请写明要改什么：代理会在同一分支上叠加新的提交来返工。",
+  "factory.requestChanges.button": "请求修改",
+  "factory.requestChanges.title": "请求修改",
+  "factory.requestChanges.description": "代理会在同一分支上返工；拉取请求会得到新的提交，不会强制推送。",
+  "factory.requestChanges.label": "要修改什么",
+  "factory.requestChanges.placeholder": "例如：在下一个版本之前保留旧端点可用，并为空列表添加测试。",
+  "factory.requestChanges.submit": "发送给代理",
+  "factory.requestChanges.done": "已发送。代理正在返工拉取请求。",
+  "factory.requestChanges.changed": "拉取请求已更改或不再打开。页面已重新读取；请先查看再提出请求。",
+  "factory.requestChanges.unavailable": "此服务器尚不接受修改请求。",
+  "factory.requestChanges.failed": "无法发送请求。"
 }

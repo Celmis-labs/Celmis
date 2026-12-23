@@ -7297,5 +7297,16 @@
   "factory.source.run": "Запуск {name}",
   "factory.settings.open": "Налаштування",
   "factory.settings.title": "Налаштування Software Factory",
-  "factory.settings.intro": "Як фабрика працює в цьому робочому просторі."
+  "factory.settings.intro": "Як фабрика працює в цьому робочому просторі.",
+  "factory.requestChanges.hint": "Pull request відкрито. Якщо щось треба змінити, опишіть що: агент допрацює ту саму гілку новим комітом зверху.",
+  "factory.requestChanges.button": "Запросити зміни",
+  "factory.requestChanges.title": "Запросити зміни",
+  "factory.requestChanges.description": "Агент допрацює ту саму гілку; pull request отримає новий коміт, без force push.",
+  "factory.requestChanges.label": "Що змінити",
+  "factory.requestChanges.placeholder": "Наприклад: лишіть старий ендпоінт робочим до наступного релізу й додайте тест на порожній список.",
+  "factory.requestChanges.submit": "Надіслати агентові",
+  "factory.requestChanges.done": "Надіслано. Агент допрацьовує pull request.",
+  "factory.requestChanges.changed": "Pull request змінився або вже не відкритий. Сторінку перечитано; перегляньте її, перш ніж просити.",
+  "factory.requestChanges.unavailable": "Цей сервер ще не приймає запити на зміни.",
+  "factory.requestChanges.failed": "Не вдалося надіслати запит."
 }

@@ -7297,5 +7297,16 @@
   "factory.source.run": "Běh {name}",
   "factory.settings.open": "Nastavení",
   "factory.settings.title": "Nastavení Software Factory",
-  "factory.settings.intro": "Jak továrna v tomto pracovním prostoru pracuje."
+  "factory.settings.intro": "Jak továrna v tomto pracovním prostoru pracuje.",
+  "factory.requestChanges.hint": "Pull request je otevřený. Pokud je třeba něco změnit, napište co: agent přepracuje stejnou větev novým commitem navrch.",
+  "factory.requestChanges.button": "Požádat o změny",
+  "factory.requestChanges.title": "Požádat o změny",
+  "factory.requestChanges.description": "Agent přepracuje stejnou větev; pull request dostane nový commit, nic se nepřepisuje silou.",
+  "factory.requestChanges.label": "Co změnit",
+  "factory.requestChanges.placeholder": "Například: ponechte starý endpoint funkční do dalšího vydání a přidejte test na prázdný seznam.",
+  "factory.requestChanges.submit": "Odeslat agentovi",
+  "factory.requestChanges.done": "Odesláno. Agent přepracovává pull request.",
+  "factory.requestChanges.changed": "Pull request se změnil nebo už není otevřený. Stránka byla načtena znovu; prohlédněte si ji, než požádáte.",
+  "factory.requestChanges.unavailable": "Tento server zatím žádosti o změny nepřijímá.",
+  "factory.requestChanges.failed": "Žádost se nepodařilo odeslat."
 }

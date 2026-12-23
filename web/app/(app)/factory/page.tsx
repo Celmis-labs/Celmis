@@ -80,9 +80,9 @@ function Overview({ status }: { status: FactoryStatusDoc }) {
 
   return (
     <Shell
+      badge={overview.data?.autonomy ? <AutonomyChip level={overview.data.autonomy} /> : undefined}
       actions={
         <div className="flex flex-wrap items-center gap-2">
-          {overview.data?.autonomy && <AutonomyChip level={overview.data.autonomy} />}
           <TrackerSettings status={status} />
           {status.can_grant && status.licensed && (
             <SettingsDialog><EngineChoice status={status} /></SettingsDialog>

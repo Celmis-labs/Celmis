@@ -7297,5 +7297,16 @@
   "factory.source.run": "Çalıştırma {name}",
   "factory.settings.open": "Ayarlar",
   "factory.settings.title": "Software Factory ayarları",
-  "factory.settings.intro": "Fabrikanın bu çalışma alanında nasıl çalıştığı."
+  "factory.settings.intro": "Fabrikanın bu çalışma alanında nasıl çalıştığı.",
+  "factory.requestChanges.hint": "Pull request açık. Bir şeyin değişmesi gerekiyorsa ne olduğunu yazın: ajan aynı dalı üstüne yeni bir commit ekleyerek yeniden işler.",
+  "factory.requestChanges.button": "Değişiklik iste",
+  "factory.requestChanges.title": "Değişiklik iste",
+  "factory.requestChanges.description": "Ajan aynı dalı yeniden işler; pull request yeni bir commit alır, force push yapılmaz.",
+  "factory.requestChanges.label": "Ne değişmeli",
+  "factory.requestChanges.placeholder": "Örneğin: eski uç noktayı bir sonraki sürüme kadar çalışır bırakın ve boş liste için bir test ekleyin.",
+  "factory.requestChanges.submit": "Ajana gönder",
+  "factory.requestChanges.done": "Gönderildi. Ajan pull request'i yeniden işliyor.",
+  "factory.requestChanges.changed": "Pull request değişti ya da artık açık değil. Sayfa yeniden okundu; istemeden önce bakın.",
+  "factory.requestChanges.unavailable": "Bu sunucu henüz değişiklik isteklerini kabul etmiyor.",
+  "factory.requestChanges.failed": "İstek gönderilemedi."
 }

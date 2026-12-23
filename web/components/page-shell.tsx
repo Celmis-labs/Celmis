@@ -190,8 +190,11 @@ function LegacyPageHeader({
             justify-end and the wrap are inert and the desktop row is intact.
             Sizing is left to the callers — some pass an icon-only button that
             would look absurd stretched across the screen. */}
+        {/* At most 60% of the row from sm up: a page with many actions wraps
+            them, right-aligned, instead of squeezing the title to a word a
+            line. */}
         {actions && (
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">{actions}</div>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 sm:max-w-[60%]">{actions}</div>
         )}
       </div>
       {tabs && <div className="mt-4">{tabs}</div>}

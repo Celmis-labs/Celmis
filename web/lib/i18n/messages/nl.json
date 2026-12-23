@@ -7297,5 +7297,16 @@
   "factory.source.run": "Run {name}",
   "factory.settings.open": "Instellingen",
   "factory.settings.title": "Instellingen van Software Factory",
-  "factory.settings.intro": "Hoe de factory in deze werkruimte werkt."
+  "factory.settings.intro": "Hoe de factory in deze werkruimte werkt.",
+  "factory.requestChanges.hint": "De pull request is open. Moet er iets veranderen, zeg dan wat: de agent herwerkt dezelfde branch met een nieuwe commit erbovenop.",
+  "factory.requestChanges.button": "Wijzigingen vragen",
+  "factory.requestChanges.title": "Wijzigingen vragen",
+  "factory.requestChanges.description": "De agent herwerkt dezelfde branch; de pull request krijgt een nieuwe commit, er wordt niets geforceerd gepusht.",
+  "factory.requestChanges.label": "Wat moet er veranderen",
+  "factory.requestChanges.placeholder": "Bijvoorbeeld: laat het oude endpoint werken tot de volgende release en voeg een test toe voor een lege lijst.",
+  "factory.requestChanges.submit": "Naar de agent sturen",
+  "factory.requestChanges.done": "Verstuurd. De agent herwerkt de pull request.",
+  "factory.requestChanges.changed": "De pull request is veranderd of niet meer open. De pagina is opnieuw gelezen; bekijk haar voordat u vraagt.",
+  "factory.requestChanges.unavailable": "Deze server neemt nog geen wijzigingsverzoeken aan.",
+  "factory.requestChanges.failed": "Het verzoek kon niet worden verstuurd."
 }

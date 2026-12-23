@@ -18,3 +18,14 @@
   research and the decisions (ADRs) are a tab away, and the task's own gates
   and runs are under Log. A rail keeps decisions, blockers (with who takes
   the next step), nuances and docs, a few lines each.
+- **Request changes on an open pull request.** A reviewer of the task's
+  repositories says in words what to change; the agent reworks the same
+  branch and the same pull request gets a new commit on top, with no force
+  push. A pull request that changed meanwhile is read again rather than
+  asked about blind.
+
+### Fixed
+
+- **A page header with many actions keeps its title readable.** The actions
+  take at most 60% of the row and wrap, right-aligned, instead of squeezing
+  the title to a syllable a line.

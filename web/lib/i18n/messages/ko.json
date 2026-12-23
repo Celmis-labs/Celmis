@@ -7297,5 +7297,16 @@
   "factory.source.run": "실행 {name}",
   "factory.settings.open": "설정",
   "factory.settings.title": "Software Factory 설정",
-  "factory.settings.intro": "이 워크스페이스에서 팩토리가 동작하는 방식입니다."
+  "factory.settings.intro": "이 워크스페이스에서 팩토리가 동작하는 방식입니다.",
+  "factory.requestChanges.hint": "풀 리퀘스트가 열려 있습니다. 바꿀 것이 있으면 무엇인지 적어 주세요. 에이전트가 같은 브랜치에 새 커밋을 얹어 다시 작업합니다.",
+  "factory.requestChanges.button": "변경 요청",
+  "factory.requestChanges.title": "변경 요청",
+  "factory.requestChanges.description": "에이전트가 같은 브랜치를 다시 작업합니다. 풀 리퀘스트에 새 커밋이 추가되며 force push는 하지 않습니다.",
+  "factory.requestChanges.label": "바꿀 내용",
+  "factory.requestChanges.placeholder": "예: 다음 릴리스까지 이전 엔드포인트가 동작하도록 두고, 빈 목록에 대한 테스트를 추가하세요.",
+  "factory.requestChanges.submit": "에이전트에게 보내기",
+  "factory.requestChanges.done": "보냈습니다. 에이전트가 풀 리퀘스트를 다시 작업하고 있습니다.",
+  "factory.requestChanges.changed": "풀 리퀘스트가 바뀌었거나 더 이상 열려 있지 않습니다. 페이지를 다시 읽었습니다. 요청하기 전에 확인하세요.",
+  "factory.requestChanges.unavailable": "이 서버는 아직 변경 요청을 받지 않습니다.",
+  "factory.requestChanges.failed": "요청을 보내지 못했습니다."
 }

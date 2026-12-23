@@ -7297,5 +7297,16 @@
   "factory.source.run": "Rularea {name}",
   "factory.settings.open": "Setări",
   "factory.settings.title": "Setările Software Factory",
-  "factory.settings.intro": "Cum funcționează fabrica în acest spațiu de lucru."
+  "factory.settings.intro": "Cum funcționează fabrica în acest spațiu de lucru.",
+  "factory.requestChanges.hint": "Pull request-ul este deschis. Dacă trebuie schimbat ceva, spuneți ce: agentul reface aceeași ramură cu un commit nou deasupra.",
+  "factory.requestChanges.button": "Cereți modificări",
+  "factory.requestChanges.title": "Cereți modificări",
+  "factory.requestChanges.description": "Agentul reface aceeași ramură; pull request-ul primește un commit nou, fără force push.",
+  "factory.requestChanges.label": "Ce trebuie schimbat",
+  "factory.requestChanges.placeholder": "De exemplu: păstrați endpointul vechi funcțional până la următoarea versiune și adăugați un test pentru o listă goală.",
+  "factory.requestChanges.submit": "Trimiteți agentului",
+  "factory.requestChanges.done": "Trimis. Agentul reface pull request-ul.",
+  "factory.requestChanges.changed": "Pull request-ul s-a schimbat sau nu mai este deschis. Pagina a fost citită din nou; uitați-vă înainte să cereți.",
+  "factory.requestChanges.unavailable": "Acest server nu primește încă cereri de modificări.",
+  "factory.requestChanges.failed": "Cererea nu a putut fi trimisă."
 }

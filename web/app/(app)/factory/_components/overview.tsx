@@ -16,7 +16,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatTile, StatTileGrid } from "@/components/ui/stat-tile";
 import { StatusPill } from "@/components/ui/status";
-import { Tooltip } from "@/components/ui/tooltip";
+import { FloatingTooltip } from "@/components/ui/tooltip";
 import {
   AUTONOMY_KEY, HARD_STOP_KEY, PROGRESS_STAGES, STAGE_KEY, endStatus, hoursRange,
   stageIndex, whatKey,
@@ -171,18 +171,23 @@ export function HardStopMark({ stop }: { stop: HardStop }) {
   );
 }
 
-/** "Autonomy L1", with what the level means on hover and on focus. */
+/** "Autonomy L1", with what the level means on hover and on focus. The
+ *  bubble is painted into <body>: the chip sits in places that clip (a
+ *  header's badge is cut to its line). */
 export function AutonomyChip({ level }: { level: AutonomyLevel }) {
   const t = useT();
+  const chip = t("factory.autonomy.chip", { level });
+  const meaning = t(AUTONOMY_KEY[level]);
   return (
-    <Tooltip label={t(AUTONOMY_KEY[level])} side="bottom">
+    <FloatingTooltip label={meaning} side="bottom">
       <span
         tabIndex={0}
+        aria-label={`${chip}. ${meaning}`}
         className="inline-flex items-center whitespace-nowrap rounded-full border border-[var(--color-border)] px-2 py-0.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
       >
-        {t("factory.autonomy.chip", { level })}
+        {chip}
       </span>
-    </Tooltip>
+    </FloatingTooltip>
   );
 }
 

@@ -7297,5 +7297,16 @@
   "factory.source.run": "実行 {name}",
   "factory.settings.open": "設定",
   "factory.settings.title": "Software Factory の設定",
-  "factory.settings.intro": "このワークスペースでのファクトリーの動作。"
+  "factory.settings.intro": "このワークスペースでのファクトリーの動作。",
+  "factory.requestChanges.hint": "プルリクエストは開いています。変更が必要なら内容を書いてください。エージェントが同じブランチに新しいコミットを重ねて手直しします。",
+  "factory.requestChanges.button": "変更を依頼",
+  "factory.requestChanges.title": "変更を依頼",
+  "factory.requestChanges.description": "エージェントは同じブランチを手直しします。プルリクエストには新しいコミットが追加され、force push はしません。",
+  "factory.requestChanges.label": "変更してほしいこと",
+  "factory.requestChanges.placeholder": "例: 次のリリースまで古いエンドポイントを動くままにし、空のリストのテストを追加してください。",
+  "factory.requestChanges.submit": "エージェントに送信",
+  "factory.requestChanges.done": "送信しました。エージェントがプルリクエストを手直ししています。",
+  "factory.requestChanges.changed": "プルリクエストが変わったか、もう開いていません。ページを読み直しました。依頼する前に確認してください。",
+  "factory.requestChanges.unavailable": "このサーバーはまだ変更依頼を受け付けていません。",
+  "factory.requestChanges.failed": "依頼を送信できませんでした。"
 }

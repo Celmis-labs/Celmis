@@ -187,11 +187,28 @@ export const factoryWriteApi = {
   setPlacement: (token: string, taskId: string, placement: "local" | "server") =>
     api<FactoryTask>(`/api/factory/tasks/${encodeURIComponent(taskId)}/placement`,
       { method: "POST", token, json: { placement } }),
+  /** Changes asked of an open pull request (`pr_open` → `changes_requested`),
+   *  naming the sha256 of the newest `pr` artifact: the server reworks the same
+   *  branch with a new commit on top and the same pull request is updated. */
+  requestChanges: (token: string, taskId: string, body: RequestChangesBody) =>
+    api<FactoryTask>(`/api/factory/tasks/${encodeURIComponent(taskId)}/request-changes`,
+      { method: "POST", token, json: body }),
   /** A manual task's title and text; from the plan's gate on, the plan goes back. */
   editTask: (token: string, taskId: string, body: { title: string; description: string }) =>
     api<FactoryTask>(`/api/factory/tasks/${encodeURIComponent(taskId)}/edit`,
       { method: "POST", token, json: body }),
 };
+
+/** What `request-changes` takes: the request in words, and optionally notes
+ *  on files (at most 50). */
+export type RequestChangesBody = {
+  sha256: string;
+  text: string;
+  comments?: { path: string; line: number | null; text: string }[];
+};
+
+/** The longest request and note the server takes. */
+export const REQUEST_TEXT_MAX = 4000;
 
 // ─── the gates ───────────────────────────────────────────────────────
 

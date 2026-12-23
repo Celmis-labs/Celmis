@@ -7297,5 +7297,16 @@
   "factory.source.run": "Beh {name}",
   "factory.settings.open": "Nastavenia",
   "factory.settings.title": "Nastavenia Software Factory",
-  "factory.settings.intro": "Ako továreň v tomto pracovnom priestore pracuje."
+  "factory.settings.intro": "Ako továreň v tomto pracovnom priestore pracuje.",
+  "factory.requestChanges.hint": "Pull request je otvorený. Ak treba niečo zmeniť, napíšte čo: agent prepracuje tú istú vetvu novým commitom navrchu.",
+  "factory.requestChanges.button": "Požiadať o zmeny",
+  "factory.requestChanges.title": "Požiadať o zmeny",
+  "factory.requestChanges.description": "Agent prepracuje tú istú vetvu; pull request dostane nový commit, nič sa neprepisuje silou.",
+  "factory.requestChanges.label": "Čo zmeniť",
+  "factory.requestChanges.placeholder": "Napríklad: ponechajte starý endpoint funkčný do ďalšieho vydania a pridajte test na prázdny zoznam.",
+  "factory.requestChanges.submit": "Odoslať agentovi",
+  "factory.requestChanges.done": "Odoslané. Agent prepracúva pull request.",
+  "factory.requestChanges.changed": "Pull request sa zmenil alebo už nie je otvorený. Stránka bola načítaná znova; pozrite si ju, než požiadate.",
+  "factory.requestChanges.unavailable": "Tento server zatiaľ neprijíma žiadosti o zmeny.",
+  "factory.requestChanges.failed": "Žiadosť sa nepodarilo odoslať."
 }

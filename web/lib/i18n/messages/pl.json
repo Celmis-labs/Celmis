@@ -7297,5 +7297,16 @@
   "factory.source.run": "Uruchomienie {name}",
   "factory.settings.open": "Ustawienia",
   "factory.settings.title": "Ustawienia Software Factory",
-  "factory.settings.intro": "Jak fabryka działa w tym obszarze roboczym."
+  "factory.settings.intro": "Jak fabryka działa w tym obszarze roboczym.",
+  "factory.requestChanges.hint": "Pull request jest otwarty. Jeśli coś trzeba zmienić, napisz co: agent przerobi tę samą gałąź nowym commitem na wierzchu.",
+  "factory.requestChanges.button": "Poproś o zmiany",
+  "factory.requestChanges.title": "Poproś o zmiany",
+  "factory.requestChanges.description": "Agent przerobi tę samą gałąź; pull request dostanie nowy commit, bez force push.",
+  "factory.requestChanges.label": "Co zmienić",
+  "factory.requestChanges.placeholder": "Na przykład: zostaw stary endpoint działający do następnego wydania i dodaj test dla pustej listy.",
+  "factory.requestChanges.submit": "Wyślij agentowi",
+  "factory.requestChanges.done": "Wysłano. Agent przerabia pull request.",
+  "factory.requestChanges.changed": "Pull request się zmienił lub nie jest już otwarty. Strona została wczytana ponownie; przejrzyj ją, zanim poprosisz.",
+  "factory.requestChanges.unavailable": "Ten serwer nie przyjmuje jeszcze próśb o zmiany.",
+  "factory.requestChanges.failed": "Nie udało się wysłać prośby."
 }

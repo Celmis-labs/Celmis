@@ -7297,5 +7297,16 @@
   "factory.source.run": "Lauf {name}",
   "factory.settings.open": "Einstellungen",
   "factory.settings.title": "Einstellungen der Software Factory",
-  "factory.settings.intro": "Wie die Factory in diesem Workspace arbeitet."
+  "factory.settings.intro": "Wie die Factory in diesem Workspace arbeitet.",
+  "factory.requestChanges.hint": "Der Pull Request ist offen. Wenn sich etwas ändern soll, sagen Sie was: Der Agent überarbeitet denselben Branch mit einem neuen Commit obendrauf.",
+  "factory.requestChanges.button": "Änderungen anfordern",
+  "factory.requestChanges.title": "Änderungen anfordern",
+  "factory.requestChanges.description": "Der Agent überarbeitet denselben Branch; der Pull Request bekommt einen neuen Commit, nichts wird per Force-Push überschrieben.",
+  "factory.requestChanges.label": "Was soll sich ändern",
+  "factory.requestChanges.placeholder": "Zum Beispiel: Lassen Sie den alten Endpunkt bis zum nächsten Release funktionieren und fügen Sie einen Test für eine leere Liste hinzu.",
+  "factory.requestChanges.submit": "An den Agenten senden",
+  "factory.requestChanges.done": "Gesendet. Der Agent überarbeitet den Pull Request.",
+  "factory.requestChanges.changed": "Der Pull Request hat sich geändert oder ist nicht mehr offen. Die Seite wurde neu geladen; sehen Sie sie an, bevor Sie anfragen.",
+  "factory.requestChanges.unavailable": "Dieser Server nimmt noch keine Änderungsanfragen an.",
+  "factory.requestChanges.failed": "Die Anfrage konnte nicht gesendet werden."
 }
