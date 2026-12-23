@@ -7363,5 +7363,6 @@
   "factory.gates.rejectCancel": "Odrzuć i anuluj zadanie",
   "factory.blocker.cancelled_step": "Krok anulowany: kolejne kroki czekają",
   "factory.blocker.no_server_runner": "Czeka na runner serwera: żaden nie działa",
-  "factory.blocker.noRunnerHint": "Administrator serwera uruchamia go tak:"
+  "factory.blocker.noRunnerHint": "Administrator serwera uruchamia go tak:",
+  "factory.progress.budgetStep": "kontynuuje (krok budżetu {n})"
 }

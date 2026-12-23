@@ -156,6 +156,11 @@ export function NowLine({ list, item, showParent = true, action }: {
       </Link>
       <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--color-muted-foreground)]">
         {key && <span className="font-medium text-[var(--color-foreground)]">{t(key)}</span>}
+        {/* The same attempt, on from what earlier runs handed back at their
+            run budget: not a new try. */}
+        {list === "running" && item.budget_step != null && item.budget_step >= 2 && (
+          <span>{t("factory.progress.budgetStep", { n: item.budget_step })}</span>
+        )}
         {item.hard_stop && <HardStopMark stop={item.hard_stop} />}
         {where && <span>{where}</span>}
         {showParent && item.parent_title && item.parent_title !== item.title && (

@@ -7363,5 +7363,6 @@
   "factory.gates.rejectCancel": "거부하고 작업 취소",
   "factory.blocker.cancelled_step": "단계가 취소됨: 이후 단계가 대기 중입니다",
   "factory.blocker.no_server_runner": "서버 러너를 기다리는 중: 실행 중인 러너가 없습니다",
-  "factory.blocker.noRunnerHint": "서버 관리자가 다음 명령으로 시작합니다:"
+  "factory.blocker.noRunnerHint": "서버 관리자가 다음 명령으로 시작합니다:",
+  "factory.progress.budgetStep": "계속 진행 중 (예산 단계 {n})"
 }

@@ -98,7 +98,7 @@ export const MOCK_OVERVIEW: FactoryOverview = {
     { task_id: SECRETS.id, title: "Merge: the change touches how secrets are stored", parent_id: SECRETS.id, parent_title: SECRETS.title, what: "pr", hard_stop: "secret", since: ago(1.5) },
   ],
   running: [
-    { task_id: "mock-t4", title: "Runner reports the environment it prepared", parent_id: DESKTOP.id, parent_title: DESKTOP.title, what: "implement", placement: "local", since: ago(0.2) },
+    { task_id: "mock-t4", title: "Runner reports the environment it prepared", parent_id: DESKTOP.id, parent_title: DESKTOP.title, what: "implement", placement: "local", budget_step: 2, since: ago(0.2) },
     { task_id: BADGE.id, title: "Check the badge in production", parent_id: BADGE.id, parent_title: BADGE.title, what: "measure", placement: "server", since: ago(0.1) },
   ],
   blocked: [

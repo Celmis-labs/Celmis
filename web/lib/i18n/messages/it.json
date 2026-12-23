@@ -7363,5 +7363,6 @@
   "factory.gates.rejectCancel": "Rifiuta e annulla l’attività",
   "factory.blocker.cancelled_step": "Passaggio annullato: i passaggi successivi attendono",
   "factory.blocker.no_server_runner": "In attesa di un runner del server: nessuno è attivo",
-  "factory.blocker.noRunnerHint": "Un amministratore del server ne avvia uno:"
+  "factory.blocker.noRunnerHint": "Un amministratore del server ne avvia uno:",
+  "factory.progress.budgetStep": "prosegue (passo di budget {n})"
 }
