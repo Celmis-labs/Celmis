@@ -78,7 +78,7 @@ licence is an offline key.
 [how it compares](https://celmis.app/compare/) ·
 [what is licensed](LICENSING.md)
 
-## Before updating to 3.3
+## Before updating to 3.4
 
 Most installations update as they always did. Check this list first; the
 [changelog](CHANGELOG.md) has the detail of each item.
@@ -183,7 +183,7 @@ of every finding it scored false, and the command that reproduces both are in
 ## Table of contents
 
 - [What it does](#what-it-does)
-- [Before updating to 3.3](#before-updating-to-33)
+- [Before updating to 3.4](#before-updating-to-34)
 - [What's new in v3](#whats-new-in-v3)
 - [What that buys you that a diff-only tool cannot](#what-that-buys-you-that-a-diff-only-tool-cannot)
 - [Nine things people do with it](#nine-things-people-do-with-it)

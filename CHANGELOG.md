@@ -20,7 +20,7 @@ derives it from there.
 
 ## [Unreleased]
 
-## [3.3.0] — 2026-12-24
+## [3.4.0] — 2026-12-24
 
 ### Software Factory and webhooks — read before updating
 
