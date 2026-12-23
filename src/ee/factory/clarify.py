@@ -77,6 +77,7 @@ def on_clarify(session, task, run) -> None:  # noqa: ANN001
             return
         session.commit()
         logger.info("factory_clarify_questions task=%s run=%s n=%d", task.id, run.id, len(asked))
+        pipeline._emit(session, "questions_asked", task, run=run, questions=asked)
         return
     if not pipeline._move(session, task, T.CLARIFYING, T.PLANNING):
         session.rollback()
@@ -110,6 +111,7 @@ def answer(session, task, *, user, sha256: str, answers: list[str],  # noqa: ANN
         session.rollback()
         raise pipeline.GateRefused(409, "the task moved on while it was answered")
     session.commit()
+    pipeline._emit(session, "questions_answered", task, answers=[a for _, a in pairs])
     pipeline._audit("factory.clarify_answered", task, actor=user.email, actor_id=user.id, ip=ip,
                     detail={"sha256": sha256, "answered": sum(1 for _, a in pairs if a),
                             "questions": len(pairs)})

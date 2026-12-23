@@ -81,6 +81,15 @@ def test_the_runs_table_matches_the_model_after_it(engine) -> None:
     assert index["column_names"] == ["started_by_user_id"] and index["unique"]
 
 
+def _with_the_complex_tasks(engine) -> None:
+    """This revision, then f3c8a1d5e207 (task columns the ORM maps), so tasks can be written."""
+    _run(engine, "upgrade")
+    later = _load("f3c8a1d5e207", "factory_complex_tasks")
+    with engine.begin() as conn:
+        later.op = Operations(MigrationContext.configure(conn))
+        later.upgrade()
+
+
 def _run_of(s, n: int, status: str, *, person: str | None = "u1",
             source: str = "subscription"):
     from src.db.models import FactoryRun, FactoryTask
@@ -95,7 +104,7 @@ def _run_of(s, n: int, status: str, *, person: str | None = "u1",
 
 @pytest.mark.parametrize("second", ["active", "awaiting_input"])
 def test_one_person_holds_one_subscription_run(engine, second) -> None:
-    _run(engine, "upgrade")
+    _with_the_complex_tasks(engine)
     with Session(engine) as s:
         s.add(_run_of(s, 1, "active"))
         s.commit()
@@ -105,7 +114,7 @@ def test_one_person_holds_one_subscription_run(engine, second) -> None:
 
 
 def test_waiting_finished_and_key_runs_do_not_count(engine) -> None:
-    _run(engine, "upgrade")
+    _with_the_complex_tasks(engine)
     with Session(engine) as s:
         s.add(_run_of(s, 1, "active"))
         for n, status in enumerate(("pending", "pending", "complete", "error", "stale"), 2):

@@ -101,6 +101,7 @@
 - **Approve and Reject show they are working** while the decision is sent, and cannot be pressed twice.
 - **"Approved by" reads without gendered brackets** in Ukrainian, Czech, Polish and Slovak, and the section tabs no longer sit between a task's title and its own tabs.
 - **`GET /api/factory/overview`** answers the factory's landing view: what waits for a person, what runs now (with where), what failed this week, and the week's spend with a subscription's estimate apart (web/lib/factory-complex.ts `FactoryOverview`; `complex` is null until complex tasks land).
+- **Complex tasks have steps, an order and kept artefacts.** `factory_tasks` gains `parent_id` and `depends_on`; the new `factory_artefacts` table keeps a complex task's ADRs, nuances, blockers and docs, one row per (task, kind, dedup key), with an owner and a resolved state (migration f3c8a1d5e207). The pipeline and clarify emit artefact events (`src/ee/factory/artefacts.py`); the policy gains `autonomy` (L0/L1/L2) and `language`; a runner claim carries `base_ref`, `rework` and `language`, and a run's result may carry `notes`. The contract is in docs/factory-complex-tasks.md.
 
 ### Tests
 

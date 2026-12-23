@@ -2873,8 +2873,15 @@ class FactoryTask(Base, TimestampMixin):
     title: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="new")
     status_reason: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
-    #: "small" | "large": whether a specification comes before the plan.
+    #: "small" | "large" | "complex": whether a specification comes before
+    #: the plan; a complex task is also decomposed into steps (child tasks)
+    #: and followed to a verified deploy.
     size_class: Mapped[str] = mapped_column(Text, nullable=False, server_default="small")
+    #: The complex task this task is a step of; None for a task of its own.
+    parent_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("factory_tasks.id", ondelete="CASCADE"), nullable=True)
+    #: Ids of the sibling steps that have to merge before this one starts.
+    depends_on: Mapped[list] = mapped_column(JSONB, nullable=False, server_default="[]")
     #: The member who handed the task over and answers for the result.
     accountable_user_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     repo_slugs: Mapped[list] = mapped_column(JSONB, nullable=False, server_default="[]")
@@ -2889,6 +2896,54 @@ class FactoryTask(Base, TimestampMixin):
         UniqueConstraint("workspace_id", "source", "site", "external_id",
                          name="uq_factory_tasks_external"),
         Index("ix_factory_tasks_ws_status", "workspace_id", "status"),
+        Index("ix_factory_tasks_parent", "parent_id"),
+    )
+
+
+class FactoryArtefact(Base, TimestampMixin):
+    """What the pipeline keeps up to date about a complex task: an ADR, a
+    blocker, a nuance or a doc change. Unlike an artifact (which never
+    changes) a row is upserted by its ``(task_id, kind, dedup_key)``: the
+    same blocker reported twice is one row, and a resolved one is closed,
+    not deleted (src/ee/factory/artefacts.py)."""
+
+    __tablename__ = "factory_artefacts"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True, default=_uuid_pk)
+    workspace_id: Mapped[str] = mapped_column(Text, nullable=False)
+    #: The complex task (or the task of its own) the artefact is kept on.
+    task_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("factory_tasks.id", ondelete="CASCADE"), nullable=False)
+    #: The step it came from, when it came from one.
+    step_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: "adr" | "blocker" | "nuance" | "doc".
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    #: What makes two reports the same artefact: ``run_failed:<task>``,
+    #: ``question:<id>``, ``policy:<run>:<rule>``, ``dep_unmerged:<task>``,
+    #: ``budget:<scope>``, a nuance's normalised-text hash, ``adr:<n>``.
+    dedup_key: Mapped[str] = mapped_column(Text, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    summary: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    body: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    #: adr: proposed | accepted | rejected | superseded; blocker: open |
+    #: resolved; nuance: open; doc: proposed | in_task | merged.
+    state: Mapped[str] = mapped_column(Text, nullable=False, server_default="open")
+    #: Who takes the next step: "person" | "agent" | "system".
+    owner_kind: Mapped[str] = mapped_column(Text, nullable=False, server_default="system")
+    owner_user_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    owner_action: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    owner_link: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    source_label: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    source_href: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    #: How many times it was reported (a nuance seen again counts up).
+    seen: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+    resolved_at: Mapped[datetime | None] = _ts(nullable=True)
+    #: "user:<id>" | "system" | "agent:<run_id>".
+    resolved_by: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+
+    __table_args__ = (
+        UniqueConstraint("task_id", "kind", "dedup_key", name="uq_factory_artefacts_key"),
+        Index("ix_factory_artefacts_ws_owner", "workspace_id", "owner_user_id", "state"),
     )
 
 

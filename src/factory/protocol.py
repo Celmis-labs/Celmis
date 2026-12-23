@@ -257,6 +257,9 @@ class RepoCheckout(_Strict):
     bundle_url: Short | None = None
     #: Local runner: the remote the developer's own git already has access to.
     remote_url: Short | None = None
+    #: The branch the instance takes as the base (``main``; on a rework, the
+    #: PR's own branch), so a companion checks ``base_sha`` against it alone.
+    base_ref: Short | None = None
 
 
 class TaskFragment(_Strict):
@@ -318,6 +321,14 @@ class Claim(_Strict):
     #: Assigned by the API, one per run, for IMPLEMENT. A local runner pushes
     #: exactly this branch; a server runner's patches are applied to it.
     branch: Branch | None = None
+    #: A rework of an open PR after review: the base is the agent's own
+    #: earlier commit on ``branch``, so anything built from it before the agent
+    #: runs (a companion's prepare step) runs code an agent wrote.
+    rework: bool = False
+    #: The language the plan, the commits and the PR are written in (BCP 47,
+    #: "en"); None = the task's own. The workspace chooses it, not a
+    #: developer's personal settings.
+    language: Short | None = None
     budget_usd: float = Field(ge=0, le=1_000_000)
     deadline_seconds: int = Field(ge=60, le=24 * 3600)
     #: Which Claude Code settings the engine may load. Server: none, always.
@@ -480,6 +491,9 @@ class _Result(_Strict):
     outcome: Literal["complete", "error", "cancelled"]
     summary: Text = ""
     usage: Usage = Field(default_factory=Usage)
+    #: Gotchas the agent ran into, one short line each ("a fresh worktree has
+    #: no .venv"): kept as a complex task's nuances, deduplicated.
+    notes: list[Short] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode="after")
     def _a_complete_run_says_what_it_did(self) -> _Result:

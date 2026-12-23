@@ -411,6 +411,20 @@ def _move(session, task, expected, target, reason: str = "", *,  # noqa: ANN001
     return moved
 
 
+def _emit(session, event: str, task, **data: Any) -> None:  # noqa: ANN001
+    """Tell the artefact rules (src/ee/factory/artefacts.py) what happened,
+    and keep what they wrote. Never raises: an artefact never stops a task."""
+    from src.ee.factory import artefacts
+
+    try:
+        artefacts.emit(session, event, task, **data)
+        session.commit()
+    except Exception:  # noqa: BLE001
+        session.rollback()
+        logger.warning("factory_artefact_emit_failed event=%s task=%s", event, task.id,
+                       exc_info=True)
+
+
 def _fail(session, task, reason: str, *, expected=None, step: _Step | None = None) -> bool:  # noqa: ANN001
     """The task fails with ``reason``, from whatever unfinished status it is
     in (``expected``), and, inside a step, only while it holds the step."""
@@ -419,6 +433,7 @@ def _fail(session, task, reason: str, *, expected=None, step: _Step | None = Non
     if moved:
         logger.warning("factory_task_failed task=%s reason=%s", task.id, reason)
         session.commit()
+        _emit(session, "finished", task, status=T.FAILED.value)
     else:
         session.rollback()
     return moved
@@ -670,6 +685,8 @@ def _next_run(session, task, stage: Stage, extra: dict[str, Any]) -> None:  # no
                                "task_cost_limit_usd": pol.task_cost_limit_usd}
     spent = _spent(session, task)
     if spent + pol.run_budget_usd > pol.task_cost_limit_usd + 1e-9:
+        _emit(session, "budget_exhausted", task, scope="task", spent=spent,
+              limit=pol.task_cost_limit_usd)
         _fail(session, task, f"the task has spent ${spent:.2f} of its ${pol.task_cost_limit_usd:.2f}"
                              " limit, and another run's budget would pass it", expected=expected)
         return
@@ -1032,6 +1049,7 @@ def _on_plan(session, task, run) -> None:  # noqa: ANN001
         return
     session.commit()
     logger.info("factory_plan_ready task=%s run=%s", task.id, run.id)
+    _emit(session, "plan_ready", task, plan=_latest_artifact(session, task.id, "plan"))
 
 
 def advance(session, task, *, heavy: bool = True, now: datetime | None = None) -> None:  # noqa: ANN001
@@ -1110,6 +1128,7 @@ def on_run_finished(run_id: str, status: RunStatus) -> None:
         task = s.get(FactoryTask, run.task_id) if run is not None else None
         if run is None or task is None:
             return
+        _emit(s, "run_ended", task, run=run)
         if run.stage == Stage.VERIFY.value:
             kick()      # the worker takes the step up (:func:`_after_checks`)
             return
@@ -2118,6 +2137,10 @@ def _follow_pr(session, hosting, task) -> bool:  # noqa: ANN001
     if _move(session, task, task.status, target, reason):
         session.commit()
         logger.info("factory_pr_followed task=%s status=%s", task.id, target.value)
+        if target is T.MERGED:
+            _emit(session, "merged", task, pr=dict(row.structured or {}))
+        elif target is T.CANCELLED:
+            _emit(session, "finished", task, status=T.CANCELLED.value)
         return True
     session.rollback()
     return False

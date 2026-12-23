@@ -64,7 +64,7 @@ async def test_a_task_goes_from_its_plan_to_a_merged_pr(tmp_path, monkeypatch):
         claimed = await take(w)
         [repo] = claimed["repos"]
         assert repo == {"slug": A_REPO, "base_sha": w.base_sha, "remote_url": None,
-                        "bundle_url": run_files.bundle_route(plan_run.id, A_REPO)}
+                        "base_ref": None, "bundle_url": run_files.bundle_route(plan_run.id, A_REPO)}
         assert claimed["stage"] == "plan" and claimed["setting_sources"] is None
         assert [f["kind"] for f in claimed["fragments"]] == ["description"]
         bundle = run_files.path(plan_run.id, f"bundle/{A_REPO}")

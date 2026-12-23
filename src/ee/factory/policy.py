@@ -36,6 +36,19 @@ changes a value, not code:
     clarify                  auto    D7: "auto" makes one read-only clarify run
                                      before the plan (its questions wait for a
                                      person); "off" goes straight to the plan
+    autonomy                 L0      how far a task goes without a person:
+                                     L0 every gate; L1 a person decides a
+                                     complex task's ADRs and merges, a diff whose
+                                     checks pass needs nobody; L2 up to a
+                                     verified deploy, auto-merge on green CI and
+                                     a clean Celmis review, a revert PR when the
+                                     post-deploy check fails. Hard stops
+                                     (protected paths, CI files, secrets, the
+                                     budget, a policy denial) wait at every level
+    language                 ""      the language of a task's plan, commits and
+                                     PR ("en", "uk", …); "" = the language the
+                                     task is written in. A local run is told it
+                                     so a developer's own settings do not choose
 
 A value of the wrong type or out of range is replaced by its default, and the
 log says so: a mistyped policy must not stop the factory or widen it. The
@@ -48,6 +61,7 @@ characters, and an engine and a model source a server runner may use
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -70,7 +84,11 @@ DEFAULTS: dict[str, Any] = {
     "verify_commands": [],
     "hidden_checks": [],
     "clarify": "auto",
+    "autonomy": "L0",
+    "language": "",
 }
+
+AUTONOMY_LEVELS = ("L0", "L1", "L2")
 
 
 @dataclass(frozen=True)
@@ -86,6 +104,8 @@ class Policy:
     verify_commands: tuple[str, ...] = field(default_factory=tuple)
     hidden_checks: tuple[str, ...] = field(default_factory=tuple)
     clarify: str = DEFAULTS["clarify"]
+    autonomy: str = DEFAULTS["autonomy"]
+    language: str = DEFAULTS["language"]
 
     @property
     def diff_gate(self) -> bool:
@@ -117,6 +137,11 @@ def _ok(key: str, value: Any) -> bool:
                 and all(isinstance(v, str) and 0 < len(v) <= MAX_SHORT for v in value))
     if key == "clarify":
         return value in ("auto", "off")
+    if key == "autonomy":
+        return value in AUTONOMY_LEVELS
+    if key == "language":
+        return isinstance(value, str) and re.fullmatch(r"(|[a-z]{2,3}(-[A-Za-z0-9]{2,8})?)", value) \
+            is not None
     return False
 
 
@@ -155,4 +180,4 @@ def for_workspace(session, workspace_id: str) -> Policy:
     return from_document(dict(row.policy or {}) if row is not None else None)
 
 
-__all__ = ["DEFAULTS", "Policy", "for_workspace", "from_document"]
+__all__ = ["AUTONOMY_LEVELS", "DEFAULTS", "Policy", "for_workspace", "from_document"]

@@ -1,0 +1,116 @@
+# Software Factory: complex tasks, to a verified deploy — the contract
+
+Status: **contract pinned 23.12.2026**. The data model, the artefacts store,
+the event hooks, the policy keys and the runner-protocol fields below are in
+the code. The stages, autonomy, deploy tracking and the complex route are
+being built against this document.
+
+The page side of the contract is `web/lib/factory-complex.ts` (from the
+redesign): `FactoryOverview`, `ComplexTaskSummary`, `ComplexTaskDetail`,
+`ComplexArtefact`, `ArtefactOwner`. The server answers in exactly those
+shapes.
+
+## 1. What a complex task is
+
+An ordinary factory task with `size_class = "complex"`. It goes:
+
+| Task status | Progress stage (page) | What happens |
+|---|---|---|
+| `clarifying` | research | optional, as today |
+| `specifying` | research | one read-only **spec** run: context from the workspace's own index (Celmis MCP: symbols, callers, cross-repo edges, dependency audit, docs), then research (options with trade-offs, first-principles breakdown), then ADR drafts |
+| `awaiting_spec_approval` | deciding | the **decision gate**: a person accepts, edits or rejects the ADRs (L0, L1); at L2 it passes unless a hard stop holds |
+| `planning` → `awaiting_plan_approval` | deciding | one **decomposition** run: the steps, their order (`depends_on`) and the repos of each; a person approves at L0 |
+| `implementing` | building (N of M) | the steps run, each as a task of its own (`parent_id`), each through today's pipeline; a step starts once every step it depends on merged |
+| (a step's `pr_open`) | review / merging | L2 merges a step's PR when CI is green, the Celmis review has no blocking finding, no protected path or CI file changed and the budget holds |
+| `merged` → `measuring` | deploying → verifying | Celmis waits for the repository's own CD (GitHub Deployments / environments, workflow runs on the merge commit) and reads its state, then the post-deploy check |
+| `measured` | done | |
+| `failed` (reason: rolled back) | rolled_back | the post-deploy check failed: a revert PR opened, a person was alerted |
+
+The last step of a decomposition is always a **docs** step (README,
+CHANGELOG, docs) whose `depends_on` is every other step.
+
+Celmis never holds deploy credentials: it only reads the deploy.
+
+## 2. Data
+
+- `factory_tasks.parent_id`: the complex task a step belongs to (steps go
+  with it). `factory_tasks.depends_on`: sibling step ids.
+- `factory_artefacts` (`src/db/models.py` `FactoryArtefact`, migration
+  `f3c8a1d5e207`), one row per `(task_id, kind, dedup_key)`:
+  - `kind`: `adr` | `blocker` | `nuance` | `doc`;
+  - `task_id`: the **root** (complex task, or a standalone task itself);
+    `step_id`: the step it came from;
+  - `title`, `summary`, `body` (markdown), `state`, `seen`;
+  - owner of the next step: `owner_kind` (`person` | `agent` | `system`),
+    `owner_user_id`, `owner_action`, `owner_link` — "Needs you" is a filter
+    on `owner_user_id`;
+  - `source_label`, `source_href`; `resolved_at`, `resolved_by`.
+- Dedup keys: `run_failed:<task>`, `question:<artifact id>`,
+  `policy:<run>:<rule>`, `dep_unmerged:<task>`, `budget:<scope>`, a
+  nuance's `artefacts.nuance_key(text)`, `adr:<n>`, `doc:<repo>:<path>`.
+
+## 3. Hooks (for the artefact rules)
+
+`src/ee/factory/artefacts.py`:
+
+- `upsert(session, task, kind, dedup_key, *, title, summary, body, state,
+  owner=Owner(kind, user_id, action, link), source=(label, href))` —
+  idempotent; a resolved blocker reported again opens again.
+- `resolve(session, task, kind, dedup_key, *, by)`.
+- `reconcile(session, task)` — runs the checker registered with
+  `@artefacts.checks("<prefix>")` for each open blocker; resolves the ones
+  whose condition no longer holds.
+- `@artefacts.on("<event>")` registers a rule `rule(session, task, **data)`.
+  A rule that raises is logged and skipped.
+
+Events the pipeline emits (`artefacts.EVENTS`):
+
+| Event | Data | Emitted today |
+|---|---|---|
+| `run_ended` | `run` (status, status_reason, result incl. `notes`) | yes |
+| `questions_asked` | `run`, `questions` | yes |
+| `questions_answered` | `answers` | yes |
+| `budget_exhausted` | `scope`, `spent`, `limit` | yes (task scope) |
+| `plan_ready` | `plan` (artifact; `structured.decisions` = `[{"adr", "why"}]` when the plan says which ADRs it changes) | yes |
+| `merged` | `pr` | yes |
+| `finished` | `status` | yes (failed, cancelled) |
+| `policy_denied` | `run`, `rule`, `detail` | with the stages |
+| `waiting_on` | `waiting_on` (tasks) | with the steps |
+| `review_findings` | `findings` | with autonomy |
+| `deploy_seen` | `deploy` (`environment`, `state`, `url`, `sha`) | with deploy tracking |
+
+Rules live in their own module (`src/ee/factory/artefact_rules.py`),
+imported by the worker; nothing in the pipeline depends on them.
+
+## 4. Policy
+
+`autonomy`: `L0` (default; every gate) | `L1` (a person decides a complex
+task's ADRs and merges; a diff whose checks pass needs nobody) | `L2`
+(autonomous to a verified deploy). Hard stops at every level: protected
+paths, CI/workflow files, secrets, the budget cap, a policy denial.
+
+`language`: the language of plans, commits and PRs (`"en"`, `"uk"`, …);
+`""` = the task's own.
+
+## 5. Runner protocol (the companion vendors it)
+
+- `RepoCheckout.base_ref`: the branch the instance takes as the base
+  (`main`; on a rework, the PR's branch).
+- `Claim.rework`: the base is the agent's own earlier commit on `branch`; a
+  companion does not run a prepare step on it without saying so.
+- `Claim.language`: the language of the plan, the commits and the PR.
+- Result `notes: list[str]` (≤ 20, one short line each): gotchas the agent
+  ran into, kept as nuances.
+
+All four are optional with defaults: an older companion's result still
+parses; a companion must accept claims that carry them.
+
+## 6. Routes
+
+- `GET /api/factory/overview` → `FactoryOverview` (served; `complex` is null
+  until complex tasks run).
+- `GET /api/factory/tasks/{id}/complex` → `ComplexTaskDetail`; 404 for a task
+  that is not complex.
+- `POST /api/factory/tasks/{id}/request-changes {"text"}` → on `pr_open`: a
+  rework run on the same branch, a new commit on top, no force push; the
+  same PR updates.
