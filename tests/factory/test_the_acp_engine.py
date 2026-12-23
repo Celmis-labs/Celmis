@@ -318,6 +318,22 @@ async def test_run_command_is_served_over_acp_and_runs_what_the_policy_allows(tr
     assert command.data["exit_code"] == 3
 
 
+async def test_commands_that_ended_hold_no_terminal_and_a_timed_out_one_frees_its_own(
+        tree: Path) -> None:
+    """More run_command calls than terminals may run at once, the first of
+    them stopped at its time limit: every one runs."""
+    engine = AcpEngine(_spec("mcp-many"), command_tool=True, command_timeout=1.0,
+                       commands=allow_commands([(sys.executable, "-c")]))
+    session = await engine.start(EngineStart(claim=_claim(Stage.IMPLEMENT), workdir=tree,
+                                             env=dict(GIVEN)))
+    events = await asyncio.wait_for(_drain(session), 60)
+    await session.stop()
+    texts = _report(events)["texts"]
+    assert len(texts) == 1 + 12 > acp_engine.MAX_TERMINALS
+    assert texts[0].endswith("(stopped after 1 s)")
+    assert texts[1:] == [f"command {n}\n\n(exit code 0)" for n in range(12)]
+
+
 @pytest.mark.parametrize("stage,options", [
     (Stage.IMPLEMENT, {}),                                         # not offered
     (Stage.IMPLEMENT, {"command_tool": True}),                     # no command policy

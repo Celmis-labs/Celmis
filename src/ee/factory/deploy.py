@@ -137,13 +137,18 @@ def _change_holds(session, task, row, pol: policies.Policy) -> str:  # noqa: ANN
         repos = dict((diff.structured or {}).get("repos") or {}) if diff is not None else {}
     if not repos:
         return "the PR's diff is not recorded"
+    # What a person approved before the push of this very head holds them no
+    # more; a head moved outside Celmis was approved by nobody.
+    read = (p.approved_protected(session, task, str(row.structured.get("run_id")))
+            if not isinstance(moved, dict) and (row.structured or {}).get("run_id") else set())
     holds: list[str] = []
-    ci = run_evidence.ci_files(repos)
+    ci = [c for c in run_evidence.ci_files(repos) if c not in read]
     if ci:
         holds.append("files that run in CI changed: " + ", ".join(ci))
     held = [f"{slug}: {path}" for slug, info in sorted(repos.items())
             for _status, path in info.get("files") or []
-            if any(p._matches(str(path), g) for g in pol.protected_paths)]
+            if any(p._matches(str(path), g) for g in pol.protected_paths)
+            and f"{slug}: {path}" not in read]
     if held:
         holds.append("protected paths changed: " + ", ".join(held))
     paths = [str(path) for info in repos.values() for _status, path in info.get("files") or []]

@@ -31,10 +31,12 @@ KEY_ENV = {"ANTHROPIC_API_KEY": "sk-run-key", "PATH": "/usr/bin"}
 
 
 class _Proc:
-    def __init__(self, output: bytes, code: int, release: asyncio.Event | None = None) -> None:
+    def __init__(self, output: bytes, code: int, release: asyncio.Event | None = None,
+                 *, unkillable: bool = False) -> None:
         self.stdout = asyncio.StreamReader()
         self.stderr = None
         self.code, self.release, self.killed = code, release, False
+        self.unkillable = unkillable
         self.stdout.feed_data(output)
         if release is None:
             self.stdout.feed_eof()
@@ -55,7 +57,7 @@ class _Proc:
 
     async def kill(self) -> None:
         self.killed = True
-        if self.release is not None:
+        if self.release is not None and not self.unkillable:
             self.release.set()
 
 
@@ -90,6 +92,7 @@ class Sandbox:
         self.log: list[tuple] = []
         self.fail_close, self.closed = fail_close, False
         self.hold: asyncio.Event | None = None
+        self.unkillable = False
 
     async def put_tree(self, tree: Path) -> None:
         self.log.append(("put",))
@@ -126,7 +129,7 @@ class Sandbox:
         if command == ["touch-lock"]:
             self.files[str(project / "package-lock.json")] = b"changed by a test\n"
         return _Proc(b"output of " + " ".join(command).encode() + b"\n",
-                     1 if command == ["false"] else 0, self.hold)
+                     1 if command == ["false"] else 0, self.hold, unkillable=self.unkillable)
 
     async def close(self) -> None:
         self.closed = True
@@ -254,6 +257,26 @@ async def test_commands_run_one_at_a_time(agent: Agent, tmp_path: Path) -> None:
     assert await first.wait() == 0
     proc = await asyncio.wait_for(second, 5)
     assert await proc.wait() == 0
+
+
+async def test_a_command_a_kill_does_not_stop_takes_its_sandbox_and_the_next_runs(
+        agent: Agent, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sb, "KILL_GRACE", 0.05)
+    sandbox = Sandbox()
+    sandbox.hold, sandbox.unkillable = asyncio.Event(), True
+    launcher, opened = _launcher(agent, sandbox, tmp_path)
+    proc = await launcher.start_terminal(["sleepy"], env=KEY_ENV, cwd=WORK)
+
+    await asyncio.wait_for(proc.kill(), 5)
+    out = bytearray()
+    while chunk := await proc.stdout.read(65536):
+        out += chunk
+    assert await proc.wait() == -9
+    assert sandbox.closed and "removed the sandbox" in out.decode()
+
+    sandbox.hold, sandbox.unkillable = None, False
+    code, _ = await asyncio.wait_for(_run(launcher, "ls"), 5)
+    assert code == 0 and len(opened) == 2      # a new sandbox, not a wait
 
 
 async def test_a_sandbox_whose_egress_did_not_close_runs_nothing_more(

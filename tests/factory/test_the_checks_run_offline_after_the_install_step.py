@@ -197,3 +197,18 @@ def test_a_package_lock_up_to_two_levels_down_is_installed_with_npm_ci(tree: Pat
         "npm ci --no-audit --no-fund",
         "npm ci --no-audit --no-fund --prefix web",              # a level at a time
         "npm ci --no-audit --no-fund --prefix editors/vscode"]
+
+
+def test_every_command_celmis_runs_says_it_is_a_celmis_run_and_ci():
+    """The checks, the install step and the agent's sandbox share one
+    environment: CI=true, and CELMIS_RUN=1 for a repository to tell a Celmis
+    run from its own CI."""
+    import subprocess
+
+    from src.factory import checks, sandbox
+
+    out = subprocess.run(["/bin/sh", "-c", checks.PATH_PREFIX + 'echo "$CI $CELMIS_RUN"'],
+                         capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"},
+                         check=True).stdout
+    assert out == "true 1\n"
+    assert sandbox.RUN.startswith(checks.PATH_PREFIX)

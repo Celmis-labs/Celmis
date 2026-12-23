@@ -134,6 +134,18 @@
   `raise_cap`); its time to production is null meanwhile, and the overview
   lists a failed step of an open complex task under "Needs you"
   (`step_failed`), not "Blocked".
+- The agent's sandbox commands, the install step and the checks share one
+  environment, `CI=true` and `CELMIS_RUN=1`, so a repository can skip a test
+  that needs its own CI's tools in a Celmis run; the agent is told so.
+- A server agent's `run_command` no longer stops working after eight
+  commands: only commands still running count toward the eight. A command
+  killed at its time limit frees its place even when the kill does not take,
+  and one the kill does not stop takes the sandbox with it, so the next
+  command runs in a new sandbox instead of waiting.
+- A protected path's change a person approved before the push is not asked
+  about again: the diff gate and the L2 merge no longer hold for those same
+  paths (an evidence row records the approval), while a different change to
+  them is held again and a head moved outside Celmis still holds.
 
 ### Changed
 

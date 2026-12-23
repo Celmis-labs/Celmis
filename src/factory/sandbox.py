@@ -10,8 +10,9 @@ and uid, no forwarder, no key in any environment), in that order:
    whose files are removed first, all but what installs put there
    (:data:`KEPT_DIRS`): the command sees the tree as the agent left it;
 2. the command runs as ``argv``, never through a shell of the agent's, in the
-   directory it named, with the install step's PATH (src/factory/checks.py),
-   ``CI=true`` and nothing of the agent's environment. Offline, but for an
+   directory it named, with the environment the checks have
+   (src/factory/checks.py ``PATH_PREFIX``: its PATH, ``CI=true`` and
+   ``CELMIS_RUN=1``) and nothing of the agent's. Offline, but for an
    install command (:func:`is_install`: ``npm install``/``ci``, ``uv
    lock``/``sync``/``add`` with plain package names), for which the egress
    proxy joins the sandbox's network and leaves it again when it exits: it
@@ -24,7 +25,9 @@ and uid, no forwarder, no key in any environment), in that order:
    written into the agent's tree, and the output says which. Nothing else a
    command changes leaves the sandbox.
 
-One command runs at a time. A sandbox whose egress could not be closed runs
+One command runs at a time. A command a kill did not stop within
+:data:`~src.factory.acp_engine.KILL_GRACE` takes its sandbox with it: the next
+command runs in a new one. A sandbox whose egress could not be closed runs
 nothing more. The sandbox goes with the run (:meth:`SandboxedLauncher.close`).
 """
 
@@ -39,7 +42,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path, PurePath, PurePosixPath
 from typing import Any, Protocol
 
-from src.factory.acp_engine import CommandAsk, CommandPolicy
+from src.factory.acp_engine import KILL_GRACE, CommandAsk, CommandPolicy
 from src.factory.checks import PATH_PREFIX, PROXY_ENV, _projects
 from src.factory.engine_launch import EngineProcess, RunLauncher
 from src.factory.engine_wire import ENGINE_WORKDIR
@@ -57,7 +60,7 @@ CLEAR = ("find . -mindepth 1 \\( " + " -o ".join(f"-name {d}" for d in KEPT_DIRS
 #: script while the network is open.
 INSTALL_ENV: Mapping[str, str] = {**PROXY_ENV, "npm_config_ignore_scripts": "true"}
 #: Runs ``"$@"``, the command as the agent gave it, with stderr in stdout.
-RUN = PATH_PREFIX + 'CI=true; export CI; exec "$@" 2>&1'
+RUN = PATH_PREFIX + 'exec "$@" 2>&1'
 
 _NPM_SPEC = re.compile(r"(@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*(@[A-Za-z0-9.^~<>=*+-]+)?")
 _PEP508 = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(\[[A-Za-z0-9._,-]+\])?"
@@ -174,11 +177,26 @@ class SandboxedLauncher:
         except BaseException:
             self._lock.release()
             raise
-        proc = _SandboxProcess(inner)
+        proc = _SandboxProcess(inner, self._stuck)
         task = asyncio.create_task(self._finish(proc, sandbox, install, before))
+        proc.finisher = task
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
         return proc
+
+    async def _stuck(self, proc: _SandboxProcess) -> None:
+        """A command a kill did not stop: its sandbox goes, so the command
+        ends and the next one runs in a new sandbox, not after it."""
+        logger.warning("factory_sandbox_command_not_killed")
+        sandbox, self._sandbox = self._sandbox, None
+        proc.note = ("\n(the command did not stop when it was killed: Celmis removed the "
+                     "sandbox, and the next command runs in a new one, so installs run "
+                     "again)\n")
+        if sandbox is not None:
+            with contextlib.suppress(Exception):
+                await sandbox.close()
+        if proc.finisher is not None and not proc.finisher.done():
+            proc.finisher.cancel()
 
     async def _sync(self) -> tuple[SandboxLauncher, dict[str, bytes]]:
         """The agent's tree over the sandbox's; what :data:`BROUGHT_BACK` held."""
@@ -214,7 +232,7 @@ class SandboxedLauncher:
         except Exception as exc:  # noqa: BLE001 — the command's end still reaches the agent
             note = f"\n(Celmis could not finish the command: {type(exc).__name__})\n"
         finally:
-            proc.end(note)
+            proc.end(note or proc.note)
             self._lock.release()
 
     async def _bring_back(self, sandbox: SandboxLauncher, before: dict[str, bytes]) -> str:
@@ -279,11 +297,16 @@ class _SandboxProcess:
     """A command in the sandbox, as the agent's terminal sees it: its output,
     then what Celmis did after it; its exit once that is done."""
 
-    def __init__(self, inner: EngineProcess) -> None:
-        self._inner = inner
+    def __init__(self, inner: EngineProcess,
+                 on_stuck: Callable[[_SandboxProcess], Awaitable[None]] | None = None) -> None:
+        self._inner, self._on_stuck = inner, on_stuck
         self._stdout = asyncio.StreamReader()
         self._code: int | None = None
         self._done = asyncio.Event()
+        #: The task that pumps it and then frees the sandbox.
+        self.finisher: asyncio.Task[None] | None = None
+        #: What the agent is told when a kill did not stop it.
+        self.note = ""
 
     async def pump(self) -> None:
         stdout = self._inner.stdout
@@ -330,6 +353,12 @@ class _SandboxProcess:
     async def kill(self) -> None:
         with contextlib.suppress(Exception):
             await self._inner.kill()
+        if self._on_stuck is None or self._done.is_set():
+            return
+        try:
+            await asyncio.wait_for(asyncio.shield(self._done.wait()), KILL_GRACE)
+        except TimeoutError:
+            await self._on_stuck(self)
 
 
 __all__ = ["BROUGHT_BACK", "KEPT_DIRS", "SandboxFactory", "SandboxedLauncher", "is_install",

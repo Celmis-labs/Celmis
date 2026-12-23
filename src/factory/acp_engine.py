@@ -108,8 +108,15 @@ _KEY_REFUSED = re.compile(r"\b401\b|authenticat|invalid.{0,3}(?:x-)?api.?key|inc
 KEY_REFUSED = ("the model provider refused the key behind this run (wrong, revoked or out of "
                "credit); a workspace admin checks the agent model's key on the LLM settings "
                "page")
-#: Terminals open at once.
+#: Commands running at once. A command that ended holds no place, whether
+#: or not the agent released its terminal.
 MAX_TERMINALS = 8
+#: Terminals kept for the agent to read after their command ended, the oldest
+#: ended ones going first.
+KEPT_TERMINALS = 64
+#: Seconds a killed command is given to end before its terminal stops
+#: waiting for it.
+KILL_GRACE = 30.0
 #: The MCP server the runner serves over ACP (``mcp/message``) for the agent's
 #: commands, and the revision of MCP it speaks (the adapter's bridge's).
 COMMAND_SERVER = "celmis"
@@ -156,7 +163,11 @@ SANDBOX_TERMINAL = (
     "pyproject.toml and uv.lock they changed are copied into your tree. Nothing else a "
     "command changes comes back: write files with your edit tools. What an install put in "
     "node_modules or .venv stays for the next commands, so you can run the tests and the "
-    "type checks there (`npm test`, `npx tsc --noEmit`, `uv run pytest`).")
+    "type checks there (`npm test`, `npx tsc --noEmit`, `uv run pytest`). Your commands "
+    "and Celmis's checks run with CI=true and CELMIS_RUN=1 set: a test that needs what only "
+    "the repository's own CI has (a tool, a service, a secret) should skip when CELMIS_RUN "
+    "is 1, not look for anything else of Celmis's. A command that runs longer than "
+    "its time limit is killed and the next one runs as usual.")
 #: What an implementation is told of the repository's CI.
 CI_PLATFORMS = ("The repository's CI (.github/workflows, .gitlab-ci.yml) runs your change on "
                 "every platform it names, Windows and macOS as well as Linux: read it, and "
@@ -366,6 +377,11 @@ class _Terminal:
         except TimeoutError:
             self.timed_out = True
             await self.kill()
+            # A kill that did not take ends the terminal all the same: its
+            # place is not held for ever.
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.proc.wait(), KILL_GRACE)
+            return
         await self.proc.wait()
 
     async def _pump(self) -> None:
@@ -870,8 +886,8 @@ class AcpSession:
             policy = self._engine.commands
             if policy is None or policy(ask) is not True:
                 raise RpcRefusal("refused: this command is not allowed here")
-            if len(self._terminals) >= MAX_TERMINALS:
-                raise RpcRefusal("refused: too many terminals open")
+            if sum(not t.task.done() for t in self._terminals.values()) >= MAX_TERMINALS:
+                raise RpcRefusal(f"refused: {MAX_TERMINALS} commands are still running")
         except RpcRefusal as exc:
             self._refused("terminal/create", shown, exc.message)
             raise
@@ -885,6 +901,9 @@ class AcpSession:
         tid = f"term-{self._terminal_ids}"
         terminal = _Terminal(tid, argv, proc, limit, self._engine.command_timeout)
         self._terminals[tid] = terminal
+        ended = [k for k, t in self._terminals.items() if t.task.done()]
+        for k in ended[:max(0, len(self._terminals) - KEPT_TERMINALS)]:
+            del self._terminals[k]
         self._all_terminals.append(terminal)
         terminal.task.add_done_callback(lambda _t, term=terminal: self._command_done(term))
         return terminal
@@ -919,6 +938,8 @@ class AcpSession:
         except RpcRefusal as exc:
             return _tool_text(exc.message, error=True)
         await asyncio.shield(terminal.task)
+        # Its output goes back in this answer: no one reads the terminal again.
+        self._terminals.pop(terminal.tid, None)
         status = terminal.exit_status() or {}
         text = terminal.text()
         if len(text) > TOOL_OUTPUT:

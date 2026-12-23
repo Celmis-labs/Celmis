@@ -136,15 +136,31 @@ async def test_past_max_attempts_the_pr_waits_for_a_person_naming_the_jobs(
 async def test_a_held_pr_names_every_hold(tmp_path, monkeypatch):
     async with pipeline_world(tmp_path, monkeypatch) as w:
         set_policy(w, autonomy="L2", verify_commands=[TESTS])
-        _reviews(monkeypatch, **{"review-1": _Review()})
-        task_id = await _open(w, tmp_path, {"app.py": "def fetch():\n    return 2\n",
-                                            ".github/workflows/ci.yml": "on: push\n"})
+        _reviews(monkeypatch, **{"review-1": _Review(status="error")})
+        task_id = await _open(w, tmp_path, {"app.py": "def fetch():\n    return 2\n"})
         w.hosting.ci, w.hosting.failed = "failure", None     # no rework while a job runs
 
         poll(w)
         reason = task(w, task_id).status_reason
         assert reason.startswith(deploy.MERGE_HELD), reason
-        assert "files that run in CI changed: " in reason and "CI failed on the PR" in reason
+        assert "did not finish" in reason and "CI failed on the PR" in reason
+
+
+async def test_a_ci_file_a_person_approved_before_the_push_does_not_hold_the_merge(
+        tmp_path, monkeypatch):
+    """The workflow change was read and approved, exactly as pushed, before
+    anything left Celmis: green CI and a clean review merge it at L2."""
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        set_policy(w, autonomy="L2", verify_commands=[TESTS])
+        _reviews(monkeypatch, **{"review-1": _Review()})
+        task_id = await _open(w, tmp_path, {"app.py": "def fetch():\n    return 2\n",
+                                            ".github/workflows/ci.yml": "on: push\n"})
+        w.hosting.ci = "success"
+
+        poll(w)
+        row = task(w, task_id)
+        assert "CI changed" not in (row.status_reason or ""), row.status_reason
+        assert row.status in ("merged", "measuring", "measured"), (row.status, row.status_reason)
 
 
 def test_a_log_excerpt_is_the_lines_that_say_why():

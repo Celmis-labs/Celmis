@@ -1715,8 +1715,13 @@ def _apply_series(session, task, run, step: _Step) -> None:  # noqa: ANN001
                         "files": [list(f) for f in view.files],
                         "not_shown": list(view.not_shown), "diff": view.text}
     outside_any = {slug: p["outside_plan"] for slug, p in pushed.items() if p["outside_plan"]}
-    reason = _gate_reason(session, task, run, pol, outside_any, protected_seen=bool(approved),
-                          step=step, ci=run_evidence.ci_files(pushed))
+    read = approved_protected(session, task, run.id) if approved else set()
+    if read:
+        _evidence(session, run, "protected_paths", "Protected paths a person approved before "
+                  "the push, exactly as pushed", "passed", "harness", {"paths": sorted(read)})
+    reason = _gate_reason(session, task, run, pol, outside_any,
+                          protected_seen=bool(approved) and not read, step=step,
+                          ci=[c for c in run_evidence.ci_files(pushed) if c not in read])
     _evidence(session, run, "patches", "The series became bot commits on refs/celmis", "passed",
               "harness", {slug: {"ref": p["ref"], "head_sha": p["head_sha"],
                                  "commits": len(p["commits"])} for slug, p in pushed.items()})
@@ -2373,6 +2378,19 @@ def _approved_tokens(session, task, run) -> dict[str, str]:  # noqa: ANN001
         return {}
     return {slug: str(info.get("approval_token") or "")
             for slug, info in ((row.structured or {}).get("repos") or {}).items()}
+
+
+def approved_protected(session, task, run_id: str) -> set[str]:  # noqa: ANN001
+    """The protected paths (``slug: path``) a person approved before the push
+    for run ``run_id``. The approval holds those paths' exact changes (its
+    token): a series that changed them otherwise was held again, so what was
+    pushed of them is what the person read, and nothing asks about it twice."""
+    row = _artifact_for_run(session, task.id, "protected", run_id)
+    if row is None or _approval(session, task.id, "protected", row.id) is None:
+        return set()
+    return {f"{slug}: {item.get('path')}"
+            for slug, info in ((row.structured or {}).get("repos") or {}).items()
+            for item in info.get("items") or [] if isinstance(item, dict)}
 
 
 def _protected_sections(series: str, paths: set[str]) -> tuple[list[tuple[str, str]], set[str]]:

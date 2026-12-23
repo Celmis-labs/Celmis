@@ -43,9 +43,15 @@ CHECK_SECONDS = 900
 OUTPUT_TAIL = 8000
 #: uv keeps its cache in the tree's copy, the same for the install step and
 #: the checks, and never downloads a Python (the image's is the one there is).
+#: Every command Celmis runs on the server (the install step, the checks, the
+#: agent's commands in its sandbox) has the same environment: ``CI=true``, so
+#: tools ask nothing and watch nothing, and ``CELMIS_RUN=1``, so a repository
+#: can tell a Celmis run from its own CI (a test that needs what only the CI
+#: has skips on it).
 PATH_PREFIX = ('PATH="$PWD/.celmis-venv/bin:$PWD/node_modules/.bin:$PATH"; '
                'UV_CACHE_DIR="$PWD/.celmis-uv-cache"; UV_PYTHON_DOWNLOADS=never; '
-               'export PATH UV_CACHE_DIR UV_PYTHON_DOWNLOADS; ')
+               'CI=true; CELMIS_RUN=1; '
+               'export PATH UV_CACHE_DIR UV_PYTHON_DOWNLOADS CI CELMIS_RUN; ')
 #: A directory whose uv.lock asks for ``uv sync``: a plain name, nothing to quote.
 _DIR_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 

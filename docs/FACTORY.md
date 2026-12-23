@@ -80,7 +80,12 @@ it back. The branch `celmis/<task-key>-a<N>` and the draft PR come only once a
 person approves the diff. The workspace's policy lifts that gate with
 `push_before_diff_review: true` or with autonomy `L1` or `L2` (the default is
 `L0`, every gate); the hard stops (protected paths, CI files, the secrets
-check, the budget) hold the diff for a person at every level. A change to
+check, the budget) hold the diff for a person at every level. A protected
+path (a workflow file among them) is asked about once: a person approves its
+exact change before anything is pushed, and neither the diff gate nor the L2
+merge holds again for that same change. A series that changes it otherwise
+is held again before its push, and a PR head moved outside Celmis was
+approved by nobody, so it holds. A change to
 `.github/workflows/*` needs a repository connection whose token may change
 workflows (GitHub: the Workflows permission, read and write; a classic
 token's `workflow` scope); without it the push is refused and the task says
@@ -559,8 +564,20 @@ leaves when the command exits. npm runs no package's install scripts then
 (`npm_config_ignore_scripts`); `npm rebuild` runs them afterwards, offline. After an install, the `package.json`,
 `package-lock.json`, `pyproject.toml` and `uv.lock` it changed are written
 into the agent's tree; nothing else a command changes leaves the sandbox.
-Commands run one at a time, each for at most 15 minutes. A sandbox whose
-proxy cannot leave runs nothing more. OpenCode does not take the tool: its
+Commands run one at a time, each for at most 15 minutes. A command still
+running at its limit is killed, and the next one runs as usual; a command
+the kill does not stop within 30 seconds takes the sandbox with it, and the
+next command gets a new one (installs run again). Up to 8 commands may run
+at once; one that ended holds no place. A sandbox whose
+proxy cannot leave runs nothing more.
+
+The agent's commands, the install step and the checks all run with
+`CI=true` (no tool prompts or watches) and `CELMIS_RUN=1`. A repository
+tells a Celmis run from its own CI by `CELMIS_RUN`: a test that needs what
+only the repository's CI has (a tool such as `bwrap`, a service, a secret)
+skips when `CELMIS_RUN` is `1`, and the PR's CI still runs it. A step's
+checks are its plan's `## Verify` commands, then those of the steps already
+merged, then the policy's, all in that one environment. OpenCode does not take the tool: its
 shell and web tools are denied in its config, so it runs no command. The sandbox takes one of `CELMIS_ENGINE_MAX_RUNS` while it
 lives.
 

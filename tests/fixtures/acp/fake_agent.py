@@ -248,7 +248,25 @@ def mcp():
     return "end_turn"
 
 
-SCENARIOS = {"full": full, "hang": hang, "garbage": garbage, "escape": escape, "mcp": mcp}
+def mcp_many():
+    """One run_command that outlives its time limit, then more commands than
+    terminals may run at once, each after the one before ended."""
+    sid = [m for m in _session.get("servers") or [] if m.get("type") == "acp"][0]["serverId"]
+    meta = {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}}
+    texts = []
+    argvs = [[sys.executable, "-c", "import time; time.sleep(30)"]] + [
+        [sys.executable, "-c", f"print('command {n}')"] for n in range(12)]
+    for rid, argv in enumerate(argvs, start=1):
+        answer = call("mcp/message", {"serverId": sid, "requestId": rid, "method": "tools/call",
+                                      "params": {"name": "run_command",
+                                                 "arguments": {"argv": argv}, **meta}})
+        texts.append(answer[1]["result"]["content"][0]["text"] if answer[0] == "ok" else answer)
+    say("REPORT " + json.dumps({"texts": texts}))
+    return "end_turn"
+
+
+SCENARIOS = {"full": full, "hang": hang, "garbage": garbage, "escape": escape, "mcp": mcp,
+             "mcp-many": mcp_many}
 
 
 def main():
@@ -258,7 +276,7 @@ def main():
         params = message.get("params") or {}
         if method == "initialize":
             _session["caps"] = params.get("clientCapabilities")
-            caps = {"mcpCapabilities": {"acp": True}} if SCENARIO == "mcp" else {}
+            caps = {"mcpCapabilities": {"acp": True}} if SCENARIO.startswith("mcp") else {}
             send({"jsonrpc": "2.0", "id": rid, "result": {
                 "protocolVersion": 1, "agentCapabilities": caps, "authMethods": []}})
         elif method == "session/new":
