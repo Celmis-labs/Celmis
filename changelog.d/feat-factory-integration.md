@@ -8,3 +8,6 @@
   run after run.
 - **A finished complex task shows no time to production.** Its summary's `eta` is null once it
   is done, instead of an estimate of about a minute.
+- **A finished complex task is shown against the limit its steps ran under.** Its `cap_usd` was
+  the limit recorded when it decomposed, so a tree whose limit was raised later read as spent far
+  past it ("$15.81 of $6.00").
