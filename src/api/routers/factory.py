@@ -622,7 +622,8 @@ def overview_out(tasks: list[Any], runs: list[Any], now: datetime,
                  server_runners: list[datetime] | None = None) -> dict[str, Any]:
     """The overview of ``tasks`` (the caller may read each) and their ``runs``
     (web/lib/factory-complex.ts ``FactoryOverview``): what waits for a person
-    (``what`` is the task's status), what runs now (its stage), what failed
+    (``what`` is the task's status, or ``step_failed`` for a failed step of
+    an open complex task), what runs now (its stage), what failed
     this week, is a cancelled step of an open complex task, or waits for a
     server runner none of which is up (``blocked``; ``server_runners``, when
     each was last heard from, None for not looked at), and the week's spend
@@ -654,10 +655,15 @@ def overview_out(tasks: list[Any], runs: list[Any], now: datetime,
                 running.append({**_item(t, r.stage, iso(r.started_at or r.created_at),
                                         r.placement, titles),
                                 "budget_step": budget_step(own, r)})
-        if t.status == TaskStatus.FAILED.value and _utc(t.updated_at).timestamp() >= since:
+        open_step = (getattr(t, "parent_id", None)
+                     and statuses.get(t.parent_id, TaskStatus.CANCELLED.value) not in ended)
+        if t.status == TaskStatus.FAILED.value and open_step:
+            # A failed step stops its complex task until a person tries it
+            # again or raises the money limit: it needs them, whenever it failed.
+            needs_you.append(_item(t, "step_failed", iso(t.updated_at), titles=titles))
+        elif t.status == TaskStatus.FAILED.value and _utc(t.updated_at).timestamp() >= since:
             blocked.append(_item(t, "failed_run", iso(t.updated_at), titles=titles))
-        elif (t.status == TaskStatus.CANCELLED.value and getattr(t, "parent_id", None)
-              and statuses.get(t.parent_id, TaskStatus.CANCELLED.value) not in ended):
+        elif t.status == TaskStatus.CANCELLED.value and open_step:
             # A cancelled step holds its complex task and the steps after it
             # until it is tried again (POST …/retry) or the task is cancelled.
             blocked.append(_item(t, "cancelled_step", iso(t.updated_at), titles=titles))

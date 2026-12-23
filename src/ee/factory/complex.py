@@ -755,6 +755,9 @@ def summary(session, task, *, people, runs: list | None = None) -> dict[str, Any
     moments = [d for d in moments if d is not None]
     last = max(moments, key=p._utc) if moments else None
     own = [s for s in made if s.status in DONE]
+    spent = round(p.tree_spent(session, task), 4)
+    cap = _cap(session, task, pol)
+    held = stopped(task, made, spent=spent, cap=cap, run_budget=pol.run_budget_usd)
     return {
         "id": task.id, "title": task.title,
         "goal": (goal.content if goal is not None else "")[:2000],
@@ -762,20 +765,48 @@ def summary(session, task, *, people, runs: list | None = None) -> dict[str, Any
         "accountable_user": people.get(task.accountable_user_id),
         "repo_slugs": list(task.repo_slugs or []),
         "steps_total": len(made), "steps_done": len(own),
-        "eta": eta.estimate(session, task, made, placement=_placement(runs),
-                            gates_left=_gates_left(task, made, pol.autonomy,
-                                                  diff_gate=pol.diff_gate),
-                            level=pol.autonomy),
-        "money": {"spent_usd": round(p.tree_spent(session, task), 4),
-                  "cap_usd": _cap(session, task, pol),
+        # Stopped, it reaches production at no time a person did not set.
+        "eta": None if held is not None else eta.estimate(
+            session, task, made, placement=_placement(runs),
+            gates_left=_gates_left(task, made, pol.autonomy, diff_gate=pol.diff_gate),
+            level=pol.autonomy),
+        "money": {"spent_usd": spent,
+                  "cap_usd": cap,
                   "subscription_usd": round(sum(float(r.spent_usd or 0) for r in runs
                                                 if r.model_source == "subscription"), 4)},
-        "blockers": len(blockers), "needs_you": waiting,
+        "blockers": len(blockers),
+        # Each stopped step waits for a person; a cap alone, for one.
+        "needs_you": waiting + ((len(held["steps"]) or 1) if held is not None else 0),
+        "stopped": held,
         "hard_stop": next((k for k in (hard_stop_of(session, t) for t in [task, *made]) if k),
                           None),
         "deploy": None,
         "last_activity_at": last.isoformat() if last is not None else None,
     }
+
+
+def stopped(task, made: list, *, spent: float, cap: float,  # noqa: ANN001
+            run_budget: float) -> dict[str, Any] | None:
+    """What stops an open complex task until a person acts, for the banner
+    that says why it waits (``ComplexTaskSummary.stopped``): its steps that
+    failed or were cancelled (each tried again with POST …/tasks/{id}/retry),
+    and whether its money limit refuses the next run (``over_cap``: raise
+    the policy's run budget times ``task_cost_multiple``). None while nothing
+    stops it, and once it ended."""
+    from src.ee.factory import pipeline as p
+
+    if task.status in DONE | {T.FAILED.value, T.CANCELLED.value}:
+        return None
+    held = [s for s in made if s.status in (T.FAILED.value, T.CANCELLED.value)]
+    over = spent + float(run_budget) > float(cap) + 1e-9
+    if not held and not over:
+        return None
+    return {"steps": [{"task_id": s.id, "title": s.title, "index": _step_number(s),
+                       "status": s.status, "reason": (s.status_reason or "")[:500],
+                       "stop": p.stop_of(s.status_reason or "")} for s in held],
+            "over_cap": over, "spent_usd": spent, "cap_usd": float(cap),
+            "run_budget_usd": float(run_budget),
+            "actions": [*(["retry_step"] if held else []), *(["raise_cap"] if over else [])]}
 
 
 def hard_stop_of(session, task) -> str | None:  # noqa: ANN001
@@ -918,4 +949,4 @@ __all__ = ["AUTONOMY", "COMPLEX", "DONE", "MAX_STEPS", "adrs", "after_step_plan"
            "approve_decomposition", "approve_spec", "context_brief", "detail", "docs_step",
            "follow_steps", "is_complex", "is_step", "on_decomposition", "on_spec", "plan_extra",
            "ready", "reject_spec", "section", "spec_extra", "stage", "steps", "steps_of",
-           "summary"]
+           "stopped", "summary"]

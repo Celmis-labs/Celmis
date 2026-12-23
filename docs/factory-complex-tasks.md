@@ -66,6 +66,17 @@ What the steps share:
   of the steps already merged (their code is in its base), then the
   policy's; each command runs once.
 
+**Stopped.** An open complex task whose step failed or was cancelled, or
+whose next run its money limit refuses (spent plus one run budget passes
+it), goes no further on its own. Its summary's `stopped` says so: the
+`steps` that stop it (each with its `reason`), `over_cap` with `spent_usd`,
+`cap_usd` and `run_budget_usd`, and the `actions` a person has: `retry_step`
+(`POST /api/factory/tasks/{step}/retry`) and `raise_cap` (the policy's
+`run_budget_usd` or `task_cost_multiple`). Meanwhile its `eta` is null and
+`needs_you` counts each stopped step; on the overview a failed step of an
+open complex task is under `needs_you` (`what: "step_failed"`), however
+long ago it failed, not under `blocked`.
+
 `hard_stop` (on the summary, on each step of the detail, on the overview's
 items) names what holds a task for a person whatever the autonomy:
 `protected_path` (approve the push), `ci_file`, `secret` (the secrets check

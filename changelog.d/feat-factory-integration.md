@@ -128,6 +128,12 @@
   which step it is (`budget_step`). A task that used its `max_attempts` names
   what each of its last three failures failed on (the failed checks, why the
   series did not apply, or why the run ended).
+- A complex task stopped by a failed or cancelled step, or by a money limit
+  that refuses its next run, says so: its summary's `stopped` names the steps
+  and why, whether it is over its cap, and the actions (`retry_step`,
+  `raise_cap`); its time to production is null meanwhile, and the overview
+  lists a failed step of an open complex task under "Needs you"
+  (`step_failed`), not "Blocked".
 
 ### Changed
 

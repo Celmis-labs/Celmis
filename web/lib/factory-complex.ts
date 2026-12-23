@@ -62,6 +62,26 @@ export type FactoryMoney = {
   subscription_usd?: number;
 };
 
+/** Why an open complex task goes no further on its own: its failed or
+ *  cancelled steps (actions: "retry_step", POST /tasks/{id}/retry) and a
+ *  money limit its next run would pass ("raise_cap": the policy's run budget
+ *  times task_cost_multiple). */
+export type ComplexStopped = {
+  steps: {
+    task_id: string;
+    title: string;
+    index: number | null;
+    status: "failed" | "cancelled";
+    reason: string;
+    stop: HardStop | null;
+  }[];
+  over_cap: boolean;
+  spent_usd: number;
+  cap_usd: number;
+  run_budget_usd: number;
+  actions: ("retry_step" | "raise_cap")[];
+};
+
 /** One line of the overview's "Needs you", "Running" or "Blocked" lists. */
 export type OverviewItem = {
   task_id: string;
@@ -69,7 +89,8 @@ export type OverviewItem = {
   /** The complex task this is a step of. */
   parent_id?: string | null;
   parent_title?: string | null;
-  /** needs_you: the gate ("plan", "diff", "decision"…) or a task status;
+  /** needs_you: the gate ("plan", "diff", "decision"…), a task status, or
+   *  "step_failed" (a failed step of an open complex task);
    *  running: the stage; blocked: the blocker's kind. */
   what: string;
   /** A hard stop that holds it, whatever the autonomy level. */
@@ -99,9 +120,12 @@ export type ComplexTaskSummary = {
   eta: FactoryEta | null;
   money: FactoryMoney;
   blockers: number;
-  /** Decisions of its own and of its steps waiting for a person. */
+  /** Decisions of its own and of its steps waiting for a person, a stopped
+   *  step (or a money limit that refuses the next run) among them. */
   needs_you: number;
   hard_stop?: HardStop | null;
+  /** What stops the open task until a person acts; eta is null meanwhile. */
+  stopped?: ComplexStopped | null;
   /** Where it was deployed, once it was. */
   deploy?: { environment: string; url?: string | null; at?: string | null } | null;
   last_activity_at: string;

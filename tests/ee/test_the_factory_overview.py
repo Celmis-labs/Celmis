@@ -69,6 +69,28 @@ def test_a_cancelled_step_of_an_open_complex_task_is_blocked_and_a_finished_one_
         ("s1", "cancelled_step", "open")]
 
 
+def test_a_failed_step_of_an_open_complex_task_needs_me_and_a_failed_task_is_blocked():
+    from datetime import UTC, datetime, timedelta
+    from types import SimpleNamespace
+
+    from src.api.routers.factory import overview_out
+
+    now = datetime.now(UTC)
+
+    def t(tid, status, parent=None, ago=0):  # noqa: ANN001,ANN202
+        return SimpleNamespace(id=tid, title=tid, status=status, status_reason="",
+                               parent_id=parent, size_class="complex" if parent is None else "",
+                               updated_at=now - timedelta(days=ago))
+
+    # A step that failed long ago still holds its open complex task.
+    tasks = [t("open", "implementing"), t("s1", "failed", "open", ago=30),
+             t("done", "failed"), t("s2", "failed", "done")]
+    body = overview_out(tasks, [], now)
+    assert [(n["task_id"], n["what"], n["parent_title"]) for n in body["needs_you"]] == [
+        ("s1", "step_failed", "open")]
+    assert sorted(b["task_id"] for b in body["blocked"]) == ["done", "s2"]
+
+
 def test_a_server_run_waiting_while_no_server_runner_is_up_is_blocked():
     from datetime import UTC, datetime, timedelta
     from types import SimpleNamespace

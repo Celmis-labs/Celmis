@@ -318,3 +318,49 @@ async def test_a_long_spec_reaches_the_plan_whole(tmp_path, monkeypatch):
         assert plan["stage"] == "plan" and plan["spec"] == long_spec
         assert protocol_needed({"spec": long_spec}) == 3
         assert protocol_needed({"spec": "x" * MAX_TEXT}) == 2
+
+
+async def test_a_failed_step_stops_its_complex_task_and_says_what_a_person_can_do(
+        tmp_path, monkeypatch):
+    """A step that failed leaves its complex task implementing, yet nothing
+    goes on: the task says it is stopped and why, shows no time to
+    production, and the step waits for a person on the overview."""
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        set_policy(w, autonomy="L2", max_attempts=1)
+        task_id = await _new_complex(w)
+        tick(w)
+        await report(w, await take(w), summary=SPEC)
+        await report(w, await take(w), summary=STEPS)
+        tick(w)
+        claimed = await take(w)
+        await report(w, claimed, outcome="error", summary="the engine crashed")
+        step = task(w, claimed["task_id"])
+        assert step.status == "failed" and task(w, task_id).status == "implementing"
+
+        body = await _get(w, "/overview")
+        [item] = body["complex"]
+        held = item["stopped"]
+        assert [(s["task_id"], s["status"]) for s in held["steps"]] == [(step.id, "failed")]
+        assert "the engine crashed" in held["steps"][0]["reason"]
+        assert held["actions"] == ["retry_step"] and held["over_cap"] is False
+        assert item["eta"] is None and item["needs_you"] >= 1
+        assert (step.id, "step_failed") in [(n["task_id"], n["what"]) for n in body["needs_you"]]
+        assert step.id not in [b["task_id"] for b in body["blocked"]]
+        page = await _get(w, f"/tasks/{task_id}/complex")
+        assert page["stopped"] == held
+
+
+def test_a_complex_task_whose_next_run_its_money_limit_refuses_is_stopped():
+    from types import SimpleNamespace
+
+    from src.ee.factory import complex as cx
+
+    open_task = SimpleNamespace(status="implementing")
+    step = SimpleNamespace(id="s", title="s", status="implementing", external_id="t:step:2",
+                           status_reason="")
+    held = cx.stopped(open_task, [step], spent=12.5, cap=14.0, run_budget=2.0)
+    assert held is not None and held["over_cap"] is True and held["actions"] == ["raise_cap"]
+    assert held["steps"] == [] and (held["spent_usd"], held["cap_usd"]) == (12.5, 14.0)
+    assert cx.stopped(open_task, [step], spent=11.0, cap=14.0, run_budget=2.0) is None
+    assert cx.stopped(SimpleNamespace(status="merged"), [step], spent=20.0, cap=14.0,
+                      run_budget=2.0) is None
