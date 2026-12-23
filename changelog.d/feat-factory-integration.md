@@ -146,6 +146,9 @@
   about again: the diff gate and the L2 merge no longer hold for those same
   paths (an evidence row records the approval), while a different change to
   them is held again and a head moved outside Celmis still holds.
+- Trying a step again while its complex task's money limit refuses the next
+  run answers 402 with what was spent, from either start, instead of a retry
+  that fails at once (or a 409 that sent the page to start from the plan).
 
 ### Changed
 

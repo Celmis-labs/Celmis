@@ -72,7 +72,9 @@ it), goes no further on its own. Its summary's `stopped` says so: the
 `steps` that stop it (each with its `reason`), `over_cap` with `spent_usd`,
 `cap_usd` and `run_budget_usd`, and the `actions` a person has: `retry_step`
 (`POST /api/factory/tasks/{step}/retry`) and `raise_cap` (the policy's
-`run_budget_usd` or `task_cost_multiple`). Meanwhile its `eta` is null and
+`run_budget_usd` or `task_cost_multiple`). No retry resets what the complex
+task spent, so while it is over its cap a step's retry, from `implement` or
+from `start`, answers 402 with the figures: raise the limit first. Meanwhile its `eta` is null and
 `needs_you` counts each stopped step; on the overview a failed step of an
 open complex task is under `needs_you` (`what: "step_failed"`), however
 long ago it failed, not under `blocked`.

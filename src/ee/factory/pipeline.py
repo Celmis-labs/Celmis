@@ -975,6 +975,13 @@ def _implement_afresh(session, task) -> None:  # noqa: ANN001
 RETRYABLE = (T.FAILED, T.CANCELLED)
 
 
+#: Why a step is not started again while its complex task's money limit
+#: refuses the next run (HTTP 402, from either start).
+OVER_CAP_RETRY = ("the complex task has spent ${spent:.2f} of its ${cap:.2f} limit, and a run "
+                  "may cost up to ${budget:.2f}: raise the run budget or task_cost_multiple in "
+                  "the factory's settings, then try the step again")
+
+
 def retry(session, task, *, user, from_: str = "start", ip: str | None = None) -> None:  # noqa: ANN001
     """A failed or cancelled task again, its attempts and its budget counted
     afresh: from its start (the code fetched again, clarify and plan as for a
@@ -982,6 +989,15 @@ def retry(session, task, *, user, from_: str = "start", ip: str | None = None) -
     current = next((st for st in RETRYABLE if st.value == task.status), None)
     if current is None:
         raise GateRefused(409, f"the task is {task.status}, not failed or cancelled")
+    parent = _parent(session, task)
+    if parent is not None and from_ in ("start", "implement"):
+        # A step started again spends of its complex task's limit, which no
+        # retry resets: a run that limit refuses would fail it at once.
+        pol = policies.for_workspace(session, task.workspace_id)
+        together = tree_spent(session, parent)
+        if together + pol.run_budget_usd > pol.task_cost_limit_usd + 1e-9:
+            raise GateRefused(402, OVER_CAP_RETRY.format(
+                spent=together, cap=pol.task_cost_limit_usd, budget=pol.run_budget_usd))
     if from_ == "implement":
         _implement_afresh(session, task)
         target = T.IMPLEMENTING

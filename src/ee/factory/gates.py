@@ -25,7 +25,9 @@
     POST /api/factory/tasks/{id}/retry             {from?: "start" | "implement"}  a failed
                                                    or cancelled task again, attempts counted
                                                    afresh;
-                                                   "implement" keeps the approved plan
+                                                   "implement" keeps the approved plan;
+                                                   402 for a step whose complex task's
+                                                   money limit refuses the next run
     POST /api/factory/tasks/{id}/placement         {placement: "local" | "server"}  where the
                                                    task's next runs work: "local" is the
                                                    caller's own machine, through their own

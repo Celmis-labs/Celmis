@@ -364,3 +364,37 @@ def test_a_complex_task_whose_next_run_its_money_limit_refuses_is_stopped():
     assert cx.stopped(open_task, [step], spent=11.0, cap=14.0, run_budget=2.0) is None
     assert cx.stopped(SimpleNamespace(status="merged"), [step], spent=20.0, cap=14.0,
                       run_budget=2.0) is None
+
+
+async def test_a_step_over_its_complex_task_s_limit_is_not_tried_again_until_it_is_raised(
+        tmp_path, monkeypatch):
+    """No retry resets what a complex task spent, so a step it stopped on its
+    money limit is refused (402, from either start) until the limit is raised."""
+    from src.db.models import FactoryRun
+
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        set_policy(w, autonomy="L2", max_attempts=1, run_budget_usd=2.0, task_cost_multiple=7)
+        await _new_complex(w)
+        tick(w)
+        await report(w, await take(w), summary=SPEC)
+        await report(w, await take(w), summary=STEPS)
+        tick(w)
+        claimed = await take(w)
+        await report(w, claimed, outcome="error", summary="the run reached its budget of 2 USD")
+        step_id = claimed["task_id"]
+        with Session(w.engine) as s:
+            s.get(FactoryRun, claimed["run_id"]).spent_usd = 13.0
+            s.commit()
+        headers = w.h("owner_a", "ws-a")
+        for start in ("implement", "start"):
+            r = await w.client.post(f"{API}/tasks/{step_id}/retry", headers=headers,
+                                    json={"from": start})
+            assert r.status_code == 402, r.text
+            assert "$13." in r.json()["detail"] and "of its $14.00 limit" in r.json()["detail"]
+        assert task(w, step_id).status == "failed"
+        set_policy(w, autonomy="L2", max_attempts=1, run_budget_usd=2.0, task_cost_multiple=10)
+        # The step failed at its plan: it starts again from its start.
+        r = await w.client.post(f"{API}/tasks/{step_id}/retry", headers=headers,
+                                json={"from": "start"})
+        assert r.status_code == 200, r.text
+        assert task(w, step_id).status != "failed"
