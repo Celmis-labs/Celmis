@@ -76,9 +76,9 @@ import hashlib
 import logging
 import re
 import shutil
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import httpx
 
@@ -262,10 +262,43 @@ def _bot_env() -> dict[str, str]:
             "GIT_COMMITTER_NAME": AGENT_GIT_NAME, "GIT_COMMITTER_EMAIL": AGENT_GIT_EMAIL}
 
 
-def series(git: SafeGit, git_dir: Path, tree: Path, base_sha: str, message: str) -> tuple[bytes, int]:
+#: A file the series creates empty: ``new file mode`` and the empty blob.
+_NEW_EMPTY = re.compile(rb"^diff --git a/(?P<a>[^\s\"]+) b/(?P=a)\nnew file mode 100644\n"
+                        rb"index 0+\.\.e69de29\b[^\n]*\n(?=diff --git |--\s|$)", re.M)
+
+
+def empty_left_overs(data: bytes, allowed: Sequence[str]) -> list[str]:
+    """The files ``data`` creates empty outside ``allowed`` (the plan's
+    boundary): what an agent made to run a check and left behind."""
+    if not allowed:
+        return []
+    found = [m.group("a").decode("utf-8", "replace") for m in _NEW_EMPTY.finditer(data)]
+    return [path for path in found
+            if not any(path == g or PurePosixPath(path).full_match(g) for g in allowed)]
+
+
+def series(git: SafeGit, git_dir: Path, tree: Path, base_sha: str, message: str,
+           allowed: Sequence[str] = (), left_out: list[str] | None = None) -> tuple[bytes, int]:
     """What the agent changed in ``tree`` as a `git format-patch` series of
     one commit on ``base_sha``, and its number of commits (0 and no bytes when
-    nothing changed). The commit is the bot's; the API writes its own anyway."""
+    nothing changed). The commit is the bot's; the API writes its own anyway.
+    A file the agent made empty outside ``allowed`` is left out (named in
+    ``left_out``): scratch, not part of the change."""
+    data, commits = _series(git, git_dir, tree, base_sha, message)
+    dropped = [rel for rel in empty_left_overs(data, allowed)
+               if (tree / rel).is_file() and not (tree / rel).is_symlink()
+               and (tree / rel).stat().st_size == 0]
+    if not dropped:
+        return data, commits
+    for rel in dropped:
+        (tree / rel).unlink()
+    if left_out is not None:
+        left_out.extend(dropped)
+    return _series(git, git_dir, tree, base_sha, message)
+
+
+def _series(git: SafeGit, git_dir: Path, tree: Path, base_sha: str,
+            message: str) -> tuple[bytes, int]:
     run_checked(git, ["add", "-A"], git_dir=git_dir, work_tree=tree, timeout=GIT_TIMEOUT,
                 what="taking the agent's changes")
     new_tree = run_checked(git, ["write-tree"], git_dir=git_dir, timeout=GIT_TIMEOUT,
@@ -366,6 +399,8 @@ class _Run:
         self.dir = run_dir(cfg.work_dir, claim.run_id)
         self.events = EventUploader(client, claim.run_id, claim.lease)
         self.outcome = _Outcome()
+        #: Empty files the agent made outside the plan, left out of its series.
+        self.left_out: list[str] = []
         self.session: EngineSession | None = None
         self.launcher: RunLauncher | None = None
 
@@ -490,7 +525,8 @@ class _Run:
                 raise CheckoutFailed(f"{repo.slug}: the agent left no directory for this "
                                      "repository")
             data, commits = await asyncio.to_thread(
-                series, self.git, self.git_dir(repo.slug), tree, repo.base_sha, message)
+                series, self.git, self.git_dir(repo.slug), tree, repo.base_sha, message,
+                self.claim.allowed_paths, self.left_out)
             if not commits:
                 continue
             if len(data) > MAX_SERIES_BYTES:
@@ -548,6 +584,9 @@ class _Run:
             summary = out.message or ("the agent changed these repositories: "
                                       + ", ".join(p.repo_slug for p in patches)
                                       if patches else "the agent changed nothing")
+            if self.left_out:
+                summary += ("\n\n(Celmis left out empty files the agent made outside the "
+                            "plan: " + ", ".join(self.left_out[:20]) + ")")
             return self.result("complete", summary, patches)
         if not out.message:
             return self.result("error", f"the engine wrote no {claim.stage.value}")

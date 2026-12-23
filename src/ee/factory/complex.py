@@ -572,8 +572,9 @@ PLAN_HELD = "Celmis did not approve the plan on its own: "
 
 def _plan_holds(session, task, plan, paths: list[str], level: str) -> str:  # noqa: ANN001
     """Why a plan the autonomy would pass waits for a person: no files named,
-    or, at L2 (where the merge follows on its own), protected paths or files
-    that run in CI among them, or no check that runs the code's tests."""
+    or, at L2 (where the merge follows on its own), no check that runs the
+    code's tests. Protected paths and files that run in CI hold nothing at
+    L2 (the owner's word, 23.12.2026: a person is not asked about them)."""
     from src.ee.factory import evidence
     from src.ee.factory import pipeline as p
 
@@ -584,10 +585,6 @@ def _plan_holds(session, task, plan, paths: list[str], level: str) -> str:  # no
     if level != "L2":
         return ""
     pol = policies.for_workspace(session, task.workspace_id)
-    held = [x for x in paths if evidence.is_ci_file(x)
-            or any(p._matches(x, g) or p._matches(g, x) for g in pol.protected_paths)]
-    if held:
-        return "it changes protected paths or files that run in CI: " + ", ".join(held[:10])
     checks = [*((plan.structured or {}).get("verify_commands") or []),
               *p._merged_steps_checks(session, task), *pol.verify_commands, *pol.hidden_checks]
     if not evidence.docs_only(paths) and not any(evidence.runs_tests(c) for c in checks):

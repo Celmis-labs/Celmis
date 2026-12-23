@@ -143,9 +143,19 @@
   and one the kill does not stop takes the sandbox with it, so the next
   command runs in a new sandbox instead of waiting.
 - A protected path's change a person approved before the push is not asked
-  about again: the diff gate and the L2 merge no longer hold for those same
-  paths (an evidence row records the approval), while a different change to
-  them is held again and a head moved outside Celmis still holds.
+  about again at the diff gate (an evidence row records the approval), while
+  a different change to them is held again.
+- At autonomy L2 no person is asked about protected paths or files that run
+  in CI: not in the plan, before the push, at the diff or at the merge. An
+  evidence row lists them as pushed unasked. Symlinks and submodules are
+  still asked about, and a PR head moved outside Celmis still holds.
+- An agent's `Manual check:` lines (checks only a person can make by hand)
+  hold nothing: an evidence row keeps them and the PR carries them. The last
+  `Unverified:` or `Incomplete:` line that says something is the agent's
+  word, and `none` says nothing, so the reason and the diff record agree.
+- An empty file an agent made outside the plan's files is left out of its
+  series (the summary names it) instead of holding the diff; the agent is
+  told to keep such files under `$TMPDIR`.
 - Trying a step again while its complex task's money limit refuses the next
   run answers 402 with what was spent, from either start, instead of a retry
   that fails at once (or a 409 that sent the page to start from the plan).

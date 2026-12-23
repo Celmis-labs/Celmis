@@ -142,12 +142,17 @@ def _change_holds(session, task, row, pol: policies.Policy) -> str:  # noqa: ANN
     read = (p.approved_protected(session, task, str(row.structured.get("run_id")))
             if not isinstance(moved, dict) and (row.structured or {}).get("run_id") else set())
     holds: list[str] = []
-    ci = [c for c in run_evidence.ci_files(repos) if c not in read]
+    # At L2 a person is not asked about the CI files or protected paths of
+    # Celmis's own work (the owner's word, 23.12.2026); a head moved outside
+    # Celmis is nobody's, so it is asked about; below L2 the merge is a
+    # person's anyway.
+    asks = pol.autonomy != "L2" or isinstance(moved, dict)
+    ci = [c for c in run_evidence.ci_files(repos) if c not in read] if asks else []
     if ci:
         holds.append("files that run in CI changed: " + ", ".join(ci))
     held = [f"{slug}: {path}" for slug, info in sorted(repos.items())
             for _status, path in info.get("files") or []
-            if any(p._matches(str(path), g) for g in pol.protected_paths)
+            if asks and any(p._matches(str(path), g) for g in pol.protected_paths)
             and f"{slug}: {path}" not in read]
     if held:
         holds.append("protected paths changed: " + ", ".join(held))

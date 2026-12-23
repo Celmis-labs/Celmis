@@ -80,12 +80,17 @@ it back. The branch `celmis/<task-key>-a<N>` and the draft PR come only once a
 person approves the diff. The workspace's policy lifts that gate with
 `push_before_diff_review: true` or with autonomy `L1` or `L2` (the default is
 `L0`, every gate); the hard stops (protected paths, CI files, the secrets
-check, the budget) hold the diff for a person at every level. A protected
-path (a workflow file among them) is asked about once: a person approves its
-exact change before anything is pushed, and neither the diff gate nor the L2
-merge holds again for that same change. A series that changes it otherwise
-is held again before its push, and a PR head moved outside Celmis was
-approved by nobody, so it holds. A change to
+check, the budget) hold the diff for a person at `L0` and `L1`. There a
+protected path (a workflow file among them) is asked about once: a person
+approves its exact change before anything is pushed, and the diff gate does
+not hold again for that same change; a series that changes it otherwise is
+held again before its push. At `L2` no person is asked about protected
+paths or files that run in CI at all, neither in the plan, before the push,
+at the diff nor at the merge (the owner's decision, 23.12.2026); a
+`protected_paths` evidence row lists them as pushed unasked. A symlink or a
+submodule, which may point outside the repository, is still asked about,
+and a PR head moved outside Celmis was approved by nobody, so its CI files
+and protected paths hold the merge. A change to
 `.github/workflows/*` needs a repository connection whose token may change
 workflows (GitHub: the Workflows permission, read and write; a classic
 token's `workflow` scope); without it the push is refused and the task says
@@ -100,7 +105,16 @@ for a person, its reason saying what still fails
 (docs/factory-complex-tasks.md). At `L0` a person decides. An agent that
 could not check something the PR's CI checks (code for another OS) says so
 with `(CI: <jobs>)` at the end of its `Unverified:` line: the diff goes on and
-the CI decides.
+the CI decides. A check only a person can make by hand in a live environment
+(a key pressed in an editor on one OS, a window reloaded) goes on a
+`Manual check:` line: it holds nothing, an evidence row (`manual_check`)
+keeps it, and the PR body carries it. Of each kind of line the last that
+says something is the agent's word; `none` says nothing.
+
+An empty file the agent made outside the plan's files (scratch for a check)
+is left out of its series by the runner, and the run's summary names it; the
+agent is told to make such files under `$TMPDIR` or delete them. A file with
+content outside the plan still holds the diff.
 
 ## Quick start (server mode)
 

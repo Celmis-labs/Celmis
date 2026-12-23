@@ -168,6 +168,11 @@ SANDBOX_TERMINAL = (
     "the repository's own CI has (a tool, a service, a secret) should skip when CELMIS_RUN "
     "is 1, not look for anything else of Celmis's. A command that runs longer than "
     "its time limit is killed and the next one runs as usual.")
+#: What an implementation is told of the files it makes only to check something.
+SCRATCH = ("A file you make only to run or check something is not part of the change: "
+           "make it under $TMPDIR, outside the tree, or delete it before you finish. Every "
+           "file left in the tree is in the change, and one outside the files named above "
+           "stops it for a person.")
 #: What an implementation is told of the repository's CI.
 CI_PLATFORMS = ("The repository's CI (.github/workflows, .gitlab-ci.yml) runs your change on "
                 "every platform it names, Windows and macOS as well as Linux: read it, and "
@@ -299,7 +304,7 @@ def default_prompt(claim: Claim) -> str:
     if claim.allowed_paths:
         lines += ["", "Change only files matching: " + ", ".join(claim.allowed_paths)]
     if claim.stage is Stage.IMPLEMENT:
-        lines += ["", CI_PLATFORMS]
+        lines += ["", CI_PLATFORMS, "", SCRATCH]
     if claim.rework and claim.changes_requested:
         lines += ["", "Your earlier commit is the open pull request; the tree is at it. Make "
                   "the changes asked for below on top of it:", "",

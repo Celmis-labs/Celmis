@@ -371,13 +371,13 @@ async def test_at_l2_a_plan_that_only_compiles_waits_for_a_person_and_its_merge_
         assert w.hosting.merged == [] and deploy.NO_TEST in current.status_reason
 
 
-async def test_at_l2_a_plan_naming_a_ci_file_waits_for_a_person(tmp_path, monkeypatch):
+async def test_at_l2_a_plan_naming_a_ci_file_asks_nobody(tmp_path, monkeypatch):
+    """The owner's word (23.12.2026): at L2 no person is asked about CI files."""
     async with pipeline_world(tmp_path, monkeypatch) as w:
         task_id = await _planned(w, "1. Build.\n\n## Files\n\n- .github/workflows/ci.yml\n",
                                  verify_commands=[TESTS])
-        current = task(w, task_id)
-        assert current.status == "awaiting_plan_approval"
-        assert "files that run in CI: .github/workflows/ci.yml" in current.status_reason
+        assert task(w, task_id).status == "implementing", task(w, task_id).status_reason
+
 
 
 async def test_at_l2_a_docs_only_plan_needs_no_test(tmp_path, monkeypatch):
@@ -492,6 +492,48 @@ async def test_what_only_the_pr_s_ci_can_check_opens_the_pr_and_the_ci_decides(
         w.hosting.ci = "success"
         poll(w)
         assert task(w, task_id).status == "merged"
+
+
+async def test_checks_only_a_person_can_make_by_hand_hold_nothing(tmp_path, monkeypatch):
+    """Reload the window, press Ctrl-C on Windows: neither the factory nor CI
+    can, and a person before the merge would not. The diff goes on, the
+    evidence and the PR carry them, and "Unverified: none" says nothing."""
+    from sqlalchemy import select as sel
+
+    from src.db.models import FactoryEvidence
+
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        _reviews(monkeypatch, **{"review-1": _Review()})
+        task_id = await _planned(w, PLAN.replace("## Files", "## Verify\n\n- uv run pytest\n\n"
+                                                 "## Files"))
+        claimed = await take(w)
+        await work_on(w, claimed, tmp_path, {"app.py": "def fetch():\n    return 2\n"},
+                      summary="Changed the fetch.\n\nIncomplete: none\n**Unverified:** none\n"
+                              "Manual check: press Ctrl-C in the terminal on Windows; the run "
+                              "stops.\nManual check: reload the window; the panel comes back.")
+        tick(w)
+        await pass_checks(w, task_id)
+        assert task(w, task_id).status == "pr_open", task(w, task_id).status_reason
+        with Session(w.engine) as s:
+            [ev] = s.scalars(sel(FactoryEvidence).where(
+                FactoryEvidence.run_id == claimed["run_id"],
+                FactoryEvidence.kind == "manual_check")).all()
+            assert ev.outcome == "not_run" and len(ev.detail["checks"]) == 2
+        assert "reload the window" in w.hosting.pulls[0]["body"]
+
+
+def test_the_last_line_that_says_something_is_the_agent_s_word() -> None:
+    from types import SimpleNamespace
+
+    def run(summary):  # noqa: ANN001,ANN202
+        return SimpleNamespace(result={"summary": summary})
+
+    assert pipeline.unverified(run("Unverified: none")) == ""
+    assert pipeline.unverified(run("Unverified: N/A.")) == ""
+    assert pipeline.unverified(run(
+        "Unverified: real terminal behaviour (draft)\n\nUnverified: the Windows paths")) == \
+        "the Windows paths"
+    assert pipeline.unfinished(run("**Incomplete:** —")) == ""
 
 
 def test_only_a_line_that_names_the_ci_moves_the_hold_to_the_merge() -> None:

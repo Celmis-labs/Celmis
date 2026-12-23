@@ -1676,6 +1676,7 @@ def _apply_series(session, task, run, step: _Step) -> None:  # noqa: ANN001
     approved = _approved_tokens(session, task, run)
     built: dict[str, dict[str, Any]] = {}
     held: dict[str, dict[str, Any]] = {}
+    unasked: list[str] = []
     for patch in found:
         step.touch(session)
         try:
@@ -1695,6 +1696,19 @@ def _apply_series(session, task, run, step: _Step) -> None:  # noqa: ANN001
                 approval=approved.get(patch.repo_slug))
             changed = patches.inspect(data, bare_repo=bare)
         except patches.ProtectedChange as exc:
+            if pol.autonomy == "L2" and not any(_needs_a_person(i) for i in exc.items):
+                # At L2 no person is asked about a protected path or a CI file;
+                # a symlink or a submodule, which may point outside, still is.
+                shas = patches.build_commits(
+                    bare, base[patch.repo_slug], patch, data, run_id=run.id, task_key=key,
+                    agent_summary=summary, policy_extra=pol.protected_paths,
+                    approval=exc.approval_token)
+                changed = patches.inspect(data, bare_repo=bare)
+                unasked += [f"{patch.repo_slug}: {i.path}" for i in exc.items]
+                paths = {p for c in changed for p in (c.path, c.old_path) if p}
+                built[patch.repo_slug] = {"shas": shas, "outside": sorted(
+                    p for p in paths if not any(_matches(p, glob) for glob in allowed))}
+                continue
             held[patch.repo_slug] = {
                 "approval_token": exc.approval_token,
                 "items": [{"path": i.path, "reasons": list(i.reasons),
@@ -1739,9 +1753,14 @@ def _apply_series(session, task, run, step: _Step) -> None:  # noqa: ANN001
     if read:
         _evidence(session, run, "protected_paths", "Protected paths a person approved before "
                   "the push, exactly as pushed", "passed", "harness", {"paths": sorted(read)})
+    if unasked:
+        _evidence(session, run, "protected_paths", "Protected paths pushed without a person: "
+                  "autonomy L2 asks nobody about them", "not_run", "harness",
+                  {"paths": sorted(unasked)})
+    ci = [] if pol.autonomy == "L2" else [
+        c for c in run_evidence.ci_files(pushed) if c not in read]
     reason = _gate_reason(session, task, run, pol, outside_any,
-                          protected_seen=bool(approved) and not read, step=step,
-                          ci=[c for c in run_evidence.ci_files(pushed) if c not in read])
+                          protected_seen=bool(approved) and not read, step=step, ci=ci)
     _evidence(session, run, "patches", "The series became bot commits on refs/celmis", "passed",
               "harness", {slug: {"ref": p["ref"], "head_sha": p["head_sha"],
                                  "commits": len(p["commits"])} for slug, p in pushed.items()})
@@ -2282,12 +2301,36 @@ def _held_by_a_stop(session, task, run, pol: policies.Policy, reason: str) -> No
               action=action)
 
 
-def _said(run, prefix: str) -> str:  # noqa: ANN001
+#: What an agent writes on such a line when it has nothing to say.
+_NOTHING = re.compile(r"(?:none|n/?a|nothing|no(?:ne)?\.?|-|—)\.?", re.IGNORECASE)
+
+
+def _said_all(run, prefix: str) -> list[str]:  # noqa: ANN001
+    """Every ``prefix`` line of the run's summary that says something, in
+    order: ``none`` and the like say nothing."""
+    out = []
     for line in str((run.result or {}).get("summary") or "").splitlines():
         text = line.strip().strip("*_`> ").strip()
         if text.lower().startswith(prefix.lower()):
-            return text[len(prefix):].strip() or "no reason given"
-    return ""
+            said = text[len(prefix):].strip().strip("*_`").strip()
+            if not _NOTHING.fullmatch(said):
+                out.append(said or "no reason given")
+    return out
+
+
+def _said(run, prefix: str) -> str:  # noqa: ANN001
+    """The last ``prefix`` line that says something: the summary ends with
+    it (UNFINISHED_FORMAT), and a draft of it earlier is not the word."""
+    said = _said_all(run, prefix)
+    return said[-1] if said else ""
+
+
+def manual_checks(run) -> list[str]:  # noqa: ANN001
+    """The checks the agent says only a person can make by hand (its
+    summary's ``Manual check:`` lines): they hold nothing."""
+    from src.factory.protocol import MANUAL_PREFIX
+
+    return _said_all(run, MANUAL_PREFIX)[:20]
 
 
 def unfinished(run) -> str:  # noqa: ANN001
@@ -2322,6 +2365,11 @@ def _gate_reason(session, task, run, pol: policies.Policy, outside_any: dict,  #
                  *, protected_seen: bool, step: _Step, ci: list[str] = ()) -> str:
     """Why this diff waits for a person although the policy may lift the
     gate; empty when nothing keeps it. Asked only when the policy lifts it."""
+    manual = manual_checks(run)
+    if manual:
+        _evidence(session, run, "manual_check", "Checks only a person can make by hand; the "
+                  "pull request lists them and they hold nothing", "not_run", "agent",
+                  {"checks": manual})
     if outside_any:
         return "files outside the approved plan: " + ", ".join(
             p for ps in outside_any.values() for p in ps)
@@ -2398,6 +2446,12 @@ def _approved_tokens(session, task, run) -> dict[str, str]:  # noqa: ANN001
         return {}
     return {slug: str(info.get("approval_token") or "")
             for slug, info in ((row.structured or {}).get("repos") or {}).items()}
+
+
+def _needs_a_person(item) -> bool:  # noqa: ANN001
+    """A protected change autonomy L2 still asks a person about: a symlink or
+    a submodule, which may point outside the repository."""
+    return any(r.startswith(("symlink (", "submodule (")) for r in item.reasons)
 
 
 def approved_protected(session, task, run_id: str) -> set[str]:  # noqa: ANN001

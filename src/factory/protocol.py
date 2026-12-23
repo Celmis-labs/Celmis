@@ -124,6 +124,9 @@ STEPS_FORMAT = ("Split the approved specification into steps, each one pull requ
 #: ``unfinished``): its diff then waits for a person, said why.
 UNFINISHED_PREFIX = "Incomplete:"
 UNVERIFIED_PREFIX = "Unverified:"
+#: A check only a person can make, by hand, in a live environment: it holds
+#: nothing, and the pull request carries it.
+MANUAL_PREFIX = "Manual check:"
 UNFINISHED_FORMAT = ("If you could not finish the work the plan asks for (a file you could not "
                      "make, a tool you could not run, a part left out), end your summary with a "
                      f"line `{UNFINISHED_PREFIX} <what is missing, and why>`. If the change "
@@ -132,7 +135,12 @@ UNFINISHED_FORMAT = ("If you could not finish the work the plan asks for (a file
                      f"`{UNVERIFIED_PREFIX} <what, and how a person checks it>`. When the "
                      "repository's CI on the pull request checks it (a job on a platform you "
                      "could not run here), end that line with `(CI: <those jobs or "
-                     "platforms>)`: the pull request then opens, and its CI decides.")
+                     "platforms>)`: the pull request then opens, and its CI decides. A check "
+                     "only a person can make by hand in a live environment (a key pressed in "
+                     "an editor on one OS, a window reloaded) is neither: write it on a line "
+                     f"`{MANUAL_PREFIX} <what to do and what to see>`, one line each; it stops "
+                     "nothing. Leave out a line that has nothing to say rather than write "
+                     "`none`.")
 #: Comments a person sends on one plan, at most.
 MAX_PLAN_COMMENTS = 50
 MAX_SHORT = 500
@@ -716,6 +724,7 @@ __all__ = [
     "UNFINISHED_FORMAT",
     "UNFINISHED_PREFIX",
     "UNVERIFIED_PREFIX",
+    "MANUAL_PREFIX",
     "READ_ONLY_STAGES",
     "CheckResult",
     "Claim",

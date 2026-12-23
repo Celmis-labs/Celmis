@@ -636,3 +636,28 @@ def test_the_model_endpoint_is_the_one_the_claim_carries():
     assert (endpoint.root, endpoint.key, endpoint.model) == (
         "http://factory-forwarder:4100", key, "claude-sonnet-5--celmis-run-x")
     assert endpoint_from_claim(Claim(**common)) is None
+
+
+def test_an_empty_file_the_agent_left_outside_the_plan_is_left_out(tmp_path, repo):
+    """Scratch the agent made to run a check, empty and outside the plan's
+    boundary, is not part of its change; an empty file inside it is."""
+    _src, base, bundle = repo
+    git = SubprocessSafeGit(extra_protocols=(), role="runner")
+    api_git = SubprocessSafeGit(extra_protocols=(), role="api")
+    git_dir, tree = tmp_path / "run" / "git" / "app", tmp_path / "run" / "tree" / "app"
+    unpack(git, bundle, git_dir, tree, base)
+    (tree / "README.md").write_text("# app\nmore\n")
+    (tree / "companion").mkdir()
+    (tree / "companion" / "_check_scripts.py").write_bytes(b"")
+    (tree / "pkg").mkdir()
+    (tree / "pkg" / "__init__.py").write_bytes(b"")
+    left_out: list[str] = []
+    data, commits = series(git, git_dir, tree, base, "words", ["README.md", "pkg/*"], left_out)
+    assert commits == 1 and left_out == ["companion/_check_scripts.py"]
+    changed = {c.path for c in inspect(data, bare_repo=git_dir, git=api_git)}
+    assert changed == {"README.md", "pkg/__init__.py"}
+    # Without a plan's boundary nothing is left out.
+    (tree / "companion" / "_check_scripts.py").write_bytes(b"")
+    data, _ = series(git, git_dir, tree, base, "words")
+    assert "companion/_check_scripts.py" in {
+        c.path for c in inspect(data, bare_repo=git_dir, git=api_git)}

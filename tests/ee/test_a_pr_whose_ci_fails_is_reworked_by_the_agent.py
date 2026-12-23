@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from src.ee.factory import deploy, pipeline
 from src.ee.factory.hosting import FailedCheck, log_excerpt
+from tests.api.rbac_world import A_REPO
 from tests.ee.factory_pipeline_support import (
     PLAN,
     TESTS,
@@ -187,15 +188,27 @@ async def test_a_held_pr_names_every_hold(tmp_path, monkeypatch):
         assert "did not finish" in reason and "CI failed on the PR" in reason
 
 
-async def test_a_ci_file_a_person_approved_before_the_push_does_not_hold_the_merge(
+async def test_at_l2_a_workflow_change_is_pushed_and_merged_without_a_person(
         tmp_path, monkeypatch):
-    """The workflow change was read and approved, exactly as pushed, before
-    anything left Celmis: green CI and a clean review merge it at L2."""
+    """The owner's word (23.12.2026): at L2 no person is asked about a CI
+    file, before the push, at the diff or at the merge; an evidence row says
+    it went unasked."""
+    import sqlalchemy as sa
+    from sqlalchemy.orm import Session
+
+    from src.db.models import FactoryEvidence
+
     async with pipeline_world(tmp_path, monkeypatch) as w:
         set_policy(w, autonomy="L2", verify_commands=[TESTS])
         _reviews(monkeypatch, **{"review-1": _Review()})
         task_id = await _open(w, tmp_path, {"app.py": "def fetch():\n    return 2\n",
                                             ".github/workflows/ci.yml": "on: push\n"})
+        assert artifact(w, task_id, "protected") is None      # nobody was asked
+        with Session(w.engine) as s:
+            [ev] = s.scalars(sa.select(FactoryEvidence).where(
+                FactoryEvidence.kind == "protected_paths")).all()
+            assert ev.outcome == "not_run"
+            assert ev.detail["paths"] == [f"{A_REPO}: .github/workflows/ci.yml"]
         w.hosting.ci = "success"
 
         poll(w)
