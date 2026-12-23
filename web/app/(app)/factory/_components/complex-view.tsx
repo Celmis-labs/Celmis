@@ -259,6 +259,10 @@ function NowCard({ task, ownWait }: { task: ComplexTaskDetail; ownWait?: string 
   );
 }
 
+/** A step's statuses whose reason says something a person reads: waiting
+ *  to start again, failed or cancelled. */
+const STEP_REASON = new Set(["new", "failed", "cancelled"]);
+
 function Steps({ task }: { task: ComplexTaskDetail }) {
   const t = useT();
   const repoName = useRepoNames();
@@ -293,7 +297,15 @@ function Steps({ task }: { task: ComplexTaskDetail }) {
                       {after.length > 0 && (
                         <span>{t("factory.complex.after", { steps: after.map((n) => `#${n}`).join(", ") })}</span>
                       )}
+                      {s.hard_stop && <HardStopMark stop={s.hard_stop} />}
                     </p>
+                    {/* Why a step waits or ended: a step whose files overlap a
+                        sibling's starts again once that one merges. */}
+                    {s.status_reason && STEP_REASON.has(s.status) && (
+                      <p className="mt-0.5 text-xs text-[var(--color-muted-foreground)] [overflow-wrap:anywhere]">
+                        {s.status_reason}
+                      </p>
+                    )}
                   </div>
                   <TaskStatusPill task={s} />
                 </li>

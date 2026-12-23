@@ -117,9 +117,9 @@ const DESKTOP_DETAIL: ComplexTaskDetail = {
   steps: [
     { id: "mock-t1", title: "Detect the toolchains a repository needs", status: "merged", attention: "done", status_reason: "", repo_slugs: ["celmis-labs-celmis-desktop"], latest_run: null, depends_on: [] },
     { id: "mock-t2", title: "Install dependencies into a fresh worktree", status: "merged", attention: "done", status_reason: "", repo_slugs: ["celmis-labs-celmis-desktop"], latest_run: null, depends_on: ["mock-t1"] },
-    { id: "mock-t3", title: "Prepare a worktree from the repository's lockfiles", status: "awaiting_plan_approval", attention: "needs_you", status_reason: "", repo_slugs: ["celmis-labs-celmis-desktop"], latest_run: null, depends_on: ["mock-t2"] },
+    { id: "mock-t3", title: "Prepare a worktree from the repository's lockfiles", status: "awaiting_plan_approval", attention: "needs_you", status_reason: "", repo_slugs: ["celmis-labs-celmis-desktop"], latest_run: null, depends_on: ["mock-t2"], hard_stop: "ci_file" },
     { id: "mock-t4", title: "Runner reports the environment it prepared", status: "implementing", attention: "running", status_reason: "", repo_slugs: ["celmis-labs-celmis"], latest_run: run("implement", "local"), depends_on: ["mock-t2"] },
-    { id: "mock-t5", title: "Cache prepared environments between runs", status: "new", attention: "queued", status_reason: "", repo_slugs: ["celmis-labs-celmis-desktop"], latest_run: null, depends_on: ["mock-t3"] },
+    { id: "mock-t5", title: "Cache prepared environments between runs", status: "new", attention: "queued", status_reason: "starts again from the new base once these steps merge: #4 (both change src/factory/runner/worktree.py)", repo_slugs: ["celmis-labs-celmis-desktop"], latest_run: null, depends_on: ["mock-t3", "mock-t4"] },
     { id: "mock-t6", title: "Docs: local runs in the operator runbook", status: "new", attention: "queued", status_reason: "", repo_slugs: ["celmis-labs-celmis"], latest_run: null, depends_on: ["mock-t4", "mock-t5"] },
   ],
   artefacts: [

@@ -166,6 +166,8 @@ export type ComplexStep = Pick<
   /** The step's number in the plan's split (1-based); the id again as task_id. */
   index?: number;
   task_id?: string;
+  /** What holds the step for a person whatever the autonomy level. */
+  hard_stop?: HardStop | null;
 };
 
 export type ComplexTaskDetail = ComplexTaskSummary & {
