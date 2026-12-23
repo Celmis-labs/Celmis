@@ -573,13 +573,17 @@ def overview_out(tasks: list[Any], runs: list[Any], now: datetime) -> dict[str, 
     """The overview of ``tasks`` (the caller may read each) and their ``runs``
     (web/lib/factory-complex.ts ``FactoryOverview``): what waits for a person
     (``what`` is the task's status), what runs now (its stage), what failed
-    this week, and the week's spend with a subscription's CLI estimate apart.
+    this week or is a cancelled step of an open complex task (``blocked``),
+    and the week's spend with a subscription's CLI estimate apart.
     ``complex`` is null until this server has complex tasks."""
     by_task: dict[str, list[Any]] = {}
     for r in runs:
         by_task.setdefault(r.task_id, []).append(r)
     since = now.timestamp() - _WEEK_SECONDS
     titles = {t.id: t.title for t in tasks}
+    statuses = {t.id: t.status for t in tasks}
+    ended = {TaskStatus.MERGED.value, TaskStatus.MEASURED.value, TaskStatus.FAILED.value,
+             TaskStatus.CANCELLED.value}
     needs_you: list[dict[str, Any]] = []
     running: list[dict[str, Any]] = []
     blocked: list[dict[str, Any]] = []
@@ -597,6 +601,11 @@ def overview_out(tasks: list[Any], runs: list[Any], now: datetime) -> dict[str, 
                                      titles))
         if t.status == TaskStatus.FAILED.value and _utc(t.updated_at).timestamp() >= since:
             blocked.append(_item(t, "failed_run", iso(t.updated_at), titles=titles))
+        elif (t.status == TaskStatus.CANCELLED.value and getattr(t, "parent_id", None)
+              and statuses.get(t.parent_id, TaskStatus.CANCELLED.value) not in ended):
+            # A cancelled step holds its complex task and the steps after it
+            # until it is tried again (POST …/retry) or the task is cancelled.
+            blocked.append(_item(t, "cancelled_step", iso(t.updated_at), titles=titles))
     week = [r for r in runs if r.created_at is not None and _utc(r.created_at).timestamp() >= since]
     money = {"spent_usd": round(sum(float(r.spent_usd or 0) for r in week
                                     if r.model_source != "subscription"), 4),

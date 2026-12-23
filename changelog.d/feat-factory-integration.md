@@ -89,6 +89,9 @@
   `Incomplete:` does.
 - A run on a person's own subscription is not refused for a run budget it
   never spends.
+- The overview lists a cancelled step of a complex task still under way as
+  blocked (`what: "cancelled_step"`): it holds the steps after it until it
+  is tried again.
 
 ### Changed
 

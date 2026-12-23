@@ -47,3 +47,23 @@ async def test_the_overview_shows_what_runs_then_what_waits_for_me_and_the_week_
         assert body["week"]["spent_usd"] > 0 and body["week"]["subscription_usd"] == 0
         assert body["complex"] == [] and body["autonomy"] == "L0"
         assert body["standalone_tasks"] == 1 and body["blocked"] == []
+
+
+def test_a_cancelled_step_of_an_open_complex_task_is_blocked_and_a_finished_one_is_not():
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    from src.api.routers.factory import overview_out
+
+    now = datetime.now(UTC)
+
+    def t(tid, status, parent=None):  # noqa: ANN001,ANN202
+        return SimpleNamespace(id=tid, title=tid, status=status, status_reason="",
+                               parent_id=parent, size_class="complex" if parent is None else "",
+                               updated_at=now)
+
+    tasks = [t("open", "implementing"), t("s1", "cancelled", "open"),
+             t("done", "cancelled"), t("s2", "cancelled", "done"), t("s3", "merged", "open")]
+    body = overview_out(tasks, [], now)
+    assert [(b["task_id"], b["what"], b["parent_title"]) for b in body["blocked"]] == [
+        ("s1", "cancelled_step", "open")]
