@@ -180,7 +180,7 @@ WEB_IMPORTERS = {
     # The members lists draw the EE Software Factory access switch only once
     # GET /api/factory/access answered for that workspace: without the licence
     # (or with the factory off) the route is not mounted, and nothing is drawn.
-    "app/(app)/admin/workspaces/page.tsx",
+    "app/(app)/admin/workspaces/_components/members-tab.tsx",
     "app/(app)/admin/users/_components/user-panel.tsx",
 }
 

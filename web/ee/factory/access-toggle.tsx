@@ -33,6 +33,20 @@ export function canGrantFactory(isSuperadmin: boolean, role: string | null | und
 
 export const factoryAccessKey = (workspace: string) => ["factory-access", workspace] as const;
 
+/** The workspace's factory access list, once it answered: undefined while it
+ *  is loading, and for good when the route is not there (the factory off or
+ *  unlicensed, 404) or not the viewer's to read (403). */
+export function useFactoryPeople(workspace: string | undefined, enabled = true) {
+  const token = useToken();
+  return useQuery({
+    queryKey: factoryAccessKey(workspace ?? ""),
+    queryFn: () => factoryWriteApi.people(token!, workspace!),
+    enabled: !!token && !!workspace && enabled,
+    retry: false,
+    staleTime: 30_000,
+  });
+}
+
 export function FactoryAccessToggle({
   workspace, userId, email,
 }: {
@@ -45,13 +59,7 @@ export function FactoryAccessToggle({
   const token = useToken();
   const qc = useQueryClient();
   const { confirm, dialog } = useConfirm();
-  const people = useQuery({
-    queryKey: factoryAccessKey(workspace),
-    queryFn: () => factoryWriteApi.people(token!, workspace),
-    enabled: !!token,
-    retry: false,
-    staleTime: 30_000,
-  });
+  const people = useFactoryPeople(workspace);
   const change = useMutation({
     mutationFn: (on: boolean) => on
       ? factoryWriteApi.grantAccess(token!, workspace, userId)
