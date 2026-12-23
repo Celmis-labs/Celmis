@@ -43,5 +43,7 @@ async def test_the_overview_shows_what_runs_then_what_waits_for_me_and_the_week_
         assert body["running"] == []
         assert [(n["task_id"], n["what"]) for n in body["needs_you"]] == [
             (task_id, "awaiting_plan_approval")]
+        assert body["needs_you"][0]["can_review"] is True
         assert body["week"]["spent_usd"] > 0 and body["week"]["subscription_usd"] == 0
-        assert body["complex"] is None and body["standalone_tasks"] == 1 and body["blocked"] == []
+        assert body["complex"] == [] and body["autonomy"] == "L0"
+        assert body["standalone_tasks"] == 1 and body["blocked"] == []

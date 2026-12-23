@@ -74,6 +74,8 @@ from src.factory.protocol import (
     EVENTS_ENDING_THE_WAIT,
     EVENTS_NEEDING_A_PERSON,
     MAX_SHORT,
+    PROTOCOL_VERSION,
+    UPDATE_NEEDED,
     Claim,
     Control,
     EventAck,
@@ -87,6 +89,7 @@ from src.factory.protocol import (
     ServerResult,
     Stage,
     check_result,
+    protocol_needed,
 )
 from src.factory.states import RUN_HELD, IllegalTransition, RunStatus
 from src.factory.transitions import transition
@@ -111,7 +114,7 @@ SPEC_FIELDS = frozenset({
     "repos", "fragments", "snapshot_hash", "plan", "plan_sha256", "allowed_paths",
     "verify_commands", "deadline_seconds", "setting_sources", "previous_plan", "plan_comments",
     "previous_checks", "rework", "changes_requested", "language", "context", "spec",
-    "decompose",
+    "decompose", "reviewed",
 })
 INVALID_SPEC_REASON = "the run's work does not satisfy the runner contract"
 
@@ -915,7 +918,7 @@ def redeliver(session, runner: RunnerRef, run, nonce: str, now: datetime) -> Cla
 
 
 def try_claim(session, runner: RunnerRef, engines_ready: list[str], *, nonce: str = "",
-              now: datetime | None = None) -> Claim | None:
+              now: datetime | None = None, protocol: int = PROTOCOL_VERSION) -> Claim | None:
     """Take at most one pending run for ``runner`` and return its Claim with
     the lease and the run's MCP token, or None when there is none to take.
 
@@ -926,7 +929,8 @@ def try_claim(session, runner: RunnerRef, engines_ready: list[str], *, nonce: st
     placement, the terms' engine × model source cells, an accountable person
     who is a member); the rest are checked per run while the query is paged
     through, oldest first, so runs this runner may not take never hide the
-    ones it may. A run that no runner may definitely take is cancelled with
+    ones it may. A run whose claim needs a newer runner ``protocol`` than the
+    runner speaks stays pending, with UPDATE_NEEDED as its reason. A run that no runner may definitely take is cancelled with
     the reason; one whose rules could not be read is left pending. Commits
     what it changes."""
     from src.db.models import FactoryRun, FactoryRunner, FactoryTask
@@ -993,6 +997,11 @@ def try_claim(session, runner: RunnerRef, engines_ready: list[str], *, nonce: st
                 continue
             if unfit(runner, run, task) is not None:
                 continue        # another runner's run: left pending
+            if protocol_needed(dict(run.claim_spec or {})) > protocol:
+                if run.status_reason != UPDATE_NEEDED:
+                    run.status_reason = UPDATE_NEEDED
+                    session.commit()
+                continue        # left pending for a runner that speaks it
             if not _lock_live_runner(session, runner):
                 session.rollback()
                 return None
@@ -1005,6 +1014,9 @@ def try_claim(session, runner: RunnerRef, engines_ready: list[str], *, nonce: st
                            sa.exists().where(FactoryRunner.id == runner.id,
                                              FactoryRunner.revoked_at.is_(None))],
                     values={"runner_id": runner.id, "lease_hash": digest, "heartbeat_at": now,
+                            "status_reason": sa.case(
+                                (FactoryRun.status_reason == UPDATE_NEEDED, ""),
+                                else_=FactoryRun.status_reason),
                             "claimed_at": now, "claim_nonce_hash": nonce_hash(nonce),
                             "agent_session_id": sa.func.coalesce(FactoryRun.agent_session_id,
                                                                  FactoryRun.id)},

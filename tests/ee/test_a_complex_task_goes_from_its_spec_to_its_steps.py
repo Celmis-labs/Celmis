@@ -1,0 +1,222 @@
+# Celmis Enterprise Edition tests. Licensed under LICENSE_EE, not the AGPL —
+# see LICENSING.md and ee/README.md in the repository root.
+"""A complex task (src/ee/factory/complex.py, docs/factory-complex-tasks.md).
+
+Over the real routes, with the server runner played by the test: a task made
+with ``size_class: "complex"`` is specified first (a read-only SPEC run whose
+answer is context, research and ADRs); its ADRs are artefacts a person
+decides at the spec gate, or sends back with comments for another spec; the
+approved spec goes with a decomposition (a PLAN run with ``decompose``) whose
+steps, once approved, are tasks of their own with their order, plus a docs
+step after every other; a step starts once every step it depends on merged,
+its plan carrying the spec; once every step merged, the complex task is
+merged; its page and the overview read it. At autonomy L2 the spec and the
+steps pass without a person.
+"""
+
+from __future__ import annotations
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from tests.api.rbac_world import A_REPO
+from tests.ee.factory_pipeline_support import (
+    API,
+    artifact,
+    decide,
+    pipeline_world,
+    report,
+    set_policy,
+    take,
+    task,
+    tick,
+)
+
+SPEC = """## Context
+
+The fetch gives up after one try.
+
+## Research
+
+Retry in the client, or in a wrapper. The wrapper keeps the client simple.
+
+## Decisions
+
+### ADR-1: Retry in a wrapper
+Decision: wrap the fetch in a retrying helper.
+
+Options considered: the client, a wrapper. Consequences: one more module.
+"""
+
+STEPS = """Two steps.
+
+## Steps
+
+### 1. Add the retrying helper
+Repos: github_aco-app
+Depends on: none
+Add `retry.py` with a helper, and its test.
+
+### 2. Use it in the fetch
+Depends on: 1
+Make `fetch` call the helper.
+"""
+
+
+async def _new_complex(w) -> str:
+    r = await w.client.post(f"{API}/tasks", headers=w.h("owner_a", "ws-a"), json={
+        "title": "Make the fetch reliable", "description": "Retry the fetch.",
+        "repo_slugs": [A_REPO], "size_class": "complex"})
+    assert r.status_code == 201, r.text
+    assert r.json()["size_class"] == "complex"
+    return r.json()["id"]
+
+
+def _steps(w, task_id: str) -> list:
+    from src.db.models import FactoryTask
+
+    with Session(w.engine) as s:
+        rows = list(s.scalars(select(FactoryTask).where(FactoryTask.parent_id == task_id)
+                              .order_by(FactoryTask.external_id)))
+        for row in rows:
+            s.expunge(row)
+        return rows
+
+
+def _merge(w, step_id: str) -> None:
+    """The step's own way to a merged PR is the ordinary task's (tested on
+    its own): here it is only set merged."""
+    from src.db.models import FactoryTask
+
+    with Session(w.engine) as s:
+        s.get(FactoryTask, step_id).status = "merged"
+        s.commit()
+
+
+async def _get(w, path: str) -> dict:
+    from src.api.routers import factory as reads
+
+    if not any(getattr(r, "path", "") == f"{API}/overview" for r in w.app.routes):
+        w.app.include_router(reads.router)
+    r = await w.client.get(f"{API}{path}", headers=w.h("owner_a", "ws-a"))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_a_complex_task_is_specified_decided_split_and_built_step_by_step(
+        tmp_path, monkeypatch):
+    from src.db.models import FactoryArtefact
+
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        task_id = await _new_complex(w)
+        tick(w)
+        assert task(w, task_id).status == "specifying"
+        claimed = await take(w)
+        assert claimed["stage"] == "spec" and claimed["decompose"] is False
+        await report(w, claimed, summary=SPEC)
+        assert task(w, task_id).status == "awaiting_spec_approval"
+        with Session(w.engine) as s:
+            [adr] = s.scalars(select(FactoryArtefact).where(FactoryArtefact.task_id == task_id))
+            assert (adr.kind, adr.dedup_key, adr.state) == ("adr", "adr:1", "proposed")
+            assert adr.summary == "wrap the fetch in a retrying helper."
+
+        # Sent back: another spec run with this spec and the comment.
+        spec = artifact(w, task_id, "spec")
+        r = await decide(w, task_id, "spec", "reject", sha256=spec.sha256,
+                         reason="Say how many retries.")
+        assert r.status_code == 200 and r.json()["status"] == "specifying", r.text
+        again = await take(w)
+        assert again["stage"] == "spec" and again["previous_plan"] == SPEC
+        assert again["plan_comments"][0]["text"] == "Say how many retries."
+        await report(w, again, summary=SPEC + "\nTwo retries.\n")
+        spec = artifact(w, task_id, "spec")
+        r = await decide(w, task_id, "spec", "approve", sha256=spec.sha256)
+        assert r.status_code == 200 and r.json()["status"] == "planning", r.text
+        assert [a for a in w.audit if a["action"] == "factory.spec_approved"]
+
+        # The decomposition carries the approved spec.
+        claimed = await take(w)
+        assert claimed["stage"] == "plan" and claimed["decompose"] is True
+        assert "Two retries." in claimed["spec"]
+        await report(w, claimed, summary=STEPS)
+        assert task(w, task_id).status == "awaiting_plan_approval"
+        plan = artifact(w, task_id, "plan")
+        assert [s["n"] for s in plan.structured["steps"]] == [1, 2]
+        assert plan.structured["steps"][1]["depends_on"] == [1]
+        r = await decide(w, task_id, "plan", "approve", sha256=plan.sha256)
+        assert r.status_code == 200 and r.json()["status"] == "implementing", r.text
+
+        first, second, docs = _steps(w, task_id)
+        assert first.title == "Add the retrying helper" and first.depends_on == []
+        assert second.depends_on == [first.id]
+        assert docs.title.startswith("Docs:") and sorted(docs.depends_on) == sorted(
+            [first.id, second.id])
+        assert all(s.status == "new" and s.repo_slugs == [A_REPO] for s in (first, second, docs))
+
+        # Only the first step starts; it is not clarified, its plan has the spec.
+        set_policy(w, clarify="auto")
+        tick(w)
+        assert [task(w, s.id).status for s in (first, second, docs)] == ["planning", "new", "new"]
+        step_plan = await take(w)
+        assert step_plan["task_id"] == first.id and step_plan["stage"] == "plan"
+        assert "Two retries." in step_plan["spec"] and step_plan["decompose"] is False
+        assert "Add `retry.py`" in step_plan["fragments"][0]["text"]
+
+        # Its PR merged: the second step starts, the docs step waits for it.
+        _merge(w, first.id)
+        tick(w)
+        assert [task(w, s.id).status for s in (second, docs)] == ["planning", "new"]
+        _merge(w, second.id)
+        tick(w)
+        assert task(w, docs.id).status == "planning"
+        assert task(w, task_id).status == "implementing"
+        _merge(w, docs.id)
+        tick(w)
+        row = task(w, task_id)
+        assert (row.status, row.status_reason) == ("merged", "every step merged")
+
+        detail = await _get(w, f"/tasks/{task_id}")
+        [plan_out] = [a for a in detail["artifacts"] if a["kind"] == "plan"]
+        assert plan_out["decompose"] is True
+        assert [(s["n"], s["depends_on"]) for s in plan_out["steps"]] == [(1, []), (2, [1])]
+        assert plan_out["docs_step"]["depends_on"] == [1, 2]
+        spec_out = [a for a in detail["artifacts"] if a["kind"] == "spec"][-1]
+        assert spec_out["adrs"][0]["decision"] == "wrap the fetch in a retrying helper."
+        page = await _get(w, f"/tasks/{task_id}/complex")
+        assert page["stage"] == "done" and page["steps_total"] == 3 and page["steps_done"] == 3
+        assert [s["id"] for s in page["steps"]] == [first.id, second.id, docs.id]
+        assert page["steps"][1]["depends_on"] == [first.id]
+        [adr] = page["artefacts"]
+        assert adr["kind"] == "adr" and adr["state"] == "accepted"
+        assert adr["source"]["kind"] == "decision"
+        assert "wrapper keeps the client simple" in page["research_note"]
+        overview = await _get(w, "/overview")
+        assert [c["id"] for c in overview["complex"]] == [task_id]
+        assert overview["standalone_tasks"] == 0
+
+
+async def test_a_task_that_is_not_complex_has_no_complex_page(tmp_path, monkeypatch):
+    from tests.ee.factory_pipeline_support import new_task
+
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        task_id = await new_task(w)
+        r = await w.client.get(f"{API}/tasks/{task_id}/complex", headers=w.h("owner_a", "ws-a"))
+        assert r.status_code == 404
+
+
+async def test_at_autonomy_l2_the_spec_and_the_steps_pass_without_a_person(tmp_path,
+                                                                          monkeypatch):
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        set_policy(w, autonomy="L2")
+        task_id = await _new_complex(w)
+        tick(w)
+        await report(w, await take(w), summary=SPEC)
+        assert task(w, task_id).status == "planning"
+        await report(w, await take(w), summary=STEPS)
+        assert task(w, task_id).status == "implementing"
+        assert len(_steps(w, task_id)) == 3
+        # A step's plan that names its files passes too.
+        tick(w)
+        claimed = await take(w)
+        await report(w, claimed, summary="1. Add it.\n\n## Files\n\n- retry.py\n")
+        assert task(w, claimed["task_id"]).status == "implementing"

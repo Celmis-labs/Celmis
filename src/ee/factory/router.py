@@ -24,7 +24,7 @@ import contextlib
 import hashlib
 import logging
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -66,6 +66,9 @@ class TaskIn(BaseModel):
     title: StorableText = Field(min_length=1, max_length=300)
     description: StorableText = Field(default="", max_length=20000)
     repo_slugs: list[StorableText] = Field(min_length=1, max_length=MAX_REPOS)
+    #: "complex": specified, decided, split into steps and built step by step
+    #: (src/ee/factory/complex.py); "small": one plan, one PR.
+    size_class: Literal["small", "complex"] = "small"
 
     @field_validator("title")
     @classmethod
@@ -155,7 +158,8 @@ def create_task(
                 task = FactoryTask(
                     id=str(uuid.uuid4()), workspace_id=caller.workspace_id, source="manual",
                     site="", external_id=str(uuid.uuid4()), title=payload.title, status="new",
-                    accountable_user_id=caller.user.id, repo_slugs=list(payload.repo_slugs))
+                    accountable_user_id=caller.user.id, repo_slugs=list(payload.repo_slugs),
+                    size_class=payload.size_class)
                 s.add(task)
                 s.flush()
                 if payload.description.strip():

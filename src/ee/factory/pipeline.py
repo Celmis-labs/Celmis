@@ -762,9 +762,18 @@ def _implement_extra(session, task) -> dict[str, Any]:  # noqa: ANN001
         pr, request = asked
         repos = (pr.structured or {}).get("repos") or {}
         extra.update(rework=True, changes_requested=request.content[:MAX_TEXT],
+                     reviewed=_diff_read_by_a_person(session, task),
                      rework_branch=next(iter(repos.values()))["branch"],
                      rework_heads={slug: info["head_sha"] for slug, info in repos.items()})
     return extra
+
+
+def _diff_read_by_a_person(session, task) -> bool:  # noqa: ANN001
+    """The diff the open PR was made from was approved by a person, not let
+    through by the workspace's autonomy."""
+    diff = _latest_artifact(session, task.id, "diff")
+    approval = _approval(session, task.id, "diff", diff.id) if diff is not None else None
+    return approval is not None and not str(approval.decided_by).startswith("celmis:")
 
 
 REWORK_ASKED = "a person asked for changes on the pull request"
@@ -872,6 +881,14 @@ def request_changes(session, task, *, user, sha256: str, text: str,  # noqa: ANN
 
 
 def _plan_extra(session, task) -> dict[str, Any]:  # noqa: ANN001
+    """:func:`_plain_plan_extra`, and for a complex task or a step of one, its
+    approved spec (src/ee/factory/complex.py ``plan_extra``)."""
+    from src.ee.factory import complex as cx
+
+    return cx.plan_extra(session, task, _plain_plan_extra(session, task))
+
+
+def _plain_plan_extra(session, task) -> dict[str, Any]:  # noqa: ANN001
     """What a plan run carries besides the task's text: the snapshot of that
     text it was made on, and when a plan came before, that plan and every
     comment a person sent back on it, so the new plan answers them together."""
@@ -1143,14 +1160,18 @@ def start_task(session, task) -> None:  # noqa: ANN001
         else:
             session.rollback()
         return
-    clarify = policies.for_workspace(session, task.workspace_id).clarify == "auto"
-    status, stage = (T.CLARIFYING, Stage.CLARIFY) if clarify else (T.PLANNING, Stage.PLAN)
+    from src.ee.factory import complex as cx
+
+    # A step of a complex task was specified with it: it is not clarified.
+    clarify = (policies.for_workspace(session, task.workspace_id).clarify == "auto"
+               and not cx.is_step(task))
+    status, stage = (T.CLARIFYING, Stage.CLARIFY) if clarify else after_clarify(task)
     if not _move(session, task, T.NEW, status):
         session.rollback()
         return
     first = {s.value: max((r.attempt for r in _runs(session, task.id, s.value)),
                           default=0) + 1
-             for s in (Stage.CLARIFY, Stage.PLAN, Stage.IMPLEMENT, Stage.VERIFY)}
+             for s in (Stage.CLARIFY, Stage.SPEC, Stage.PLAN, Stage.IMPLEMENT, Stage.VERIFY)}
     _add_artifact(session, task, "base", json.dumps({"fetching": True}),
                   {"fetching": True, "repos": {}, "first_attempt": first}, author="celmis")
     session.commit()
@@ -1172,8 +1193,28 @@ def start_task(session, task) -> None:  # noqa: ANN001
     _add_artifact(session, task, "base", content,
                   {"repos": base, "first_attempt": first}, author="celmis")
     session.commit()
-    _next_run(session, task, stage, _plan_extra(session, task) if stage is Stage.PLAN
-              else {"snapshot_hash": _snapshot(task, _fragments(session, task))})
+    _next_run(session, task, stage, stage_extra(session, task, stage))
+
+
+def after_clarify(task) -> tuple[TaskStatus, Stage]:  # noqa: ANN001
+    """Where a task goes once it is clarified (or not clarified at all): a
+    complex task to its spec, any other to its plan."""
+    from src.ee.factory import complex as cx
+
+    return (T.SPECIFYING, Stage.SPEC) if cx.is_complex(task) else (T.PLANNING, Stage.PLAN)
+
+
+def stage_extra(session, task, stage: Stage) -> dict[str, Any]:  # noqa: ANN001
+    """What the next run of ``stage`` carries besides the task's text."""
+    from src.ee.factory import complex as cx
+
+    if stage is Stage.PLAN:
+        return _plan_extra(session, task)
+    if stage is Stage.SPEC:
+        return cx.spec_extra(session, task)
+    if stage is Stage.IMPLEMENT:
+        return _implement_extra(session, task)
+    return {"snapshot_hash": _snapshot(task, _fragments(session, task))}
 
 
 # ─── what a finished run leads to ────────────────────────────────────
@@ -1182,7 +1223,13 @@ def start_task(session, task) -> None:  # noqa: ANN001
 def _on_plan(session, task, run) -> None:  # noqa: ANN001
     """The plan a run reported becomes the plan artifact; the task waits for a
     person, with the reason it was planned again, if it was. A plan made from
-    text that has changed since is not shown: another plan run is made."""
+    text that has changed since is not shown: another plan run is made. A
+    complex task's plan is its steps (src/ee/factory/complex.py)."""
+    from src.ee.factory import complex as cx
+
+    if cx.is_complex(task):
+        cx.on_decomposition(session, task, run)
+        return
     if _stale(session, task, run):
         _next_run(session, task, Stage.PLAN, _plan_extra(session, task))
         return
@@ -1198,7 +1245,9 @@ def _on_plan(session, task, run) -> None:  # noqa: ANN001
         return
     session.commit()
     logger.info("factory_plan_ready task=%s run=%s", task.id, run.id)
-    _emit(session, "plan_ready", task, plan=_latest_artifact(session, task.id, "plan"))
+    plan = _latest_artifact(session, task.id, "plan")
+    _emit(session, "plan_ready", task, plan=plan)
+    cx.after_step_plan(session, task, plan)
 
 
 def advance(session, task, *, heavy: bool = True, now: datetime | None = None) -> None:  # noqa: ANN001
@@ -1206,10 +1255,15 @@ def advance(session, task, *, heavy: bool = True, now: datetime | None = None) -
     lets it apply an implementation (git and the network); without it the
     worker is woken for that instead."""
     from src.ee.factory import clarify
+    from src.ee.factory import complex as cx
 
-    stage = {T.CLARIFYING.value: Stage.CLARIFY, T.PLANNING.value: Stage.PLAN,
+    stage = {T.CLARIFYING.value: Stage.CLARIFY, T.SPECIFYING.value: Stage.SPEC,
+             T.PLANNING.value: Stage.PLAN,
              T.IMPLEMENTING.value: Stage.IMPLEMENT}.get(task.status)
     if stage is None:
+        return
+    if stage is Stage.IMPLEMENT and cx.is_complex(task):
+        cx.follow_steps(session, task)      # its steps implement it
         return
     base = _base_row(session, task)
     if base is None:
@@ -1233,7 +1287,12 @@ def advance(session, task, *, heavy: bool = True, now: datetime | None = None) -
             if _artifact_for_run(session, task.id, "clarification", latest.id) is None:
                 clarify.on_clarify(session, task, latest)
             return      # its questions wait for a person's answers
-        if stage is Stage.PLAN:
+        if stage is Stage.SPEC:
+            if _artifact_for_run(session, task.id, "spec", latest.id) is None:
+                cx.on_spec(session, task, latest)
+                return
+            # Its spec was sent back: on to the next spec run.
+        elif stage is Stage.PLAN:
             if _artifact_for_run(session, task.id, "plan", latest.id) is None:
                 _on_plan(session, task, latest)
                 return
@@ -1262,9 +1321,7 @@ def advance(session, task, *, heavy: bool = True, now: datetime | None = None) -
             session.rollback()
         return
     try:
-        extra = (_implement_extra(session, task) if stage is Stage.IMPLEMENT
-                 else _plan_extra(session, task) if stage is Stage.PLAN
-                 else {"snapshot_hash": _snapshot(task, _fragments(session, task))})
+        extra = stage_extra(session, task, stage)
     except ValueError as exc:
         _fail(session, task, f"the next {stage.value} run cannot be made: {exc}")
         return
@@ -2097,7 +2154,13 @@ def _confirmed(row, files_not_shown: list[str] | None) -> list[str]:  # noqa: AN
 def approve_plan(session, task, *, user, sha256: str, allowed_paths: list[str] | None = None,
                  ip: str | None = None) -> None:  # noqa: ANN001
     """A person approves exactly the plan whose sha256 they name, and the
-    implementation run is made with it and its file boundary."""
+    implementation run is made with it and its file boundary. A complex
+    task's plan is its steps: they are made (src/ee/factory/complex.py)."""
+    from src.ee.factory import complex as cx
+
+    if cx.is_complex(task):
+        cx.approve_decomposition(session, task, user=user, sha256=sha256, ip=ip)
+        return
     plan = _awaiting(session, task, T.AWAITING_PLAN_APPROVAL, "plan", sha256)
     paths = list(allowed_paths) if allowed_paths else list(
         (plan.structured or {}).get("allowed_paths") or [])
@@ -2451,7 +2514,9 @@ def tick(session, *, now: datetime | None = None) -> None:
     from src.db.models import FactoryTask
 
     now = now or _now()
-    for status in (T.NEW, T.CLARIFYING, T.PLANNING, T.IMPLEMENTING, T.VERIFYING):
+    from src.ee.factory import complex as cx
+
+    for status in (T.NEW, T.CLARIFYING, T.SPECIFYING, T.PLANNING, T.IMPLEMENTING, T.VERIFYING):
         query = sa.select(FactoryTask).where(FactoryTask.status == status.value)
         if status is T.NEW:
             from src.ee.factory.triggers import STARTABLE_SOURCES
@@ -2461,7 +2526,8 @@ def tick(session, *, now: datetime | None = None) -> None:
         for task in list(session.scalars(query.order_by(FactoryTask.updated_at).limit(BATCH))):
             try:
                 if status is T.NEW:
-                    start_task(session, task)
+                    if cx.ready(session, task):     # a step waits for the steps before it
+                        start_task(session, task)
                 elif status is T.VERIFYING:
                     _resume_verifying(session, task, now)
                 else:

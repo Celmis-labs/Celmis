@@ -79,11 +79,12 @@ def on_clarify(session, task, run) -> None:  # noqa: ANN001
         logger.info("factory_clarify_questions task=%s run=%s n=%d", task.id, run.id, len(asked))
         pipeline._emit(session, "questions_asked", task, run=run, questions=asked)
         return
-    if not pipeline._move(session, task, T.CLARIFYING, T.PLANNING):
+    status, stage = pipeline.after_clarify(task)
+    if not pipeline._move(session, task, T.CLARIFYING, status):
         session.rollback()
         return
     session.commit()
-    pipeline._next_run(session, task, Stage.PLAN, pipeline._plan_extra(session, task))
+    pipeline._next_run(session, task, stage, pipeline.stage_extra(session, task, stage))
 
 
 def answer(session, task, *, user, sha256: str, answers: list[str],  # noqa: ANN001
@@ -107,7 +108,8 @@ def answer(session, task, *, user, sha256: str, answers: list[str],  # noqa: ANN
                            {"clarification_id": row.id,
                             "answers": [{"question": q, "answer": a} for q, a in pairs]},
                            author=f"user:{user.id}")
-    if not pipeline._move(session, task, T.CLARIFYING, T.PLANNING, pipeline.ANSWERED):
+    status, stage = pipeline.after_clarify(task)
+    if not pipeline._move(session, task, T.CLARIFYING, status, pipeline.ANSWERED):
         session.rollback()
         raise pipeline.GateRefused(409, "the task moved on while it was answered")
     session.commit()
@@ -115,7 +117,7 @@ def answer(session, task, *, user, sha256: str, answers: list[str],  # noqa: ANN
     pipeline._audit("factory.clarify_answered", task, actor=user.email, actor_id=user.id, ip=ip,
                     detail={"sha256": sha256, "answered": sum(1 for _, a in pairs if a),
                             "questions": len(pairs)})
-    pipeline._next_run(session, task, Stage.PLAN, pipeline._plan_extra(session, task))
+    pipeline._next_run(session, task, stage, pipeline.stage_extra(session, task, stage))
 
 
 __all__ = ["MAX_QUESTIONS", "answer", "on_clarify", "questions"]

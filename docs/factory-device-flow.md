@@ -5,9 +5,14 @@ Server side: `src/ee/factory/device_flow.py`. The routes exist only while the
 instance runs the factory (`CELMIS_FACTORY_ENABLED=1`) and a licence grants
 `factory`; otherwise every path below answers 404.
 
-Every request from the companion carries `Celmis-Runner-Protocol: 1`. If it
+Every request from the companion carries `Celmis-Runner-Protocol: 2`. If it
 is missing or unsupported, the answer is 426 with
-`{"detail": {"message": …, "supported": {"min": 1, "max": 1}}}`. Every answer
+`{"detail": {"message": …, "supported": {"min": 1, "max": 2}}}`. A
+companion that speaks 1 still works: its claims leave out the fields version
+2 added (`context`, `spec`, `decompose`, `changes_requested`), and a run that
+needs one of them (a complex task's spec or steps, a rework of an open pull
+request) waits for an updated companion, its reason "your companion needs an
+update to take this run". Every answer
 here says `Cache-Control: no-store`. Errors are FastAPI's
 `{"detail": "…sentence…"}`.
 
@@ -95,7 +100,7 @@ it (`runner_service.unfit`: "another person's task").
 ## 5. Logout: the runner revokes itself
 
 `POST /api/factory/runner/revoke`, no body, with `Authorization: Bearer cfr_…`
-and `Celmis-Runner-Protocol: 1`. 204: the runner can claim nothing more and
+and `Celmis-Runner-Protocol: 2`. 204: the runner can claim nothing more and
 the runs it holds are cancelled (audited as `factory.runner_revoked`, by the
 runner itself). 401: the token was already revoked or is no runner token.
 `celmis runner logout` calls it, then deletes the token from the key store;

@@ -64,7 +64,7 @@ from __future__ import annotations
 import hashlib
 import re
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
@@ -118,8 +118,19 @@ MAX_NONCE = 128
 #: before the token, so a request without a valid token still learns the
 #: supported range: it is not a secret, and an old client is told to update
 #: rather than that its token is wrong.
-PROTOCOL_VERSION = 1
-PROTOCOL_SUPPORTED = (1, 1)
+PROTOCOL_VERSION = 2
+PROTOCOL_SUPPORTED = (1, 2)
+#: The claim fields a version added, and the version. A runner that speaks an
+#: older one is sent a claim without them (:func:`claim_json`: its Claim
+#: forbids fields it does not know), and is not handed a run that needs one
+#: (:func:`protocol_needed`): the run waits for a runner that speaks it.
+#: Version 2: complex tasks (context, spec, decompose) and rework of an open
+#: pull request (changes_requested).
+CLAIM_FIELDS_SINCE: dict[str, int] = {
+    "context": 2, "spec": 2, "decompose": 2, "changes_requested": 2, "reviewed": 2,
+}
+#: Why a run waits when every runner that could take it speaks an older protocol.
+UPDATE_NEEDED = "your companion needs an update to take this run"
 PROTOCOL_HEADER = "Celmis-Runner-Protocol"
 #: The run's lease on a request that has no JSON body to carry it in: the
 #: data plane of a run (its bundles, its patch series, its transcript).
@@ -358,6 +369,10 @@ class Claim(_Strict):
     #: IMPLEMENT of a rework: what a person asked to change on the open PR
     #: (their text, then each comment on a file), written by the API.
     changes_requested: Text | None = None
+    #: A rework whose base (each checkout's ``base_sha``, the open PR's head)
+    #: passed a person's diff review in Celmis; False when no person read it
+    #: (it was let through by the workspace's autonomy).
+    reviewed: bool = False
     #: The language the plan, the commits and the PR are written in (BCP 47,
     #: "en"); None = the task's own. The workspace chooses it, not a
     #: developer's personal settings.
@@ -439,8 +454,15 @@ class Claim(_Strict):
                 raise ValueError(f"{self.stage} needs the plan's file boundary")
             if not self.snapshot_hash:
                 raise ValueError(f"{self.stage} needs the tracker snapshot the plan was approved on")
-        if (self.previous_plan is not None or self.plan_comments) and self.stage is not Stage.PLAN:
-            raise ValueError("only a plan run carries the previous plan and its comments")
+        if (self.previous_plan is not None or self.plan_comments) and self.stage not in (
+                Stage.PLAN, Stage.SPEC):
+            raise ValueError("only a plan or spec run carries the previous one and its comments")
+        if self.decompose and self.stage is not Stage.PLAN:
+            raise ValueError("only a plan run decomposes a task")
+        if (self.rework or self.changes_requested) and self.stage is not Stage.IMPLEMENT:
+            raise ValueError("only an implementation reworks a pull request")
+        if self.reviewed and not self.rework:
+            raise ValueError("only a rework has a reviewed base")
         if self.previous_checks is not None and self.stage is not Stage.IMPLEMENT:
             raise ValueError("only an implementation carries the previous checks")
         if self.stage is Stage.IMPLEMENT and self.branch is None:
@@ -652,6 +674,10 @@ __all__ = [
     "READ_ONLY_STAGES",
     "CheckResult",
     "Claim",
+    "CLAIM_FIELDS_SINCE",
+    "UPDATE_NEEDED",
+    "claim_json",
+    "protocol_needed",
     "ClaimIn",
     "Control",
     "EngineInfo",
@@ -678,3 +704,25 @@ __all__ = [
     "check_result",
     "plan_sha256",
 ]
+
+
+def protocol_needed(fields: dict[str, Any]) -> int:
+    """The oldest runner protocol a claim with these fields can be sent in:
+    the newest version among the fields it sets (a field at its default,
+    empty or false, is not sent to a runner that does not know it)."""
+    return max([CLAIM_FIELDS_SINCE[k] for k, v in fields.items()
+                if k in CLAIM_FIELDS_SINCE and v not in (None, False, "", [], {})],
+               default=PROTOCOL_SUPPORTED[0])
+
+
+def claim_json(claim: Claim, protocol: int) -> dict[str, Any]:
+    """``claim`` as a runner that speaks ``protocol`` reads it: without the
+    fields a later version added. ValueError when one of them is set, so a
+    claim is never sent with part of its instructions left out."""
+    out = claim.model_dump(mode="json")
+    if protocol_needed(out) > protocol:
+        raise ValueError(f"the claim needs runner protocol {protocol_needed(out)}")
+    for name, since in CLAIM_FIELDS_SINCE.items():
+        if since > protocol:
+            out.pop(name, None)
+    return out

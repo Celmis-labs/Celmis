@@ -75,6 +75,7 @@ from src.factory.protocol import (
     Event,
     EventType,
     LocalResult,
+    RunnerHeartbeat,
     ServerResult,
 )
 
@@ -256,8 +257,12 @@ class RunnerClient:
             raise RunnerRefused(NO_RUNNER_API)
         raise ApiError("claim", r.status_code, _detail(r))
 
-    async def runner_heartbeat(self) -> None:
-        r = await self._http.post(f"{BASE}/heartbeat", headers=self._headers)
+    async def runner_heartbeat(self, holding: list[str] | None = None) -> None:
+        """The runner is alive. ``holding``, when given, is every run it works
+        now (an empty list on its first heartbeat after it starts): a run the
+        API counts as held by it and not among them ends stale."""
+        body = None if holding is None else RunnerHeartbeat(holding=holding).model_dump()
+        r = await self._http.post(f"{BASE}/heartbeat", headers=self._headers, json=body)
         self._refused(r)
 
     # ── one run ───────────────────────────────────────────────────

@@ -13,6 +13,7 @@ issues it.
 from __future__ import annotations
 
 import logging
+import uuid
 
 import jwt
 import pytest
@@ -581,6 +582,46 @@ async def test_a_runner_that_names_no_supported_protocol_is_told_to_update(fw) -
     assert run_row(fw, run_id).status == "pending"
     r = await register(fw)
     assert r.status_code == 201 and r.json()["protocol"] == PROTOCOL_VERSION
+
+
+async def _claim_in(fw, token: str, protocol: int):  # noqa: ANN202
+    from src.factory.protocol import PROTOCOL_HEADER
+
+    body = {"engines": ["claude-code"], "nonce": uuid.uuid4().hex}
+    return await fw.client.post(f"{BASE}/claim?wait=0", json=body,
+                                headers={**bearer(token), PROTOCOL_HEADER: str(protocol)})
+
+
+async def test_a_companion_one_protocol_behind_gets_claims_it_can_read(fw) -> None:
+    """A companion that speaks protocol 1 is sent a claim without the fields
+    version 2 added: its Claim forbids fields it does not know, so one more
+    would leave it failing every claim."""
+    from src.factory.protocol import CLAIM_FIELDS_SINCE
+
+    _rid, token = await _local(fw)
+    add_run(fw)
+    r = await _claim_in(fw, token, 1)
+    assert r.status_code == 200, r.text
+    assert not set(CLAIM_FIELDS_SINCE) & set(r.json())
+
+
+async def test_a_run_that_needs_a_newer_companion_waits_for_one(fw) -> None:
+    """A run whose claim sets a version-2 field (a complex task's steps) is
+    not handed to a protocol-1 companion: it stays pending and says why, and
+    an updated companion takes it with the field."""
+    from src.factory.protocol import UPDATE_NEEDED
+
+    _rid, token = await _local(fw)
+    run_id = add_run(fw, claim_spec=spec("local", decompose=True, context="the index"))
+    r = await _claim_in(fw, token, 1)
+    assert r.status_code == 204, r.text
+    row = run_row(fw, run_id)
+    assert (row.status, row.runner_id, row.status_reason) == ("pending", None, UPDATE_NEEDED)
+    r = await _claim_in(fw, token, 2)
+    assert r.status_code == 200, r.text
+    assert (r.json()["decompose"], r.json()["context"]) == (True, "the index")
+    row = run_row(fw, run_id)
+    assert (row.status, row.status_reason) == ("active", "")
 
 
 async def test_a_claim_without_a_nonce_is_refused(fw) -> None:
