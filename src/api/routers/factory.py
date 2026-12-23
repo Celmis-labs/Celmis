@@ -280,8 +280,11 @@ def _utc(value: datetime | None) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
-def attention_word(task_status: str, run_status: str | None) -> str:
+def attention_word(task_status: str, run_status: str | None, reason: str = "") -> str:
     """The page's group for a task whose latest run is ``run_status``.
+
+    An open PR whose task says why (``reason``: what holds it back from the
+    merge, a conflict) waits for a person: ``needs_you``, not ``waiting``.
 
     ``src.factory.states.attention`` puts a new task with the working ones; the
     page tells them apart. Nothing works on a task until a runner holds its run,
@@ -289,6 +292,8 @@ def attention_word(task_status: str, run_status: str | None) -> str:
     not been claimed (pending) or is over (a new task started again), and
     ``running`` only while that run is active."""
     group = attention(task_status, run_status)
+    if task_status == TaskStatus.PR_OPEN.value and (reason or "").strip():
+        return _ATTENTION[Attention.WAITING_ON_ME]
     if group is Attention.WORKING and (
             run_status == RunStatus.PENDING
             or (TaskStatus(task_status) is TaskStatus.NEW and run_status != RunStatus.ACTIVE)):
@@ -352,7 +357,8 @@ def task_out(task: Any, latest: Any | None, people: _People) -> dict[str, Any]:
         "id": task.id, "source": task.source, "external_key": task.external_key,
         "external_url": task.external_url, "title": task.title, "status": task.status,
         "status_reason": task.status_reason,
-        "attention": attention_word(task.status, latest.status if latest else None),
+        "attention": attention_word(task.status, latest.status if latest else None,
+                                    task.status_reason or ""),
         "size_class": task.size_class, "repo_slugs": list(task.repo_slugs or []),
         "parent_id": getattr(task, "parent_id", None),
         "depends_on": list(getattr(task, "depends_on", None) or []),
@@ -577,7 +583,8 @@ def overview_out(tasks: list[Any], runs: list[Any], now: datetime) -> dict[str, 
     for t in tasks:
         own = by_task.get(t.id, [])
         newest = _newest(own)
-        word = attention_word(t.status, newest.status if newest is not None else None)
+        word = attention_word(t.status, newest.status if newest is not None else None,
+                              t.status_reason or "")
         if word in ("needs_you", "waiting"):
             needs_you.append(_item(t, t.status, iso(t.updated_at),
                                    newest.placement if newest is not None else None, titles))

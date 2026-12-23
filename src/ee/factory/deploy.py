@@ -125,10 +125,29 @@ def _change_holds(session, task, row, pol: policies.Policy) -> str:  # noqa: ANN
             if any(p._matches(str(path), g) for g in pol.protected_paths)]
     if held:
         return "protected paths changed: " + ", ".join(held)
+    paths = [str(path) for info in repos.values() for _status, path in info.get("files") or []]
+    if not run_evidence.docs_only(paths) and not _tested(session, task, row, pol):
+        return NO_TEST
     spent = p._spent(session, task)
     if spent > pol.task_cost_limit_usd + 1e-9:
         return f"the task spent ${spent:.2f} of its ${pol.task_cost_limit_usd:.2f}"
     return ""
+
+
+NO_TEST = ("no check that runs the code's tests ran on it (only a compile, a lint or "
+           "nothing): add one to the plan's `## Verify` or the policy's verify_commands")
+
+
+def _tested(session, task, row, pol: policies.Policy) -> bool:  # noqa: ANN001
+    """A check that runs the code's tests ran on the PR's change: one of the
+    commands of the run's checks (src/ee/factory/pipeline.py ``_checks``)."""
+    from src.db.models import FactoryRun
+    from src.ee.factory import pipeline as p
+
+    run = session.get(FactoryRun, str((row.structured or {}).get("run_id") or ""))
+    if run is None:
+        return False
+    return any(run_evidence.runs_tests(c["command"]) for c in p._checks(session, task, run, pol))
 
 
 def _ci_holds(hosting, task, pulls: dict[str, dict[str, Any]]) -> str:  # noqa: ANN001

@@ -566,17 +566,53 @@ def _approve_steps(session, task, plan, *, user_id: str) -> None:  # noqa: ANN00
     p.kick()
 
 
+#: How a plan's reason starts when the autonomy would pass it but something holds it.
+PLAN_HELD = "Celmis did not approve the plan on its own: "
+
+
+def _plan_holds(session, task, plan, paths: list[str], level: str) -> str:  # noqa: ANN001
+    """Why a plan the autonomy would pass waits for a person: no files named,
+    or, at L2 (where the merge follows on its own), protected paths or files
+    that run in CI among them, or no check that runs the code's tests."""
+    from src.ee.factory import evidence
+    from src.ee.factory import pipeline as p
+
+    if not paths:
+        return "it names no files under `## Files`"
+    if any(not p.check_path(x) for x in paths) or len(paths) > p.MAX_PATHS:
+        return "it names files Celmis does not take as a boundary"
+    if level != "L2":
+        return ""
+    pol = policies.for_workspace(session, task.workspace_id)
+    held = [x for x in paths if evidence.is_ci_file(x)
+            or any(p._matches(x, g) or p._matches(g, x) for g in pol.protected_paths)]
+    if held:
+        return "it changes protected paths or files that run in CI: " + ", ".join(held[:10])
+    checks = [*((plan.structured or {}).get("verify_commands") or []),
+              *p._merged_steps_checks(session, task), *pol.verify_commands, *pol.hidden_checks]
+    if not evidence.docs_only(paths) and not any(evidence.runs_tests(c) for c in checks):
+        return ("its `## Verify` runs no test of the change (a compile, a lint or nothing); "
+                "name the commands that run the tests")
+    return ""
+
+
 def after_step_plan(session, task, plan) -> None:  # noqa: ANN001
-    """A step's plan is ready: at L1 and L2 it passes when it names the files
-    it may change (the protected paths and the diff are gates still)."""
+    """A plan is ready: it passes without a person for a step of a complex
+    task at L1 and L2, and for any task at L2, unless :func:`_plan_holds`
+    says why not (the task's reason says it then). The protected paths and
+    the diff are gates still."""
     from src.ee.factory import pipeline as p
 
     paths = list((plan.structured or {}).get("allowed_paths") or [])
     if is_step(task) and _waits_for_overlap(session, task, plan, paths):
         return
-    if not is_step(task) or autonomy(session, task) not in ("L1", "L2") or not paths:
+    level = autonomy(session, task)
+    if not (level == "L2" or (is_step(task) and level == "L1")):
         return
-    if any(not p.check_path(x) for x in paths) or len(paths) > p.MAX_PATHS:
+    why = _plan_holds(session, task, plan, paths, level)
+    if why:
+        task.status_reason = f"{PLAN_HELD}{why}"[:500]
+        session.commit()
         return
     p._record(session, task, gate="plan", decision="approved", artifact=plan, user_id=AUTONOMY,
               snapshot=p._snapshot(task, p._fragments(session, task)),

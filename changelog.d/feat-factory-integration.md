@@ -49,6 +49,13 @@
   review of it and its CI, its files held to the hard stops. At L1 and L2 a step's PR that
   conflicts with its base is closed and the step starts again from the new base, at most
   twice; any other conflict waits for a person.
+- **At L2 an ordinary task's plan passes on its own, when a check runs its tests.** The plan
+  names its files, touches no protected path or CI file, and some check of its `## Verify` or
+  of the policy runs the code's tests (a compile, a lint or an `echo` alone does not); a
+  documentation-only plan needs none. Otherwise it waits for a person, with why. The merge at
+  L2 holds on the same condition. The planner is told what the checks' sandbox installs
+  (`uv sync --locked` per uv project, requirements.txt, `npm ci`). An open PR whose task says
+  why it waits is `needs_you` in the task list, not `waiting`.
 
 ### Changed
 

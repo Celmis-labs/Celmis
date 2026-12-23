@@ -39,6 +39,43 @@ def is_ci_file(path: str) -> bool:
     return any(fnmatchcase(path, glob) for glob in CI_GLOBS)
 
 
+#: Words that make a command a compile, a lint, a format or a print: none of
+#: them runs the code's tests, so none is enough for a change to go through
+#: on its own at L2.
+_NOT_A_TEST = frozenset({"py_compile", "compileall", "ruff", "flake8", "pylint", "pyflakes",
+                         "pycodestyle", "black", "isort", "autopep8", "yapf", "mypy", "pyright",
+                         "tsc", "eslint", "prettier", "stylelint", "biome", "lint", "format",
+                         "fmt", "vet", "clippy", "--check", "--syntax-check", "-fsyntax-only"})
+#: Commands that only look around, as a segment's first word.
+_LOOKS = frozenset({"cd", "echo", "printf", "true", ":", "ls", "cat", "head", "tail", "wc",
+                    "test", "[", "git", "export", "set", "stat", "pwd", "which", "command"})
+_SEGMENTS = re.compile(r"&&|\|\||;|\|")
+_ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+#: Files that only document: a change of them alone needs no test.
+_DOC = re.compile(r"(^|/)docs?/|\.(md|mdx|rst|txt|adoc)$|(^|/)(LICENSE|NOTICE|AUTHORS)[^/]*$",
+                  re.IGNORECASE)
+
+
+def runs_tests(command: str) -> bool:
+    """``command`` runs something of the code that is not a compile, a lint,
+    a format or a look around (``uv run pytest``, ``npm test``, ``make check``)."""
+    for segment in _SEGMENTS.split(command or ""):
+        words = [w.strip("'\"()").rsplit("/", 1)[-1] for w in segment.split()]
+        while words and _ASSIGN.match(words[0]):
+            words.pop(0)
+        if not words or words[0] in _LOOKS:
+            continue
+        if any(w in _NOT_A_TEST or w.startswith(("lint:", "format:")) for w in words):
+            continue
+        return True
+    return False
+
+
+def docs_only(paths: list[str]) -> bool:
+    """Every one of ``paths`` documents (and there is one)."""
+    return bool(paths) and all(_DOC.search(str(p)) for p in paths)
+
+
 def is_test_file(path: str) -> bool:
     return bool(_TEST.search(path))
 

@@ -144,6 +144,20 @@ source have their own route (`PUT /api/factory/engine`). The next step the
 pipeline takes uses the new policy, and the change is in the audit log as
 `factory.policy_set` with what changed.
 
+A plan passes without a person for a step of a complex task at L1 and L2,
+and for any task at L2, when it names its files under `## Files`. At L2,
+where the merge follows on its own, it also has to touch no protected path
+and no file that runs in CI, and some check has to run the code's tests: a
+command of its `## Verify`, of the steps already merged or of the policy's
+`verify_commands` or `hidden_checks` that is not only a compile, a lint, a
+format or a look around (`py_compile`, `ruff`, `tsc --noEmit`, `npm run
+lint`, `echo` …). A plan that touches only documentation needs none.
+Otherwise the plan waits for a person, and the task's `status_reason` starts
+"Celmis did not approve the plan on its own: " and says why. The planner is
+told what the checks' sandbox installs (`uv sync --locked` for each uv
+project at the root or one directory down, the root's requirements.txt,
+`npm ci`), so it can name `uv run … pytest` or `npm test`.
+
 At L1 and L2 the diff gate is lifted where the repository's secrets check
 passes; files outside the plan, protected paths and files that run in CI
 keep it, and the artefact rules keep the stop as a blocker
@@ -151,11 +165,14 @@ keep it, and the artefact rules keep the stop as a blocker
 
 At L2 an open PR merges on the PR poll when the commit's CI is green on the
 git host, the Celmis review finished with no critical and no error finding,
-no protected path or CI file changed and the money limit holds. CI running or
+no protected path or CI file changed, a check that runs the code's tests
+ran on it (unless it changes only documentation) and the money limit holds. CI running or
 a review not finished is waited for; anything else leaves the PR for a
 person: the task's `status_reason` starts "Celmis did not merge the PR: " and
 says why, its `hard_stop` is `policy` (or the stop the reason names), and a
-`policy:<task>:auto_merge` blocker holds while that reason stands. CI the git
+`policy:<task>:auto_merge` blocker holds while that reason stands. An open PR
+whose task gives a reason is `needs_you` in the task list and on the
+overview, not `waiting`. CI the git
 connection may not read is such a stop, and its blocker says what to grant:
 on GitHub, check runs are read with "Checks: Read-only" (a GitHub App's) or,
 failing that, the commit's Actions runs with "Actions: Read-only" (what a

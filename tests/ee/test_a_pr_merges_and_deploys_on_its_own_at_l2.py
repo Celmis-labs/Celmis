@@ -13,9 +13,12 @@ from datetime import UTC, datetime
 from src.ee.factory import artefacts
 from src.ee.factory.hosting import Deploy
 from tests.ee.factory_pipeline_support import (
+    PLAN,
+    TESTS,
     artifact,
     decide,
     new_task,
+    pass_checks,
     pipeline_world,
     poll,
     report,
@@ -55,13 +58,19 @@ def _blockers(w, task_id: str) -> list:
 
 
 async def _open(w, task_id: str, tmp) -> None:  # noqa: ANN001
-    await to_diff_gate(w, task_id, tmp)
+    """At L2 with a check that runs the tests, the plan passes on its own."""
+    tick(w)
+    await report(w, await take(w), summary=PLAN)
+    assert task(w, task_id).status == "implementing", task(w, task_id).status_reason
+    await work_on(w, await take(w), tmp, {"app.py": "def fetch():\n    return 2\n"})
+    tick(w)
+    await pass_checks(w, task_id)
     assert task(w, task_id).status == "pr_open", task(w, task_id).status_reason
 
 
 async def test_at_l2_a_green_pr_merges_and_its_deploy_ends_the_task(tmp_path, monkeypatch):
     async with pipeline_world(tmp_path, monkeypatch) as w:
-        set_policy(w, autonomy="L2")
+        set_policy(w, autonomy="L2", verify_commands=[TESTS])
         _reviews(monkeypatch, **{"review-1": _Review()})
         task_id = await new_task(w)
         await _open(w, task_id, tmp_path)
@@ -94,7 +103,7 @@ async def test_at_l2_a_green_pr_merges_and_its_deploy_ends_the_task(tmp_path, mo
 async def test_at_l2_a_failed_deploy_opens_a_revert_pr_and_fails_the_task(tmp_path,
                                                                           monkeypatch):
     async with pipeline_world(tmp_path, monkeypatch) as w:
-        set_policy(w, autonomy="L2")
+        set_policy(w, autonomy="L2", verify_commands=[TESTS])
         _reviews(monkeypatch, **{"review-1": _Review()})
         task_id = await new_task(w)
         await _open(w, task_id, tmp_path)
@@ -117,7 +126,7 @@ async def test_a_hard_stop_keeps_the_pr_for_a_person_at_l2(tmp_path, monkeypatch
     """A red CI, a review with an error finding, or no review at all: no merge,
     and a blocker says why."""
     async with pipeline_world(tmp_path, monkeypatch) as w:
-        set_policy(w, autonomy="L2")
+        set_policy(w, autonomy="L2", verify_commands=[TESTS])
         _reviews(monkeypatch, **{"review-1": _Review(error_count=1)})
         task_id = await new_task(w)
         await _open(w, task_id, tmp_path)
@@ -159,7 +168,8 @@ async def test_at_l1_a_diff_whose_checks_pass_needs_nobody_but_ci_files_stop_it(
     async with pipeline_world(tmp_path, monkeypatch) as w:
         set_policy(w, autonomy="L1")
         task_id = await new_task(w)
-        await _open(w, task_id, tmp_path)           # no diff gate
+        await to_diff_gate(w, task_id, tmp_path)    # the plan waits at L1; no diff gate
+        assert task(w, task_id).status == "pr_open", task(w, task_id).status_reason
 
         second = await new_task(w, "Change the pipeline")
         (tmp_path / "b").mkdir()

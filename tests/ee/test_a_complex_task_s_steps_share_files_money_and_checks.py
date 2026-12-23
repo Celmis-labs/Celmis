@@ -114,6 +114,20 @@ def _after_the_rest(w, task_id: str) -> None:
         s.commit()
 
 
+def _plan_made_earlier(w, task_id: str) -> None:
+    """``task_id``'s plan is a minute older: plans made within one second tie,
+    and the tie goes to the step's number, not to the order of the test."""
+    from datetime import timedelta
+
+    from src.db.models import FactoryArtifact
+
+    with Session(w.engine) as s:
+        for row in s.scalars(select(FactoryArtifact).where(FactoryArtifact.task_id == task_id,
+                                                           FactoryArtifact.kind == "plan")):
+            row.created_at = row.created_at - timedelta(minutes=1)
+        s.commit()
+
+
 async def _get(w, path: str) -> dict:
     from src.api.routers import factory as reads
 
@@ -135,6 +149,7 @@ async def test_a_step_that_changes_a_file_a_sibling_planned_first_waits_for_its_
         first = await take(w)
         await report(w, first, summary="Change it.\n\n## Files\n\n- app.py\n- retry.py\n")
         assert task(w, first["task_id"]).status == "implementing"
+        _plan_made_earlier(w, first["task_id"])
         _after_the_rest(w, first["task_id"])
         second = await take(w)
         assert {first["task_id"], second["task_id"]} == {one.id, two.id}

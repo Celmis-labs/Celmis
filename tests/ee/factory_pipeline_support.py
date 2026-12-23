@@ -316,6 +316,23 @@ async def to_plan_gate(w, task_id: str) -> str:
     return plan.sha256
 
 
+#: A check that runs the code's tests: what lets a change through at L2.
+TESTS = "python -m pytest -q"
+
+
+async def pass_checks(w, task_id: str) -> None:
+    """The task's VERIFY run, if one waits: every check passed."""
+    if task(w, task_id).status != "verifying":
+        return
+    verify = await take(w)
+    assert verify["stage"] == "verify", verify["stage"]
+    checks = [{"kind": "check", "command": c, "outcome": "passed", "exit_code": 0,
+               "output": f"output of {c}"} for c in verify["verify_commands"]]
+    await report(w, verify, summary=f"{len(checks)} of {len(checks)} passed", checks=checks,
+                 usage={"tokens_in": 0, "tokens_out": 0, "cost_usd": 0})
+    tick(w)
+
+
 async def to_diff_gate(w, task_id: str, tmp: Path, files=None) -> dict:
     sha = await to_plan_gate(w, task_id)
     r = await decide(w, task_id, "plan", "approve", sha256=sha)

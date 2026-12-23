@@ -229,7 +229,7 @@ async def test_at_autonomy_l2_the_spec_and_the_steps_pass_without_a_person(tmp_p
         # A step's plan that names its files passes too.
         tick(w)
         claimed = await take(w)
-        await report(w, claimed, summary="1. Add it.\n\n## Files\n\n- retry.py\n")
+        await report(w, claimed, summary="1. Add it.\n\n## Verify\n\n- python -m pytest -q\n\n## Files\n\n- retry.py\n")
         assert task(w, claimed["task_id"]).status == "implementing"
 
 

@@ -77,12 +77,16 @@ MAX_LONG_TEXT = 100_000
 #: What a plan must end with, so the pipeline can read the change's file
 #: boundary from it (src/ee/factory/pipeline.py ``plan_paths``). The plan
 #: stage's prompt asks for it (src/factory/acp_engine.py ``default_prompt``).
-PLAN_FORMAT = ("If commands can check the change, list them under a section headed "
+PLAN_FORMAT = ("List the commands that check the change under a section headed "
                "`## Verify`, one per line as `- command`: Celmis runs them on the applied "
-               "commit, offline, after installing the dependencies the repository's "
-               "requirements.txt or package-lock.json name. End the plan with a section "
-               "headed `## Files` that lists, one per line as `- path`, every file or glob "
-               "the change may touch.")
+               "commit, offline, after installing the dependencies: `uv sync --locked` for "
+               "each uv project (a uv.lock beside its pyproject.toml) at the root or one "
+               "directory down, a virtualenv from the root's requirements.txt, `npm ci` for "
+               "the root's package-lock.json. So `uv run --directory <project> pytest ...` "
+               "and `npm test` work there. Name the commands that run the tests the change "
+               "needs: a compile or a lint alone is not a check of it. End the plan with a "
+               "section headed `## Files` that lists, one per line as `- path`, every file "
+               "or glob the change may touch.")
 #: What the clarify stage answers with, so the pipeline can read its questions
 #: (src/ee/factory/clarify.py ``questions``).
 CLARIFY_FORMAT = ("Read the task and the code. If something about the task is unclear enough "

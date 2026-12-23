@@ -28,8 +28,12 @@ from src.ee.factory import complex as cx
 from src.ee.factory import policy as policies
 from tests.ee.factory_pipeline_support import (
     API,
+    PLAN,
+    TESTS,
     artifact,
+    decide,
     new_task,
+    pass_checks,
     pipeline_world,
     poll,
     report,
@@ -37,7 +41,7 @@ from tests.ee.factory_pipeline_support import (
     take,
     task,
     tick,
-    to_diff_gate,
+    work_on,
 )
 from tests.ee.test_a_complex_task_s_steps_share_files_money_and_checks import SPEC, STEPS
 
@@ -75,7 +79,12 @@ def _hard_stop(w, task_id: str) -> str | None:
 
 async def _open(w, tmp) -> str:  # noqa: ANN001
     task_id = await new_task(w)
-    await to_diff_gate(w, task_id, tmp)
+    tick(w)
+    await report(w, await take(w), summary=PLAN)
+    assert task(w, task_id).status == "implementing", task(w, task_id).status_reason
+    await work_on(w, await take(w), tmp, {"app.py": "def fetch():\n    return 2\n"})
+    tick(w)
+    await pass_checks(w, task_id)
     assert task(w, task_id).status == "pr_open", task(w, task_id).status_reason
     return task_id
 
@@ -86,7 +95,7 @@ async def _open(w, tmp) -> str:  # noqa: ANN001
 async def test_checks_the_token_may_not_read_hold_the_pr_and_say_what_to_grant(tmp_path,
                                                                              monkeypatch):
     async with pipeline_world(tmp_path, monkeypatch) as w:
-        set_policy(w, autonomy="L2")
+        set_policy(w, autonomy="L2", verify_commands=[TESTS])
         _reviews(monkeypatch, **{"review-1": _Review()})
         task_id = await _open(w, tmp_path)
         w.hosting.checks_unreadable = "HTTP 403/403"
@@ -98,6 +107,10 @@ async def test_checks_the_token_may_not_read_hold_the_pr_and_say_what_to_grant(t
         assert deploy.CHECKS_UNREADABLE in current.status_reason
         assert "HTTP 403/403" in current.status_reason
         assert _hard_stop(w, task_id) == "policy"
+        from src.api.routers.factory import attention_word
+
+        assert attention_word("pr_open", None, current.status_reason) == "needs_you"
+        assert attention_word("pr_open", None, "") == "waiting"
         [blocker] = [b for b in _blockers(w, task_id) if b.dedup_key.startswith("policy:")]
         assert "Actions: Read-only" in blocker.owner_action
 
@@ -135,7 +148,7 @@ async def test_a_move_to_l2_warns_of_a_token_that_may_not_read_checks(tmp_path, 
 async def test_a_head_pushed_outside_celmis_merges_at_that_head_after_its_review(tmp_path,
                                                                                monkeypatch):
     async with pipeline_world(tmp_path, monkeypatch) as w:
-        set_policy(w, autonomy="L2")
+        set_policy(w, autonomy="L2", verify_commands=[TESTS])
         _reviews(monkeypatch, **{"review-1": _Review()})
         task_id = await _open(w, tmp_path)
         recorded = next(iter(artifact(w, task_id, "pr").structured["repos"].values()))
@@ -157,7 +170,7 @@ async def test_a_head_pushed_outside_celmis_merges_at_that_head_after_its_review
 
 async def test_a_pushed_head_s_files_are_held_to_the_hard_stops(tmp_path, monkeypatch):
     async with pipeline_world(tmp_path, monkeypatch) as w:
-        set_policy(w, autonomy="L2")
+        set_policy(w, autonomy="L2", verify_commands=[TESTS])
         _reviews(monkeypatch, **{"review-1": _Review()})
         task_id = await _open(w, tmp_path)
         w.hosting.heads[1] = "e" * 40
@@ -176,7 +189,7 @@ async def test_a_pushed_head_s_files_are_held_to_the_hard_stops(tmp_path, monkey
 async def test_a_plain_task_s_conflict_waits_for_a_person_and_clears_once_resolved(
         tmp_path, monkeypatch):
     async with pipeline_world(tmp_path, monkeypatch) as w:
-        set_policy(w, autonomy="L2")
+        set_policy(w, autonomy="L2", verify_commands=[TESTS])
         _reviews(monkeypatch, **{"review-1": _Review()})
         task_id = await _open(w, tmp_path)
         w.hosting.conflicts.add(1)
@@ -200,7 +213,7 @@ async def _step_with_a_pr(w) -> str:
     """A step of a complex task at L2 whose PR #1 is open."""
     from src.db.models import FactoryTask
 
-    set_policy(w, autonomy="L2")
+    set_policy(w, autonomy="L2", verify_commands=[TESTS])
     r = await w.client.post(f"{API}/tasks", headers=w.h("owner_a", "ws-a"), json={
         "title": "Fetch", "description": "Retry and log the fetch.",
         "repo_slugs": ["github_aco-app"], "size_class": "complex"})
@@ -289,3 +302,82 @@ async def test_a_running_complex_task_s_limit_is_the_policy_s_now(tmp_path, monk
             parent = s.get(FactoryTask, parent.id)
             after = cx._cap(s, parent, policies.for_workspace(s, parent.workspace_id))
         assert after == before * 9 / 5             # the default multiple is 5
+
+
+# ─── a plain task's plan at L2, and the checks that count ───────────────
+
+
+async def _planned(w, plan: str, **pol) -> str:
+    set_policy(w, autonomy="L2", **pol)
+    task_id = await new_task(w)
+    tick(w)
+    await report(w, await take(w), summary=plan)
+    return task_id
+
+
+async def test_at_l2_a_plain_task_s_plan_with_a_test_passes_on_its_own(tmp_path, monkeypatch):
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        task_id = await _planned(w, "1. Retry.\n\n## Verify\n\n- uv run pytest -q\n\n"
+                                    "## Files\n\n- app.py\n")
+        assert task(w, task_id).status == "implementing"
+
+
+async def test_at_l2_a_plan_that_only_compiles_waits_for_a_person_and_its_merge_too(
+        tmp_path, monkeypatch):
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        _reviews(monkeypatch, **{"review-1": _Review()})
+        task_id = await _planned(w, "1. Retry.\n\n## Verify\n\n- python3 -m py_compile app.py\n"
+                                    "\n## Files\n\n- app.py\n")
+        current = task(w, task_id)
+        assert current.status == "awaiting_plan_approval"
+        assert current.status_reason.startswith(cx.PLAN_HELD)
+        assert "runs no test" in current.status_reason
+        # A person approves it all the same: at L2 the merge is still held.
+        r = await decide(w, task_id, "plan", "approve",
+                         sha256=artifact(w, task_id, "plan").sha256)
+        assert r.status_code == 200, r.text
+        await work_on(w, await take(w), tmp_path, {"app.py": "def fetch():\n    return 2\n"})
+        tick(w)
+        await pass_checks(w, task_id)
+        assert task(w, task_id).status == "pr_open", task(w, task_id).status_reason
+        poll(w)
+        current = task(w, task_id)
+        assert w.hosting.merged == [] and deploy.NO_TEST in current.status_reason
+
+
+async def test_at_l2_a_plan_naming_a_ci_file_waits_for_a_person(tmp_path, monkeypatch):
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        task_id = await _planned(w, "1. Build.\n\n## Files\n\n- .github/workflows/ci.yml\n",
+                                 verify_commands=[TESTS])
+        current = task(w, task_id)
+        assert current.status == "awaiting_plan_approval"
+        assert "files that run in CI: .github/workflows/ci.yml" in current.status_reason
+
+
+async def test_at_l2_a_docs_only_plan_needs_no_test(tmp_path, monkeypatch):
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        task_id = await _planned(w, "1. Say it.\n\n## Files\n\n- README.md\n- docs/fetch.md\n")
+        assert task(w, task_id).status == "implementing"
+
+
+async def test_at_l1_a_plain_task_s_plan_still_waits_for_a_person(tmp_path, monkeypatch):
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        set_policy(w, autonomy="L1", verify_commands=[TESTS])
+        task_id = await new_task(w)
+        tick(w)
+        await report(w, await take(w), summary=PLAN)
+        current = task(w, task_id)
+        assert current.status == "awaiting_plan_approval" and current.status_reason == ""
+
+
+def test_a_compile_a_lint_or_a_look_is_not_a_test() -> None:
+    from src.ee.factory.evidence import docs_only, runs_tests
+
+    for command in ("python3 -m py_compile app.py", "ruff check .", "npm run lint",
+                    "tsc --noEmit", "echo ok", "cd companion && ls", "go vet ./...", ""):
+        assert not runs_tests(command), command
+    for command in ("uv run --directory companion pytest -q", "npm test", "make check",
+                    "ruff check . && pytest", "PYTHONPATH=. python -m pytest", "go test ./..."):
+        assert runs_tests(command), command
+    assert docs_only(["README.md", "docs/a.png"]) and not docs_only(["README.md", "app.py"])
+    assert not docs_only([])
