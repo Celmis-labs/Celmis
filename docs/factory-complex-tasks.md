@@ -5,7 +5,10 @@ artefacts store, the event hooks, the policy keys, the runner-protocol
 fields, the stages through to a merged complex task (src/ee/factory/complex.py),
 autonomy at the spec, steps and step-plan gates, the complex route, and the
 way past the PR (src/ee/factory/deploy.py): auto-merge at L2, deploy tracking
-and the revert PR. Being built: the ETA.
+and the revert PR, and the ETA (src/ee/factory/eta.py): p50 to p80 of the
+workspace's own stage times over the runs a task still needs, the median
+wait at a gate times the gates left, and `no_history` while a stage has
+fewer than three runs behind it.
 
 The page side of the contract is `web/lib/factory-complex.ts` (from the
 redesign): `FactoryOverview`, `ComplexTaskSummary`, `ComplexTaskDetail`,

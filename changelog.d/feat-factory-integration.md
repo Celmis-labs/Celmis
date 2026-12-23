@@ -134,6 +134,8 @@
 - The runner protocol is version 3: a spec, a plan and a run's summary travel whole up to 100 000 characters, so a step is never built from a cut spec; an older companion is not handed a run whose spec or plan is longer.
 - A step's order is shown on the steps, not as blockers ("Waits for … to merge" only for a task outside the complex task); each step in the complex page carries its `task_id` and `index`.
 
+- A complex task's ETA is a range from the workspace's own history: p50 to p80 of each stage's run time over the runs the task and its steps still need, plus the usual wait for people at the gates left (none at L2); no number until every stage has three runs behind it.
+
 ### Tests
 
 - **A factory task reaches a merged PR through the real runner and engine-host.** The API over
