@@ -296,6 +296,13 @@ def attention_word(task_status: str, run_status: str | None) -> str:
     return _ATTENTION[group]
 
 
+def _step_out(st: dict[str, Any]) -> dict[str, Any]:
+    return {"n": int(st.get("n") or 0), "title": str(st.get("title") or ""),
+            "repos": [str(r) for r in st.get("repos") or []],
+            "depends_on": [int(d) for d in st.get("depends_on") or []],
+            "body": str(st.get("body") or "")}
+
+
 def artifact_out(a: Any) -> dict[str, Any]:
     """One artifact as a person reads it. With a plan, the file boundary
     Celmis read from it (what its approval lets the implementation change,
@@ -309,6 +316,16 @@ def artifact_out(a: Any) -> dict[str, Any]:
         # The commands of its ``## Verify`` section: approving the plan approves
         # them, and Celmis runs them on the applied commit (src/ee/factory/pipeline.py).
         out["verify_commands"] = [str(c) for c in structured.get("verify_commands") or []]
+        # A complex task's plan is its steps (src/ee/factory/complex.py).
+        out["decompose"] = bool(structured.get("decompose"))
+        out["steps"] = [_step_out(st) for st in structured.get("steps") or []
+                        if isinstance(st, dict)]
+        docs = structured.get("docs_step")
+        out["docs_step"] = _step_out(docs) if isinstance(docs, dict) else None
+    if a.kind == "spec":
+        out["adrs"] = [{"n": int(x.get("n") or 0), "title": str(x.get("title") or ""),
+                        "decision": str(x.get("decision") or "")}
+                       for x in structured.get("adrs") or [] if isinstance(x, dict)]
     if a.kind in ("diff", "protected"):
         out["files_not_shown"] = [str(p) for p in structured.get("not_shown") or []]
     if a.kind == "diff":
@@ -337,6 +354,8 @@ def task_out(task: Any, latest: Any | None, people: _People) -> dict[str, Any]:
         "status_reason": task.status_reason,
         "attention": attention_word(task.status, latest.status if latest else None),
         "size_class": task.size_class, "repo_slugs": list(task.repo_slugs or []),
+        "parent_id": getattr(task, "parent_id", None),
+        "depends_on": list(getattr(task, "depends_on", None) or []),
         "accountable_user": people.get(task.accountable_user_id),
         "created_at": iso(task.created_at), "updated_at": iso(task.updated_at),
         "latest_run": run_out(latest) if latest is not None else None,
@@ -528,8 +547,16 @@ _WEEK_SECONDS = 7 * 24 * 3600
 OVERVIEW_TASKS = 500
 
 
-def _item(task: Any, what: str, since: str | None, placement: str | None = None) -> dict[str, Any]:
-    return {"task_id": task.id, "title": task.title, "parent_id": None, "parent_title": None,
+#: What the licensed build adds to the overview (src/ee/factory/complex_routes.py
+#: registers its complex tasks here): ``hook(session, caller, tasks, runs, body)``.
+OVERVIEW_HOOKS: list[Any] = []
+
+
+def _item(task: Any, what: str, since: str | None, placement: str | None = None,
+          titles: dict[str, str] | None = None) -> dict[str, Any]:
+    parent = getattr(task, "parent_id", None)
+    return {"task_id": task.id, "title": task.title, "parent_id": parent,
+            "parent_title": (titles or {}).get(parent) if parent else None,
             "what": what, "hard_stop": None, "placement": placement, "since": since}
 
 
@@ -543,6 +570,7 @@ def overview_out(tasks: list[Any], runs: list[Any], now: datetime) -> dict[str, 
     for r in runs:
         by_task.setdefault(r.task_id, []).append(r)
     since = now.timestamp() - _WEEK_SECONDS
+    titles = {t.id: t.title for t in tasks}
     needs_you: list[dict[str, Any]] = []
     running: list[dict[str, Any]] = []
     blocked: list[dict[str, Any]] = []
@@ -552,20 +580,23 @@ def overview_out(tasks: list[Any], runs: list[Any], now: datetime) -> dict[str, 
         word = attention_word(t.status, newest.status if newest is not None else None)
         if word in ("needs_you", "waiting"):
             needs_you.append(_item(t, t.status, iso(t.updated_at),
-                                   newest.placement if newest is not None else None))
+                                   newest.placement if newest is not None else None, titles))
         for r in own:
             if r.status in (RunStatus.ACTIVE.value, RunStatus.AWAITING_INPUT.value):
-                running.append(_item(t, r.stage, iso(r.started_at or r.created_at), r.placement))
+                running.append(_item(t, r.stage, iso(r.started_at or r.created_at), r.placement,
+                                     titles))
         if t.status == TaskStatus.FAILED.value and _utc(t.updated_at).timestamp() >= since:
-            blocked.append(_item(t, "failed_run", iso(t.updated_at)))
+            blocked.append(_item(t, "failed_run", iso(t.updated_at), titles=titles))
     week = [r for r in runs if r.created_at is not None and _utc(r.created_at).timestamp() >= since]
     money = {"spent_usd": round(sum(float(r.spent_usd or 0) for r in week
                                     if r.model_source != "subscription"), 4),
              "cap_usd": None,
              "subscription_usd": round(sum(float(r.spent_usd or 0) for r in week
                                            if r.model_source == "subscription"), 4)}
+    standalone = [t for t in tasks if not getattr(t, "parent_id", None)
+                  and getattr(t, "size_class", "") != "complex"]
     return {"needs_you": needs_you, "running": running, "blocked": blocked, "week": money,
-            "complex": None, "autonomy": None, "standalone_tasks": len(tasks)}
+            "complex": None, "autonomy": None, "standalone_tasks": len(standalone)}
 
 
 @router.get("/overview")
@@ -586,7 +617,21 @@ def get_overview(
         ids = [t.id for t in tasks]
         runs = list(s.scalars(sa.select(FactoryRun).where(
             FactoryRun.workspace_id == ws, FactoryRun.task_id.in_(ids)))) if ids else []
-        return overview_out(tasks, runs, datetime.now(UTC))
+        body = overview_out(tasks, runs, datetime.now(UTC))
+        slugs = {t.id: t.repo_slugs for t in tasks}
+        reviews: dict[str, bool] = {}
+        for item in body["needs_you"] + body["running"] + body["blocked"]:
+            tid = item["task_id"]
+            if tid not in reviews:
+                reviews[tid] = may_review(caller, slugs[tid])
+            item["can_review"] = reviews[tid]
+        for hook in list(OVERVIEW_HOOKS):
+            try:
+                hook(s, caller, tasks, runs, body)
+            except Exception:  # noqa: BLE001 — the overview stands without what a hook adds
+                s.rollback()
+                logger.warning("factory_overview_hook_failed", exc_info=True)
+        return body
 
 
 def retry_from(task: Any, artifacts: list[Any], approvals: list[Any]) -> str | None:

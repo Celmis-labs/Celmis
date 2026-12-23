@@ -5,6 +5,9 @@
     POST /api/factory/tasks/{id}/plan/approve      {sha256, allowed_paths?}
     POST /api/factory/tasks/{id}/plan/reject       {sha256, reason?, comments?}  another plan
                                                    (comments: [{quote, line?, text}], one batch)
+    POST /api/factory/tasks/{id}/spec/approve      {sha256}  a complex task's spec and its
+                                                   ADRs (src/ee/factory/complex.py)
+    POST /api/factory/tasks/{id}/spec/reject       {sha256, reason?, comments?}  another spec
     POST /api/factory/tasks/{id}/answers           {sha256, answers}  the clarify run's questions
     POST /api/factory/tasks/{id}/edit              {title?, description?}  a manual task's text;
                                                    from the plan's gate on, the plan goes back
@@ -60,6 +63,7 @@ from src.api.routers.factory import (
 )
 from src.api.validators import StorableText
 from src.ee.factory import clarify, pipeline
+from src.ee.factory import complex as complex_tasks
 from src.ee.factory.clarify import MAX_ANSWER, MAX_QUESTIONS
 from src.factory.protocol import MAX_PLAN_COMMENTS
 from src.users import UserStore
@@ -204,6 +208,23 @@ def reject_plan(task_id: str, payload: PlanRejection, request: Request,
                 caller: Caller = Depends(require_factory_access),
                 users: UserStore = Depends(get_users)) -> dict[str, Any]:
     return _decide(task_id, caller, users, lambda s, t: pipeline.reject_plan(
+        s, t, user=caller.user, sha256=payload.sha256, reason=payload.reason,
+        comments=[c.model_dump() for c in payload.comments], ip=client_ip(request)))
+
+
+@router.post("/tasks/{task_id}/spec/approve")
+def approve_spec(task_id: str, payload: Decision, request: Request,
+                 caller: Caller = Depends(require_factory_access),
+                 users: UserStore = Depends(get_users)) -> dict[str, Any]:
+    return _decide(task_id, caller, users, lambda s, t: complex_tasks.approve_spec(
+        s, t, user=caller.user, sha256=payload.sha256, ip=client_ip(request)))
+
+
+@router.post("/tasks/{task_id}/spec/reject")
+def reject_spec(task_id: str, payload: PlanRejection, request: Request,
+                caller: Caller = Depends(require_factory_access),
+                users: UserStore = Depends(get_users)) -> dict[str, Any]:
+    return _decide(task_id, caller, users, lambda s, t: complex_tasks.reject_spec(
         s, t, user=caller.user, sha256=payload.sha256, reason=payload.reason,
         comments=[c.model_dump() for c in payload.comments], ip=client_ip(request)))
 

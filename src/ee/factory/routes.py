@@ -10,6 +10,9 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
+# A complex task's own view, and the overview's complex tasks.
+from src.ee.factory.complex_routes import router as complex_router
+
 # `runner login` through the browser (a device code) and a person's runners.
 from src.ee.factory.device_flow import router as device_router
 
@@ -47,5 +50,6 @@ licensed_router.include_router(switch_router)
 licensed_router.include_router(tracker_webhook_router)
 licensed_router.include_router(tracker_router)
 licensed_router.include_router(accept_router)
+licensed_router.include_router(complex_router)
 
 __all__ = ["licensed_router"]

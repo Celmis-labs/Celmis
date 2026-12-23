@@ -73,7 +73,9 @@ _TASK_MOVES: dict[TaskStatus, frozenset[TaskStatus]] = {
     # A started task is clarified first (policy ``clarify: auto``), or goes
     # straight to its plan; the plan's approval is the gate that is always
     # there (design §4.1).
-    T.NEW: frozenset({T.NEEDS_TRIAGE, T.AWAITING_TASK_APPROVAL, T.CLARIFYING, T.PLANNING}),
+    # A complex task (src/ee/factory/complex.py) is specified first.
+    T.NEW: frozenset({T.NEEDS_TRIAGE, T.AWAITING_TASK_APPROVAL, T.CLARIFYING, T.SPECIFYING,
+                      T.PLANNING}),
     # A member takes the task (POST /api/factory/tasks/{id}/accept): back to
     # NEW, where the pipeline starts it like any other.
     T.NEEDS_TRIAGE: frozenset({T.AWAITING_TASK_APPROVAL, T.CLARIFYING, T.NEW}),
@@ -86,7 +88,8 @@ _TASK_MOVES: dict[TaskStatus, frozenset[TaskStatus]] = {
     # after the plan was approved (design §15.3, snapshot hash).
     T.PLANNING: frozenset({T.AWAITING_PLAN_APPROVAL}),
     T.AWAITING_PLAN_APPROVAL: frozenset({T.IMPLEMENTING, T.PLANNING}),
-    T.IMPLEMENTING: frozenset({T.VERIFYING, T.PLANNING}),
+    # A complex task is merged once every one of its steps is.
+    T.IMPLEMENTING: frozenset({T.VERIFYING, T.PLANNING, T.MERGED}),
     # Red checks send the task back for another attempt, up to the policy's
     # limit; a change of tracker text since the approval sends it back to the plan.
     # Protected paths wait for a person before anything is pushed; the diff

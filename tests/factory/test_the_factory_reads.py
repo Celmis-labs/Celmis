@@ -132,7 +132,9 @@ async def test_a_task_comes_with_its_versions_decisions_and_runs(fw):
     assert body["artifacts"][1]["author"] == f"user:{fw.uid('owner_a')}"
     assert set(body["artifacts"][0]) == {"id", "kind", "version", "author", "sha256",
                                          "created_at", "content", "allowed_paths",
-                                         "verify_commands"}
+                                         "verify_commands", "decompose", "steps", "docs_step"}
+    assert (body["artifacts"][0]["decompose"], body["artifacts"][0]["steps"],
+            body["artifacts"][0]["docs_step"]) == (False, [], None)
     [approval] = body["approvals"]
     assert (approval["gate"], approval["decision"]) == ("plan", "changes_requested")
     assert approval["artifact_id"] == "art-1" and approval["comments"] == [{"text": "tighter"}]

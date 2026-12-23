@@ -66,6 +66,7 @@ async def test_a_rework_puts_a_new_commit_on_the_pr_s_head_and_updates_the_same_
 
         claimed = await take(w)
         assert claimed["stage"] == "implement" and claimed["rework"] is True
+        assert claimed["reviewed"] is True      # a person approved the diff of the PR
         assert claimed["branch"] == branch
         [repo] = claimed["repos"]
         assert repo["base_sha"] == head1 and repo["base_ref"] == branch

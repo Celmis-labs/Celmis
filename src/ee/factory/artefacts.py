@@ -66,6 +66,10 @@ EVENTS: dict[str, str] = {
     "finished": "status",
 }
 
+#: Where an artefact came from, as the page names it (``source=("<kind>|<label>",
+#: href)``; web/lib/factory-complex.ts ``SourceKind``).
+SOURCE_KINDS = ("decision", "dependency", "review", "task", "run")
+
 #: Prefixes of a blocker's dedup key (``<prefix>:<rest>``).
 BLOCKER_KEYS = ("run_failed", "question", "policy", "dep_unmerged", "budget", "deploy")
 
@@ -237,14 +241,18 @@ def artefact_out(row) -> dict[str, Any]:  # noqa: ANN001
     if row.owner_kind != "system" or row.owner_user_id or row.owner_action:
         owner = {"kind": row.owner_kind, "user_id": row.owner_user_id,
                  "action": row.owner_action or None, "link": row.owner_link or None}
+    source = None
+    if row.source_label:
+        # "<kind>|<label>": a kind the page says in the reader's language.
+        kind, _, label = row.source_label.rpartition("|")
+        source = {"kind": kind if kind in SOURCE_KINDS else None, "label": label,
+                  "href": row.source_href or None}
     return {"id": row.id, "kind": row.kind, "title": row.title,
             "summary": row.summary or None, "state": row.state, "owner": owner,
-            "body": row.body or None,
-            "source": ({"label": row.source_label, "href": row.source_href or None}
-                       if row.source_label else None),
+            "body": row.body or None, "source": source,
             "seen": row.seen, "step_id": row.step_id,
             "updated_at": row.updated_at.isoformat() if row.updated_at else None}
 
 
-__all__ = ["BLOCKER_KEYS", "EVENTS", "KINDS", "Owner", "artefact_out", "checks", "emit", "of",
+__all__ = ["BLOCKER_KEYS", "EVENTS", "KINDS", "SOURCE_KINDS", "Owner", "artefact_out", "checks", "emit", "of",
            "on", "nuance_key", "reconcile", "resolve", "root_of", "upsert"]

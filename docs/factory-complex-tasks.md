@@ -1,9 +1,10 @@
 # Software Factory: complex tasks, to a verified deploy — the contract
 
-Status: **contract pinned 23.12.2026**. The data model, the artefacts store,
-the event hooks, the policy keys and the runner-protocol fields below are in
-the code. The stages, autonomy, deploy tracking and the complex route are
-being built against this document.
+Status: **contract pinned 23.12.2026**. In the code: the data model, the
+artefacts store, the event hooks, the policy keys, the runner-protocol
+fields, the stages through to a merged complex task (src/ee/factory/complex.py),
+autonomy at the spec, steps and step-plan gates, and the complex route. Being
+built: auto-merge (L2), deploy tracking and the post-deploy check, the ETA.
 
 The page side of the contract is `web/lib/factory-complex.ts` (from the
 redesign): `FactoryOverview`, `ComplexTaskSummary`, `ComplexTaskDetail`,
@@ -124,8 +125,12 @@ companion must accept claims that carry them.
 
 - `GET /api/factory/overview` → `FactoryOverview` (served; `complex` is null
   until complex tasks run).
-- `GET /api/factory/tasks/{id}/complex` → `ComplexTaskDetail`; 404 for a task
-  that is not complex.
+- `GET /api/factory/tasks/{id}/complex` (served) → `ComplexTaskDetail`; 404
+  for a task that is not complex.
+- `POST /api/factory/tasks/{id}/spec/approve {sha256}` and
+  `…/spec/reject {sha256, reason?, comments?}` (served): the decision gate;
+  the steps are approved at the plan gate (`…/plan/approve {sha256}`).
+- `POST /api/factory/tasks {…, size_class: "small" | "complex"}`.
 - `POST /api/factory/tasks/{id}/request-changes {sha256, text, comments?}`
   (served) → on `pr_open`: a rework run on the same branch, a new commit on
   top, no force push; the same PR updates. `comments`: `[{path, line?,

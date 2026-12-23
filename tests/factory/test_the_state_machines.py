@@ -103,7 +103,7 @@ def test_the_whole_transition_table_is_a_decision() -> None:
              for s in TaskStatus}
     assert table == {
         "new": ["awaiting_task_approval", "cancelled", "clarifying", "failed", "needs_triage",
-                "planning"],
+                "planning", "specifying"],
         "needs_triage": ["awaiting_task_approval", "cancelled", "clarifying", "failed", "new"],
         "awaiting_task_approval": ["cancelled", "clarifying", "failed", "new"],
         "clarifying": ["cancelled", "failed", "planning", "specifying"],
@@ -111,7 +111,7 @@ def test_the_whole_transition_table_is_a_decision() -> None:
         "awaiting_spec_approval": ["cancelled", "failed", "planning", "specifying"],
         "planning": ["awaiting_plan_approval", "cancelled", "failed"],
         "awaiting_plan_approval": ["cancelled", "failed", "implementing", "planning"],
-        "implementing": ["cancelled", "failed", "planning", "verifying"],
+        "implementing": ["cancelled", "failed", "merged", "planning", "verifying"],
         "verifying": ["awaiting_diff_review", "awaiting_patch_approval", "cancelled", "failed",
                       "implementing", "planning", "pr_open"],
         "awaiting_patch_approval": ["cancelled", "failed", "verifying"],

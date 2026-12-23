@@ -71,6 +71,7 @@ from src.factory.protocol import (
     RegisterIn,
     Result,
     RunnerHeartbeat,
+    claim_json,
 )
 from src.users import User
 
@@ -237,6 +238,7 @@ async def claim_run(
     request: Request,
     wait: int = Query(CLAIM_WAIT_SECONDS, ge=0, le=CLAIM_WAIT_SECONDS),
     runner: svc.RunnerRef = Depends(current_runner),
+    protocol: int = Depends(protocol_spoken),
 ) -> Response:
     """At most one run for this runner, with its lease and MCP token; 204
     when there was none to take within ``wait`` seconds.
@@ -252,7 +254,9 @@ async def claim_run(
 
     def attempt():  # noqa: ANN202
         with _session() as s:
-            return svc.try_claim(s, runner, list(payload.engines), nonce=payload.nonce)
+            claim = svc.try_claim(s, runner, list(payload.engines), nonce=payload.nonce,
+                                  protocol=protocol)
+            return None if claim is None else claim_json(claim, protocol)
 
     deadline = time.monotonic() + wait
     while True:
@@ -263,7 +267,7 @@ async def claim_run(
         except svc.Refused as exc:
             raise _http(exc) from None
         if claim is not None:
-            return JSONResponse(content=claim.model_dump(mode="json"), headers=_NO_STORE)
+            return JSONResponse(content=claim, headers=_NO_STORE)
         left = deadline - time.monotonic()
         if left <= 0:
             return Response(status_code=204)
