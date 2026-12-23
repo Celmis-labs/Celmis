@@ -311,6 +311,18 @@ def artifact_out(a: Any) -> dict[str, Any]:
         out["verify_commands"] = [str(c) for c in structured.get("verify_commands") or []]
     if a.kind in ("diff", "protected"):
         out["files_not_shown"] = [str(p) for p in structured.get("not_shown") or []]
+    if a.kind == "diff":
+        # Each repository's change as the page draws its head: base → head,
+        # the ref it is on, and each file with its status. The text above is
+        # what an approval covers; this is the same facts, read from it.
+        out["repos"] = [
+            {"slug": str(slug), "base_sha": str(r.get("base_sha") or ""),
+             "head_sha": str(r.get("head_sha") or ""), "ref": str(r.get("ref") or ""),
+             "local": bool(r.get("local")),
+             "files": [[str(f[0]), str(f[1])] for f in r.get("files") or [] if len(f) >= 2],
+             "outside_plan": [str(p) for p in r.get("outside_plan") or []]}
+            for slug, r in sorted((structured.get("repos") or {}).items())
+            if isinstance(r, dict)]
     if a.kind == "clarification":
         out["questions"] = [str(q) for q in structured.get("questions") or []]
     if a.kind == "tracker_writeback":

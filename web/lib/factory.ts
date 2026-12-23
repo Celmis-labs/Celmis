@@ -13,7 +13,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 
-import { api } from "@/lib/api";
+import { api, type RepoOut } from "@/lib/api";
 import type { RunStatus } from "@/components/ui/status";
 import { useToken } from "@/lib/use-token";
 
@@ -125,6 +125,12 @@ export type FactoryArtifact = {
   /** Files whose diff the artifact does not show in full (kinds "diff" and
    *  "protected"): an approval names exactly these. */
   files_not_shown?: string[];
+  /** Each repository's change of a diff (kind "diff"): base → head, the ref
+   *  it is on, each file as `[status, path]`, the files outside the plan. */
+  repos?: {
+    slug: string; base_sha: string; head_sha: string; ref: string; local: boolean;
+    files: [string, string][]; outside_plan: string[];
+  }[];
   /** The questions a clarify run asked (kind "clarification"). */
   questions?: string[];
 };
@@ -216,6 +222,27 @@ export function useFactoryStatus({ enabled = true }: { enabled?: boolean } = {})
 
 /** Where "buy the module" and "trial ended" send a person: the Software
  *  Factory on the Celmis site's pricing page (one constant for the build). */
+/** A repository's name as a person knows it (`owner/name`), by its slug:
+ *  the same `/api/repos` the new-task dialog lists, so one fetch serves both.
+ *  The slug itself while the list loads, or for a repository not in it. */
+export function useRepoNames(): (slug: string) => string {
+  const token = useToken();
+  const repos = useQuery({
+    queryKey: ["repos"],
+    queryFn: () => api<RepoOut[]>("/api/repos", { token }),
+    enabled: !!token,
+    staleTime: 60_000,
+  });
+  const names = new Map((repos.data ?? []).map((r) => [r.slug, r.full_name || r.slug]));
+  return (slug) => names.get(slug) ?? slug;
+}
+
+/** Where the agent of a task worked: its newest run that is not the checks
+ *  (VERIFY always runs on the server, whatever the task's placement). */
+export function agentRun<R extends Pick<FactoryRun, "stage">>(runs: readonly R[]): R | undefined {
+  return [...runs].reverse().find((r) => r.stage !== "verify");
+}
+
 export const FACTORY_PRICING_URL = "https://celmis.app/pricing/#factory";
 
 /**

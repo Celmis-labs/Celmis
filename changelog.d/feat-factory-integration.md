@@ -94,6 +94,12 @@
 - **A plan waiting for approval no longer says "a person answered the agent's questions".**
 - **A pull request with no checks says why**: the plan named no `## Verify` commands and the policy has none, for a server and a local run alike.
 - **A task can be moved between the server and a machine only while no run of it is under way.**
+- **A task's page reads at laptop widths.** The details panel sits beside the tabs only from xl up; narrower, it comes under them, so the diff has the full width.
+- **The Runner field says where the agent worked**: "Your machine · claude-code, on your subscription", or the server with its engine and account; the checks' own server run no longer stands for it. Each stage in Stages says where it ran.
+- **Repositories are named as people know them** (`owner/name`) on a task's page and in the task list.
+- **A diff opens with a head per repository**: its name, base → head, the ref, the file count, and whether it was pushed from a developer's machine or touches files outside the plan. Celmis's record of the diff, which an approval covers, is folded under it.
+- **Approve and Reject show they are working** while the decision is sent, and cannot be pressed twice.
+- **"Approved by" reads without gendered brackets** in Ukrainian, Czech, Polish and Slovak, and the section tabs no longer sit between a task's title and its own tabs.
 
 ### Tests
 

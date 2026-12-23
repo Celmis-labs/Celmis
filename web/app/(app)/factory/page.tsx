@@ -35,7 +35,7 @@ import { Select } from "@/components/ui/select";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, type RepoOut } from "@/lib/api";
 import {
-  TASK_STATUSES, canCreateTask, factoryApi, type FactoryStatusDoc, type FactoryTask,
+  TASK_STATUSES, canCreateTask, factoryApi, useRepoNames, type FactoryStatusDoc, type FactoryTask,
 } from "@/lib/factory";
 import { formatDateTime } from "@/lib/format";
 import { useT } from "@/lib/i18n";
@@ -49,6 +49,7 @@ const ANY = "";
 
 function TaskList({ status }: { status: FactoryStatusDoc }) {
   const t = useT();
+  const repoName = useRepoNames();
   const token = useToken();
   const [taskStatus, setTaskStatus] = useState(ANY);
   const [repo, setRepo] = useState(ANY);
@@ -195,7 +196,7 @@ function TaskList({ status }: { status: FactoryStatusDoc }) {
                         <dl className="mt-1 space-y-0.5 text-xs text-[var(--color-muted-foreground)] md:hidden">
                           <div className="flex gap-1">
                             <dt className="shrink-0">{t("factory.col.repos")}:</dt>
-                            <dd className="min-w-0 break-words">{task.repo_slugs.join(", ") || "—"}</dd>
+                            <dd className="min-w-0 break-words">{task.repo_slugs.map(repoName).join(", ") || "—"}</dd>
                           </div>
                           <div className="flex gap-1">
                             <dt className="shrink-0">{t("factory.col.accountable")}:</dt>
@@ -211,7 +212,7 @@ function TaskList({ status }: { status: FactoryStatusDoc }) {
                         <TaskStatusPill task={task} />
                       </TD>
                       <TD className="hidden text-[var(--color-muted-foreground)] md:table-cell">
-                        {task.repo_slugs.join(", ") || "—"}
+                        {task.repo_slugs.map(repoName).join(", ") || "—"}
                       </TD>
                       <TD className="hidden md:table-cell">{task.accountable_user?.name ?? "—"}</TD>
                       <TD className="hidden whitespace-nowrap text-[var(--color-muted-foreground)] md:table-cell">

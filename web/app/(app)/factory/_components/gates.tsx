@@ -31,7 +31,9 @@ import {
   factoryWriteApi, gateRefusal, openGate, planApproval, seenApproval, splitDocument,
   type Gate, type GateBody,
 } from "@/ee/factory/factory-api";
-import { latestArtifact, useFactoryStatus, type FactoryArtifact, type FactoryTaskDetail } from "@/lib/factory";
+import {
+  latestArtifact, useFactoryStatus, useRepoNames, type FactoryArtifact, type FactoryTaskDetail,
+} from "@/lib/factory";
 import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
 
@@ -86,8 +88,9 @@ function Decide({ task, gate, artifact, approval, rejectNote }: {
       <div className="flex flex-wrap gap-2">
         <Button
           size="sm"
-          disabled={!approval || decide.isPending}
-          onClick={() => approval && decide.mutate({ verb: "approve", body: approval })}
+          disabled={!approval}
+          loading={decide.isPending && decide.variables?.verb === "approve"}
+          onClick={() => approval && !decide.isPending && decide.mutate({ verb: "approve", body: approval })}
         >
           {t("factory.gates.approve")}
         </Button>
@@ -111,8 +114,9 @@ function Decide({ task, gate, artifact, approval, rejectNote }: {
             <Button
               size="sm"
               variant="destructive"
-              disabled={!reason.trim() || decide.isPending}
-              onClick={() => decide.mutate({
+              disabled={!reason.trim()}
+              loading={decide.isPending && decide.variables?.verb === "reject"}
+              onClick={() => !decide.isPending && decide.mutate({
                 verb: "reject", body: { sha256: artifact.sha256, reason: reason.trim() },
               })}
             >
@@ -185,6 +189,39 @@ export function ChangesTab({ task }: { task: FactoryTaskDetail }) {
   return <Document key={artifact.sha256} task={task} artifact={artifact} gate={waiting} />;
 }
 
+/** Each repository of a diff: its name, base → head (short), the ref, how
+ *  many files, and what a reviewer should know first. */
+function DiffHead({ repos }: { repos: NonNullable<FactoryArtifact["repos"]> }) {
+  const t = useT();
+  const repoName = useRepoNames();
+  return (
+    <ul className="space-y-2">
+      {repos.map((r) => (
+        <li key={r.slug} className="space-y-1 rounded-md border border-[var(--color-border)] p-3">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span className="font-medium break-words" title={r.slug}>{repoName(r.slug)}</span>
+            <code className="font-mono text-xs">
+              {r.base_sha.slice(0, 7)} → {r.head_sha.slice(0, 7)}
+            </code>
+            <code className="break-all font-mono text-xs text-[var(--color-muted-foreground)]">{r.ref}</code>
+            <span className="text-xs text-[var(--color-muted-foreground)]">
+              {t("factory.gates.diff.files", { count: r.files.length })}
+            </span>
+          </div>
+          {r.local && (
+            <p className="text-xs text-[var(--color-muted-foreground)]">{t("factory.gates.diff.local")}</p>
+          )}
+          {r.outside_plan.length > 0 && (
+            <p className="text-xs text-[var(--color-warning)]">
+              {t("factory.gates.diff.outside", { files: r.outside_plan.join(", ") })}
+            </p>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Document({ task, artifact, gate }: {
   task: FactoryTaskDetail;
   artifact: FactoryArtifact;
@@ -217,12 +254,23 @@ function Document({ task, artifact, gate }: {
             )}
           </Callout>
         )}
-        {/* Written by Celmis from the agent's series: plain text, never rendered. */}
-        {notes && (
+        {artifact.repos && artifact.repos.length > 0 && <DiffHead repos={artifact.repos} />}
+        {/* Written by Celmis from the agent's series: plain text, never rendered.
+            With the head above it is the record an approval covers, folded. */}
+        {notes && (artifact.repos?.length ? (
+          <details className="text-xs">
+            <summary className="cursor-pointer text-[var(--color-muted-foreground)]">
+              {t("factory.gates.diff.record")}
+            </summary>
+            <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md bg-[var(--color-muted)] p-3 font-mono text-xs">
+              {notes}
+            </pre>
+          </details>
+        ) : (
           <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md bg-[var(--color-muted)] p-3 font-mono text-xs">
             {notes}
           </pre>
-        )}
+        ))}
         {diff.trim() && <DiffViewer diff={diff} />}
         {gate && unseen.length > 0 && (
           <fieldset className="space-y-2">

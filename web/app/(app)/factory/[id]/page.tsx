@@ -23,7 +23,6 @@ import {
 } from "@/app/(app)/factory/_components/parts";
 import { Markdown } from "@/components/markdown";
 import { PageHeader, PageShell } from "@/components/page-shell";
-import { SectionTabs } from "@/components/section-tabs";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -37,7 +36,7 @@ import { canCommentOnPlan, PlanComments } from "@/ee/factory/plan-comments";
 import { StartOnMyMachine } from "@/ee/factory/start-on-my-machine";
 import { ApiError } from "@/lib/api";
 import {
-  authorKind, factoryApi, latestArtifact, safeHref, usd,
+  agentRun, authorKind, factoryApi, latestArtifact, safeHref, usd, useRepoNames,
   type FactoryStatusDoc, type FactoryTaskDetail,
 } from "@/lib/factory";
 import { formatDateTime } from "@/lib/format";
@@ -69,7 +68,6 @@ function Frame({ children, title, badge, description }: {
         title={title}
         badge={badge}
         description={description}
-        tabs={<SectionTabs set="agent" />}
       />
       {children}
     </PageShell>
@@ -124,7 +122,9 @@ function TaskView({ id, status }: { id: string; status: FactoryStatusDoc }) {
       {status.licensed && <EditTask task={d} status={status} />}
       {status.licensed && <StartOnMyMachine task={d} status={status} />}
       {status.licensed && <ClarifyAnswers task={d} status={status} />}
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      {/* Side by side only where the diff keeps room to be read (its file list
+          takes 15rem of the main column); narrower, the details come under it. */}
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <TaskTabs task={d} status={status} />
         <SidePanel task={d} />
       </div>
@@ -302,10 +302,19 @@ function EvidenceTab({ task }: { task: FactoryTaskDetail }) {
   );
 }
 
+/** Where the agent worked and on what: the machine, the engine, the account. */
+function RunnerLine({ run }: { run: FactoryTaskDetail["runs"][number] }) {
+  const t = useT();
+  if (run.placement !== "server") return <>{t("factory.side.runnerLocal", { engine: run.engine })}</>;
+  const on = run.model_source === "local_model" ? "factory.engine.onLocal" : "factory.engine.onKey";
+  return <>{`${t("factory.placement.server")} · ${t(on, { engine: run.engine })}`}</>;
+}
+
 function SidePanel({ task }: { task: FactoryTaskDetail }) {
   const t = useT();
   const runs = task.runs;
-  const latest = runs.length > 0 ? runs[runs.length - 1] : undefined;
+  const worked = agentRun(runs);
+  const repoName = useRepoNames();
   const branch = [...runs].reverse().find((r) => r.branch)?.branch;
   const pr = [...runs].reverse().find((r) => safeHref(r.pr_url))?.pr_url;
   // The task's spending since its latest start, against the limit it is held to.
@@ -342,7 +351,7 @@ function SidePanel({ task }: { task: FactoryTaskDetail }) {
               {task.repo_slugs.length > 0 ? (
                 <ul className="space-y-0.5">
                   {task.repo_slugs.map((r) => (
-                    <li key={r} className="break-all">{r}</li>
+                    <li key={r} className="break-words" title={r}>{repoName(r)}</li>
                   ))}
                 </ul>
               ) : (
@@ -350,7 +359,7 @@ function SidePanel({ task }: { task: FactoryTaskDetail }) {
               )}
             </Row>
             <Row label={t("factory.side.runner")}>
-              {latest ? t(`factory.placement.${latest.placement === "server" ? "server" : "local"}`) : "—"}
+              {worked ? <RunnerLine run={worked} /> : "—"}
             </Row>
             <Row label={t("factory.side.branch")}>
               {branch ? <code className="break-all font-mono text-xs">{branch}</code> : "—"}
@@ -403,6 +412,9 @@ function SidePanel({ task }: { task: FactoryTaskDetail }) {
                         attempt: r.attempt,
                       })}
                     </Link>
+                    <span className="mr-auto text-xs text-[var(--color-muted-foreground)]">
+                      {t(r.placement === "server" ? "factory.placement.server" : "factory.placement.local")}
+                    </span>
                     <RunPill run={r} />
                   </li>
                 ))}
