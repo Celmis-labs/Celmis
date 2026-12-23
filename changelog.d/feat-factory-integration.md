@@ -127,6 +127,10 @@
 
 - The agent is always told the language to write its questions, spec, plan and commits in (the workspace's, else the task's own), whatever a CLAUDE.md says; a complex task's waiting questions count in its `needs_you`.
 
+- A spec's `Blocker:` lines become blockers settled at the spec gate and its `Nuance:` lines nuances; an ADR of a spec sent back that the approved one dropped is superseded; a sent-back spec or plan begins with `## Changes after review`.
+- A complex task's context brings the notes of Celmis's vault closest to the task, and its summary carries the task's money limit (`money.cap_usd`).
+- `GET /api/factory/runner/whoami`: the runner behind a token and the protocol range, changing nothing, for `celmis runner doctor` and the desktop app.
+
 ### Tests
 
 - **A factory task reaches a merged PR through the real runner and engine-host.** The API over

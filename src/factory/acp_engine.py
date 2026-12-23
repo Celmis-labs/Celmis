@@ -78,6 +78,7 @@ from src.factory.engine_launch import (
 )
 from src.factory.engines import EngineSpec, EngineStart
 from src.factory.protocol import (
+    CHANGES_HEADING,
     CLARIFY_FORMAT,
     MAX_SHORT,
     MAX_TEXT,
@@ -240,7 +241,9 @@ def default_prompt(claim: Claim) -> str:
     if claim.previous_plan:
         what = "specification" if claim.stage is Stage.SPEC else "plan"
         lines += ["", f"Your previous {what}, which a person sent back:", "", "<previous_plan>",
-                  claim.previous_plan, "</previous_plan>"]
+                  claim.previous_plan, "</previous_plan>",
+                  "", f"Begin the new {what} with a section headed `{CHANGES_HEADING}` that "
+                  "says what you changed and why, then the whole of it."]
     if claim.plan_comments:
         lines += ["", "Their comments on it, all to be answered by the new one:"]
         for c in claim.plan_comments:

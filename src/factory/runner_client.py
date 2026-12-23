@@ -257,6 +257,15 @@ class RunnerClient:
             raise RunnerRefused(NO_RUNNER_API)
         raise ApiError("claim", r.status_code, _detail(r))
 
+    async def whoami(self) -> dict:
+        """The runner the token belongs to, changing nothing; ApiError (401,
+        426) when the instance does not take it."""
+        r = await self._http.get(f"{BASE}/whoami", headers=self._headers)
+        self._refused(r)
+        if r.status_code != 200:
+            raise ApiError("whoami", r.status_code, _detail(r))
+        return r.json()
+
     async def runner_heartbeat(self, holding: list[str] | None = None) -> None:
         """The runner is alive. ``holding``, when given, is every run it works
         now (an empty list on its first heartbeat after it starts): a run the

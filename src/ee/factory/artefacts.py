@@ -71,7 +71,7 @@ EVENTS: dict[str, str] = {
 SOURCE_KINDS = ("decision", "dependency", "review", "task", "run")
 
 #: Prefixes of a blocker's dedup key (``<prefix>:<rest>``).
-BLOCKER_KEYS = ("run_failed", "question", "policy", "dep_unmerged", "budget", "deploy")
+BLOCKER_KEYS = ("run_failed", "question", "policy", "dep_unmerged", "budget", "deploy", "spec")
 
 
 @dataclass(frozen=True)

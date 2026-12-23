@@ -109,6 +109,26 @@ def ready(session, task) -> bool:  # noqa: ANN001
 # ─── reading what the agent wrote ────────────────────────────────────
 
 
+_FLAG = re.compile(r"^\s*(?:[-*]\s+)?\**\s*(Blocker|Nuance)\s*\**\s*:\s*\**\s*(.+?)\s*\**\s*$",
+                   re.IGNORECASE)
+#: Blockers and nuances one spec names, at most each.
+MAX_FLAGS = 20
+
+
+def flags(text: str) -> dict[str, list[str]]:
+    """The lines of a spec that start ``Blocker:`` or ``Nuance:`` (bold or
+    in a list too), each kind in order, without repeats."""
+    out: dict[str, list[str]] = {"blocker": [], "nuance": []}
+    for line in text.splitlines():
+        m = _FLAG.match(line)
+        if not m:
+            continue
+        kind, said = m.group(1).lower(), " ".join(m.group(2).split()).strip("* ")
+        if said and said not in out[kind] and len(out[kind]) < MAX_FLAGS:
+            out[kind].append(said[:2000])
+    return out
+
+
 def adrs(text: str) -> list[dict[str, Any]]:
     """The ADRs of a spec: ``### ADR-<n>: <title>`` each, its decision the
     line ``Decision: …`` under it, its body up to the next ADR or section."""
@@ -211,9 +231,43 @@ def context_brief(session, task, text: str) -> str:  # noqa: ANN001
         places = _places(slug, names)
         if places:
             lines += ["", "Where the names in the task are defined:", *places]
+        notes = _notes(task.workspace_id, slug, f"{task.title}\n{text}")
+        if notes:
+            lines += ["", "What Celmis's notes on the code find closest to the task "
+                      "(read these first):", *notes]
         if len(lines) > 1:
             parts.append("\n".join(lines))
     return "\n\n".join(parts)[:MAX_TEXT]
+
+
+#: Notes of the code a task's context names, at most, per repository.
+NOTES = 8
+
+
+def _notes(workspace_id: str, slug: str, text: str) -> list[str]:
+    """The notes of Celmis's vault (its generated docs of the code: modules,
+    flows, decisions) closest to the task, by meaning: one embedding call. A
+    vault never generated, or one that cannot be read, gives nothing."""
+    query = " ".join(text.split())[:1000]
+    if not query:
+        return []
+    try:
+        from src.config import get_settings
+        from src.retrieval.tier1_vault import VaultRetriever
+
+        hits = VaultRetriever(get_settings(), workspace_id=workspace_id).search(
+            query, repo=slug, top_k=NOTES)
+    except Exception:  # noqa: BLE001 — no vault is no context
+        return []
+    out: list[str] = []
+    for h in hits:
+        if h.repo and h.repo != slug:
+            continue
+        what = getattr(h, "module", None) or getattr(h, "note_path", "") or "?"
+        where = getattr(h, "path", None)
+        kind = getattr(h, "type", None) or "note"
+        out.append(f"- {what} ({kind})" + (f": {where}" if where else ""))
+    return out[:NOTES]
 
 
 def _places(slug: str, names: list[str]) -> list[str]:
@@ -333,6 +387,18 @@ def on_spec(session, task, run) -> None:  # noqa: ANN001
                          title=f"ADR-{adr['n']}: {adr['title']}", summary=adr["decision"],
                          body=adr["body"], state="proposed", owner=owner,
                          source=("decision|", ""))
+    said = flags(text)
+    for n, blocker in enumerate(said["blocker"], 1):
+        artefacts.upsert(session, task, "blocker", f"spec:{task.id}:{n}",
+                         title=blocker[:200], summary=blocker if len(blocker) > 200 else "",
+                         owner=artefacts.Owner("person", task.accountable_user_id,
+                                               "Settle it at the spec gate",
+                                               f"/factory/{task.id}"),
+                         source=("decision|specification", f"/factory/{task.id}"))
+    for nuance in said["nuance"]:
+        artefacts.upsert(session, task, "nuance", artefacts.nuance_key(nuance),
+                         title=nuance[:200], summary=nuance if len(nuance) > 200 else "",
+                         source=("decision|specification", f"/factory/{task.id}"))
     if not p._move(session, task, T.SPECIFYING, T.AWAITING_SPEC_APPROVAL):
         session.rollback()
         return
@@ -357,10 +423,17 @@ def _approve_spec(session, task, spec, *, user_id: str) -> None:  # noqa: ANN001
 
     p._record(session, task, gate="spec", decision="approved", artifact=spec, user_id=user_id,
               snapshot=p._snapshot(task, p._fragments(session, task)))
+    kept = set()
     for adr in (spec.structured or {}).get("adrs") or []:
+        kept.add(f"adr:{adr['n']}")
         artefacts.upsert(session, task, "adr", f"adr:{adr['n']}",
                          title=f"ADR-{adr['n']}: {adr['title']}", summary=adr["decision"],
                          body=adr["body"], state="accepted", source=("decision|", ""))
+    # An ADR of a spec sent back that the approved one no longer has.
+    for row in artefacts.of(session, task.id, kind="adr", open_only=True):
+        if row.state == "proposed" and row.dedup_key not in kept:
+            artefacts.resolve(session, task, "adr", row.dedup_key, by="spec approved",
+                              state="superseded")
     if not p._move(session, task, T.AWAITING_SPEC_APPROVAL, T.PLANNING):
         session.rollback()
         raise p.GateRefused(409, "the task moved on while its spec was approved")
@@ -581,12 +654,21 @@ def summary(session, task, *, people, runs: list | None = None) -> dict[str, Any
         "eta": {"basis": "no_history", "gates_left": _gates_left(task, made, pol.autonomy)},
         "money": {"spent_usd": round(sum(float(r.spent_usd or 0) for r in runs
                                          if r.model_source != "subscription"), 4),
-                  "cap_usd": None,
+                  "cap_usd": _cap(session, task, pol),
                   "subscription_usd": round(sum(float(r.spent_usd or 0) for r in runs
                                                 if r.model_source == "subscription"), 4)},
         "blockers": len(blockers), "needs_you": waiting, "hard_stop": None, "deploy": None,
         "last_activity_at": last.isoformat() if last is not None else None,
     }
+
+
+def _cap(session, task, pol) -> float:  # noqa: ANN001
+    """The task's money limit: the one its start recorded, else the policy's."""
+    from src.ee.factory import pipeline as p
+
+    base = p._base_row(session, task)
+    recorded = (base.structured or {}).get("task_cost_limit_usd") if base is not None else None
+    return float(recorded if recorded is not None else pol.task_cost_limit_usd)
 
 
 def _asks(session, task) -> bool:  # noqa: ANN001

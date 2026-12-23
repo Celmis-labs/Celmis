@@ -229,6 +229,19 @@ def revoke_itself(request: Request, runner: svc.RunnerRef = Depends(current_runn
     return Response(status_code=204)
 
 
+@router.get("/whoami")
+def whoami(runner: svc.RunnerRef = Depends(current_runner),
+           protocol: int = Depends(protocol_spoken)) -> JSONResponse:
+    """The runner behind the token, changing nothing (`celmis runner doctor`,
+    the desktop app's "connected"): 401 for a token that is no live runner's,
+    426 for a protocol this instance does not speak."""
+    low, high = PROTOCOL_SUPPORTED
+    return JSONResponse(content={
+        "runner_id": runner.id, "workspace_id": runner.workspace_id,
+        "placement": runner.placement, "repo_slugs": list(runner.repo_slugs),
+        "protocol": {"spoken": protocol, "min": low, "max": high}}, headers=_NO_STORE)
+
+
 # ─── a runner: claim, its own heartbeat ──────────────────────────────
 
 

@@ -244,3 +244,56 @@ async def test_a_complex_task_s_questions_wait_for_me_on_the_overview(tmp_path, 
         assert task(w, task_id).status == "clarifying"
         [item] = (await _get(w, "/overview"))["complex"]
         assert item["needs_you"] == 1
+        asked = artifact(w, task_id, "clarification")
+        page = await _get(w, f"/tasks/{task_id}/complex")
+        assert [a["kind"] for a in page["artefacts"] if a["kind"] == "blocker"] == ["blocker"]
+        r = await w.client.post(f"{API}/tasks/{task_id}/answers", headers=w.h("owner_a", "ws-a"),
+                                json={"sha256": asked.sha256, "answers": ["Only repos.json's."]})
+        assert r.status_code == 200, r.text
+        page = await _get(w, f"/tasks/{task_id}/complex")
+        assert [a for a in page["artefacts"]
+                if a["kind"] == "blocker" and a["state"] != "resolved"] == []
+
+
+def test_a_spec_s_blocker_and_nuance_lines_are_read():
+    from src.ee.factory import complex as cx
+
+    text = ("## Context\n\n**Blocker: whether the instance accepts the token cannot be "
+            "checked.**\n- Nuance: detect sees ANTHROPIC_API_KEY from the shell, the run does "
+            "not.\nBlocker: whether the instance accepts the token cannot be checked.\n"
+            "Not a blocker: this line.\n")
+    assert cx.flags(text) == {
+        "blocker": ["whether the instance accepts the token cannot be checked."],
+        "nuance": ["detect sees ANTHROPIC_API_KEY from the shell, the run does not."]}
+
+
+async def test_a_spec_s_blockers_hold_until_the_spec_is_decided_and_old_adrs_go(
+        tmp_path, monkeypatch):
+    from src.db.models import FactoryArtefact
+
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        task_id = await _new_complex(w)
+        tick(w)
+        first = SPEC + "\n### ADR-2: Log each retry\n\nDecision: log it.\n"
+        await report(w, await take(w), summary=first + "\nBlocker: the token check.\n"
+                     "Nuance: the shell's key is not the run's.\n")
+        page = await _get(w, f"/tasks/{task_id}/complex")
+        [blocker] = [a for a in page["artefacts"] if a["kind"] == "blocker"]
+        assert blocker["title"] == "the token check." and blocker["state"] == "open"
+        assert [a["title"] for a in page["artefacts"] if a["kind"] == "nuance"] == [
+            "the shell's key is not the run's."]
+        r = await decide(w, task_id, "spec", "reject", sha256=artifact(w, task_id, "spec").sha256,
+                         reason="One ADR is enough.")
+        assert r.status_code == 200, r.text
+        await report(w, await take(w), summary=SPEC)
+        r = await decide(w, task_id, "spec", "approve", sha256=artifact(w, task_id, "spec").sha256)
+        assert r.status_code == 200, r.text
+        poll(w)                                     # the blockers are reconciled
+        with Session(w.engine) as s:
+            rows = {a.dedup_key: a for a in s.scalars(select(FactoryArtefact).where(
+                FactoryArtefact.task_id == task_id))}
+            assert (rows["adr:1"].state, rows["adr:1"].owner_action) == ("accepted", "")
+            assert rows["adr:2"].state == "superseded"
+            assert rows[f"spec:{task_id}:1"].resolved_at is not None
+        [item] = (await _get(w, "/overview"))["complex"]
+        assert item["money"]["cap_usd"] == 25.0

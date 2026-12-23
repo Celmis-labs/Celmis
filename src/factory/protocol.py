@@ -96,7 +96,13 @@ SPEC_FORMAT = ("Write the specification of this task, and only it, in three sect
                "`## Decisions`: one architecture decision record per decision the task "
                "needs, each headed `### ADR-<n>: <title>`, its first line "
                "`Decision: <the decision in one line>`, then its context, the options "
-               "considered and the consequences.")
+               "considered and the consequences. Put anything that blocks the task (that "
+               "you could not check, or that a person must settle) on a line of its own "
+               "starting `Blocker:`, and a gotcha whoever builds it must know on a line "
+               "starting `Nuance:`.")
+#: The section a sent-back spec or plan begins with (the page shows it apart;
+#: web/lib, keep in step).
+CHANGES_HEADING = "## Changes after review"
 #: What a complex task's decomposition (a PLAN run with ``decompose``) answers
 #: with (src/ee/factory/complex.py ``steps``).
 STEPS_FORMAT = ("Split the approved specification into steps, each one pull request that "
@@ -674,6 +680,7 @@ __all__ = [
     "READ_ONLY_STAGES",
     "CheckResult",
     "Claim",
+    "CHANGES_HEADING",
     "CLAIM_FIELDS_SINCE",
     "UPDATE_NEEDED",
     "claim_json",

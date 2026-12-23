@@ -23,6 +23,8 @@ event cannot leave a blocker open for good. Keys:
 ``dep_unmerged:<task>``      a step waits for a step that has not merged.
 ``budget:<scope>:<task>``    the money limit is reached.
 ``deploy:<environment>``     the deploy of a merge failed.
+``spec:<task>:<n>``          the spec names it (a ``Blocker:`` line); settled at
+                             the spec gate.
 ==========================  =================================================
 
 **Nuances** are gotchas, kept once each (:func:`artefacts.nuance_key`) and
@@ -303,6 +305,14 @@ def _deploy_holds(session, root, row) -> bool:  # noqa: ANN001
     """A failed deploy waits for a deploy that succeeds; cancelling the task drops it."""
     task = _origin(session, root, row)
     return task is not None and task.status != "cancelled"
+
+
+@artefacts.checks("spec")
+def _spec_blocker_holds(session, root, row) -> bool:  # noqa: ANN001
+    """A blocker the spec names is settled at the spec gate: it holds until
+    the spec is decided (approved, or the task ends)."""
+    task = _get_task(session, _rest(row).split(":", 1)[0])
+    return task is not None and task.status in ("specifying", "awaiting_spec_approval")
 
 
 @artefacts.checks("question")

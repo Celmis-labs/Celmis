@@ -97,7 +97,14 @@ A local runner is handed only runs of tasks its owner is accountable for, that
 is, runs its owner started. A run started by someone else is never handed to
 it (`runner_service.unfit`: "another person's task").
 
-## 5. Logout: the runner revokes itself
+## 5. Who am I (no change)
+
+`GET /api/factory/runner/whoami` with `Authorization: Bearer cfr_…`: 200
+`{"runner_id", "workspace_id", "placement", "repo_slugs", "protocol":
+{"spoken", "min", "max"}}`; 401 for a token no live runner holds; 426 for an
+unsupported protocol. It changes nothing (no heartbeat).
+
+## 6. Logout: the runner revokes itself
 
 `POST /api/factory/runner/revoke`, no body, with `Authorization: Bearer cfr_…`
 and `Celmis-Runner-Protocol: 2`. 204: the runner can claim nothing more and
