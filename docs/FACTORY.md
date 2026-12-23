@@ -634,7 +634,11 @@ It serves claude-code, opencode and grok-build only.
 What does not exist: a route that stops one run on its own, and a stop sent
 by the api when a run's spending reaches its budget. A run's spending is
 bounded by its model key's own budget on the gateway, and the runner stops
-the engine when the cost the engine reports passes it.
+the engine when the cost the engine reports passes it, or when one more step
+as dear as its last would ("the run reached its budget of 2 USD: it spent
+1.60 USD, and a step like its last (0.50 USD) would pass it"). The gateway
+counts a key's spend after each call, so one large call can still go past
+the budget; the runner's guess stops the run a step before that.
 
 ## 8. Why a run was cancelled
 

@@ -336,6 +336,25 @@ async def test_a_run_past_its_budget_is_stopped_and_ends_in_an_error(fw, tmp_pat
     assert "budget" in row.result["summary"]
 
 
+async def test_a_run_is_stopped_before_a_step_like_its_last_would_pass_its_budget(
+        fw, tmp_path, monkeypatch, git, source):
+    """At 0.8 of a 1 USD budget, after a step of 0.4, the next step would pass
+    the budget: the run stops there instead of finding out a step too late."""
+    from src.db.models import FactoryRun
+
+    _repo, base, bundle = source
+    _rid, token = server_runner(fw)
+    run_id = _server_run(fw, base, bundle)
+    with Session(fw.engine) as s:
+        s.get(FactoryRun, run_id).budget_usd = 1.0
+        s.commit()
+    await _serve(fw, tmp_path, monkeypatch, token, "steps")
+    row = run_row(fw, run_id)
+    assert row.status == "error"
+    assert "reached its budget of 1 USD: it spent 0.80 USD, and a step like its last " \
+           "(0.40 USD) would pass it" in row.result["summary"]
+
+
 async def test_an_implementation_stopped_at_its_budget_hands_back_its_work(
         fw, tmp_path, monkeypatch, git, source):
     """What the agent wrote before the budget stopped it is the run's series,

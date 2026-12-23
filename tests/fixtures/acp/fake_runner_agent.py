@@ -10,6 +10,8 @@ first argument:
                tries a file outside the tree, reports a cost, then says what it did
     budget     reports a cost far above any budget, then waits to be cancelled
     write-then-budget  changes README.md, then does what ``budget`` does
+    steps      reports a cost of 0.3, 0.4 and 0.8 USD (its last step 0.4),
+               then waits to be cancelled
     hang       waits to be cancelled
     write-then-hang  adds a line to README.md, then waits to be cancelled
     big        writes two files of 1.2 MiB each (a series of more than 2 MiB),
@@ -118,6 +120,13 @@ def budget():
     return wait_for_cancel()
 
 
+def steps():
+    for amount in (0.3, 0.4, 0.8):
+        update({"sessionUpdate": "usage_update", "used": 1000, "size": 200000,
+                "cost": {"amount": amount, "currency": "USD"}})
+    return wait_for_cancel()
+
+
 def write_then_budget():
     cwd = _session["cwd"]
     readme = os.path.join(cwd, "README.md")
@@ -191,7 +200,7 @@ def preamble():
     return "end_turn"
 
 
-SCENARIOS = {"plan": plan, "preamble": preamble, "implement": implement, "budget": budget, "write-then-budget": write_then_budget, "hang": wait_for_cancel,
+SCENARIOS = {"plan": plan, "preamble": preamble, "implement": implement, "budget": budget, "write-then-budget": write_then_budget, "steps": steps, "hang": wait_for_cancel,
              "big": big, "ask": ask, "pipeline-plan": pipeline_plan,
              "pipeline-implement": pipeline_implement, "write-then-hang": write_then_hang,
              "protected": protected}

@@ -53,7 +53,7 @@ which holds the runner's token. The result reports each command
 
 The deadline (``deadline_seconds``) bounds the whole of it; the budget
 (``budget_usd``, when the pipeline set one) stops the engine once the cost it
-reports passes it.
+reports passes it, or once a step as dear as its last would.
 
 NOBODY ANSWERS THE AGENT HERE. On the server no person stands behind a
 permission request and no answer path reaches the engine yet, so every request
@@ -103,6 +103,7 @@ from src.factory.engine_registry import (
 )
 from src.factory.engines import Engine, EngineNotAllowed, EngineSession, EngineStart
 from src.factory.gitops import GitFailed, SafeGit, get_safe_git, run_checked
+from src.factory.model_key import budget_reason
 from src.factory.patches import MAX_SERIES_BYTES
 from src.factory.protocol import (
     MAX_LONG_TEXT,
@@ -321,12 +322,25 @@ _WORK = frozenset({EventType.TOOL_USE, EventType.TOOL_RESULT, EventType.COMMAND,
                    EventType.FILE_CHANGE, EventType.QUESTION, EventType.PERMISSION})
 
 
+
+def over_budget(budget_usd: float, spent: float, step: float) -> str:
+    """Why the runner stopped an engine at its budget: what it spent, and the
+    step that, as dear as its last one, would have passed the budget."""
+    if spent > budget_usd:
+        return f"{budget_reason(budget_usd)}: it spent {spent:.2f} USD"
+    return (f"{budget_reason(budget_usd)}: it spent {spent:.2f} USD, and a step like its "
+            f"last ({step:.2f} USD) would pass it")
+
+
 @dataclass
 class _Outcome:
     text: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     stop_reason: str | None = None
     cost: float = 0.0
+    #: What the engine's last step cost (between its last two cost reports):
+    #: the guess at its next, so the run stops before that would pass the budget.
+    step: float = 0.0
     #: Why the engine was stopped before it ended its turn, if it was.
     stopped: str | None = None
     #: The instance says the run is over: nothing more is reported.
@@ -449,10 +463,15 @@ class _Run:
                 out.stop_reason = str(event.data.get("stop_reason"))
             elif event.type is EventType.USAGE:
                 cost = event.data.get("cost")
-                if isinstance(cost, int | float) and not isinstance(cost, bool):
-                    out.cost = max(out.cost, float(cost))
-                if claim.budget_usd > 0 and out.cost > claim.budget_usd:
-                    out.errors.append(f"the run reached its budget of {claim.budget_usd:g} USD")
+                if isinstance(cost, int | float) and not isinstance(cost, bool) \
+                        and float(cost) > out.cost:
+                    # The first report holds the prompt's cache write and may
+                    # hold several steps: no guess at a step is made from it.
+                    out.step = float(cost) - out.cost if out.cost > 0 else 0.0
+                    out.cost = float(cost)
+                if claim.budget_usd > 0 and out.stopped is None \
+                        and out.cost + out.step > claim.budget_usd:
+                    out.errors.append(over_budget(claim.budget_usd, out.cost, out.step))
                     await self.stop("budget")
 
     async def copy_out(self) -> None:

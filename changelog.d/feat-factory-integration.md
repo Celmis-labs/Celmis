@@ -119,6 +119,9 @@
   wait behind an implementation, and more token files in
   `CELMIS_RUNNER_TOKEN_FILE` (comma-separated) are more general slots. A claim
   may name the `stages` it takes. Compose's `CELMIS_ENGINE_MAX_RUNS` is `3`.
+- A server run stops before its budget, not a step after it: once the cost it
+  has spent plus a step as dear as its last would pass the run budget, the
+  runner stops the engine and says both figures.
 
 ### Changed
 
