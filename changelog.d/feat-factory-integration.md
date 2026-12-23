@@ -120,6 +120,13 @@
 
 - An existing test whose only taken lines are its top-level imports (one `from x import a, b` rewritten as a longer block) counts as extended, not changed.
 
+- At autonomy L2 an open PR merges on its own when CI is green, the Celmis review found no critical or error finding, no protected path or CI file changed and the money limit holds; otherwise the PR waits for a person and a blocker says why.
+- A merged task follows the deploy of its merge commit as the repository's CD reports it (GitHub Deployments, GitLab deployments): measuring, then measured, or failed; at L2 a failed deploy opens a draft revert PR. A complex task follows its steps' deploys.
+- At L1 and L2 a diff whose checks pass needs no person; a change to a file that runs in CI keeps the diff gate at every level.
+- Open blockers whose cause went away without an event are resolved on each PR poll.
+
+- The agent is always told the language to write its questions, spec, plan and commits in (the workspace's, else the task's own), whatever a CLAUDE.md says; a complex task's waiting questions count in its `needs_you`.
+
 ### Tests
 
 - **A factory task reaches a merged PR through the real runner and engine-host.** The API over

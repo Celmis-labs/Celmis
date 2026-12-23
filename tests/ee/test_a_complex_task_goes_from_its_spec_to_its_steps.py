@@ -25,6 +25,7 @@ from tests.ee.factory_pipeline_support import (
     artifact,
     decide,
     pipeline_world,
+    poll,
     report,
     set_policy,
     take,
@@ -83,13 +84,13 @@ def _steps(w, task_id: str) -> list:
         return rows
 
 
-def _merge(w, step_id: str) -> None:
-    """The step's own way to a merged PR is the ordinary task's (tested on
-    its own): here it is only set merged."""
+def _merge(w, step_id: str, status: str = "merged") -> None:
+    """The step's own way to a merged PR, and to its deploy, is the ordinary
+    task's (tested on its own): here it is only set."""
     from src.db.models import FactoryTask
 
     with Session(w.engine) as s:
-        s.get(FactoryTask, step_id).status = "merged"
+        s.get(FactoryTask, step_id).status = status
         s.commit()
 
 
@@ -194,6 +195,16 @@ async def test_a_complex_task_is_specified_decided_split_and_built_step_by_step(
         assert [c["id"] for c in overview["complex"]] == [task_id]
         assert overview["standalone_tasks"] == 0
 
+        # The complex task follows its steps' deploys to production.
+        _merge(w, first.id, "measuring")
+        poll(w)
+        assert task(w, task_id).status == "measuring"
+        for step in (first, second, docs):
+            _merge(w, step.id, "measured")
+        poll(w)
+        row = task(w, task_id)
+        assert (row.status, row.status_reason) == ("measured", "the merge was deployed")
+
 
 async def test_a_task_that_is_not_complex_has_no_complex_page(tmp_path, monkeypatch):
     from tests.ee.factory_pipeline_support import new_task
@@ -220,3 +231,16 @@ async def test_at_autonomy_l2_the_spec_and_the_steps_pass_without_a_person(tmp_p
         claimed = await take(w)
         await report(w, claimed, summary="1. Add it.\n\n## Files\n\n- retry.py\n")
         assert task(w, claimed["task_id"]).status == "implementing"
+
+
+async def test_a_complex_task_s_questions_wait_for_me_on_the_overview(tmp_path, monkeypatch):
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        set_policy(w, clarify="auto")
+        task_id = await _new_complex(w)
+        tick(w)
+        claimed = await take(w)
+        assert claimed["stage"] == "clarify"
+        await report(w, claimed, summary="Q: Check every repository, or only repos.json's?\n")
+        assert task(w, task_id).status == "clarifying"
+        [item] = (await _get(w, "/overview"))["complex"]
+        assert item["needs_you"] == 1

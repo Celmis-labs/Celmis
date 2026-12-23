@@ -91,6 +91,22 @@ class PullRef:
 class PullState:
     state: Literal["open", "merged", "closed"]
     head_sha: str = ""
+    #: The commit the merge made on the base branch (a merged PR only).
+    merge_sha: str = ""
+
+
+#: What a commit's CI says, all of it together (:meth:`Hosting.checks_state`).
+ChecksState = Literal["success", "pending", "failure", "none"]
+
+
+@dataclass(frozen=True)
+class Deploy:
+    """One deployment of a commit, as the repository's own CD reports it."""
+
+    environment: str
+    #: success, failure, error, pending, in_progress, queued, inactive …
+    state: str
+    url: str = ""
 
 
 @dataclass(frozen=True)
@@ -114,6 +130,19 @@ class Hosting(Protocol):
 
     def request_review(self, repo: RemoteRepo, number: int, *, workspace_id: str,
                        user_id: str) -> str | None: ...
+
+    def checks_state(self, repo: RemoteRepo, sha: str) -> ChecksState: ...
+
+    def merge_pull(self, repo: RemoteRepo, number: int, *, sha: str) -> str: ...
+
+    def deployments(self, repo: RemoteRepo, sha: str) -> list[Deploy]: ...
+
+    def revert_pull(self, repo: RemoteRepo, number: int, *, merge_sha: str, base: str,
+                    title: str, body: str) -> PullRef: ...
+
+
+#: GitHub check-run conclusions that are not a failure.
+_CHECK_OK = frozenset({"success", "neutral", "skipped"})
 
 
 class ProductHosting:
@@ -277,7 +306,9 @@ class ProductHosting:
                     data = r.json()
                     state = ("merged" if data.get("merged") else
                              "open" if data.get("state") == "open" else "closed")
-                    return PullState(state, str((data.get("head") or {}).get("sha") or ""))
+                    return PullState(state, str((data.get("head") or {}).get("sha") or ""),
+                                     str(data.get("merge_commit_sha") or "")
+                                     if state == "merged" else "")
             else:
                 r = client.get(f"{repo.api_base}/projects/{self._project(repo)}"
                                f"/merge_requests/{int(number)}", headers=self._headers(repo))
@@ -286,7 +317,10 @@ class ProductHosting:
                     raw = data.get("state")
                     state = ("merged" if raw == "merged" else
                              "open" if raw in ("opened", "locked") else "closed")
-                    return PullState(state, str(data.get("sha") or ""))
+                    return PullState(state, str(data.get("sha") or ""),
+                                     str(data.get("merge_commit_sha")
+                                         or data.get("squash_commit_sha") or "")
+                                     if state == "merged" else "")
         raise HostingError(f"{repo.provider} did not answer about the pull request "
                            f"(HTTP {r.status_code})")
 
@@ -303,6 +337,164 @@ class ProductHosting:
         return queued.run_id
 
 
+    def checks_state(self, repo: RemoteRepo, sha: str) -> ChecksState:
+        """Every check run and commit status of ``sha`` together: failure when
+        one failed, pending while one runs, none when there are none."""
+        with self._client(repo) as client:
+            if repo.provider == "github":
+                base = f"{repo.api_base}/repos/{repo.full_name}/commits/{sha}"
+                runs = client.get(f"{base}/check-runs", headers=self._headers(repo),
+                                  params={"per_page": 100})
+                status = client.get(f"{base}/status", headers=self._headers(repo))
+                if runs.status_code != 200 or status.status_code != 200:
+                    raise HostingError(f"github did not answer about the commit's checks "
+                                       f"(HTTP {runs.status_code}/{status.status_code})")
+                states = []
+                for run in (runs.json() or {}).get("check_runs") or []:
+                    if run.get("status") != "completed":
+                        states.append("pending")
+                    else:
+                        states.append("success" if run.get("conclusion") in _CHECK_OK
+                                      else "failure")
+                for st in (status.json() or {}).get("statuses") or []:
+                    raw = st.get("state")
+                    states.append("success" if raw == "success" else
+                                  "pending" if raw == "pending" else "failure")
+            else:
+                r = client.get(f"{repo.api_base}/projects/{self._project(repo)}/pipelines",
+                               headers=self._headers(repo), params={"sha": sha, "per_page": 1})
+                if r.status_code != 200:
+                    raise HostingError(f"gitlab did not answer about the commit's pipelines "
+                                       f"(HTTP {r.status_code})")
+                raw = [str(p.get("status") or "") for p in (r.json() or [])[:1]]
+                states = ["success" if x == "success" else
+                          "failure" if x in ("failed", "canceled") else
+                          "success" if x == "skipped" else "pending" for x in raw]
+        if not states:
+            return "none"
+        if "failure" in states:
+            return "failure"
+        return "pending" if "pending" in states else "success"
+
+    def merge_pull(self, repo: RemoteRepo, number: int, *, sha: str) -> str:
+        """Mark the draft ready and merge it while its head is still ``sha``;
+        the merge commit's sha. Refused (HostingError) when the head moved."""
+        with self._client(repo) as client:
+            if repo.provider == "github":
+                pr = client.get(f"{repo.api_base}/repos/{repo.full_name}/pulls/{int(number)}",
+                                headers=self._headers(repo))
+                if pr.status_code != 200:
+                    raise HostingError(f"github did not answer about the pull request "
+                                       f"(HTTP {pr.status_code})")
+                if (pr.json() or {}).get("draft"):
+                    ready = client.post(
+                        f"{repo.api_base}/graphql", headers=self._headers(repo),
+                        json={"query": "mutation($id: ID!) { markPullRequestReadyForReview("
+                                       "input: {pullRequestId: $id}) { clientMutationId } }",
+                              "variables": {"id": pr.json().get("node_id")}})
+                    if ready.status_code != 200 or (ready.json() or {}).get("errors"):
+                        raise HostingError("github did not mark the pull request ready "
+                                           f"(HTTP {ready.status_code})")
+                r = client.put(f"{repo.api_base}/repos/{repo.full_name}/pulls/{int(number)}/merge",
+                               headers=self._headers(repo),
+                               json={"sha": sha, "merge_method": "squash"})
+                if r.status_code == 200:
+                    return str((r.json() or {}).get("sha") or "")
+            else:
+                mr = f"{repo.api_base}/projects/{self._project(repo)}/merge_requests/{int(number)}"
+                current = client.get(mr, headers=self._headers(repo))
+                if current.status_code != 200:
+                    raise HostingError(f"gitlab did not answer about the merge request "
+                                       f"(HTTP {current.status_code})")
+                title = str((current.json() or {}).get("title") or "")
+                if title.startswith("Draft: "):
+                    client.put(mr, headers=self._headers(repo),
+                               json={"title": title[len("Draft: "):]})
+                r = client.put(f"{mr}/merge", headers=self._headers(repo), json={"sha": sha})
+                if r.status_code == 200:
+                    data = r.json() or {}
+                    return str(data.get("merge_commit_sha") or data.get("squash_commit_sha")
+                               or "")
+        raise HostingError(f"{repo.provider} refused to merge the pull request "
+                           f"(HTTP {r.status_code})")
+
+    def deployments(self, repo: RemoteRepo, sha: str) -> list[Deploy]:
+        """The deployments of ``sha`` the repository's CD reported, each with
+        its latest state."""
+        out: list[Deploy] = []
+        with self._client(repo) as client:
+            if repo.provider == "github":
+                base = f"{repo.api_base}/repos/{repo.full_name}/deployments"
+                r = client.get(base, headers=self._headers(repo),
+                               params={"sha": sha, "per_page": 20})
+                if r.status_code != 200:
+                    raise HostingError(f"github did not answer about deployments "
+                                       f"(HTTP {r.status_code})")
+                for d in r.json() or []:
+                    st = client.get(f"{base}/{int(d['id'])}/statuses",
+                                    headers=self._headers(repo), params={"per_page": 1})
+                    if st.status_code != 200:
+                        raise HostingError(f"github did not answer about a deployment "
+                                           f"(HTTP {st.status_code})")
+                    latest = (st.json() or [{}])[:1] or [{}]
+                    out.append(Deploy(str(d.get("environment") or "production"),
+                                      str(latest[0].get("state") or "pending"),
+                                      str(latest[0].get("environment_url")
+                                          or latest[0].get("log_url") or "")))
+                return out
+            r = client.get(f"{repo.api_base}/projects/{self._project(repo)}/deployments",
+                           headers=self._headers(repo),
+                           params={"order_by": "updated_at", "sort": "desc", "per_page": 50})
+            if r.status_code != 200:
+                raise HostingError(f"gitlab did not answer about deployments "
+                                   f"(HTTP {r.status_code})")
+            for d in r.json() or []:
+                if str(d.get("sha") or "") != sha:
+                    continue
+                raw = str(d.get("status") or "")
+                out.append(Deploy(str((d.get("environment") or {}).get("name") or "production"),
+                                  {"failed": "failure", "canceled": "error"}.get(raw, raw),
+                                  str((d.get("deployable") or {}).get("web_url") or "")))
+        return out
+
+    def revert_pull(self, repo: RemoteRepo, number: int, *, merge_sha: str, base: str,
+                    title: str, body: str) -> PullRef:
+        """A pull request that reverts merged PR ``number`` (its merge commit
+        ``merge_sha`` on ``base``), opened as a draft for a person to merge."""
+        with self._client(repo) as client:
+            if repo.provider == "github":
+                pr = client.get(f"{repo.api_base}/repos/{repo.full_name}/pulls/{int(number)}",
+                                headers=self._headers(repo))
+                if pr.status_code != 200:
+                    raise HostingError(f"github did not answer about the pull request "
+                                       f"(HTTP {pr.status_code})")
+                r = client.post(
+                    f"{repo.api_base}/graphql", headers=self._headers(repo),
+                    json={"query": "mutation($id: ID!, $title: String, $body: String) { "
+                                   "revertPullRequest(input: {pullRequestId: $id, draft: true, "
+                                   "title: $title, body: $body}) { revertPullRequest "
+                                   "{ number url } } }",
+                          "variables": {"id": pr.json().get("node_id"), "title": title,
+                                        "body": body}})
+                data = (r.json() or {}) if r.status_code == 200 else {}
+                made = ((data.get("data") or {}).get("revertPullRequest") or {}).get(
+                    "revertPullRequest")
+                if made and not data.get("errors"):
+                    return PullRef(int(made["number"]), str(made.get("url") or ""))
+                raise HostingError(f"github did not open the revert (HTTP {r.status_code})")
+            project = f"{repo.api_base}/projects/{self._project(repo)}"
+            branch = f"celmis/revert-{int(number)}"
+            r = client.post(f"{project}/repository/branches", headers=self._headers(repo),
+                            params={"branch": branch, "ref": base})
+            if r.status_code not in (200, 201):
+                raise HostingError(f"gitlab did not make the revert branch (HTTP {r.status_code})")
+            r = client.post(f"{project}/repository/commits/{merge_sha}/revert",
+                            headers=self._headers(repo), json={"branch": branch})
+            if r.status_code not in (200, 201):
+                raise HostingError(f"gitlab did not revert the merge (HTTP {r.status_code})")
+        return self.open_pull(repo, head=branch, base=base, title=title, body=body)
+
+
 _current: Hosting | None = None
 
 
@@ -317,5 +509,5 @@ def set_hosting(hosting: Hosting | None) -> Hosting | None:
     return previous
 
 
-__all__ = ["HostingError", "Hosting", "ProductHosting", "PullRef", "PullState", "RemoteRepo",
-           "SecretsCheck", "get_hosting", "set_hosting"]
+__all__ = ["ChecksState", "Deploy", "HostingError", "Hosting", "ProductHosting", "PullRef",
+           "PullState", "RemoteRepo", "SecretsCheck", "get_hosting", "set_hosting"]

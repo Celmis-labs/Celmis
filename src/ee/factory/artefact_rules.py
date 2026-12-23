@@ -325,9 +325,9 @@ def _policy_holds(session, root, row) -> bool:  # noqa: ANN001
 
     where = _rest(row).split(":", 1)[0]
     run = session.get(FactoryRun, where)
-    if run is None:  # refused before any run: as long as the task stays failed
+    if run is None:  # refused before any run, or the merge refused: while the task waits
         task = _get_task(session, where)
-        return task is not None and task.status == "failed"
+        return task is not None and task.status in ("failed", "pr_open")
     task = _get_task(session, run.task_id)
     if task is None or task.status in ("cancelled", *MERGED):
         return False

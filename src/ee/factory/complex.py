@@ -565,7 +565,7 @@ def summary(session, task, *, people, runs: list | None = None) -> dict[str, Any
     pol = policies.for_workspace(session, task.workspace_id)
     goal = p._latest_artifact(session, task.id, "brief")
     blockers = artefacts.of(session, task.id, kind="blocker", open_only=True)
-    waiting = sum(1 for t in [task, *made] if t.status in GATES)
+    waiting = sum(1 for t in [task, *made] if t.status in GATES or _asks(session, t))
     moments = [task.updated_at, *[s.updated_at for s in made],
                *[r.finished_at or r.heartbeat_at or r.started_at or r.created_at for r in runs]]
     moments = [d for d in moments if d is not None]
@@ -587,6 +587,19 @@ def summary(session, task, *, people, runs: list | None = None) -> dict[str, Any
         "blockers": len(blockers), "needs_you": waiting, "hard_stop": None, "deploy": None,
         "last_activity_at": last.isoformat() if last is not None else None,
     }
+
+
+def _asks(session, task) -> bool:  # noqa: ANN001
+    """``task`` waits in CLARIFYING for a person's answers to its questions."""
+    from src.ee.factory import pipeline as p
+
+    if task.status != T.CLARIFYING.value:
+        return False
+    asked = p._latest_artifact(session, task.id, "clarification")
+    if asked is None or not (asked.structured or {}).get("questions"):
+        return False
+    answered = p._latest_artifact(session, task.id, "answers")
+    return answered is None or (answered.structured or {}).get("clarification_id") != asked.id
 
 
 def _gates_left(task, made: list, level: str) -> int:  # noqa: ANN001

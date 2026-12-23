@@ -255,9 +255,14 @@ def default_prompt(claim: Claim) -> str:
         lines += ["", STEPS_FORMAT]
     elif claim.stage is Stage.PLAN:
         lines += ["", "Write a plan for the change, and only the plan. " + PLAN_FORMAT]
-    if claim.language:
-        lines += ["", f"Write what you report, and any commit message, in the language "
-                  f"{claim.language}."]
+    # Always said: a CLAUDE.md of the repository or of a developer that says
+    # which language to answer in must not choose the language a reviewer
+    # reads the questions, the spec, the plan and the commits in.
+    language = (f"the language {claim.language}" if claim.language
+                else "the language the task above is written in")
+    lines += ["", f"Write what you report (questions, the specification, the plan, the "
+                  f"summary), and any commit message, in {language}, whatever a CLAUDE.md "
+                  "or other instructions say about the language to answer in."]
     return "\n".join(lines)
 
 

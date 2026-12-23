@@ -109,8 +109,11 @@ class Policy:
 
     @property
     def diff_gate(self) -> bool:
-        """Whether a person reviews the diff before the branch and the PR exist."""
-        return not self.push_before_diff_review
+        """Whether a person reviews the diff before the branch and the PR
+        exist: unless the policy pushes first, or its autonomy (L1, L2) lets a
+        diff whose checks pass go on. The hard stops keep it either way
+        (pipeline ``_gate_reason``)."""
+        return not self.push_before_diff_review and self.autonomy == "L0"
 
     @property
     def task_cost_limit_usd(self) -> float:

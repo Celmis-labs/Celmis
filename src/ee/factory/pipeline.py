@@ -157,9 +157,9 @@ from typing import Any
 
 import sqlalchemy as sa
 
+from src.ee.factory import deploy, runner_service
 from src.ee.factory import evidence as run_evidence
 from src.ee.factory import policy as policies
-from src.ee.factory import runner_service
 from src.ee.factory.hosting import HostingError, RemoteRepo, get_hosting
 from src.factory import clones, gitops, patches, run_files
 from src.factory.protocol import (
@@ -1513,7 +1513,7 @@ def _apply_series(session, task, run, step: _Step) -> None:  # noqa: ANN001
                         "not_shown": list(view.not_shown), "diff": view.text}
     outside_any = {slug: p["outside_plan"] for slug, p in pushed.items() if p["outside_plan"]}
     reason = _gate_reason(session, task, run, pol, outside_any, protected_seen=bool(approved),
-                          step=step)
+                          step=step, ci=run_evidence.ci_files(pushed))
     _evidence(session, run, "patches", "The series became bot commits on refs/celmis", "passed",
               "harness", {slug: {"ref": p["ref"], "head_sha": p["head_sha"],
                                  "commits": len(p["commits"])} for slug, p in pushed.items()})
@@ -1556,6 +1556,7 @@ def _to_the_diff(session, task, run, pol: policies.Policy, pushed: dict[str, dic
             return
         session.commit()
         _discard_series(run)
+        _held_by_a_stop(session, task, run, pol, reason)
         return
     step.touch(session)
     _discard_series(run)
@@ -1642,7 +1643,7 @@ def _take_pushed(session, task, run, pol: policies.Policy, step: _Step) -> None:
         outside_any = {slug: p["outside_plan"] for slug, p in pushed.items()
                        if p["outside_plan"]}
         reason = _gate_reason(session, task, run, pol, outside_any, protected_seen=False,
-                              step=step)
+                              step=step, ci=run_evidence.ci_files(pushed))
     _to_the_diff(session, task, run, pol, pushed, reason, step)
 
 
@@ -1871,6 +1872,8 @@ def _record_checks(session, task, run, diff, verify, step: _Step) -> None:  # no
         if _move(session, task, T.VERIFYING, T.AWAITING_DIFF_REVIEW,
                  str(structured.get("gate_reason") or "")[:500], step=step):
             session.commit()
+            _held_by_a_stop(session, task, run, policies.for_workspace(session, task.workspace_id),
+                            str(structured.get("gate_reason") or ""))
         else:
             session.rollback()
         return
@@ -1957,8 +1960,16 @@ def _checks_line(diff_row) -> list[str]:  # noqa: ANN001
     return lines
 
 
+def _held_by_a_stop(session, task, run, pol: policies.Policy, reason: str) -> None:  # noqa: ANN001
+    """A diff the workspace's autonomy would have let through waits for a
+    person all the same: the artefact rules keep it as a blocker."""
+    if reason and not pol.diff_gate:
+        rule = reason.split(":", 1)[0].split(".", 1)[0].removeprefix("the ")
+        _emit(session, "policy_denied", task, run=run, rule=rule[:80], detail=reason)
+
+
 def _gate_reason(session, task, run, pol: policies.Policy, outside_any: dict,  # noqa: ANN001
-                 *, protected_seen: bool, step: _Step) -> str:
+                 *, protected_seen: bool, step: _Step, ci: list[str] = ()) -> str:
     """Why this diff waits for a person although the policy may lift the
     gate; empty when nothing keeps it. Asked only when the policy lifts it."""
     if outside_any:
@@ -1968,6 +1979,8 @@ def _gate_reason(session, task, run, pol: policies.Policy, outside_any: dict,  #
         return "the series changed protected paths"
     if pol.diff_gate:
         return ""
+    if ci:
+        return "files that run in CI changed: " + ", ".join(ci)
     hosting = get_hosting()
     results: dict[str, dict[str, Any]] = {}
     failed: list[str] = []
@@ -2422,7 +2435,10 @@ def poll_factory_prs(session, *, now: datetime | None = None, page: int = 0) -> 
     since = now - timedelta(days=CANCELLED_PR_DAYS)
     has_pr = sa.exists().where(FactoryArtifact.task_id == FactoryTask.id,
                                FactoryArtifact.kind == "pr")
-    wanted = sa.or_(FactoryTask.status == T.PR_OPEN.value,
+    deploy_since = now - timedelta(hours=deploy.DEPLOY_WAIT_HOURS)
+    wanted = sa.or_(FactoryTask.status.in_((T.PR_OPEN.value, T.MEASURING.value)),
+                    sa.and_(FactoryTask.status == T.MERGED.value,
+                            FactoryTask.updated_at >= deploy_since),
                     sa.and_(FactoryTask.status == T.CANCELLED.value,
                             FactoryTask.updated_at >= since, has_pr))
     hosting = get_hosting()
@@ -2435,9 +2451,37 @@ def poll_factory_prs(session, *, now: datetime | None = None, page: int = 0) -> 
             break
         after = tasks[-1].id
         for task in tasks:
-            if _follow_pr(session, hosting, task):
+            if task.status in (T.MERGED.value, T.MEASURING.value):
+                followed = (deploy.follow_parent(session, task)
+                            if getattr(task, "size_class", "") == "complex"
+                            else deploy.follow_deploy(session, hosting, task, now))
+            else:
+                followed = _follow_pr(session, hosting, task)
+            if followed:
                 moved.append(task.id)
+    _reconcile_blockers(session)
     return moved
+
+
+def _reconcile_blockers(session) -> None:  # noqa: ANN001
+    """Every open blocker whose cause went without an event (a dependency
+    merged outside the pipeline) is resolved on the PR poll."""
+    from src.db.models import FactoryArtefact, FactoryTask
+    from src.ee.factory import artefacts
+
+    roots = session.scalars(sa.select(FactoryArtefact.task_id).where(
+        FactoryArtefact.kind == "blocker", FactoryArtefact.resolved_at.is_(None))
+        .distinct().limit(BATCH * 5))
+    for root_id in list(roots):
+        root = session.get(FactoryTask, root_id)
+        if root is None:
+            continue
+        try:
+            if artefacts.reconcile(session, root):
+                session.commit()
+        except Exception:  # noqa: BLE001 — the next poll asks again
+            session.rollback()
+            logger.warning("factory_blockers_unreconciled task=%s", root_id, exc_info=True)
 
 
 def _follow_pr(session, hosting, task) -> bool:  # noqa: ANN001
@@ -2445,6 +2489,8 @@ def _follow_pr(session, hosting, task) -> bool:  # noqa: ANN001
     pulls = (row.structured or {}).get("repos") if row is not None else None
     if not pulls or (row.structured or {}).get("partial"):
         return False
+    if task.status == T.PR_OPEN.value and deploy.auto_merge(session, hosting, task, row):
+        session.refresh(task)
     try:
         states = [hosting.pull_state(hosting.remote(task.workspace_id, slug), int(p["number"]))
                   .state for slug, p in pulls.items()]
@@ -2466,6 +2512,7 @@ def _follow_pr(session, hosting, task) -> bool:  # noqa: ANN001
         session.commit()
         logger.info("factory_pr_followed task=%s status=%s", task.id, target.value)
         if target is T.MERGED:
+            deploy.record_merge(session, hosting, task, row)
             _emit(session, "merged", task, pr=dict(row.structured or {}))
         elif target is T.CANCELLED:
             _emit(session, "finished", task, status=T.CANCELLED.value)

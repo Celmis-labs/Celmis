@@ -64,6 +64,12 @@ class FakeHosting:
     #: What a local run's claim names as the remote (the protocol takes
     #: https and ssh only; the pipeline itself fetches ``origin`` over file://).
     public_url: str = "https://git.example.test/aco/app.git"
+    #: What the commit's CI says (checks_state), the deployments of each
+    #: merge commit, the PRs merged and the reverts opened.
+    ci: str = "success"
+    deploys: dict[str, list] = field(default_factory=dict)
+    merged: list[tuple[int, str]] = field(default_factory=list)
+    reverts: list[dict] = field(default_factory=list)
 
     def remote(self, workspace_id: str, slug: str) -> RemoteRepo:
         return RemoteRepo(workspace_id=workspace_id, slug=slug, provider="github",
@@ -98,7 +104,25 @@ class FakeHosting:
         return PullRef(number, f"https://git.example.test/aco/app/pull/{number}")
 
     def pull_state(self, repo: RemoteRepo, number: int) -> PullState:
-        return PullState(self.states[number])  # type: ignore[arg-type]
+        state = self.states[number]
+        return PullState(state, merge_sha=f"{number:040x}" if state == "merged" else "")  # type: ignore[arg-type]
+
+    def checks_state(self, repo: RemoteRepo, sha: str) -> str:
+        return self.ci
+
+    def merge_pull(self, repo: RemoteRepo, number: int, *, sha: str) -> str:
+        self.merged.append((number, sha))
+        self.states[number] = "merged"
+        return f"{number:040x}"
+
+    def deployments(self, repo: RemoteRepo, sha: str) -> list:
+        return list(self.deploys.get(sha, []))
+
+    def revert_pull(self, repo: RemoteRepo, number: int, *, merge_sha: str, base: str,
+                    title: str, body: str) -> PullRef:
+        self.reverts.append({"number": number, "merge_sha": merge_sha, "base": base,
+                             "title": title, "body": body})
+        return PullRef(100 + number, f"https://git.example.test/aco/app/pull/{100 + number}")
 
     def request_review(self, repo: RemoteRepo, number: int, *, workspace_id: str,
                        user_id: str) -> str | None:

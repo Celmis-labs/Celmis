@@ -3,8 +3,9 @@
 Status: **contract pinned 23.12.2026**. In the code: the data model, the
 artefacts store, the event hooks, the policy keys, the runner-protocol
 fields, the stages through to a merged complex task (src/ee/factory/complex.py),
-autonomy at the spec, steps and step-plan gates, and the complex route. Being
-built: auto-merge (L2), deploy tracking and the post-deploy check, the ETA.
+autonomy at the spec, steps and step-plan gates, the complex route, and the
+way past the PR (src/ee/factory/deploy.py): auto-merge at L2, deploy tracking
+and the revert PR. Being built: the ETA.
 
 The page side of the contract is `web/lib/factory-complex.ts` (from the
 redesign): `FactoryOverview`, `ComplexTaskSummary`, `ComplexTaskDetail`,
@@ -90,6 +91,27 @@ imported by the worker; nothing in the pipeline depends on them.
 task's ADRs and merges; a diff whose checks pass needs nobody) | `L2`
 (autonomous to a verified deploy). Hard stops at every level: protected
 paths, CI/workflow files, secrets, the budget cap, a policy denial.
+
+At L1 and L2 the diff gate is lifted where the repository's secrets check
+passes; files outside the plan, protected paths and files that run in CI
+keep it, and the artefact rules keep the stop as a blocker
+(`policy_denied`).
+
+At L2 an open PR merges on the PR poll when the commit's CI is green on the
+git host, the Celmis review finished with no critical and no error finding,
+no protected path or CI file changed and the money limit holds. CI running or
+a review not finished is waited for; anything else leaves the PR for a
+person, said why. The draft is marked ready and merged at the head it was
+checked at (squash on GitHub).
+
+At every level, a merged task follows the deploy of its merge commit as the
+repository's own CD reports it (GitHub Deployments, GitLab deployments):
+`merged` → `measuring` when one appears, `measured` once every one
+succeeded, `failed` when one fails. At L2 a failed deploy opens a draft
+revert PR for a person to merge. A repository whose CD reports nothing within
+24 hours of the merge leaves the task `merged`. A complex task is `measuring`
+while one of its steps is, `measured` once all are, `failed` when a step's
+deploy failed.
 
 `language`: the language of plans, commits and PRs (`"en"`, `"uk"`, …);
 `""` = the task's own.

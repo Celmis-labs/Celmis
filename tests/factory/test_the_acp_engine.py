@@ -385,6 +385,16 @@ async def test_a_refused_model_key_says_who_fixes_it_not_to_sign_in(tree: Path) 
     assert error.text.startswith(KEY_REFUSED) and "Authentication required" in error.text
 
 
+def test_the_prompt_always_names_the_language_a_reviewer_reads():
+    """A CLAUDE.md that says which language to answer in does not choose the
+    language of the questions, the spec, the plan and the commits: the prompt
+    names the workspace's language, or the task's own when there is none."""
+    plain = acp_engine.default_prompt(_claim(Stage.CLARIFY))
+    assert "in the language the task above is written in, whatever a CLAUDE.md" in plain
+    chosen = acp_engine.default_prompt(_claim(Stage.CLARIFY).model_copy(update={"language": "en"}))
+    assert "in the language en, whatever a CLAUDE.md" in chosen
+
+
 def test_the_plan_prompt_asks_for_the_files_section_the_pipeline_reads():
     """A plan without ``## Files`` gives the approved change an empty
     boundary: the plan stage's prompt asks for it, in the pipeline's words."""
