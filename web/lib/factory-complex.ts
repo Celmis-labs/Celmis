@@ -163,6 +163,9 @@ export type ComplexStep = Pick<
 > & {
   /** Ids of steps that have to merge first. */
   depends_on: string[];
+  /** The step's number in the plan's split (1-based); the id again as task_id. */
+  index?: number;
+  task_id?: string;
 };
 
 export type ComplexTaskDetail = ComplexTaskSummary & {

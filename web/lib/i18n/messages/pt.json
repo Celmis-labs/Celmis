@@ -7330,5 +7330,11 @@
   "factory.retryTask.changed": "A tarefa mudou: já não está falhada, ou o texto mudou desde que o plano foi aprovado. A página foi lida de novo.",
   "factory.retryTask.unavailable": "Este servidor ainda não consegue executar de novo uma tarefa falhada.",
   "factory.retryTask.failed": "Não foi possível iniciar a tarefa de novo.",
-  "factory.retryTask.noReason": "A tarefa falhou."
+  "factory.retryTask.noReason": "A tarefa falhou.",
+  "factory.deploy.waiting": "Mesclado. Aguardando o início do deploy.",
+  "factory.deploy.following": "Mesclado. Acompanhando o deploy.",
+  "factory.deploy.done": "Deploy concluído.",
+  "factory.deploy.failed": "O deploy falhou.",
+  "factory.deploy.mergeLine": "{repo}: mesclado em {base} como {sha}",
+  "factory.deploy.revertLine": "{repo}: pull request de reversão, uma pessoa a mescla"
 }

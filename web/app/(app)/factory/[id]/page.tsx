@@ -39,7 +39,8 @@ import { RetryTask } from "@/ee/factory/retry-task";
 import { StartOnMyMachine } from "@/ee/factory/start-on-my-machine";
 import { ApiError } from "@/lib/api";
 import {
-  agentRun, authorKind, factoryApi, latestArtifact, planSteps, safeHref, usd, useRepoNames, waitsForAnswers,
+  agentRun, authorKind, factoryApi, latestArtifact, planSteps, reposOf, safeHref, usd, useRepoNames, waitsForAnswers,
+  type MergedRepo, type RevertPull,
   type FactoryStatusDoc, type FactoryTaskDetail,
 } from "@/lib/factory";
 import { isMockComplexId, useComplexTask, whatKey } from "@/lib/factory-complex";
@@ -240,6 +241,7 @@ function TaskBody({ task: d, status }: { task: FactoryTaskDetail; status: Factor
       <LocalModelNote runs={d.runs} />
       <WritebackNote artifacts={d.artifacts} />
       <EndReason task={d} action={<RetryTask task={d} status={status} />} />
+      <DeployNote task={d} />
       {status.licensed && <AcceptTask task={d} status={status} />}
       {status.licensed && <EditTask task={d} status={status} />}
       {status.licensed && <StartOnMyMachine task={d} status={status} />}
@@ -254,6 +256,59 @@ function TaskBody({ task: d, status }: { task: FactoryTaskDetail; status: Factor
         <SidePanel task={d} />
       </div>
     </>
+  );
+}
+
+const DEPLOY_KEY: Record<string, string> = {
+  merged: "factory.deploy.waiting",
+  measuring: "factory.deploy.following",
+  measured: "factory.deploy.done",
+  failed: "factory.deploy.failed",
+};
+
+/** After the merge: what was merged where, whether its deploy is followed,
+ *  done or failed, and the revert pull request Celmis opened for a person to
+ *  merge when it failed. */
+function DeployNote({ task }: { task: FactoryTaskDetail }) {
+  const t = useT();
+  const repoName = useRepoNames();
+  const merged = reposOf<MergedRepo>(latestArtifact(task.artifacts, "merge"));
+  const reverts = reposOf<RevertPull>(latestArtifact(task.artifacts, "revert"));
+  const key = DEPLOY_KEY[task.status];
+  if (!merged || !key) return null;
+  const tone = task.status === "measured" ? "success" : task.status === "failed" ? "warning" : "info";
+  const link = (url: string, text: string) => {
+    const href = safeHref(url);
+    return href
+      ? <a href={href} target="_blank" rel="noreferrer" className="text-[var(--color-primary)] underline-offset-4 hover:underline">{text}</a>
+      : <span>{text}</span>;
+  };
+  return (
+    <Callout tone={tone} variant="soft">
+      <div className="space-y-2 text-sm">
+        <p className="font-medium">{t(key)}</p>
+        <ul className="space-y-1">
+          {Object.entries(merged).map(([slug, m]) => (
+            <li key={slug} className="[overflow-wrap:anywhere]">
+              {t("factory.deploy.mergeLine", {
+                repo: repoName(slug), base: m.base_branch || "—", sha: String(m.merge_sha).slice(0, 7),
+              })}{" · "}
+              {link(m.url, `#${m.number}`)}
+            </li>
+          ))}
+        </ul>
+        {reverts && (
+          <ul className="space-y-1">
+            {Object.entries(reverts).map(([slug, r]) => (
+              <li key={slug} className="[overflow-wrap:anywhere]">
+                {t("factory.deploy.revertLine", { repo: repoName(slug) })}{" · "}
+                {link(r.url, `#${r.number}`)}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Callout>
   );
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  attentionStatus, canCreateTask, factoryMode, planSteps, revisionSection, waitsForAnswers, type FactoryStatusDoc,
+  attentionStatus, canCreateTask, factoryMode, planSteps, reposOf, revisionSection, waitsForAnswers, type FactoryStatusDoc,
 } from "@/lib/factory";
 
 const base: FactoryStatusDoc = {
@@ -119,5 +119,19 @@ describe("revisionSection", () => {
   });
   it("runs to the end when no heading follows", () => {
     expect(revisionSection("# Spec\n## What changed\nY")).toEqual({ changes: "## What changed\nY", rest: "# Spec" });
+  });
+});
+
+describe("reposOf", () => {
+  const art = (content: string) => ({ content } as Parameters<typeof reposOf>[0]);
+  it("reads the repositories of a merge artifact", () => {
+    const m = { "o/r": { merge_sha: "abc1234def", number: 7, base_branch: "main", url: "https://x/7" } };
+    expect(reposOf(art(JSON.stringify(m)))).toEqual(m);
+  });
+  it("is null for no artifact, an empty object, a list or text", () => {
+    expect(reposOf(undefined)).toBeNull();
+    expect(reposOf(art("{}"))).toBeNull();
+    expect(reposOf(art("[1]"))).toBeNull();
+    expect(reposOf(art("not json"))).toBeNull();
   });
 });

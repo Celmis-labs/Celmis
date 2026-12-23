@@ -7330,5 +7330,11 @@
   "factory.retryTask.changed": "La tâche a changé : elle n’est plus en échec, ou son texte a changé depuis l’approbation du plan. La page a été relue.",
   "factory.retryTask.unavailable": "Ce serveur ne peut pas encore relancer une tâche en échec.",
   "factory.retryTask.failed": "Impossible de relancer la tâche.",
-  "factory.retryTask.noReason": "La tâche a échoué."
+  "factory.retryTask.noReason": "La tâche a échoué.",
+  "factory.deploy.waiting": "Fusionné. En attente du début du déploiement.",
+  "factory.deploy.following": "Fusionné. Le déploiement est suivi.",
+  "factory.deploy.done": "Déployé.",
+  "factory.deploy.failed": "Le déploiement a échoué.",
+  "factory.deploy.mergeLine": "{repo} : fusionné dans {base} en {sha}",
+  "factory.deploy.revertLine": "{repo} : pull request d'annulation, à fusionner par une personne"
 }

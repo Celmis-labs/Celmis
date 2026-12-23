@@ -7330,5 +7330,11 @@
   "factory.retryTask.changed": "Sarcina s-a schimbat: nu mai este eșuată sau textul ei s-a schimbat după aprobarea planului. Pagina a fost citită din nou.",
   "factory.retryTask.unavailable": "Acest server nu poate încă reporni o sarcină eșuată.",
   "factory.retryTask.failed": "Sarcina nu a putut fi pornită din nou.",
-  "factory.retryTask.noReason": "Sarcina a eșuat."
+  "factory.retryTask.noReason": "Sarcina a eșuat.",
+  "factory.deploy.waiting": "Îmbinat. Se așteaptă pornirea deploy-ului.",
+  "factory.deploy.following": "Îmbinat. Deploy-ul este urmărit.",
+  "factory.deploy.done": "Deploy reușit.",
+  "factory.deploy.failed": "Deploy-ul a eșuat.",
+  "factory.deploy.mergeLine": "{repo}: îmbinat în {base} ca {sha}",
+  "factory.deploy.revertLine": "{repo}: pull request de revenire, îl îmbină o persoană"
 }

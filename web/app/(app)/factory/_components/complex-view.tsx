@@ -56,7 +56,8 @@ export function ComplexView({ task, log, ownGate, ownWait }: {
   ownWait?: string | null;
 }) {
   const t = useT();
-  const adrs = task.artefacts.filter((a) => a.kind === "adr");
+  // The ADRs in force first; superseded and rejected ones after them.
+  const adrs = task.artefacts.filter((a) => a.kind === "adr").sort((a, b) => Number(ended(a)) - Number(ended(b)));
   const [tab, setTab] = useState("overview");
   // A jump to the task's own decision: the Overview tab opens on it.
   const [toGate, setToGate] = useState(0);
@@ -139,7 +140,7 @@ export function ComplexView({ task, log, ownGate, ownWait }: {
             <TabsList aria-label={t("factory.complex.tabs")} className="max-w-full self-start justify-start overflow-x-auto">
               <TabsTrigger value="overview">{t("factory.complex.tabOverview")}</TabsTrigger>
               <TabsTrigger value="research">{t("factory.complex.tabResearch")}</TabsTrigger>
-              <TabsTrigger value="decisions">{t("factory.complex.tabDecisions", { count: adrs.length })}</TabsTrigger>
+              <TabsTrigger value="decisions">{t("factory.complex.tabDecisions", { count: adrs.filter((a) => !ended(a)).length })}</TabsTrigger>
               <TabsTrigger value="log">{t("factory.complex.tabLog")}</TabsTrigger>
             </TabsList>
             <TabsContent value="overview" className="space-y-4">
@@ -261,7 +262,8 @@ function NowCard({ task, ownWait }: { task: ComplexTaskDetail; ownWait?: string 
 function Steps({ task }: { task: ComplexTaskDetail }) {
   const t = useT();
   const repoName = useRepoNames();
-  const number = new Map(task.steps.map((s, i) => [s.id, i + 1]));
+  // The step's number in the plan's split when the server gives it.
+  const number = new Map(task.steps.map((s, i) => [s.id, s.index ?? i + 1]));
   return (
     <Card>
       <CardHeader><CardTitle>{t("factory.complex.stepsTitle")}</CardTitle></CardHeader>
@@ -277,7 +279,7 @@ function Steps({ task }: { task: ComplexTaskDetail }) {
               return (
                 <li key={s.id} className="flex flex-wrap items-start gap-x-3 gap-y-1 py-2.5 first:pt-0 last:pb-0">
                   <span className="mt-0.5 w-5 shrink-0 text-right font-mono text-xs tabular-nums text-[var(--color-muted-foreground)]">
-                    {i + 1}
+                    {s.index ?? i + 1}
                   </span>
                   <div className="min-w-0 flex-1 basis-48">
                     <Link
@@ -375,6 +377,11 @@ function SourceLabel({ source }: { source: NonNullable<ComplexArtefact["source"]
     : <span>{text}</span>;
 }
 
+/** An artefact that is history: a resolved blocker, an ADR another one
+ *  replaced or a person turned down. */
+const ENDED = new Set(["resolved", "superseded", "rejected"]);
+const ended = (a: ComplexArtefact) => !!a.state && ENDED.has(a.state);
+
 const RAIL: { kind: ComplexArtefact["kind"]; title: string; empty: string }[] = [
   { kind: "adr", title: "factory.complex.railDecisions", empty: "factory.complex.railNoDecisions" },
   { kind: "blocker", title: "factory.complex.railBlockers", empty: "factory.complex.railNoBlockers" },
@@ -391,11 +398,12 @@ function Rail({ artefacts, onOpenAdr }: { artefacts: ComplexArtefact[]; onOpenAd
           key={r.kind}
           title={t(r.title)}
           empty={t(r.empty)}
-          // Open blockers first: a resolved one is history.
+          // Live lines first: a resolved blocker, a superseded or rejected
+          // ADR is history.
           onOpen={r.kind === "adr" ? onOpenAdr : undefined}
           items={artefacts
             .filter((a) => a.kind === r.kind)
-            .sort((a, b) => Number(a.state === "resolved") - Number(b.state === "resolved"))}
+            .sort((a, b) => Number(ended(a)) - Number(ended(b)))}
         />
       ))}
     </DetailRail>
@@ -428,12 +436,15 @@ function RailList({ title, empty, items, onOpen }: {
                 <button
                   type="button"
                   onClick={() => onOpen(a.id)}
-                  className="rounded-sm text-left font-medium leading-snug hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
+                  className={cn(
+                    "rounded-sm text-left font-medium leading-snug hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]",
+                    ended(a) && "text-[var(--color-muted-foreground)] line-through",
+                  )}
                 >
                   {a.title}
                 </button>
               ) : (
-                <p className={cn("font-medium leading-snug", a.state === "resolved" && "text-[var(--color-muted-foreground)] line-through")}>
+                <p className={cn("font-medium leading-snug", ended(a) && "text-[var(--color-muted-foreground)] line-through")}>
                   {a.title}
                 </p>
               )}

@@ -7330,5 +7330,11 @@
   "factory.retryTask.changed": "De taak is veranderd: ze is niet meer mislukt, of haar tekst is veranderd sinds het plan is goedgekeurd. De pagina is opnieuw gelezen.",
   "factory.retryTask.unavailable": "Deze server kan een mislukte taak nog niet opnieuw starten.",
   "factory.retryTask.failed": "De taak kon niet opnieuw worden gestart.",
-  "factory.retryTask.noReason": "De taak is mislukt."
+  "factory.retryTask.noReason": "De taak is mislukt.",
+  "factory.deploy.waiting": "Gemerged. Wachten tot de deploy start.",
+  "factory.deploy.following": "Gemerged. De deploy wordt gevolgd.",
+  "factory.deploy.done": "Gedeployd.",
+  "factory.deploy.failed": "De deploy is mislukt.",
+  "factory.deploy.mergeLine": "{repo}: gemerged in {base} als {sha}",
+  "factory.deploy.revertLine": "{repo}: revert-pull-request, door een persoon te mergen"
 }

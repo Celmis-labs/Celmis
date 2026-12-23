@@ -7330,5 +7330,11 @@
   "factory.retryTask.changed": "Úloha sa zmenila: už nie je v chybe, alebo sa jej text od schválenia plánu zmenil. Stránka bola načítaná znova.",
   "factory.retryTask.unavailable": "Tento server zatiaľ nevie znova spustiť neúspešnú úlohu.",
   "factory.retryTask.failed": "Úlohu sa nepodarilo znova spustiť.",
-  "factory.retryTask.noReason": "Úloha zlyhala."
+  "factory.retryTask.noReason": "Úloha zlyhala.",
+  "factory.deploy.waiting": "Zlúčené. Čaká sa na začiatok nasadenia.",
+  "factory.deploy.following": "Zlúčené. Nasadenie sa sleduje.",
+  "factory.deploy.done": "Nasadené.",
+  "factory.deploy.failed": "Nasadenie zlyhalo.",
+  "factory.deploy.mergeLine": "{repo}: zlúčené do {base} ako {sha}",
+  "factory.deploy.revertLine": "{repo}: pull request na vrátenie, zlúči ho človek"
 }

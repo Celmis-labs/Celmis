@@ -388,6 +388,22 @@ export function revisionSection(md: string): { changes: string | null; rest: str
   };
 }
 
+/** A merge (kind "merge") or revert (kind "revert") artifact, per repository:
+ *  its content is the JSON Celmis wrote. Null when it is not one. */
+export type MergedRepo = { merge_sha: string; number: number; base_branch: string; url: string };
+export type RevertPull = { number: number; url: string };
+export function reposOf<T>(a: FactoryArtifact | undefined): Record<string, T> | null {
+  if (!a) return null;
+  try {
+    const v: unknown = JSON.parse(a.content);
+    return v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length > 0
+      ? v as Record<string, T>
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The agent asked questions and waits for a person's answers: the latest
  *  run is a finished clarify run and its clarification has questions. */
 export function waitsForAnswers(task: Pick<FactoryTaskDetail, "status" | "runs" | "artifacts">): boolean {

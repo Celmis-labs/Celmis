@@ -7330,5 +7330,11 @@
   "factory.retryTask.changed": "L’attività è cambiata: non è più fallita, oppure il suo testo è cambiato dopo l’approvazione del piano. La pagina è stata riletta.",
   "factory.retryTask.unavailable": "Questo server non può ancora riavviare un’attività fallita.",
   "factory.retryTask.failed": "Impossibile riavviare l’attività.",
-  "factory.retryTask.noReason": "L’attività non è riuscita."
+  "factory.retryTask.noReason": "L’attività non è riuscita.",
+  "factory.deploy.waiting": "Unito. In attesa che parta il deploy.",
+  "factory.deploy.following": "Unito. Il deploy è seguito.",
+  "factory.deploy.done": "Deploy completato.",
+  "factory.deploy.failed": "Il deploy non è riuscito.",
+  "factory.deploy.mergeLine": "{repo}: unito in {base} come {sha}",
+  "factory.deploy.revertLine": "{repo}: pull request di revert, la unisce una persona"
 }

@@ -7330,5 +7330,11 @@
   "factory.retryTask.changed": "タスクが変わりました。失敗状態ではなくなったか、計画の承認後にテキストが変わっています。ページを読み直しました。",
   "factory.retryTask.unavailable": "このサーバーはまだ失敗したタスクを再実行できません。",
   "factory.retryTask.failed": "タスクを再開できませんでした。",
-  "factory.retryTask.noReason": "タスクは失敗しました。"
+  "factory.retryTask.noReason": "タスクは失敗しました。",
+  "factory.deploy.waiting": "マージ済み。デプロイの開始を待っています。",
+  "factory.deploy.following": "マージ済み。デプロイを追跡しています。",
+  "factory.deploy.done": "デプロイ済み。",
+  "factory.deploy.failed": "デプロイに失敗しました。",
+  "factory.deploy.mergeLine": "{repo}：{base} に {sha} としてマージ",
+  "factory.deploy.revertLine": "{repo}：取り消しのプルリクエスト（マージは人が行います）"
 }

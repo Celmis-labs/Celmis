@@ -7330,5 +7330,11 @@
   "factory.retryTask.changed": "Görev değişti: artık başarısız değil ya da plan onaylandıktan sonra metni değişti. Sayfa yeniden okundu.",
   "factory.retryTask.unavailable": "Bu sunucu başarısız bir görevi henüz yeniden çalıştıramıyor.",
   "factory.retryTask.failed": "Görev yeniden başlatılamadı.",
-  "factory.retryTask.noReason": "Görev başarısız oldu."
+  "factory.retryTask.noReason": "Görev başarısız oldu.",
+  "factory.deploy.waiting": "Birleştirildi. Dağıtımın başlaması bekleniyor.",
+  "factory.deploy.following": "Birleştirildi. Dağıtım izleniyor.",
+  "factory.deploy.done": "Dağıtıldı.",
+  "factory.deploy.failed": "Dağıtım başarısız oldu.",
+  "factory.deploy.mergeLine": "{repo}: {base} dalına {sha} olarak birleştirildi",
+  "factory.deploy.revertLine": "{repo}: geri alma pull request'i, bir kişi birleştirir"
 }

@@ -7330,5 +7330,11 @@
   "factory.retryTask.changed": "Задача змінилася: вона вже не в стані помилки або її текст змінився після затвердження плану. Сторінку перечитано.",
   "factory.retryTask.unavailable": "Цей сервер ще не вміє повторно запускати задачу, що не вдалася.",
   "factory.retryTask.failed": "Не вдалося запустити задачу знову.",
-  "factory.retryTask.noReason": "Задача не вдалася."
+  "factory.retryTask.noReason": "Задача не вдалася.",
+  "factory.deploy.waiting": "Злито. Чекаємо, поки почнеться деплой.",
+  "factory.deploy.following": "Злито. Стежимо за деплоєм.",
+  "factory.deploy.done": "Задеплоєно.",
+  "factory.deploy.failed": "Деплой не вдався.",
+  "factory.deploy.mergeLine": "{repo}: злито в {base} як {sha}",
+  "factory.deploy.revertLine": "{repo}: pull request на відкат, зливає людина"
 }

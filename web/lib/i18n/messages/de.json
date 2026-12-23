@@ -7330,5 +7330,11 @@
   "factory.retryTask.changed": "Die Aufgabe hat sich geändert: Sie ist nicht mehr fehlgeschlagen, oder ihr Text hat sich seit der Freigabe des Plans geändert. Die Seite wurde neu geladen.",
   "factory.retryTask.unavailable": "Dieser Server kann eine fehlgeschlagene Aufgabe noch nicht erneut starten.",
   "factory.retryTask.failed": "Die Aufgabe konnte nicht erneut gestartet werden.",
-  "factory.retryTask.noReason": "Die Aufgabe ist fehlgeschlagen."
+  "factory.retryTask.noReason": "Die Aufgabe ist fehlgeschlagen.",
+  "factory.deploy.waiting": "Gemergt. Warten auf den Start des Deployments.",
+  "factory.deploy.following": "Gemergt. Das Deployment wird verfolgt.",
+  "factory.deploy.done": "Deployt.",
+  "factory.deploy.failed": "Das Deployment ist fehlgeschlagen.",
+  "factory.deploy.mergeLine": "{repo}: in {base} gemergt als {sha}",
+  "factory.deploy.revertLine": "{repo}: Revert-Pull-Request, den eine Person mergt"
 }

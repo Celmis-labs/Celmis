@@ -7330,5 +7330,11 @@
   "factory.retryTask.changed": "Zadanie się zmieniło: nie jest już nieudane albo jego tekst zmienił się po zatwierdzeniu planu. Strona została wczytana ponownie.",
   "factory.retryTask.unavailable": "Ten serwer nie potrafi jeszcze ponownie uruchomić nieudanego zadania.",
   "factory.retryTask.failed": "Nie udało się ponownie uruchomić zadania.",
-  "factory.retryTask.noReason": "Zadanie się nie powiodło."
+  "factory.retryTask.noReason": "Zadanie się nie powiodło.",
+  "factory.deploy.waiting": "Scalono. Czekamy na start wdrożenia.",
+  "factory.deploy.following": "Scalono. Śledzimy wdrożenie.",
+  "factory.deploy.done": "Wdrożono.",
+  "factory.deploy.failed": "Wdrożenie się nie powiodło.",
+  "factory.deploy.mergeLine": "{repo}: scalono do {base} jako {sha}",
+  "factory.deploy.revertLine": "{repo}: pull request cofający, scala go człowiek"
 }
