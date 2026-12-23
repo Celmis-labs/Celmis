@@ -7363,5 +7363,6 @@
   "factory.gates.rejectCancel": "Reject and cancel the task",
   "factory.blocker.cancelled_step": "Step cancelled: the steps after it wait",
   "factory.blocker.no_server_runner": "Waiting for a server runner: none is running",
-  "factory.blocker.noRunnerHint": "An administrator of the server starts one:"
+  "factory.blocker.noRunnerHint": "An administrator of the server starts one:",
+  "factory.progress.budgetStep": "continues (budget step {n})"
 }

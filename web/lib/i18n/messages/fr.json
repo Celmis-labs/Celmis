@@ -7363,5 +7363,6 @@
   "factory.gates.rejectCancel": "Rejeter et annuler la tâche",
   "factory.blocker.cancelled_step": "Étape annulée : les étapes suivantes attendent",
   "factory.blocker.no_server_runner": "En attente d’un runner serveur : aucun ne tourne",
-  "factory.blocker.noRunnerHint": "Un administrateur du serveur en démarre un :"
+  "factory.blocker.noRunnerHint": "Un administrateur du serveur en démarre un :",
+  "factory.progress.budgetStep": "se poursuit (étape de budget {n})"
 }

@@ -7363,5 +7363,6 @@
   "factory.gates.rejectCancel": "Zamítnout a zrušit úlohu",
   "factory.blocker.cancelled_step": "Krok zrušen: další kroky čekají",
   "factory.blocker.no_server_runner": "Čeká na serverový runner: žádný neběží",
-  "factory.blocker.noRunnerHint": "Správce serveru ho spustí takto:"
+  "factory.blocker.noRunnerHint": "Správce serveru ho spustí takto:",
+  "factory.progress.budgetStep": "pokračuje (krok rozpočtu {n})"
 }

@@ -7363,5 +7363,6 @@
   "factory.gates.rejectCancel": "Ablehnen und Aufgabe abbrechen",
   "factory.blocker.cancelled_step": "Schritt abgebrochen: die folgenden Schritte warten",
   "factory.blocker.no_server_runner": "Wartet auf einen Server-Runner: keiner läuft",
-  "factory.blocker.noRunnerHint": "Ein Administrator des Servers startet einen:"
+  "factory.blocker.noRunnerHint": "Ein Administrator des Servers startet einen:",
+  "factory.progress.budgetStep": "geht weiter (Budgetschritt {n})"
 }

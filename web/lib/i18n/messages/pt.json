@@ -7363,5 +7363,6 @@
   "factory.gates.rejectCancel": "Rejeitar e cancelar a tarefa",
   "factory.blocker.cancelled_step": "Passo cancelado: os passos seguintes aguardam",
   "factory.blocker.no_server_runner": "À espera de um runner do servidor: nenhum está a correr",
-  "factory.blocker.noRunnerHint": "Um administrador do servidor inicia um:"
+  "factory.blocker.noRunnerHint": "Um administrador do servidor inicia um:",
+  "factory.progress.budgetStep": "continua (passo de orçamento {n})"
 }
