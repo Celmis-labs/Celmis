@@ -425,6 +425,28 @@ def _spent(session, task) -> float:  # noqa: ANN001
                      if r.model_source != "subscription"))
 
 
+def _parent(session, task):  # noqa: ANN001,ANN202
+    from src.db.models import FactoryTask
+
+    return session.get(FactoryTask, task.parent_id) if task.parent_id else None
+
+
+def tree_spent(session, task) -> float:  # noqa: ANN001
+    """What a complex task and its steps spent since its latest start, of
+    money its limit holds: every run of a step counts, a step started again
+    included, since the steps share the complex task's limit."""
+    from src.db.models import FactoryRun, FactoryTask
+
+    base = _base_row(session, task)
+    since = _utc(base.created_at) if base is not None and base.created_at is not None else None
+    steps = sa.select(FactoryTask.id).where(FactoryTask.parent_id == task.id)
+    rows = session.execute(sa.select(FactoryRun.spent_usd, FactoryRun.created_at).where(
+        FactoryRun.task_id.in_(steps), FactoryRun.model_source != "subscription"))
+    return _spent(session, task) + sum(
+        float(spent or 0) for spent, at in rows
+        if since is None or at is None or _utc(at) >= since)
+
+
 def _move(session, task, expected, target, reason: str = "", *,  # noqa: ANN001
           step: _Step | None = None) -> bool:
     from src.db.models import FactoryTask
@@ -736,8 +758,20 @@ def _next_run(session, task, stage: Stage, extra: dict[str, Any]) -> None:  # no
         _emit(session, "budget_exhausted", task, scope="task", spent=spent,
               limit=pol.task_cost_limit_usd)
         _fail(session, task, f"the task has spent ${spent:.2f} of its ${pol.task_cost_limit_usd:.2f}"
-                             " limit, and another run's budget would pass it", expected=expected)
+                             f" {OVER_LIMIT}", expected=expected)
         return
+    parent = _parent(session, task)
+    if parent is not None:
+        together = tree_spent(session, parent)
+        if together + pol.run_budget_usd > pol.task_cost_limit_usd + 1e-9:
+            # A complex task's limit holds it and its steps together; its
+            # blocker holds while a step it stopped is failed.
+            _emit(session, "budget_exhausted", parent, scope="complex task", spent=together,
+                  limit=pol.task_cost_limit_usd)
+            _fail(session, task, f"the complex task has spent ${together:.2f} of its "
+                                 f"${pol.task_cost_limit_usd:.2f} {OVER_LIMIT}",
+                  expected=expected)
+            return
     try:
         _make_run(session, task, stage, pol, extra, expected)
     except (ValueError, TypeError, clones.CloneError, run_files.RunFileError) as exc:
@@ -1541,7 +1575,7 @@ def _to_the_diff(session, task, run, pol: policies.Policy, pushed: dict[str, dic
                                 for name in p["not_shown"]],
                   "repos": {slug: {k: v for k, v in p.items() if k != "diff"}
                             for slug, p in pushed.items()}}
-    checks = _checks(run, pol)
+    checks = _checks(session, task, run, pol)
     if checks:
         structured.update(checks=checks, checks_run_id=str(uuid.uuid4()), checks_passed=None)
     diff_row = _add_artifact(session, task, "diff", content, structured, author="celmis")
@@ -1651,14 +1685,38 @@ def _take_pushed(session, task, run, pol: policies.Policy, step: _Step) -> None:
 # ─── the checks on the applied commit ────────────────────────────────
 
 
-def _checks(run, pol: policies.Policy) -> list[dict[str, str]]:  # noqa: ANN001
-    """What runs on the applied commit: the plan's ``## Verify`` commands, the
-    policy's verify commands, then its hidden checks, each with where it came from."""
+def _checks(session, task, run, pol: policies.Policy) -> list[dict[str, str]]:  # noqa: ANN001
+    """What runs on the applied commit: the plan's ``## Verify`` commands,
+    for a step of a complex task the plan checks of its steps already merged
+    (their code is in this base, so what checked it still holds), the
+    policy's verify commands, then its hidden checks, each with where it came
+    from. A command is run once."""
     plan = str((run.claim_spec or {}).get("plan") or "")
     found = [{"command": c, "source": "plan"} for c in plan_checks(plan)]
+    found += [{"command": c, "source": "steps"} for c in _merged_steps_checks(session, task)]
     found += [{"command": c, "source": "policy"} for c in pol.verify_commands]
+    seen: set[str] = set()
+    found = [c for c in found if not (c["command"] in seen or seen.add(c["command"]))]
     found += [{"command": c, "source": "hidden"} for c in pol.hidden_checks]
     return found[:policies.MAX_VERIFY_COMMANDS]
+
+
+def _merged_steps_checks(session, task) -> list[str]:  # noqa: ANN001
+    """The plan checks of the merged steps of ``task``'s complex task, in
+    their order: none for a task that is not a step."""
+    from src.db.models import FactoryTask
+
+    if not task.parent_id:
+        return []
+    done = {T.MERGED.value, T.MEASURING.value, T.MEASURED.value}
+    siblings = session.scalars(sa.select(FactoryTask).where(
+        FactoryTask.parent_id == task.parent_id, FactoryTask.id != task.id,
+        FactoryTask.status.in_(done)).order_by(FactoryTask.external_id))
+    out: list[str] = []
+    for sib in siblings:
+        plan = _latest_artifact(session, sib.id, "plan")
+        out += list((plan.structured or {}).get("verify_commands") or []) if plan else []
+    return out
 
 
 def _start_checks(session, task, run, diff_row, pol: policies.Policy, step: _Step) -> None:  # noqa: ANN001
@@ -1961,12 +2019,40 @@ def _checks_line(diff_row) -> list[str]:  # noqa: ANN001
     return lines
 
 
+#: What holds a diff the policy would let through, by the start of its
+#: reason (:func:`_gate_reason`), as the pages name it (web/lib/factory-complex.ts
+#: ``HardStop``).
+STOPS: tuple[tuple[str, str], ...] = (
+    ("files outside the approved plan", "policy"),
+    ("the series changed protected paths", "protected_path"),
+    ("the pushed branch changes protected paths", "protected_path"),
+    ("files that run in CI changed", "ci_file"),
+    ("the secrets check did not pass", "secret"),
+)
+#: How a reason ends when the money limit refused the next run.
+OVER_LIMIT = "limit, and another run's budget would pass it"
+#: What a person does when the secrets check could not read the secrets.
+SECRETS_UNREADABLE_FIX = ("Give the git connection read access to the repository's CI "
+                          "secrets (on GitHub, the token's \"Secrets: read\" permission), or "
+                          "review the diff yourself")
+
+
+def stop_of(reason: str) -> str | None:
+    """The hard stop a gate reason or a failure names, if it names one."""
+    for start, kind in STOPS:
+        if reason.startswith(start):
+            return kind
+    return "budget" if OVER_LIMIT in reason else None
+
+
 def _held_by_a_stop(session, task, run, pol: policies.Policy, reason: str) -> None:  # noqa: ANN001
     """A diff the workspace's autonomy would have let through waits for a
     person all the same: the artefact rules keep it as a blocker."""
     if reason and not pol.diff_gate:
         rule = reason.split(":", 1)[0].split(".", 1)[0].removeprefix("the ")
-        _emit(session, "policy_denied", task, run=run, rule=rule[:80], detail=reason)
+        action = SECRETS_UNREADABLE_FIX if "could not be read" in reason else ""
+        _emit(session, "policy_denied", task, run=run, rule=rule[:80], detail=reason,
+              action=action)
 
 
 def _gate_reason(session, task, run, pol: policies.Policy, outside_any: dict,  # noqa: ANN001

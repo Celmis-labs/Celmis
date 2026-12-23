@@ -102,9 +102,13 @@ it (`runner_service.unfit`: "another person's task").
 ## 5. Who am I (no change)
 
 `GET /api/factory/runner/whoami` with `Authorization: Bearer cfr_…`: 200
-`{"runner_id", "workspace_id", "placement", "repo_slugs", "protocol":
-{"spoken", "min", "max"}}`; 401 for a token no live runner holds; 426 for an
-unsupported protocol. It changes nothing (no heartbeat).
+`{"runner_id", "workspace_id", "placement", "repo_slugs", "repo_names",
+"protocol": {"spoken", "min", "max"}}`; 401 for a token no live runner holds;
+426 for an unsupported protocol. It changes nothing (no heartbeat).
+`repo_slugs` are Celmis's repository ids, the ones claims carry
+(`github_<owner>-<name>`); `repo_names` the same repositories, in the same
+order, as people know them (`owner/name`, the id where none is known): show
+these.
 
 ## 6. Logout: the runner revokes itself
 

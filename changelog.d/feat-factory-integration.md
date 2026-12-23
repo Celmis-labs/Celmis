@@ -37,6 +37,9 @@
 
 - **The owner sets the factory policy without psql.** `GET`/`PUT /api/factory/policy` reads and changes the workspace's autonomy (L0, L1, L2), language, budgets, gates and checks, each value checked as the pipeline reads it; one bad key refuses the whole change, `null` restores a default, and every change is audited as `factory.policy_set`. Only the workspace's owner or the superadmin.
 
+- **A complex task's steps share files, money and checks safely.** A step whose plan changes files a sibling not merged yet planned first waits for that sibling's merge and starts again from the new base, so side-by-side steps never open conflicting PRs. The complex task's money limit now holds it and its steps together and stops a step's run that would pass it. A step's checks include those of the steps already merged. What holds a task whatever the autonomy (protected paths, CI files, the secrets check, files outside the plan, the money limit) is named as `hard_stop` on the complex task, its steps and the overview; a secrets check that could not read the secrets says what to grant.
+- `GET /api/factory/runner/whoami` adds `repo_names`, the runner's repositories as `owner/name`.
+
 ### Changed
 
 - **The Software Factory is off unless the operator sets `CELMIS_FACTORY_ENABLED=true`.** Off

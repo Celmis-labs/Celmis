@@ -54,6 +54,8 @@ SUMMARY_CHARS = 4000
 #: Names the brief looks up in the index, at most, and places per name.
 LOOKUPS, PLACES = 8, 5
 EVERY_STEP_MERGED = "every step merged"
+#: Why a step went back to NEW: its files overlap a step planned before it.
+OVERLAP_WAIT = "starts again from the new base once these steps merge, as both change the same files"
 DOCS_TITLE = "Docs: README, CHANGELOG and docs"
 
 _ADR = re.compile(r"^\s{0,3}#{2,4}\s*ADR[- ]?(\d{1,3})\s*[:.\u2014\u2013-]\s*(.+?)\s*#*\s*$",
@@ -570,6 +572,8 @@ def after_step_plan(session, task, plan) -> None:  # noqa: ANN001
     from src.ee.factory import pipeline as p
 
     paths = list((plan.structured or {}).get("allowed_paths") or [])
+    if is_step(task) and _waits_for_overlap(session, task, plan, paths):
+        return
     if not is_step(task) or autonomy(session, task) not in ("L1", "L2") or not paths:
         return
     if any(not p.check_path(x) for x in paths) or len(paths) > p.MAX_PATHS:
@@ -582,6 +586,51 @@ def after_step_plan(session, task, plan) -> None:  # noqa: ANN001
         return
     session.commit()
     p.advance(session, task, heavy=False)
+
+
+def _overlap(mine: list[str], theirs: list[str]) -> list[str]:
+    """The paths of ``mine`` that ``theirs`` names too (as a path or a glob,
+    either way round)."""
+    from src.ee.factory import pipeline as p
+
+    return sorted({a for a in mine for b in theirs
+                   if a == b or p._matches(a, b) or p._matches(b, a)})
+
+
+def _waits_for_overlap(session, task, plan, paths: list[str]) -> bool:  # noqa: ANN001
+    """A step whose plan changes files that a sibling not merged yet planned
+    to change first starts again once that sibling merged: from the new base,
+    so the two never conflict. The older plan goes first (the step's number
+    breaks a tie); the wait is the step's ``depends_on``, shown on the steps."""
+    from src.ee.factory import pipeline as p
+
+    if not paths:
+        return False
+    parent = p._parent(session, task)
+    mine = (p._utc(plan.created_at), task.external_id or "")
+    first: list[tuple[Any, list[str]]] = []
+    for sib in steps_of(session, parent) if parent is not None else []:
+        if (sib.id == task.id or sib.id in (task.depends_on or [])
+                or sib.status in DONE | {T.FAILED.value, T.CANCELLED.value}):
+            continue
+        theirs = p._latest_artifact(session, sib.id, "plan")
+        if theirs is None or (p._utc(theirs.created_at), sib.external_id or "") >= mine:
+            continue
+        shared = _overlap(paths, list((theirs.structured or {}).get("allowed_paths") or []))
+        if shared:
+            first.append((sib, shared))
+    if not first:
+        return False
+    names = "; ".join(f"step {_step_number(sib) or sib.title} ({', '.join(shared[:5])})"
+                      for sib, shared in first)
+    task.depends_on = [*(task.depends_on or []), *[sib.id for sib, _ in first]]
+    if not p._move(session, task, T.AWAITING_PLAN_APPROVAL, T.NEW,
+                   f"{OVERLAP_WAIT}: {names}"):
+        session.rollback()
+        return False
+    session.commit()
+    logger.info("factory_step_waits task=%s for=%s", task.id, [s.id for s, _ in first])
+    return True
 
 
 # ─── the complex task while its steps run ────────────────────────────
@@ -663,14 +712,33 @@ def summary(session, task, *, people, runs: list | None = None) -> dict[str, Any
                             gates_left=_gates_left(task, made, pol.autonomy,
                                                   diff_gate=pol.diff_gate),
                             level=pol.autonomy),
-        "money": {"spent_usd": round(sum(float(r.spent_usd or 0) for r in runs
-                                         if r.model_source != "subscription"), 4),
+        "money": {"spent_usd": round(p.tree_spent(session, task), 4),
                   "cap_usd": _cap(session, task, pol),
                   "subscription_usd": round(sum(float(r.spent_usd or 0) for r in runs
                                                 if r.model_source == "subscription"), 4)},
-        "blockers": len(blockers), "needs_you": waiting, "hard_stop": None, "deploy": None,
+        "blockers": len(blockers), "needs_you": waiting,
+        "hard_stop": next((k for k in (hard_stop_of(session, t) for t in [task, *made]) if k),
+                          None),
+        "deploy": None,
         "last_activity_at": last.isoformat() if last is not None else None,
     }
+
+
+def hard_stop_of(session, task) -> str | None:  # noqa: ANN001
+    """The hard stop ``task`` waits at, as the pages name it
+    (``HardStop``): protected paths before a push, a diff the policy would
+    let through held all the same, or a money limit that refused a run."""
+    from src.ee.factory import pipeline as p
+
+    if task.status == T.AWAITING_PATCH_APPROVAL.value:
+        return "protected_path"
+    if task.status == T.AWAITING_DIFF_REVIEW.value:
+        diff = p._latest_artifact(session, task.id, "diff")
+        reason = str((diff.structured or {}).get("gate_reason") or "") if diff else ""
+        return p.stop_of(reason) if reason else None
+    if task.status == T.FAILED.value:
+        return p.stop_of(task.status_reason or "")
+    return None
 
 
 def _placement(runs: list) -> str:
@@ -750,6 +818,7 @@ def detail(session, task, *, people, task_out, latest_runs) -> dict[str, Any]:  
                          if k in ("id", "title", "status", "attention", "status_reason",
                                   "repo_slugs", "latest_run")},
                       "task_id": s.id, "index": _step_number(s),
+                      "hard_stop": hard_stop_of(session, s),
                       "depends_on": list(s.depends_on or [])} for s in made]
     by_id = {t.id: t for t in [task, *made]}
     now = []

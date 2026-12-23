@@ -234,11 +234,20 @@ def whoami(runner: svc.RunnerRef = Depends(current_runner),
            protocol: int = Depends(protocol_spoken)) -> JSONResponse:
     """The runner behind the token, changing nothing (`celmis runner doctor`,
     the desktop app's "connected"): 401 for a token that is no live runner's,
-    426 for a protocol this instance does not speak."""
+    426 for a protocol this instance does not speak. ``repo_slugs`` are the
+    ids claims carry; ``repo_names`` the same repositories as people know them
+    (``owner/name``, the slug where none is known), in the same order."""
+    from src.api.auto_review import get_auto_review_store
+
     low, high = PROTOCOL_SUPPORTED
+    slugs = list(runner.repo_slugs)
+    names = {c.repo_slug: c.full_name
+             for c in get_auto_review_store().list_for_workspace(runner.workspace_id)
+             if c.full_name}
     return JSONResponse(content={
         "runner_id": runner.id, "workspace_id": runner.workspace_id,
-        "placement": runner.placement, "repo_slugs": list(runner.repo_slugs),
+        "placement": runner.placement, "repo_slugs": slugs,
+        "repo_names": [names.get(x, x) for x in slugs],
         "protocol": {"spoken": protocol, "min": low, "max": high}}, headers=_NO_STORE)
 
 

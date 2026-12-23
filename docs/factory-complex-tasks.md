@@ -38,6 +38,30 @@ An ordinary factory task with `size_class = "complex"`. It goes:
 The last step of a decomposition is always a **docs** step (README,
 CHANGELOG, docs) whose `depends_on` is every other step.
 
+What the steps share:
+
+- **Files.** Steps without an order between them run side by side. A step
+  whose plan names files (`allowed_paths`, as paths or globs) that a sibling
+  not merged yet planned first goes back to `new`: the sibling joins its
+  `depends_on`, its `status_reason` says which steps and files, and it starts
+  again (a new base, a new plan) once those steps merged, so the two PRs
+  never conflict. The older plan goes first; the step's number breaks a tie.
+- **Money.** The complex task's limit (`run_budget_usd * task_cost_multiple`,
+  recorded at its start) holds it and its steps together: every run of a step
+  since the complex task's start counts, a run on a person's own subscription
+  none. A step's run that would pass the limit is not made: the step fails,
+  one `budget:complex task:<task>` blocker holds while a step it stopped is
+  failed, and the summary's `money.spent_usd` is the same sum.
+- **Checks.** A step's checks are its plan's `## Verify` commands, then those
+  of the steps already merged (their code is in its base), then the
+  policy's; each command runs once.
+
+`hard_stop` (on the summary, on each step of the detail, on the overview's
+items) names what holds a task for a person whatever the autonomy:
+`protected_path` (approve the push), `ci_file`, `secret` (the secrets check
+did not pass or could not read the secrets: its blocker says what to grant),
+`policy` (files outside the plan), `budget` (a money limit refused a run).
+
 Celmis never holds deploy credentials: it only reads the deploy.
 
 ## 2. Data

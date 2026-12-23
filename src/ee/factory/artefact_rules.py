@@ -44,6 +44,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+import sqlalchemy as sa
+
 from src.ee.factory import artefacts
 
 logger = logging.getLogger(__name__)
@@ -164,12 +166,13 @@ def questions_answered(session, task, **_: Any) -> None:  # noqa: ANN001
 
 @artefacts.on("policy_denied")
 def policy_denied(session, task, *, run=None, rule: str, detail: str = "",  # noqa: ANN001
-                  **_: Any) -> None:
+                  action: str = "", **_: Any) -> None:
     where = run.id if run is not None else task.id
     artefacts.upsert(
         session, task, "blocker", f"policy:{where}:{rule}",
         title=f"The policy refused: {rule}", summary=str(detail)[:2000],
-        owner=_person(task, run, action="Change the task, or the workspace's factory policy"),
+        owner=_person(task, run,
+                      action=action or "Change the task, or the workspace's factory policy"),
         source=((f"{run.stage} run, attempt {run.attempt}" if run is not None else "policy"),
                 _link(task)))
 
@@ -291,8 +294,19 @@ def _run_failed_holds(session, root, row) -> bool:  # noqa: ANN001
 
 @artefacts.checks("budget")
 def _budget_holds(session, root, row) -> bool:  # noqa: ANN001
+    """The task the limit stopped is failed still; for a complex task's own
+    limit, one of its steps the limit stopped is."""
+    from src.db.models import FactoryTask
+    from src.ee.factory.pipeline import OVER_LIMIT
+
     task = _task_named(session, root, row)
-    return task is not None and task.status == "failed"
+    if task is None:
+        return False
+    if task.status == "failed":
+        return True
+    return session.scalar(sa.select(FactoryTask.id).where(
+        FactoryTask.parent_id == task.id, FactoryTask.status == "failed",
+        FactoryTask.status_reason.contains(OVER_LIMIT)).limit(1)) is not None
 
 
 @artefacts.checks("dep_unmerged")

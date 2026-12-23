@@ -62,6 +62,10 @@ def _overview(session, caller, tasks: list, runs: list, body: dict[str, Any]) ->
         .limit(reads.OVERVIEW_TASKS)) if seen.all_of(t.repo_slugs)]
     people = _People(_users())
     body["complex"] = [cx.summary(session, t, people=people) for t in roots]
+    by_id = {t.id: t for t in tasks}
+    for item in (*body.get("needs_you", []), *body.get("blocked", [])):
+        if item.get("task_id") in by_id:
+            item["hard_stop"] = cx.hard_stop_of(session, by_id[item["task_id"]])
 
 
 def _users() -> UserStore:

@@ -645,6 +645,10 @@ async def test_a_runner_can_ask_who_it_is_without_changing_anything(fw) -> None:
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["runner_id"] == rid and body["placement"] == "local"
+    # The ids claims carry, and the same repositories as people know them.
+    from tests.api.rbac_world import A_REPO, A_REPO_FULL
+
+    assert body["repo_slugs"] == [A_REPO] and body["repo_names"] == [A_REPO_FULL]
     assert body["protocol"] == {"spoken": PROTOCOL_VERSION, "min": PROTOCOL_SUPPORTED[0],
                                 "max": PROTOCOL_SUPPORTED[1]}
     assert (await fw.client.get(f"{BASE}/whoami", headers=bearer("cfr_" + "x" * 40))

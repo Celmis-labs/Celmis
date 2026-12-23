@@ -87,7 +87,9 @@ _TASK_MOVES: dict[TaskStatus, frozenset[TaskStatus]] = {
     # Back to PLANNING on "changes requested", and when the tracker text changed
     # after the plan was approved (design §15.3, snapshot hash).
     T.PLANNING: frozenset({T.AWAITING_PLAN_APPROVAL}),
-    T.AWAITING_PLAN_APPROVAL: frozenset({T.IMPLEMENTING, T.PLANNING}),
+    # A step of a complex task whose plan changes files a sibling planned
+    # first starts again (NEW) once that one merged, from the new base.
+    T.AWAITING_PLAN_APPROVAL: frozenset({T.IMPLEMENTING, T.PLANNING, T.NEW}),
     # A complex task is merged once every one of its steps is.
     T.IMPLEMENTING: frozenset({T.VERIFYING, T.PLANNING, T.MERGED}),
     # Red checks send the task back for another attempt, up to the policy's

@@ -110,7 +110,7 @@ def test_the_whole_transition_table_is_a_decision() -> None:
         "specifying": ["awaiting_spec_approval", "cancelled", "failed"],
         "awaiting_spec_approval": ["cancelled", "failed", "planning", "specifying"],
         "planning": ["awaiting_plan_approval", "cancelled", "failed"],
-        "awaiting_plan_approval": ["cancelled", "failed", "implementing", "planning"],
+        "awaiting_plan_approval": ["cancelled", "failed", "implementing", "new", "planning"],
         "implementing": ["cancelled", "failed", "merged", "planning", "verifying"],
         "verifying": ["awaiting_diff_review", "awaiting_patch_approval", "cancelled", "failed",
                       "implementing", "planning", "pr_open"],
