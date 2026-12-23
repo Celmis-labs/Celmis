@@ -16,6 +16,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeftIcon, ExternalLinkIcon, ScrollTextIcon } from "lucide-react";
 
+import { ComplexView } from "@/app/(app)/factory/_components/complex-view";
 import { ChangesTab, PlanGate } from "@/app/(app)/factory/_components/gates";
 import { FactoryGate, LicenceBanner, NotFound } from "@/app/(app)/factory/_components/states";
 import {
@@ -39,13 +40,39 @@ import {
   agentRun, authorKind, factoryApi, latestArtifact, safeHref, usd, useRepoNames,
   type FactoryStatusDoc, type FactoryTaskDetail,
 } from "@/lib/factory";
+import { isMockComplexId, useComplexTask } from "@/lib/factory-complex";
 import { formatDateTime } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
 
 export default function FactoryTaskPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  return <FactoryGate>{(status) => <TaskView id={id} status={status} />}</FactoryGate>;
+  return (
+    <FactoryGate>
+      {(status) => isMockComplexId(id)
+        ? <ComplexLoader id={id} />
+        : <TaskView id={id} status={status} />}
+    </FactoryGate>
+  );
+}
+
+/** A complex task's own page, with `log` (the task's own gates and runs) as
+ *  its Log tab; `plain`, the page any task has, while the complex view cannot
+ *  be read. */
+function ComplexLoader({ id, plain, log }: { id: string; plain?: React.ReactNode; log?: React.ReactNode }) {
+  const t = useT();
+  const complex = useComplexTask(id);
+  if (complex.isPending) {
+    return (
+      <Frame title={t("factory.loading")}>
+        <SkeletonRows rows={4} />
+      </Frame>
+    );
+  }
+  if (!complex.data) {
+    return plain ?? <NotFound title={t("factory.task.missingTitle")} body={t("factory.task.missingBody")} />;
+  }
+  return <ComplexView task={complex.data} log={log} />;
 }
 
 function Frame({ children, title, badge, description }: {
@@ -108,12 +135,35 @@ function TaskView({ id, status }: { id: string; status: FactoryStatusDoc }) {
   }
 
   const d = task.data;
+  if (d.size_class === "complex") {
+    return (
+      <ComplexLoader
+        id={id}
+        plain={<PlainTask task={d} status={status} />}
+        log={<div className="space-y-4"><TaskBody task={d} status={status} /></div>}
+      />
+    );
+  }
+  return <PlainTask task={d} status={status} />;
+}
+
+function PlainTask({ task: d, status }: { task: FactoryTaskDetail; status: FactoryStatusDoc }) {
   return (
     <Frame
       title={d.title}
       badge={<TaskStatusPill task={d} />}
       description={d.external_key || undefined}
     >
+      <TaskBody task={d} status={status} />
+    </Frame>
+  );
+}
+
+/** Everything of a task under its header: also the Log tab of a complex task,
+ *  so its own gates and runs stay where they are on any task. */
+function TaskBody({ task: d, status }: { task: FactoryTaskDetail; status: FactoryStatusDoc }) {
+  return (
+    <>
       <LicenceBanner status={status} />
       <LocalModelNote runs={d.runs} />
       <WritebackNote artifacts={d.artifacts} />
@@ -128,7 +178,7 @@ function TaskView({ id, status }: { id: string; status: FactoryStatusDoc }) {
         <TaskTabs task={d} status={status} />
         <SidePanel task={d} />
       </div>
-    </Frame>
+    </>
   );
 }
 

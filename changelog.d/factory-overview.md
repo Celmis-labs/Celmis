@@ -1,0 +1,19 @@
+### Added
+
+- **The Software Factory opens on an overview.** A strip says how many
+  decisions wait for you, what runs (on the server and on developers'
+  machines), what is blocked, and what the week cost against its cap, with
+  runs on a person's own subscription counted apart. Under it, the lists
+  themselves, each line a link to its task. Complex tasks come next, each on
+  one card: where it is on the way to production (research, deciding,
+  building with steps merged of all, review, merging, deploying, checking in
+  production, done or rolled back), its autonomy level, a hard stop that
+  holds it, time left as a range with the expected wait for people, money
+  spent against its cap, blockers and last activity. Other tasks keep the
+  filtered table in a tab beside them. A server without complex tasks shows
+  the strip and the table.
+- **A complex task has a page of its own.** The stages by name, then what
+  needs you next, what runs now and the steps in the order they merge. The
+  research and the decisions (ADRs) are a tab away, and the task's own gates
+  and runs are under Log. A rail keeps decisions, blockers (with who takes
+  the next step), nuances and docs, a few lines each.
