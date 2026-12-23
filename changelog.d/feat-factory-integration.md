@@ -108,12 +108,12 @@
   then it waits for a person, its reason saying what still fails.
 - An `Unverified:` line that ends `(CI: <jobs>)` (what only the PR's CI can
   check, such as code for another OS) no longer holds the diff where the
-  policy lifts the gate: the PR opens and its CI decides.
+  policy lifts the gate: the PR opens and its CI decides. A held PR's reason
+  names every hold, not the first; an implementation is told the CI runs its
+  change on every platform it names.
 - A model that refuses a temperature saying which one it takes ("Only
   temperature=1 is supported") is sent no other value after that one
-  refusal, so a review's agents no longer pay a refused call per value. A held PR's reason names
-  every hold, not the first; an implementation is told the CI runs its
-  change on every platform it names.
+  refusal, so a review's agents no longer pay a refused call per value.
 
 ### Changed
 
