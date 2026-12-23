@@ -18,10 +18,11 @@ may import only
   (c) a module of ALLOWED_SRC, only the names listed for it, or a package of
       ALLOWED_THIRD_PARTY; each entry says why it starts nothing,
   (d) for the few modules of OWN_STDLIB, the standard-library modules listed
-      for that file alone, with the reason. The ACP engine's two modules are
-      there because starting the engine's agent program is what they are for
-      (design §5, §17.2: SafeGit is the factory's git, not its only process);
-      every other rule, the git command line included, still holds for them.
+      for that file alone, with the reason. The local engine launcher is there
+      because starting the engine's agent program and the commands it was
+      allowed is what it is for (design §5, §17.2: SafeGit is the factory's
+      git, not its only process); every other rule, the git command line
+      included, still holds for it.
 
 Imports are resolved the way Python resolves them: relative ones from the
 module's package, and ``from package import name`` to the submodule when
@@ -96,10 +97,13 @@ ALLOWED_SRC: dict[str, Allowed] = {
         "module reaches a program only through src.llm.litellm_proxy, from which it takes "
         "address_is_blocked, an IP classifier"),
     "src.db.models": Allowed(None, "SQLAlchemy table classes; no function in it runs anything"),
-    "src.http": Allowed(frozenset({"build_client"}),
-                        "the egress-checked httpx client every outbound request uses"),
+    "src.http": Allowed(frozenset({"build_client", "build_async_client"}),
+                        "the egress-checked httpx clients every outbound request uses (the "
+                        "async one for the server runner's client of its instance)"),
     "src.security.audit": Allowed(frozenset({"record_action"}), "writes an audit row"),
-    "src.security.egress": Allowed(frozenset({"EgressBlockedError"}), "an exception class"),
+    "src.security.egress": Allowed(frozenset({"EgressBlockedError", "host_is_allowed"}),
+                                   "an exception class and a host test against the operator's "
+                                   "allowlist (a local-model server's address)"),
     "src.users.roles": Allowed(frozenset({"is_superadmin", "FACTORY_GRANTOR_ROLES"}),
                                "a role test and a set of role names"),
     "src.review.task_context.adf": Allowed(frozenset({"adf_to_text", "clean_text"}),
@@ -110,8 +114,36 @@ ALLOWED_SRC: dict[str, Allowed] = {
                                            "a string, the API base URL"),
     "src.mcp_server.token_store": Allowed(
         None, "signs, stores and forgets MCP token rows and their cache; starts no program"),
+    "src.config": Allowed(frozenset({"get_settings", "_ENV_FILE"}),
+                          "the settings object, read for the data directory, and the path "
+                          "of the project's .env, which the server runner refuses to start "
+                          "beside"),
     "src.access.resolver": Allowed(frozenset({"_sync_engine"}),
                                    "the SQLAlchemy engine the access reads use"),
+    "src.db.session": Allowed(frozenset({"get_database_url"}),
+                              "reads DATABASE_URL from the environment and normalises its "
+                              "driver; the sweeper's one-off wind-down makes an engine from it"),
+    "src.llm.gateway": Allowed(
+        frozenset({"admin_scope", "is_enabled", "qualify_model"}),
+        "an environment test, a string join and a time limit on admin calls; the module "
+        "talks to LiteLLM's admin API through src.http.build_client and starts no program"),
+    "src.llm.profiles": Allowed(
+        frozenset({"resolve_profile"}),
+        "reads a workspace's model profile and its stored key; starts no program"),
+    "src.llm.keys": Allowed(
+        frozenset({"LLMCredentialError", "resolve_api_key", "LOCAL_NO_KEY"}),
+        "an exception class, the credential store read of a provider key, and the "
+        "placeholder key a keyless local-model server is given"),
+    "src.llm.litellm_proxy": Allowed(
+        frozenset({"resolve_endpoint", "require_api_base", "LiteLLMProxyError", "_resolve",
+                   "address_is_blocked"}),
+        "reads a workspace's own LiteLLM proxy (address and key) from the credential store "
+        "and re-checks that address, and a local-model server's (a DNS lookup and an IP "
+        "classifier); an exception class; starts no program"),
+    "src.llm.run_keys": Allowed(
+        frozenset({"RunKeyError", "mint", "delete", "job_deployments", "spend"}),
+        "makes, lists and deletes runs' LiteLLM deployments and virtual keys and reads "
+        "their spend over HTTP (src.llm.gateway's client); starts no program"),
     "src.review.webhook": Allowed(
         frozenset({"_verify_github_signature", "_verify_gitlab_token"}),
         "two constant-time comparisons of a webhook's signature or token"),
@@ -119,20 +151,62 @@ ALLOWED_SRC: dict[str, Allowed] = {
 #: Standard-library modules one factory file may import beyond SAFE_STDLIB,
 #: by its path under src/factory/, with the reason.
 OWN_STDLIB: dict[str, tuple[frozenset[str], str]] = {
-    "acp.py": (frozenset({"asyncio", "asyncio.subprocess", "os", "posixpath", "signal"}),
-               "starts the engine's ACP agent program and stops its process group"),
-    "acp_engine.py": (frozenset({"asyncio", "asyncio.subprocess", "os", "posixpath", "signal",
-                                 "stat"}),
-                      "starts a terminal command the agent asks for, once the engine's command "
-                      "policy allows it, in the run's workspace, and stops its process group"),
+    "acp.py": (frozenset({"asyncio"}),
+               "reads and writes the ACP agent's stdio streams; the program itself is started "
+               "and stopped by the launcher (engine_launch.py)"),
+    "acp_engine.py": (frozenset({"asyncio", "signal"}),
+                      "awaits the agent's turn and its terminals and names a signal an exit "
+                      "status carries; every program and file goes through the launcher"),
+    "engine_launch.py": (frozenset({"asyncio", "asyncio.subprocess", "os", "posixpath",
+                                    "signal", "stat"}),
+                         "the local launcher: STARTS the engine's ACP agent program and the "
+                         "terminal commands its command policy allowed, each in its own "
+                         "process group with exactly the environment given, stops those "
+                         "groups, and opens files in the working tree without following a "
+                         "symlink"),
+    "engine_container.py": (frozenset({"asyncio"}),
+                            "the container launcher: carries the engine's stdio, files and "
+                            "commands over HTTP to engine-host and its tar to and from a "
+                            "thread; starts no program (the run's container does, through "
+                            "engine-host)"),
+    "worktree_tar.py": (frozenset({"os", "posixpath", "stat", "tarfile"}),
+                        "packs the runner's worktree into a tar and unpacks the engine "
+                        "container's into a new directory, member by member, opening every "
+                        "directory without following a symlink; starts no program"),
+    "issue_events.py": (frozenset({"asyncio"}),
+                        "hands a verified issue delivery from the review webhook to the "
+                        "registered factory handler on a thread and keeps the pending "
+                        "future; starts no program"),
     "engine_registry.py": (frozenset({"os", "posixpath"}),
                            "reads the environment an engine keeps and writes its 0600 file"),
+    "model_key.py": (frozenset({"os", "threading"}),
+                     "reads the forwarder's URL from the environment, and deletes the model "
+                     "keys of ended runs on a thread for a caller on the event loop; starts "
+                     "no program"),
     "run_token.py": (frozenset({"uuid"}),
                      "uuid4 for a token row's id; never uuid1 or getnode, which can start a "
                      "program to find the machine's address"),
     "sweeper.py": (frozenset({"asyncio", "os"}),
                    "a background task that sleeps and sweeps through a thread; reads one "
                    "environment variable"),
+    "runner_client.py": (frozenset({"asyncio"}),
+                         "the server runner's HTTP client: one task per run sends its events, "
+                         "sleeps between retries; it starts no program"),
+    "runner_work.py": (frozenset({"asyncio", "shutil"}),
+                       "works a claim: git through SafeGit in a thread, the engine through the "
+                       "ACP modules, a deadline; rmtree removes the run's directory without "
+                       "following a symlink the agent left in it"),
+    "sandbox.py": (frozenset({"asyncio"}),
+                   "an IMPLEMENT run's commands: each goes to the run's sandbox container "
+                   "through engine-host, one at a time; starts no program"),
+    "checks.py": (frozenset({"asyncio"}),
+                  "a VERIFY run's commands: each goes to the run's checks container through "
+                  "the launcher (engine-host), whose output it reads under a timeout; starts "
+                  "no program"),
+    "runner.py": (frozenset({"asyncio", "fcntl", "os", "signal"}),
+                  "the factory-runner process: reads its environment (and refuses one that "
+                  "carries a secret), stops on SIGTERM, makes its 0700 directories, and "
+                  "holds an flock on its state directory so no second runner shares it"),
 }
 #: Third-party packages a factory module may import, with their submodules.
 ALLOWED_THIRD_PARTY: dict[str, str] = {

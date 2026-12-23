@@ -160,6 +160,46 @@ def detect_provider(url_or_slug: str, *, gitlab_base_url: str | None = None) -> 
     return GitProvider.BITBUCKET
 
 
+#: One segment of an `owner/name` written without a scheme.
+_SLUG_SEGMENT = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+class NotARemoteRepository(ValueError):
+    """A repository identifier that names no repository on a git host."""
+
+
+def check_remote_identifier(value: str) -> None:
+    """Raise :class:`NotARemoteRepository` unless ``value`` names a repository
+    on a git host: a URL (``https://``, ``ssh://``, ``git@host:``) or an
+    ``owner/name`` with an optional ``provider:`` prefix.
+
+    A value with no scheme used to fall through to the Bitbucket slug form, and
+    `_parse_slug` keeps only the first two segments, so a server path such as
+    ``/workspace/data/repos/<another tenant's slug>`` was accepted, stored as
+    given, and cloned as given: git reads a local path as a repository. The
+    scheme-less form is therefore held to what a git host allows: exactly
+    ``owner/name`` (GitLab: ``group/…/name``), each segment letters, digits,
+    ``.``, ``_`` and ``-``, never ``.`` or ``..``, nothing before the first.
+    """
+    s = (value or "").strip()
+    if s.startswith(("http://", "https://", "ssh://", "git@")):
+        return
+    provider = GitProvider.BITBUCKET
+    rest = s
+    if ":" in s:
+        prefix, rest = s.split(":", 1)
+        if prefix.lower() not in {p.value for p in GitProvider} - {GitProvider.GENERIC.value}:
+            raise NotARemoteRepository(f"not a repository address: {value!r}")
+        provider = GitProvider(prefix.lower())
+    parts = rest.removesuffix("/").split("/")
+    wanted_two = provider != GitProvider.GITLAB
+    if ((wanted_two and len(parts) != 2) or len(parts) < 2
+            or any(not _SLUG_SEGMENT.match(p) or p in (".", "..") for p in parts)):
+        raise NotARemoteRepository(
+            f"not a repository address: {value!r} (expected owner/name, "
+            "provider:owner/name or a URL)")
+
+
 # ─── parse ──────────────────────────────────────────────────────────
 
 

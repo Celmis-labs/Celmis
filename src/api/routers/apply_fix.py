@@ -316,6 +316,29 @@ def _github_write_denied(resp: httpx.Response, *, token: str, repo: str, action:
     return f"Cannot {action} — {remedy}{hint}"
 
 
+def _require_same_repository_head(http: Any, api: str, headers: dict, p: ApplyFixIn) -> None:
+    """409 unless the pull request's head is still ``p.head_sha`` on a branch
+    of ``p.repo`` itself; a fork's pull request is never fixed from here."""
+    pr = http.get(f"{api}/pulls/{p.pr_number}", headers=headers)
+    if pr.status_code != 200:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Cannot read pull request #{p.pr_number} ({pr.status_code}).")
+    head = (pr.json() or {}).get("head") or {}
+    head_repo = str(((head.get("repo") or {}).get("full_name")) or "")
+    if head_repo.casefold() != str(p.repo).casefold():
+        raise HTTPException(
+            status_code=409,
+            detail=("This pull request comes from a fork. Celmis does not create "
+                    "branches in this repository from a fork's commits; apply the "
+                    "suggestion on the fork instead."))
+    if str(head.get("sha") or "").casefold() != str(p.head_sha).casefold():
+        raise HTTPException(
+            status_code=409,
+            detail=("The pull request has new commits since this review. Review it "
+                    "again and apply the fix from the new run."))
+
+
 def _apply_fix_github(
     run_id: str,
     p: ApplyFixIn,
@@ -353,10 +376,18 @@ def _apply_fix_github(
                        "stored GitHub token grants access to this repository.",
             )
 
-        # 1) Read the file on head_ref.
+        # 0b) The pull request's head must be a commit of THIS repository. A
+        #     fork's head commit is reachable here too (refs/pull/N/head), and
+        #     a branch created on it in the base repository runs the fork
+        #     author's workflows with the base repository's secrets, which is
+        #     exactly what GitHub withholds from a fork's pull request.
+        _require_same_repository_head(http, api, headers, p)
+
+        # 1) Read the file at the pull request's head commit (never by branch
+        #    name: a fork's `main` would read the base repository's `main`).
         r = http.get(
             f"{api}/contents/{p.file_path}", headers=headers,
-            params={"ref": p.head_ref},
+            params={"ref": p.head_sha},
         )
         if r.status_code != 200:
             raise HTTPException(status_code=502,

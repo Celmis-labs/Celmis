@@ -24,6 +24,7 @@ manifest pipeline could never supply: `transitive` and `source`.
 
 from __future__ import annotations
 
+import ast
 import json
 import logging
 import os
@@ -32,6 +33,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -42,7 +44,9 @@ from src.deps.applicability import (
     lowest_fix_above,
     semver_range_contains,
 )
+from src.deps.files import links_outside, read_regular, regular_file
 from src.deps.severity import normalize_severity, severity_from_vector
+from src.security.log_filter import redact_text
 
 logger = logging.getLogger(__name__)
 
@@ -50,9 +54,9 @@ DEFAULT_TIMEOUT = 300          # per tool invocation, seconds
 MAX_SUBPROJECTS_PER_ECOSYSTEM = 8
 
 # `pip-audit .` audits a *project*, which means pip-audit builds it — i.e. the
-# cloned repo's build backend executes. That is more than reading files, so it
-# gets its own switch: turning it off keeps requirements.txt auditing (which
-# only resolves metadata) and falls back to poetry.lock + OSV for the rest.
+# cloned repo's build backend executes. No path runs it any more (without uv a
+# project is not checked); the switch is kept so a deployment that sets it
+# still parses.
 PROJECT_BUILD_AUDIT = os.getenv("DEPS_PIP_AUDIT_PROJECT", "1").lower() not in (
     "0", "false", "no")
 
@@ -66,6 +70,13 @@ PROJECT_BUILD_AUDIT = os.getenv("DEPS_PIP_AUDIT_PROJECT", "1").lower() not in (
 # fewer transitives, no execution.
 PIP_AUDIT_NO_EXEC = os.getenv("DEPS_PIP_AUDIT_NO_EXEC", "0").lower() in (
     "1", "true", "yes")
+
+#: Why a Python manifest without a lock got only its pinned lines audited: the
+#: one resolver that never builds (`uv pip compile --no-build`) is not here,
+#: and pip's resolution runs the repository's build code.
+UV_MISSING_NOTE = ("uv is not installed, and resolving with pip would run the "
+                   "repository's build code, so only exactly pinned requirements "
+                   "were audited")
 
 _SKIP_DIRS = {"node_modules", ".git", "vendor", "dist", "build", ".venv",
               "venv", "__pycache__", ".next", "target", "site-packages"}
@@ -199,10 +210,107 @@ class CmdResult:
     reason_code: str = ""      # the same, machine-readable
 
 
+#: What an auditor inherits from the API's environment, and nothing else. An
+#: auditor runs in a customer's repository, and its config files can expand
+#: variables into URLs (`.npmrc`: `registry=https://x/${CELMIS_JWT_SECRET}`):
+#: whatever the child can read, the repository can send anywhere.
+_INHERITED = ("PATH", "LANG", "LC_ALL", "TZ",
+              "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+              "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "NODE_EXTRA_CA_CERTS")
+
+#: The throwaway HOME an auditor gets: made by `tempfile.mkdtemp` with this
+#: prefix, directly in the system temp folder, and recorded in `_AUDIT_HOMES`.
+#: Only a folder that passes all three is ever removed (`_remove_tool_home`).
+#: Without that check a HOME that came from anywhere else (the API's own, as
+#: the environment used to be copied whole) would be deleted with everything
+#: in it.
+_AUDIT_HOME_PREFIX = "celmis-audit-home-"
+_AUDIT_HOMES: set[str] = set()
+_AUDIT_HOMES_LOCK = threading.Lock()
+
+
+class UnsafeHomeRemoval(RuntimeError):
+    """Asked to remove a HOME this module did not create. Nothing is deleted."""
+
+
+def _new_tool_home() -> str:
+    home = tempfile.mkdtemp(prefix=_AUDIT_HOME_PREFIX)
+    with _AUDIT_HOMES_LOCK:
+        _AUDIT_HOMES.add(home)
+    return home
+
+
+def _is_own_tool_home(path: str) -> bool:
+    """Is ``path`` a throwaway HOME this process made with `_new_tool_home`?"""
+    if not path or not os.path.isabs(path):
+        return False
+    with _AUDIT_HOMES_LOCK:
+        if path not in _AUDIT_HOMES:
+            return False
+    p = Path(path)
+    if not p.name.startswith(_AUDIT_HOME_PREFIX) or p.is_symlink() or not p.is_dir():
+        return False
+    return os.path.realpath(p.parent) == os.path.realpath(tempfile.gettempdir())
+
+
+def _remove_tool_home(path: str) -> None:
+    """Delete a throwaway HOME made by `_tool_env`, and nothing else: any other
+    path (a real home, a folder from the environment, one this process did
+    not create) raises `UnsafeHomeRemoval` and is left exactly as it was."""
+    with _AUDIT_HOMES_LOCK:
+        if path in _AUDIT_HOMES and not os.path.lexists(path):
+            _AUDIT_HOMES.discard(path)      # already gone: nothing to remove
+            return
+    if not _is_own_tool_home(path):
+        raise UnsafeHomeRemoval(
+            f"refusing to remove {path!r}: not a throwaway HOME made by the dependency auditor")
+    shutil.rmtree(path, ignore_errors=True)
+    with _AUDIT_HOMES_LOCK:
+        _AUDIT_HOMES.discard(path)
+
+
+def _empty_npm_configs(home: str) -> tuple[str, str]:
+    """Two empty npm config files inside the throwaway HOME: one for the user
+    level, one for the global level.
+
+    They have to be two different files. npm refuses to load one file at two
+    levels and exits before it resolves any config ("double-loading config
+    /dev/null as global, previously loaded as user"), so pointing both at
+    `os.devnull` stopped every npm audit. They go away with the HOME."""
+    folder = Path(home) / "npm-config"
+    folder.mkdir(mode=0o700)
+    paths = []
+    for name in ("user.npmrc", "global.npmrc"):
+        path = folder / name
+        # O_EXCL: a fresh file, never one that was already there.
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        paths.append(str(path))
+    return paths[0], paths[1]
+
+
 def _tool_env() -> dict[str, str]:
-    """Keep the auditors quiet, offline-ish and non-interactive."""
-    env = dict(os.environ)
+    """Keep the auditors quiet, offline-ish and non-interactive, with none of
+    the API's secrets: an allowlist, a throwaway HOME, empty user and global
+    config for npm, and the public registry whatever the project says.
+
+    The HOME is new on every call; whoever calls this removes it with
+    `_remove_tool_home(env["HOME"])` and never with a plain rmtree."""
+    home = _new_tool_home()
+    try:
+        userconfig, globalconfig = _empty_npm_configs(home)
+    except OSError:
+        _remove_tool_home(home)
+        raise
+    env = {k: os.environ[k] for k in _INHERITED if k in os.environ}
     env.update({
+        "HOME": home,
+        "XDG_CONFIG_HOME": home,
+        "XDG_CACHE_HOME": home,
+        "npm_config_userconfig": userconfig,
+        "npm_config_globalconfig": globalconfig,
+        "npm_config_registry": "https://registry.npmjs.org/",
+        "npm_config_ignore_scripts": "true",
+        "GOTOOLCHAIN": "local",
         "CI": "1",
         "NO_COLOR": "1",
         "npm_config_fund": "false",
@@ -216,6 +324,22 @@ def _tool_env() -> dict[str, str]:
     return env
 
 
+#: The files a JavaScript audit reads. npm, pnpm and yarn run on a copy of these
+#: alone, in an empty folder: the repository's `.npmrc` (a registry URL that
+#: expands variables), `.yarnrc.yml` (whose `yarnPath` names a script yarn
+#: runs) and `.pnpmfile.cjs` never apply.
+_JS_TOOLS = frozenset({"npm", "pnpm", "yarn"})
+_JS_AUDIT_FILES = ("package.json", "package-lock.json", "npm-shrinkwrap.json",
+                   "pnpm-lock.yaml", "pnpm-workspace.yaml", "yarn.lock")
+
+
+def _js_copy(directory: Path, into: Path) -> None:
+    for name in _JS_AUDIT_FILES:
+        src = directory / name
+        if src.is_file() and not src.is_symlink():
+            shutil.copyfile(src, into / name, follow_symlinks=False)
+
+
 def run_tool(cmd: list[str], cwd: Path, timeout: int = DEFAULT_TIMEOUT) -> CmdResult:
     """Run an auditor. A non-zero exit is a *result*, not an error — only a
     missing binary, a timeout or an OS-level failure count as "didn't run"."""
@@ -223,10 +347,23 @@ def run_tool(cmd: list[str], cwd: Path, timeout: int = DEFAULT_TIMEOUT) -> CmdRe
     if binary is None:
         return CmdResult(False, -1, "", "",
                          f"{cmd[0]} is not installed in this image", TOOL_MISSING)
+    env = _tool_env()
     try:
+        if cmd[0] in _JS_TOOLS:
+            isolated = Path(env["HOME"]) / "project"
+            isolated.mkdir()
+            _js_copy(Path(cwd), isolated)
+            cwd = isolated
+        elif cmd[0] == "uv":
+            # uv gets an absolute path to a requirements file this module
+            # wrote (`_safe_python_requirements`) and an empty folder to run
+            # in: nothing of the clone sits where uv looks for config.
+            isolated = Path(env["HOME"]) / "project"
+            isolated.mkdir()
+            cwd = isolated
         proc = subprocess.run(  # noqa: S603 — fixed argv, no shell
             [binary, *cmd[1:]], cwd=str(cwd), capture_output=True, text=True,
-            timeout=timeout, env=_tool_env(), check=False,
+            timeout=timeout, env=env, check=False,
         )
     except subprocess.TimeoutExpired:
         return CmdResult(False, -1, "", "",
@@ -234,6 +371,10 @@ def run_tool(cmd: list[str], cwd: Path, timeout: int = DEFAULT_TIMEOUT) -> CmdRe
     except OSError as exc:
         return CmdResult(False, -1, "", "",
                          f"{cmd[0]} could not run: {exc}", TOOL_OS_ERROR)
+    finally:
+        # Guarded: removes only the folder _tool_env just made, and raises
+        # (deleting nothing) for any other path.
+        _remove_tool_home(env["HOME"])
     return CmdResult(True, proc.returncode, proc.stdout or "", proc.stderr or "")
 
 
@@ -912,16 +1053,139 @@ def go_direct_modules(text: str) -> set[str]:
     return out
 
 
+_GO_PUNCT = "()[]{},"
+#: What `_go_local_paths` returns for a quoted path it cannot decode: an
+#: absolute path that is never inside a clone, so the file is refused.
+_GO_UNDECODABLE = "/"
+
+
+def _go_tokens(line: str) -> list[str]:
+    """One go.mod/go.work line split the way go's modfile lexer splits it
+    (golang.org/x/mod/modfile/read.go `readToken`): spaces, tabs and `\\r`
+    separate; `()[]{},` are tokens of their own; a `"…"` or `` `…` `` string
+    is one token, `//` inside it included; `//` elsewhere starts a comment,
+    even in the middle of a word. `replace\\tx`, `replace(` and
+    `"..//..//x"` are what a split on spaces and on the first `//` misread."""
+    out: list[str] = []
+    i, n = 0, len(line)
+    while i < n:
+        c = line[i]
+        if c in " \t\r":
+            i += 1
+        elif line.startswith("//", i):
+            break
+        elif c in _GO_PUNCT:
+            out.append(c)
+            i += 1
+        elif c in "\"`":
+            j = i + 1
+            while j < n and line[j] != c:
+                j += 2 if (c == '"' and line[j] == "\\") else 1
+            out.append(line[i:j + 1])
+            i = j + 1
+        else:
+            j = i + 1   # one character at least: go stops at a \x0c, \x85, …
+            while (j < n and not line[j].isspace() and line[j] not in _GO_PUNCT
+                   and not line.startswith("//", j)):
+                j += 1
+            out.append(line[i:j])
+            i = j
+    return out
+
+
+def _go_unquote(token: str) -> str:
+    """A go.mod argument as go reads it (`parseString`): a `"…"` string is
+    unquoted with its escapes (`"\\x2e\\x2e/x"` is `../x`). Python's string
+    escapes are a superset of go's, so whatever go decodes decodes the same
+    here; what does not decode at all is refused."""
+    if token.startswith('"'):
+        try:
+            value = ast.literal_eval(token)
+        except (ValueError, SyntaxError, MemoryError, RecursionError):
+            return _GO_UNDECODABLE
+        return value if isinstance(value, str) else _GO_UNDECODABLE
+    return token
+
+
+def _go_is_directory_path(ns: str) -> bool:
+    """modfile.IsDirectoryPath: every path syntax go treats as a folder."""
+    return (ns in (".", "..") or ns.startswith(("./", ".\\", "../", "..\\", "/", "\\"))
+            or (len(ns) >= 2 and ns[0].isascii() and ns[0].isalpha() and ns[1] == ":"))
+
+
+def _go_local_paths(text: str) -> list[str]:
+    """The filesystem paths a go.mod or go.work points at: the right side of
+    a `replace … => ./dir` and every `use dir`. A module path never starts
+    with `.` or `/`, so those are the only places go reads another folder."""
+    out: list[str] = []
+    block = ""
+    # go ends a line at "\n" only; str.splitlines also splits at \x0c, \x85,
+    # U+2028 and others, which would hide the rest of a line from this check.
+    for raw in (text or "").split("\n"):
+        tokens = _go_tokens(raw)
+        if not tokens:
+            continue
+        if block:
+            if tokens[0] == ")":
+                block = ""
+                continue
+            directive, args = block, tokens
+        else:
+            directive, args = tokens[0], tokens[1:]
+            if directive not in ("replace", "use"):
+                continue
+            if args[:1] == ["("]:
+                block, args = directive, args[1:]
+                if not args:
+                    continue
+        if directive == "replace":
+            if "=>" not in args:
+                continue
+            args = args[args.index("=>") + 1:]
+        target = _go_unquote(args[0]) if args else ""
+        if _go_is_directory_path(target):
+            out.append(target)
+    return out
+
+
+def _go_reaches_outside(repo_path: Path, directory: Path) -> str:
+    """The name of the go.mod or go.work that points go outside the clone,
+    or "". go reads a `replace` target's go.mod and code, and a go.work in
+    this folder or any parent: `replace x => ../victim-repo` made another
+    tenant's modules this repository's findings."""
+    root = Path(os.path.realpath(repo_path))
+    files = [directory / "go.mod"]
+    files += [folder / "go.work" for folder in
+              (directory, *[p for p in directory.parents if repo_path in (p, *p.parents)])]
+    for path in files:
+        if not path.exists() and not path.is_symlink():
+            continue
+        real = _confined(root, path)
+        text = read_regular(real) if real is not None else None
+        name = _rel(repo_path, path) or path.name
+        if text is None:
+            return name
+        # Relative to where go found the file, not to where a link to it
+        # points: go never resolves the go.mod/go.work it reads.
+        for target in _go_local_paths(text):
+            if _confined(root, path.parent / target) is None:
+                return name
+    return ""
+
+
 # ─── Orchestration ───────────────────────────────────────────────────
 
 
 def _manifest_dirs(repo_path: Path, filename: str) -> list[Path]:
     dirs: list[tuple[int, Path]] = []
     for path in repo_path.rglob(filename):
-        if not path.is_file():
+        if not regular_file(path):
             continue
         rel = path.relative_to(repo_path)
         if any(part in _SKIP_DIRS for part in rel.parts):
+            continue
+        if links_outside(repo_path, path.parent):
+            logger.warning("deps_dir_links_outside dir=%s", rel.parent)
             continue
         dirs.append((len(rel.parts), path.parent))
     dirs.sort(key=lambda t: (t[0], str(t[1])))
@@ -940,10 +1204,7 @@ def _rel(repo_path: Path, directory: Path) -> str:
 
 
 def _read(path: Path) -> str:
-    try:
-        return path.read_text(encoding="utf-8", errors="replace")
-    except Exception:  # noqa: BLE001
-        return ""
+    return read_regular(path) or ""
 
 
 _DEV_REQ_HINT = re.compile(r"(dev|test|lint|doc|ci)", re.I)
@@ -966,8 +1227,7 @@ def _pip_audit_targets(directory: Path) -> list[tuple[list[str], bool]]:
     if (directory / "pyproject.toml").is_file():
         # `.` is the legacy pip-audit target (it BUILDS the project). The uv
         # path in `audit_repo` reads pyproject.toml's metadata instead and never
-        # builds; the build only happens when uv is missing AND
-        # DEPS_PIP_AUDIT_PROJECT allows it.
+        # builds; without uv the project is not checked, never built.
         return [(["."], False)]
     return []
 
@@ -985,6 +1245,8 @@ def _pip_audit_pinned_only(
     runner,
     timeout: int,
     original_error: str,
+    *,
+    repo_path: Path | None = None,
 ) -> tuple[dict | None, str]:
     """Second attempt: audit only the exactly-pinned requirements, no pip.
 
@@ -999,11 +1261,13 @@ def _pip_audit_pinned_only(
     """
     if not target or target[0] != "-r":
         return None, ""     # `pip-audit .` builds a project; there is nothing to pin
-    source = directory / target[1]
-    try:
-        lines = source.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
+    # Only this file's own lines: `-r`/`-c` are skipped below, never followed,
+    # and the file itself is read only when it resolves inside the clone.
+    root = Path(os.path.realpath(repo_path if repo_path is not None else directory))
+    text = _read_confined(root, directory / target[1])
+    if text is None:
         return None, ""
+    lines = text.splitlines()
 
     pinned, skipped = [], 0
     for line in lines:
@@ -1087,32 +1351,257 @@ def python_target(repo_path: Path, directory: Path) -> tuple[str, str]:
 
 
 def _stderr_tail(stderr: str, limit: int = 700) -> str:
-    """The END of a tool's stderr, newlines flattened. The first 200 chars of
-    the last line (what this used to keep) cut the actual cause off: pip's
-    "No matching distribution" arrives as the second-to-last line."""
+    """The END of a tool's stderr, newlines flattened, for the server log only
+    (see `_tool_output_failure`). The first 200 chars of the last line cut the
+    actual cause off: pip's "No matching distribution" arrives as the
+    second-to-last line."""
     lines = [ln.strip() for ln in (stderr or "").splitlines() if ln.strip()]
     text = " | ".join(lines[-6:])
     return text[-limit:]
 
 
-def _uv_resolve(directory: Path, source: str, py: str, runner,
-                timeout: int) -> tuple[str | None, str, str]:
-    """`uv pip compile --python-version X.Y <file>` → (pinned text, error, code).
+def _tool_output_failure(tool: str, subproject: str, stderr: str, what: str) -> str:
+    """The reason a user sees when a tool ran but gave nothing usable.
+
+    A tool's stderr is never that reason. It quotes whatever it was reading
+    when it stopped, and a repository chooses what that is: uv's parse error
+    printed the offending line of `-r /etc/os-release`, and of any short file
+    the API can read. The tail goes to the server log, redacted; the user
+    gets a fixed sentence."""
+    logger.warning("deps_tool_failed tool=%s subproject=%s stderr=%s",
+                   tool, subproject, redact_text(_stderr_tail(stderr)))
+    return f"{tool} {what} (the details are in the server log)"
+
+
+# ─── A requirements file, made safe to hand to uv ────────────────────
+#
+# uv reads a requirements file the way pip does, and a requirements file is a
+# small program: `-r`/`-c` read other files (another tenant's clone is a
+# sibling, `/etc/os-release` is a path), `--index-url`/`--find-links` make the
+# API container fetch any address, `-e`/`file:`/`name @ url` read local paths
+# or fetch URLs. uv only ever sees a copy this module wrote: plain
+# requirements and constraints, with includes flattened when, and only when,
+# they resolve inside the clone.
+
+#: How many files deep `-r`/`-c` are followed, and how many lines in all.
+_MAX_INCLUDE_DEPTH = 8
+_MAX_REQUIREMENT_LINES = 10_000
+
+#: `name[extras] <specifiers> ; <markers>` and nothing else: no `@`, `:`, `/`,
+#: `$` or braces, so no URL, no path and no `${VAR}` expansion gets through.
+#: Blanks are a space or a tab, never `\s`, and the end is `\Z`, never `$`: a
+#: pyproject dependency is a TOML string, and `"x>=1\n-e .."` would otherwise
+#: match and write a second line, an option, into the copy uv reads.
+_SAFE_REQUIREMENT = re.compile(
+    r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?"
+    r"[ \t]*(?:\[[A-Za-z0-9._, \t-]*\])?"
+    r"[ \t]*(?:\(?[ \t]*[<>=!~][A-Za-z0-9.*+!<>=~, \t-]*\)?)?"
+    r"[ \t]*(?:;[A-Za-z0-9_ \t.'\"<>=!~(),*+-]*)?\Z")
+#: Per-requirement options (`--hash=…`) start the first ` -x` / ` --x`.
+_REQUIREMENT_OPTIONS = re.compile(r"\s+--?[A-Za-z]")
+_COMMENT = re.compile(r"(^|\s+)#.*$")
+
+#: The `requirements_refused` reason code: uv was not run on this file.
+REQUIREMENTS_REFUSED = "requirements_refused"
+
+
+class _Refused(Exception):
+    """The requirements reach outside the clone; nothing of them is resolved."""
+
+
+def _confined(root: Path, path: Path) -> Path | None:
+    """``path`` with every link resolved, when that is still inside ``root``."""
+    try:
+        real = Path(os.path.realpath(path))
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return real if real == root or root in real.parents else None
+
+
+def _read_confined(root: Path, path: Path) -> str | None:
+    """The text of ``path`` when it resolves inside the clone, else None."""
+    real = _confined(root, path)
+    return read_regular(real) if real is not None else None
+
+
+def _logical_lines(text: str) -> list[str]:
+    """Requirement-file lines with `\\` continuations joined and comments cut."""
+    out: list[str] = []
+    pending = ""
+    for raw in text.splitlines():
+        if raw.endswith("\\"):
+            pending += raw[:-1] + " "
+            continue
+        line = _COMMENT.sub("", pending + raw).strip()
+        pending = ""
+        if line:
+            out.append(line)
+    if pending.strip():
+        out.append(_COMMENT.sub("", pending).strip())
+    return [ln for ln in out if ln]
+
+
+def _include_option(line: str) -> tuple[str, str] | None:
+    """(`r` or `c`, the path) for an include line, else None."""
+    for long, short, kind in (("--requirement", "-r", "r"), ("--constraint", "-c", "c")):
+        if line.startswith(long):
+            rest = line[len(long):]
+            if rest[:1] in ("=", " ", "\t"):
+                return kind, rest.lstrip(" \t=").strip()
+            if not rest:
+                return kind, ""
+        elif line.startswith(short) and not line.startswith("--"):
+            return kind, line[len(short):].lstrip(" \t=").strip()
+    return None
+
+
+@dataclass
+class _SafeRequirements:
+    requirements: list[str] = field(default_factory=list)
+    constraints: list[str] = field(default_factory=list)
+    #: Lines not handed to uv: options (index URLs, find-links, editables, …)
+    #: and requirements that are a path or a URL rather than a name.
+    skipped: int = 0
+
+
+def _flatten(root: Path, path: Path, kind: str, out: _SafeRequirements,
+             seen: set[Path], depth: int) -> None:
+    what = "includes a file that is" if depth else "is"
+    real = _confined(root, path)
+    if real is None:
+        raise _Refused(f"{what} outside the repository")
+    if real in seen:
+        return
+    if depth > _MAX_INCLUDE_DEPTH:
+        raise _Refused(f"nests includes more than {_MAX_INCLUDE_DEPTH} deep")
+    text = read_regular(real)
+    if text is None:
+        raise _Refused(f"{what} missing or unreadable")
+    seen.add(real)
+    for line in _logical_lines(text):
+        if len(out.requirements) + len(out.constraints) + out.skipped > _MAX_REQUIREMENT_LINES:
+            raise _Refused(f"has more than {_MAX_REQUIREMENT_LINES} lines")
+        include = _include_option(line)
+        if include is not None:
+            inc_kind, target = include
+            if (not target or "://" in target or "$" in target
+                    or target.startswith(("file:", "~")) or os.path.isabs(target)):
+                raise _Refused("includes a file outside the repository")
+            # A constraint file's own `-r` lines are constraints too.
+            _flatten(root, real.parent / target, "c" if kind == "c" else inc_kind,
+                     out, seen, depth + 1)
+            continue
+        if line.startswith("-"):
+            # -e/--editable, -i/--index-url, --extra-index-url, -f/--find-links,
+            # --no-index, --trusted-host, … : none of them is a package.
+            out.skipped += 1
+            continue
+        requirement = _REQUIREMENT_OPTIONS.split(line, maxsplit=1)[0].strip()
+        if not _SAFE_REQUIREMENT.match(requirement):
+            out.skipped += 1        # `name @ url`, `./path`, `file:…`, `git+…`
+            continue
+        (out.constraints if kind == "c" else out.requirements).append(requirement)
+
+
+def _pyproject_requirements(root: Path, path: Path, out: _SafeRequirements) -> None:
+    """`[project].dependencies`, read as data. uv is never given the
+    pyproject itself: its `[tool.uv]` sources and indexes, and its path and
+    URL dependencies, are the same reach outside the clone as `-r`."""
+    import tomllib
+
+    text = _read_confined(root, path)
+    if text is None:
+        raise _Refused("is outside the repository or unreadable")
+    try:
+        project = tomllib.loads(text).get("project") or {}
+    except (tomllib.TOMLDecodeError, AttributeError):
+        project = {}
+    # Dynamic or absent dependencies leave nothing to resolve: building the
+    # project to learn them is exactly what never happens here.
+    deps = project.get("dependencies") if isinstance(project, dict) else None
+    for dep in deps if isinstance(deps, list) else []:
+        # The same cut as a requirements line: ` --find-links ..` after a
+        # marker is an option to uv, never part of a PEP 508 string.
+        requirement = _REQUIREMENT_OPTIONS.split(str(dep).strip(), maxsplit=1)[0].strip()
+        if _SAFE_REQUIREMENT.match(requirement):
+            out.requirements.append(requirement)
+        else:
+            out.skipped += 1
+
+
+def _safe_python_requirements(repo_path: Path, directory: Path,
+                              source: str) -> _SafeRequirements:
+    """What uv may resolve for ``directory/source``. Raises `_Refused` when
+    the file reaches outside the clone — that is refused, never trimmed, so a
+    repository learns nothing about what is out there."""
+    root = Path(os.path.realpath(repo_path))
+    out = _SafeRequirements()
+    if source == "pyproject.toml":
+        _pyproject_requirements(root, directory / source, out)
+    else:
+        _flatten(root, directory / source, "r", out, set(), 0)
+    return out
+
+
+def _uv_failure_reason(stderr: str, code: int, subproject: str) -> str:
+    """A fixed sentence for a failed `uv pip compile` (see
+    `_tool_output_failure`): which kind of failure, never uv's own words."""
+    logger.warning("deps_uv_failed code=%s subproject=%s stderr=%s",
+                   code, subproject, redact_text(_stderr_tail(stderr)))
+    low = (stderr or "").lower()
+    if "no solution found" in low:
+        reason = "no set of versions satisfies the requirements"
+        if "no wheels" in low or "building source distributions is disabled" in low:
+            reason += (" (a requirement has no wheel for this Python, and source "
+                       "distributions are never built)")
+        return reason
+    if any(k in low for k in ("failed to fetch", "network", "connect", "dns",
+                              "timed out", "tls", "certificate")):
+        return "the package index could not be reached"
+    return f"uv exited {code} (the details are in the server log)"
+
+
+def _uv_resolve(repo_path: Path, directory: Path, source: str, py: str, runner,
+                timeout: int) -> tuple[str | None, str, str, int]:
+    """`uv pip compile --python-version X.Y <file>` → (pinned text, error, code,
+    lines not resolved).
 
     Metadata only (`--no-build`: a source distribution is never built, so no
     repo-supplied build backend executes). The output is the FULL pinned tree
     for the target Python — what osv-scanner's own manifest resolution got
-    wrong (anyio 4.9.0 where the real resolution is 4.15.1)."""
-    result = runner(
-        ["uv", "pip", "compile", source, "--python-version", py,
-         "--no-header", "--no-annotate", "--quiet", "--no-build"],
-        directory, timeout)
+    wrong (anyio 4.9.0 where the real resolution is 4.15.1).
+
+    uv reads only a copy written here (`_safe_python_requirements`), from an
+    empty folder of its own, and a file that reaches outside the clone is
+    refused with ``REQUIREMENTS_REFUSED``."""
+    try:
+        safe = _safe_python_requirements(repo_path, directory, source)
+    except _Refused as why:
+        return None, f"{source} {why}, which is not read", REQUIREMENTS_REFUSED, 0
+    with tempfile.TemporaryDirectory(prefix="uv-compile-") as tmp:
+        lines = list(safe.requirements)
+        if safe.constraints:
+            (Path(tmp) / "constraints.txt").write_text(
+                "\n".join(safe.constraints) + "\n", encoding="utf-8")
+            lines.append("-c constraints.txt")
+        req_file = Path(tmp) / "requirements.txt"
+        req_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        result = runner(
+            ["uv", "pip", "compile", str(req_file), "--python-version", py,
+             "--no-header", "--no-annotate", "--quiet", "--no-build", "--no-config",
+             "--no-sources"],
+            directory, timeout)
     if not result.ok:
         # A runner that says "did not run" without a code is a missing binary.
-        return None, result.error, result.reason_code or TOOL_MISSING
+        return None, result.error, result.reason_code or TOOL_MISSING, safe.skipped
+    if result.code == 0 and not safe.requirements:
+        return (None, f"{source} names no package by name and version",
+                "uv_failed", safe.skipped)
     if result.code != 0 or not result.stdout.strip():
-        return None, _stderr_tail(result.stderr) or f"uv exited {result.code}", "uv_failed"
-    return result.stdout, "", ""
+        return (None, _uv_failure_reason(result.stderr, result.code,
+                                         _rel(repo_path, directory)),
+                "uv_failed", safe.skipped)
+    return result.stdout, "", "", safe.skipped
 
 
 def _pinned_lines(text: str) -> list[str]:
@@ -1137,7 +1626,8 @@ def _pip_audit_compiled(directory: Path, pinned: list[str], runner,
             return None, result.error
         payload = _loads(result.stdout)
         if payload is None:
-            return None, _stderr_tail(result.stderr) or "no JSON on stdout"
+            return None, _tool_output_failure("pip-audit", directory.name,
+                                              result.stderr, "printed no JSON")
         return payload, ""
 
 
@@ -1308,7 +1798,7 @@ def audit_repo(
             if PIP_AUDIT_NO_EXEC:
                 payload, note = _pip_audit_pinned_only(
                     directory, target, runner, timeout,
-                    "execution disabled (DEPS_PIP_AUDIT_NO_EXEC=1)")
+                    "execution disabled (DEPS_PIP_AUDIT_NO_EXEC=1)", repo_path=repo_path)
                 if payload is None:
                     checks.append(EcosystemCheck(
                         "PyPI", "pip-audit", tag, "not_checked",
@@ -1320,7 +1810,8 @@ def audit_repo(
                                     reason_code="pip_exec_disabled"),
                      parse_pip_audit(payload, **parse_kw))
                 continue
-            text, uv_err, uv_code = _uv_resolve(directory, source, py_ver, runner, timeout)
+            text, uv_err, uv_code, unresolved = _uv_resolve(
+                repo_path, directory, source, py_ver, runner, timeout)
             if text is not None:
                 pinned = _pinned_lines(text)
                 payload, err = _pip_audit_compiled(directory, pinned, runner, timeout)
@@ -1333,59 +1824,54 @@ def audit_repo(
                 for line in pinned:
                     name, _, ver = line.partition("==")
                     resolved[(sub, _pep503(name))] = ver
+                reason = (f"resolved on {today} for Python {py_ver} ({py_from}) with "
+                          f"uv, no lock file — {len(pinned)} packages")
+                if unresolved:
+                    reason += (f"; {unresolved} line(s) not resolved (options such as "
+                               f"index URLs, editables, paths and URLs are not followed)")
                 _add(EcosystemCheck(
-                        "PyPI", "pip-audit", tag, "checked",
-                        f"resolved on {today} for Python {py_ver} ({py_from}) with "
-                        f"uv, no lock file — {len(pinned)} packages",
+                        "PyPI", "pip-audit", tag, "checked", reason,
                         reason_code="resolved_no_lock"),
                      parse_pip_audit(payload, **parse_kw))
                 continue
 
-            # 3. No uv result. Say why IN FULL (the tail of stderr, not the
-            #    first 200 characters of its last line), then fall back.
+            # 3. No uv result. Say which kind of failure it was (never uv's
+            #    own stderr, which quotes what it read), then fall back to the
+            #    file's own pinned lines.
             uv_missing = uv_code == TOOL_MISSING
-            uv_note = ("" if uv_missing else
+            refused = uv_code == REQUIREMENTS_REFUSED
+            uv_note = ("" if uv_missing else uv_err if refused else
                        f"uv resolution failed for Python {py_ver} ({py_from}): {uv_err}")
             if not uv_missing:
                 payload, note = _pip_audit_pinned_only(
-                    directory, target, runner, timeout, uv_note)
+                    directory, target, runner, timeout, uv_note, repo_path=repo_path)
                 if payload is not None:
                     _add(EcosystemCheck(
                             "PyPI", "pip-audit", tag, "partial", note,
-                            reason_code="pip_resolution_failed"),
+                            reason_code=(REQUIREMENTS_REFUSED if refused
+                                         else "pip_resolution_failed")),
                          parse_pip_audit(payload, **parse_kw))
                 else:
                     checks.append(EcosystemCheck(
-                        "PyPI", "uv", tag, "failed", uv_note, reason_code="uv_failed"))
+                        "PyPI", "uv", tag, "failed", uv_note,
+                        reason_code=REQUIREMENTS_REFUSED if refused else "uv_failed"))
                 continue
-            # uv is not in this image: the original pip-audit resolution.
-            if target == ["."] and not PROJECT_BUILD_AUDIT:
+            # uv is not in this image. The original fallback, `pip-audit -r`
+            # or `pip-audit .`, resolves with pip, and pip builds a source
+            # distribution to read its metadata: the repository's own
+            # setup.py or build backend (or one it points at by URL) ran in
+            # this process. Never again: the pinned requirements are audited
+            # without pip, and the rest is said to be unchecked.
+            payload, note = _pip_audit_pinned_only(
+                directory, target, runner, timeout, UV_MISSING_NOTE, repo_path=repo_path)
+            if payload is None:
                 checks.append(EcosystemCheck(
                     "PyPI", "pip-audit", tag, "not_checked",
-                    "uv is not installed and project-build auditing is off "
-                    "(DEPS_PIP_AUDIT_PROJECT=0) — falling back to lock files + OSV"))
+                    f"{UV_MISSING_NOTE} — falling back to lock files + OSV",
+                    reason_code="uv_missing"))
                 continue
-            cmd = ["pip-audit", "-s", "osv", "-f", "json",
-                   "--progress-spinner", "off", *target]
-            result = runner(cmd, directory, timeout)
-            if not result.ok:
-                checks.append(EcosystemCheck("PyPI", "pip-audit", sub,
-                                             "not_checked", result.error))
-                break   # the binary is missing/timing out — retrying per file is pointless
-            payload = _loads(result.stdout)
-            degraded = ""
-            if payload is None:
-                payload, degraded = _pip_audit_pinned_only(
-                    directory, target, runner, timeout, _stderr_tail(result.stderr))
-            if payload is None:
-                checks.append(EcosystemCheck(
-                    "PyPI", "pip-audit", tag, "failed",
-                    degraded or _stderr_tail(result.stderr) or "no JSON on stdout"))
-                continue
-            _add(EcosystemCheck(
-                    "PyPI", "pip-audit", tag,
-                    "partial" if degraded else "checked", degraded,
-                    reason_code="pip_resolution_failed" if degraded else ""),
+            _add(EcosystemCheck("PyPI", "pip-audit", tag, "partial", note,
+                                reason_code="uv_missing"),
                  parse_pip_audit(payload, **parse_kw))
 
     # ── npm family: the lock file decides which tool owns the project ─
@@ -1420,6 +1906,13 @@ def audit_repo(
     # ── Go ───────────────────────────────────────────────────────────
     for directory in _manifest_dirs(repo_path, "go.mod"):
         sub = _rel(repo_path, directory)
+        outside = _go_reaches_outside(repo_path, directory)
+        if outside:
+            checks.append(EcosystemCheck(
+                "Go", "govulncheck", sub, "not_checked",
+                f"{outside} points at a folder outside the repository, which is not read",
+                reason_code=REQUIREMENTS_REFUSED))
+            continue
         result = runner(["govulncheck", "-json", "./..."], directory, timeout)
         if not result.ok:
             if result.reason_code == TOOL_MISSING:
@@ -1457,8 +1950,9 @@ def audit_repo(
             continue
         payload = _loads(result.stdout)
         if payload is None:
-            checks.append(EcosystemCheck("crates.io", "cargo-audit", sub, "failed",
-                                         (result.stderr or "no JSON").strip()[:200]))
+            checks.append(EcosystemCheck(
+                "crates.io", "cargo-audit", sub, "failed",
+                _tool_output_failure("cargo-audit", sub, result.stderr, "printed no JSON")))
             continue
         _add(EcosystemCheck("crates.io", "cargo-audit", sub, "checked"),
              parse_cargo_audit(payload, direct=direct_by_eco.get("crates.io"), subproject=sub))
@@ -1474,8 +1968,10 @@ def audit_repo(
             continue
         payload = _loads(result.stdout)
         if payload is None:
-            checks.append(EcosystemCheck("Packagist", "composer-audit", sub, "failed",
-                                         (result.stderr or "no JSON").strip()[:200]))
+            checks.append(EcosystemCheck(
+                "Packagist", "composer-audit", sub, "failed",
+                _tool_output_failure("composer-audit", sub, result.stderr,
+                                     "printed no JSON")))
             continue
         _add(EcosystemCheck("Packagist", "composer-audit", sub, "checked"),
              parse_composer_audit(payload, subproject=sub))
@@ -1544,7 +2040,7 @@ def _add_npm_family(
             return
         checks.append(EcosystemCheck(
             "npm", tool, sub, "failed",
-            _stderr_tail(result.stderr) or "no JSON on stdout"))
+            _tool_output_failure(tool, sub, result.stderr, "printed no JSON")))
         return
 
     prod_names: set[str] | None = None

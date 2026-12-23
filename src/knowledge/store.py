@@ -1465,10 +1465,12 @@ async def authenticate_token(session: AsyncSession, raw: str | None) -> PublishA
     """The pack a publish token opens, or None — for EVERY way it can fail.
 
     Asked on every call, with nothing cached: the row must exist and be neither
-    revoked nor expired, its maker must still exist and be active, and the maker
-    must be able to MAINTAIN the pack right now (a fresh principal: a team they
-    were removed from, an audience that changed, a workspace they left, an
-    account that was switched off all end the token on its next use). The caller
+    revoked nor expired, its maker must still exist and be active, the token must
+    be younger than the maker's sign-in cutoff (``User.proven_before_cutoff``),
+    and the maker must be able to MAINTAIN the pack right now (a fresh principal:
+    a team they were removed from, an audience that changed, a workspace they
+    left, an account that was switched off all end the token on its next use;
+    so does a link to an external identity or a password reset). The caller
     cannot tell which of those it was, and neither can a timing probe tell a
     token that never existed from one that lapsed beyond what a lookup costs.
     """
@@ -1486,6 +1488,13 @@ async def authenticate_token(session: AsyncSession, raw: str | None) -> PublishA
         return None
     user = get_user_store().get_by_id(row.created_by_id)
     if user is None or not getattr(user, "is_active", True):
+        return None
+    if user.proven_before_cutoff(row.created_at):
+        # Made before the account ended every sign-in (linked to an external
+        # identity, password reset): by whoever held it then, a squatter who
+        # signed up with the owner's address included. The maker is re-read
+        # here, so the token would otherwise go on working for the new holder's
+        # rights.
         return None
     principal = await principal_for(session, user, row.workspace_id)
     try:

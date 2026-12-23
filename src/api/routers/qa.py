@@ -172,6 +172,15 @@ async def ask(
                                workspace_id=workspace_id)
     if chat is None:
         raise HTTPException(status_code=404, detail="chat not found")
+    # And the per-person rule GET /api/chats/{id} applies: a chat aimed at a
+    # repository this member may not read is not theirs to continue. Its
+    # history, earlier answers quoting that repository, goes to the model as
+    # context, so asking it to repeat the conversation was the read the chat
+    # routes refuse.
+    from src.api.routers.chats import _visible_chat_ids
+
+    if str(chat.id) not in await _visible_chat_ids(session, user, workspace_id, [chat]):
+        raise HTTPException(status_code=404, detail="chat not found")
 
     # 2. Determine the target repos: the project's repos, or a single repo.
     # Scoped too: a chat may legitimately belong to this workspace while

@@ -23,8 +23,14 @@ def _git(*args: str, cwd: Path) -> str:
 
 
 @pytest.fixture
-def remote_and_clone(tmp_path: Path):
-    """A bare 'remote' with one commit, plus a working clone of it."""
+def remote_and_clone(tmp_path: Path, monkeypatch):
+    """A bare 'remote' with one commit, plus a working clone of it.
+
+    The remote is a local path, which the product never pushes to
+    (`_NO_LOCAL_REMOTE`): lifted here, for this test's own bare repository."""
+    from src.agent import workspace
+
+    monkeypatch.setattr(workspace, "_NO_LOCAL_REMOTE", [])
     remote = tmp_path / "remote.git"
     subprocess.run(["git", "init", "--bare", "-b", "main", str(remote)],
                    check=True, capture_output=True)

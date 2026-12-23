@@ -97,7 +97,7 @@ def test_every_loopback_caller_names_the_workspace_it_acts_in():
     from src.generation import claude_docs
     from src.review import claude_engine
 
-    assert "_mint_mcp_token(row.user_id, row.workspace_id)" in inspect.getsource(runner)
+    assert "_mint_mcp_token(row.user_id, row.workspace_id," in inspect.getsource(runner)
     assert "_mint_mcp_token(user_id, workspace_id)" in inspect.getsource(claude_engine)
     assert "self.workspace_id)" in inspect.getsource(claude_docs).split("_mint_mcp_token")[-1]
 

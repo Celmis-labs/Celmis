@@ -1537,7 +1537,8 @@ def add_ui_safety_net(plan: Plan, message: str,
 
 
 def resolve_scope(plan: Plan, *, workspace_id: str,
-                  caller: dict[str, Any] | None = None) -> Plan:
+                  caller: dict[str, Any] | None = None,
+                  readable: set[str] | None = None) -> Plan:
     """Fill in which repositories each step actually covers, and block early.
 
     The same selection the action will make, run here so the person sees the
@@ -1547,6 +1548,10 @@ def resolve_scope(plan: Plan, *, workspace_id: str,
 
     `caller` (role and global status) lets a settings step that the caller's
     role cannot make be refused on the card instead of after the press.
+
+    `readable` is the slugs the asker may read (`plan_readable_slugs`): a
+    repository outside it is not registered, for them, so the card neither
+    names it in "all of them" nor tells it from one that does not exist.
     """
     from src.api.auto_review import get_auto_review_store
     from src.automation.actions import (
@@ -1565,7 +1570,8 @@ def resolve_scope(plan: Plan, *, workspace_id: str,
         return plan
 
     store = get_auto_review_store()
-    registered = {c.repo_slug: c for c in store.list_for_workspace(workspace_id)}
+    registered = {c.repo_slug: c for c in store.list_for_workspace(workspace_id)
+                  if readable is None or c.repo_slug in readable}
 
     for step in plan.steps:
         if CATALOGUE.get(step.action or "", {}).get("reads"):
@@ -1608,6 +1614,22 @@ def resolve_scope(plan: Plan, *, workspace_id: str,
                 f"queued at once. Narrow it down, or run it in batches."
             )
     return plan
+
+
+async def plan_readable_slugs(user_id: str, workspace_id: str) -> set[str]:
+    """The workspace's repositories `user_id` may read — the set
+    `resolve_scope` resolves a plan's repositories against (the per-repository
+    routes' `read` gate; owners and admins read every one). Nobody known reads
+    none."""
+    from src.api.auto_review import get_auto_review_store
+    from src.api.deps import code_readable_repo_slugs
+    from src.users import get_user_store
+
+    user = get_user_store().get_by_id(user_id) if user_id else None
+    if user is None:
+        return set()
+    slugs = [c.repo_slug for c in get_auto_review_store().list_for_workspace(workspace_id)]
+    return await code_readable_repo_slugs(user, workspace_id, slugs)
 
 
 def _explain_topic(raw: Any) -> str:
@@ -1816,7 +1838,7 @@ async def execute(plan: Plan, actor, session, caller: dict[str, Any] | None = No
         elif step.action == "set_auto_review":
             # Synchronous: it writes config rather than queueing work, so it
             # is done by the time this returns.
-            outcome = set_auto_review(
+            outcome = await set_auto_review(
                 actor,
                 repo_slugs=args.get("repo_slugs"),
                 owner=args.get("owner"),

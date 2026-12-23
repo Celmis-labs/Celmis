@@ -39,7 +39,10 @@ BAD = [
 ]
 
 
-async def _get(w, url, who="member_a"):
+async def _get(w, url, who=None):
+    # A member reads the workspace layer; a repository's layer only with a
+    # grant on it — editor_a holds one on A_REPO, member_a none (404).
+    who = who or ("editor_a" if url == POLICY else "member_a")
     r = await w.client.get(url, headers=w.h(who, "ws-a"))
     assert r.status_code == 200, r.text
     return r.json()

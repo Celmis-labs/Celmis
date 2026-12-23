@@ -109,7 +109,10 @@ def _clear_settings() -> None:
 
 @pytest.fixture(scope="session", autouse=True)
 def _web_session_table(tmp_path_factory):
-    """Every sign-in now stores a refresh credential in `oauth_refresh_tokens`.
+    """Every sign-in now stores a refresh credential in `oauth_refresh_tokens`,
+    and linking an existing account to Google or single sign-on revokes the
+    account's earlier credentials there and in `mcp_tokens`, and consumes its
+    waiting codes in `oauth_auth_codes`.
 
     A throwaway SQLite file stands in for Postgres so the many tests that
     sign somebody up through a bare router need no database. A test that
@@ -118,13 +121,15 @@ def _web_session_table(tmp_path_factory):
     from sqlalchemy import create_engine, event
 
     import src.llm.budget as budget
-    from src.db.models import OAuthRefreshToken
+    from src.db.models import McpToken, OAuthAuthCode, OAuthRefreshToken
 
     engine = create_engine(f"sqlite:///{tmp_path_factory.mktemp('web-session-db') / 'c.db'}")
     from tests.api.rbac_world import _sqlite_booleans
 
     event.listen(engine, "connect", _sqlite_booleans)
     OAuthRefreshToken.__table__.create(engine)
+    McpToken.__table__.create(engine)
+    OAuthAuthCode.__table__.create(engine)
     previous = budget._ENGINE
     if previous is None:
         budget._ENGINE = engine

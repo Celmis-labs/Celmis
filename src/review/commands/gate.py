@@ -58,6 +58,23 @@ def own_text_reason(ev: CommentEvent) -> str:
     return ""
 
 
+def has_repository_access(ev: CommentEvent, provider) -> bool:
+    """Can this commenter read the repository's own business, not merely take
+    part in one pull request? A private repository (whoever can comment there
+    already has access), an owner, member or collaborator, or write access.
+    Being the pull request's author is not enough: on a public repository
+    anyone can be that."""
+    if (getattr(ev, "repo_private", None) is True
+            or getattr(ev, "actor_assoc", "") in GITHUB_MEMBER_ASSOCIATIONS):
+        return True
+    try:
+        level = provider.actor_permission(
+            ev.repo, actor_id=ev.actor_id, actor_name=ev.actor_name)
+    except Exception:  # noqa: BLE001 — unknown, not access
+        return False
+    return level == "write"
+
+
 def authorize(ev: CommentEvent, provider, mode: str) -> Verdict:
     """May this commenter command the bot? See the module docstring."""
     mode = mode if mode in (REPO_ACCESS, PARTICIPANTS, ANYONE) else REPO_ACCESS

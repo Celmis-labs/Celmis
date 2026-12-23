@@ -72,6 +72,15 @@ services:
   #      is not something to discover mid-deploy. Doing it here is explicit,
   #      idempotent, and — unlike /docker-entrypoint-initdb.d, which only ever
   #      runs on a virgin volume — it also works on the existing production box.
+  #   3. Give the proxy its own role, `litellm`: LOGIN and nothing else, owner
+  #      of its database and of everything in it. It used to connect as
+  #      POSTGRES_USER, the cluster superuser that owns the Celmis database, so
+  #      any SQL a bug in the proxy let through ran with every tenant's data in
+  #      reach (and `COPY … TO PROGRAM` on the database host). On an existing
+  #      box the database and its objects are handed over on the next start, in
+  #      one transaction. Its password is LITELLM_DB_PASSWORD; an .env from
+  #      before that variable falls back to POSTGRES_PASSWORD (still a role
+  #      without privileges) until ./scripts/init-env.sh fills it.
   litellm-init:
     image: postgres:17-alpine     # already pulled for `postgres`; brings psql
     container_name: celmis-litellm-init
@@ -87,6 +96,7 @@ services:
       PGPASSWORD: "${POSTGRES_PASSWORD}"
       PGDATABASE: postgres        # maintenance DB — CREATE DATABASE needs one
       LITELLM_DB: "${LITELLM_DB:-litellm}"
+      LITELLM_DB_PASSWORD: "${LITELLM_DB_PASSWORD:-${POSTGRES_PASSWORD}}"
       LITELLM_MASTER_KEY: "${LITELLM_MASTER_KEY:-}"
       LITELLM_SALT_KEY: "${LITELLM_SALT_KEY:-}"
     entrypoint:
@@ -104,15 +114,57 @@ services:
         case "$${LITELLM_DB}" in
           *[!A-Za-z0-9_]*|"") fail "LITELLM_DB must be a bare identifier ([A-Za-z0-9_]); got '$${LITELLM_DB}'." ;;
         esac
+        [ -n "$${LITELLM_DB_PASSWORD}" ] || fail "LITELLM_DB_PASSWORD (or POSTGRES_PASSWORD) must be set."
+        ROLE=litellm
+        [ "$${PGUSER}" != "$${ROLE}" ] || fail "POSTGRES_USER is '$${ROLE}', the name of the gateway's own role. Rename one of them."
         psql -v ON_ERROR_STOP=1 -Atqc 'SELECT 1' >/dev/null || fail "cannot reach postgres as '$${PGUSER}'."
+        psql -v ON_ERROR_STOP=1 -q -v role="$${ROLE}" -v pw="$${LITELLM_DB_PASSWORD}" <<'SQL' \
+          || fail "could not create the gateway's own role '$${ROLE}'."
+        SELECT format('CREATE ROLE %I LOGIN', :'role')
+         WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role') \gexec
+        ALTER ROLE :"role" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'pw';
+        SQL
         if psql -v ON_ERROR_STOP=1 -Atqc "SELECT 1 FROM pg_database WHERE datname = '$${LITELLM_DB}'" | grep -q 1; then
           echo "litellm-init: database '$${LITELLM_DB}' already present"
         else
           echo "litellm-init: creating database '$${LITELLM_DB}'"
-          createdb "$${LITELLM_DB}" \
+          createdb -O "$${ROLE}" "$${LITELLM_DB}" \
             || psql -v ON_ERROR_STOP=1 -Atqc "SELECT 1 FROM pg_database WHERE datname = '$${LITELLM_DB}'" | grep -q 1 \
             || fail "could not create database '$${LITELLM_DB}' (does '$${PGUSER}' have CREATEDB?)."
         fi
+        # Everything in the proxy's database becomes its role's. Idempotent:
+        # only what another role still owns is altered. Sequences that belong
+        # to a column move with their table.
+        psql -v ON_ERROR_STOP=1 -q --single-transaction -d "$${LITELLM_DB}" \
+          -v role="$${ROLE}" -v db="$${LITELLM_DB}" <<'SQL' \
+          || fail "could not hand database '$${LITELLM_DB}' to role '$${ROLE}'."
+        ALTER DATABASE :"db" OWNER TO :"role";
+        ALTER SCHEMA public OWNER TO :"role";
+        SELECT format('ALTER %s %I.%I OWNER TO %I',
+                      CASE c.relkind WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW'
+                                     WHEN 'S' THEN 'SEQUENCE' WHEN 'f' THEN 'FOREIGN TABLE'
+                                     ELSE 'TABLE' END,
+                      n.nspname, c.relname, :'role')
+          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+           AND c.relowner <> (SELECT oid FROM pg_roles WHERE rolname = :'role')
+           AND NOT (c.relkind = 'S' AND EXISTS (
+                 SELECT 1 FROM pg_depend d
+                  WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid
+                    AND d.deptype IN ('a', 'i'))) \gexec
+        SELECT format('ALTER TYPE %I.%I OWNER TO %I', n.nspname, t.typname, :'role')
+          FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+         WHERE n.nspname = 'public' AND t.typtype IN ('e', 'd', 'r', 'm')
+           AND t.typowner <> (SELECT oid FROM pg_roles WHERE rolname = :'role') \gexec
+        SELECT format('ALTER ROUTINE %I.%I(%s) OWNER TO %I', n.nspname, p.proname,
+                      pg_get_function_identity_arguments(p.oid), :'role')
+          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+         WHERE n.nspname = 'public'
+           AND p.proowner <> (SELECT oid FROM pg_roles WHERE rolname = :'role')
+           AND NOT EXISTS (SELECT 1 FROM pg_depend d
+                            WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid
+                              AND d.deptype = 'e') \gexec
+        SQL
         echo "litellm-init: ok"
     security_opt:
       - no-new-privileges:true
@@ -146,8 +198,15 @@ services:
       # SET ONCE — rotating it makes every stored key unreadable.
       LITELLM_SALT_KEY: "${LITELLM_SALT_KEY:-}"
       # Separate database on the SAME Postgres instance (Prisma URL — no +asyncpg).
-      DATABASE_URL: "postgresql://${POSTGRES_USER:-analyzer}:${POSTGRES_PASSWORD}@postgres:5432/${LITELLM_DB:-litellm}"
+      # Its own role (see litellm-init), never POSTGRES_USER. The api is given
+      # this very value (the anchor) and refuses Software Factory server runs
+      # while it names the main role.
+      DATABASE_URL: &litellm_database_url "postgresql://litellm:${LITELLM_DB_PASSWORD:-${POSTGRES_PASSWORD}}@postgres:5432/${LITELLM_DB:-litellm}"
       STORE_MODEL_IN_DB: "True"   # /model/new + /key/generate persist across restarts
+      # Never fetch an image URL found in a request (it would be fetched from
+      # here, next to postgres and the api): media comes inline or not at
+      # all. The model forwarder refuses such requests first (design §17.4).
+      MAX_IMAGE_URL_DOWNLOAD_SIZE_MB: "0"
       LITELLM_MODE: "PRODUCTION"
       LITELLM_LOG: "ERROR"
       NO_DOCS: "True"
@@ -170,6 +229,12 @@ services:
     volumes:
       - ./deploy/litellm/config.yaml:/app/config.yaml:ro
     command: ["--config", "/app/config.yaml", "--port", "4000", "--num_workers", "1"]
+    networks:
+      # `default` as before, for postgres, the api and the internet. And
+      # factory_llm_net, where the model forwarder is its only neighbour: the
+      # one way a server engine's request reaches the proxy.
+      - default
+      - factory_llm_net
     healthcheck:
       # `python3` is what the image installs (apk add … python3); a bare
       # `python` is not guaranteed to be on PATH. No curl/wget either, which is
@@ -184,6 +249,93 @@ services:
       start_period: 120s
     security_opt:
       - no-new-privileges:true
+
+  # ─── Model forwarder — the one door from a server engine to a model ───
+  #
+  # Off unless the `factory` profile is active, and useless without the
+  # `gateway` one: COMPOSE_PROFILES=gateway,factory. A Software Factory run on
+  # the server sends its model requests here with a LiteLLM key minted for
+  # that run alone (src/factory/model_key.py); this passes POST /v1/messages
+  # (+ /count_tokens) and /v1/chat/completions on to LiteLLM, without the
+  # body fields and headers that would re-route or re-bill them, and answers
+  # 404 to everything else (src/factory_forwarder/app.py, design §17.4).
+  #
+  # One network of its own in compose: factory_llm_net, where only LiteLLM
+  # is, internal (no route out of the host); LiteLLM itself reaches the
+  # provider over `default`. Each run's engine container stands on a network
+  # engine-host makes for that run alone (internal), and engine-host connects
+  # this container (by its container_name) into it under the alias
+  # `factory-forwarder` for the run's lifetime, so no two runs share a
+  # network. No secret here: the forwarder holds no key of its own, it
+  # carries the run's. No port is published, and 4100 is fixed.
+  #
+  # The api finds it through CELMIS_FACTORY_FORWARDER_URL, the address as the
+  # ENGINE containers see it: http://factory-forwarder:4100.
+  factory-forwarder:
+    image: ${CELMIS_REGISTRY:-ghcr.io/celmis-labs}/celmis-api:${CELMIS_TAG:-latest}
+    container_name: celmis-factory-forwarder
+    logging: *default-logging
+    restart: unless-stopped
+    profiles: ["factory"]
+    environment:
+      FACTORY_FORWARDER_UPSTREAM: "http://litellm:4000"
+      FACTORY_FORWARDER_PORT: "4100"
+      FACTORY_FORWARDER_MAX_BODY_BYTES: "${FACTORY_FORWARDER_MAX_BODY_BYTES:-33554432}"
+      FACTORY_FORWARDER_READ_TIMEOUT: "${FACTORY_FORWARDER_READ_TIMEOUT:-600}"
+    command: ["python", "-m", "src.factory_forwarder"]
+    networks:
+      - factory_llm_net
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 512m
+    healthcheck:
+      # A TCP connect: the forwarder has no health route on purpose (every
+      # path but its three answers 404).
+      test: ["CMD", "python", "-c",
+             "import socket;socket.create_connection(('127.0.0.1',4100),timeout=3).close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # ─── Egress proxy — a checks run's install step, and nothing else ─────
+  #
+  # Profile `factory` only. Squid with a domain allowlist of package
+  # registries (deploy/egress-proxy/squid.conf, design §9.3, D9) and no cache;
+  # its access log is this container's log. It stands on factory_egress_net,
+  # which has a way out, and on nothing of the api's. engine-host joins it to
+  # ONE checks run's network (by its container name, under the alias
+  # `factory-egress-proxy`) while that run's install step runs
+  # (`pip install`, `npm ci`), then takes it out again: the checks run
+  # offline, and an implementation run never has it in its network. Build it
+  # on the host that runs engine-host:
+  #
+  #   docker build -f deploy/egress-proxy/Dockerfile -t celmis-egress-proxy:local .
+  egress-proxy:
+    image: ${CELMIS_EGRESS_PROXY_IMAGE:-celmis-egress-proxy:local}
+    container_name: celmis-factory-egress-proxy
+    logging: *default-logging
+    restart: unless-stopped
+    profiles: ["factory"]
+    networks:
+      - factory_egress_net
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+      - /var/spool/squid:rw,noexec,nosuid,size=16m
+      - /var/log/squid:rw,noexec,nosuid,size=16m
+      - /run:rw,noexec,nosuid,size=1m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 256m
 
   # ─── FastAPI — Q&A API + PR review + auth ─────────────────────────────
   qdrant:
@@ -282,6 +434,20 @@ services:
       # Same value — LiteLLM's SDK reads this one for `litellm_proxy/…` chat
       # completions issued outside src/llm/completion.py (e.g. the deps report).
       LITELLM_PROXY_API_BASE: "${LITELLM_PROXY_URL:-}"
+      # The model forwarder as a server engine's container reaches it
+      # (http://factory-forwarder:4100 with the `factory` profile). Unset: a
+      # Software Factory run on the server is refused with that reason.
+      CELMIS_FACTORY_FORWARDER_URL: "${CELMIS_FACTORY_FORWARDER_URL:-}"
+      # Model hosts a server run may reach on a private address or over plain
+      # http (an OpenAI-compatible agent profile: Ollama, vLLM, LM Studio),
+      # comma-separated. Empty: only public https servers.
+      CELMIS_FACTORY_MODEL_HOSTS: "${CELMIS_FACTORY_MODEL_HOSTS:-}"
+      # The URL LiteLLM signs in to Postgres with: the litellm service's own
+      # DATABASE_URL, the same value by its anchor. Read only to know which
+      # role the proxy really uses: while it is the main role (or postgres, or
+      # its password is POSTGRES_PASSWORD) server runs are refused, since
+      # LiteLLM parses what their agents write (src/factory/model_key.py).
+      LITELLM_DATABASE_URL: *litellm_database_url
       # Optional outbound email (password reset + invites). Unset SMTP_HOST →
       # mailer-less behaviour: links are returned/logged for manual delivery.
       SMTP_HOST: "${SMTP_HOST:-}"
@@ -399,6 +565,9 @@ services:
       # single_tenant, so passing it through changes no existing installation
       # until an operator writes a value.
       CELMIS_DEPLOYMENT_MODE: "${CELMIS_DEPLOYMENT_MODE:-}"
+      # Under multi_tenant a workspace without its own provider key does not
+      # fall back to the env keys unless this is true (src/llm/keys.py).
+      LLM_HOUSE_ACCOUNT_FOR_EVERY_WORKSPACE: "${LLM_HOUSE_ACCOUNT_FOR_EVERY_WORKSPACE:-}"
       # Скільки клієнт чекає ПОНАД власний бюджет команди: черга sandbox-а,
       # завантаження tar і відповідь. Надсилається на дріт, щоб sandbox
       # обмежив своє очікування слота нашим терпінням, а не лише власною
@@ -446,6 +615,10 @@ services:
       # `[]`, not empty — pydantic cannot parse "" as a list and the API
       # would not start.
       LITELLM_PROXY_ALLOWED_HOSTS: '${LITELLM_PROXY_ALLOWED_HOSTS:-[]}'
+      # A workspace's self-hosted LLM base URL (src/llm/self_hosted_url.py)
+      # may resolve to a private address only for a host listed here, or on a
+      # single-tenant install with EGRESS_ALLOW_PRIVATE_NETWORK on.
+      LOCAL_LLM_ALLOWED_HOSTS: '${LOCAL_LLM_ALLOWED_HOSTS:-[]}'
       # A workspace's self-hosted GitLab (src/sync/gitlab_instance.py): hosts
       # that may resolve to private addresses / be reached over http, and a
       # PEM bundle for a private CA (path inside this container — mount it).
@@ -549,6 +722,7 @@ services:
       CELMIS_RL_UPLOAD: "${CELMIS_RL_UPLOAD:-10}"
       CELMIS_RL_UPLOAD_PART: "${CELMIS_RL_UPLOAD_PART:-600}"
       CELMIS_RL_LLM_TEST: "${CELMIS_RL_LLM_TEST:-12}"
+      CELMIS_RL_AUTH: "${CELMIS_RL_AUTH:-10}"
       CELMIS_UPLOAD_CHUNK_BYTES: "${CELMIS_UPLOAD_CHUNK_BYTES:-33554432}"
       # Uploads that follow a GitLab project: minutes between checks of the branch head (0 = off).
       CELMIS_UPLOAD_FOLLOW_MINUTES: "${CELMIS_UPLOAD_FOLLOW_MINUTES:-60}"
@@ -607,6 +781,13 @@ services:
       CELMIS_ISSUES_SWEEP_FIRST_DELAY_SECONDS: "${CELMIS_ISSUES_SWEEP_FIRST_DELAY_SECONDS:-300}"
       CELMIS_ISSUES_SWEEP_STAGGER_SECONDS: "${CELMIS_ISSUES_SWEEP_STAGGER_SECONDS:-5}"
       CELMIS_ISSUES_RECHECK_DEBOUNCE_SECONDS: "${CELMIS_ISSUES_RECHECK_DEBOUNCE_SECONDS:-30}"
+      # The Software Factory's switch (src/config.py factory_enabled): off
+      # unless "true". Not an empty default: a bool setting refuses "".
+      CELMIS_FACTORY_ENABLED: "${CELMIS_FACTORY_ENABLED:-false}"
+      # Its pipeline (src/ee/factory/pipeline.py): how often open tasks' PRs
+      # are read, and a hard off for this api's worker.
+      CELMIS_FACTORY_PR_POLL_MINUTES: "${CELMIS_FACTORY_PR_POLL_MINUTES:-5}"
+      CELMIS_DISABLE_FACTORY_PIPELINE: "${CELMIS_DISABLE_FACTORY_PIPELINE:-}"
       # Software Factory lease sweeper (src/factory/sweeper.py).
       CELMIS_DISABLE_FACTORY_SWEEPER: "${CELMIS_DISABLE_FACTORY_SWEEPER:-}"
       CELMIS_FACTORY_LEASE_SECONDS: "${CELMIS_FACTORY_LEASE_SECONDS:-120}"
@@ -642,11 +823,12 @@ services:
       # — no rate limiting, no access log, no future TLS termination.
       - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
     networks:
-      # Both, explicitly: naming a network removes the implicit `default`, and
-      # api needs `default` for postgres/litellm/qdrant and `sandbox_net` to
-      # reach the sandbox.
+      # All three, explicitly: naming a network removes the implicit `default`,
+      # and api needs `default` for postgres/litellm/qdrant, `sandbox_net` to
+      # reach the sandbox and `factory_net` to be reached by the factory-runner.
       - default
       - sandbox_net
+      - factory_net
     volumes:
       - workspace_data:/workspace/data
       - vault_data:/workspace/vault
@@ -838,6 +1020,229 @@ services:
       timeout: 5s
       retries: 3
 
+  # ─── Software Factory: the server runner (enterprise, off by default) ──
+  #
+  # Claims SERVER runs from the api over the runner protocol and works them
+  # (src/factory/runner.py). Only with the `factory` profile
+  # (COMPOSE_PROFILES=factory), and only once a superadmin has made it a token:
+  #
+  #   docker compose exec -T api analyzer factory add-server-runner -w <workspace> \
+  #     > secrets/factory-runner.token
+  #   sudo chown 10010:10010 secrets/factory-runner.token
+  #   sudo chmod 0400 secrets/factory-runner.token
+  #
+  # NOTE the absences, as for the sandbox: no DATABASE_URL, no
+  # CREDENTIAL_MASTER_KEY, no git token, no model key, no volume of the api's.
+  # The process refuses to start with any of them in its environment. Its own
+  # uid (10010, not the api's 1000), its own networks (factory_net: the api,
+  # nothing else; factory_engine_host_net: engine-host, nothing else). The
+  # token is a file, read-only, never an environment value.
+  #
+  # THE ENGINE IS NOT HERE. Every run's agent runs in a container engine-host
+  # makes for that run (design §17.3), from the engine image
+  # (Dockerfile.engine: Claude Code, the default, and OpenCode), with a copy
+  # of the tree and the run's own model key in its environment, on a network
+  # whose only other member is the model forwarder. Nothing of the agent's
+  # runs in this container or under this uid. The runner refuses to start
+  # when engine-host does not answer.
+  factory-runner-init:
+    image: ${CELMIS_REGISTRY:-ghcr.io/celmis-labs}/celmis-api:${CELMIS_TAG:-latest}
+    container_name: celmis-factory-runner-init
+    logging: *default-logging
+    profiles: ["factory"]
+    restart: "no"                 # one-shot: the state volume belongs to the runner's uid
+    user: "0:0"
+    network_mode: none
+    # Every `up`, not only the first: once /state is the runner's, root needs
+    # FOWNER to chmod it, so both are listed and the step is idempotent.
+    entrypoint: ["/bin/sh", "-c", "chmod 0700 /state && chown 10010:10010 /state"]
+    volumes:
+      - factory_runner_state:/state
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - FOWNER
+    security_opt:
+      - no-new-privileges:true
+
+  factory-runner:
+    image: ${CELMIS_REGISTRY:-ghcr.io/celmis-labs}/celmis-api:${CELMIS_TAG:-latest}
+    container_name: celmis-factory-runner
+    logging: *default-logging
+    profiles: ["factory"]
+    # A refusal to start (a secret in the environment, no token file, no
+    # engine named) exits non-zero; a few tries, not a loop for ever.
+    restart: on-failure:5
+    # Long enough to stop the engine and report the run in hand as cancelled.
+    stop_grace_period: 30s
+    init: true
+    user: "10010:10010"
+    # engine-host's shared secret is that group's to read (0640): the runner
+    # reads it through the group, as a uid of its own.
+    group_add:
+      - "${CELMIS_ENGINE_HOST_SHARED_GID:-10020}"
+    depends_on:
+      api:
+        condition: service_healthy
+      factory-runner-init:
+        condition: service_completed_successfully
+      # Every engine runs in a container engine-host makes for its run; the
+      # runner refuses to start when engine-host does not answer.
+      engine-host:
+        condition: service_healthy
+    command: ["python", "-m", "src.cli", "factory", "runner"]
+    # The api image's own healthcheck asks port 8000, which the runner does not
+    # serve: healthy is holding its state directory's lock, as a running
+    # runner does from start to stop.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys; from src.factory.runner import state_is_held; sys.exit(0 if state_is_held('/state') else 1)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+    environment:
+      CELMIS_RUNNER_URL: "http://api:8000"
+      CELMIS_RUNNER_TOKEN_FILE: /run/celmis/runner-token
+      CELMIS_RUNNER_STATE_DIR: /state
+      CELMIS_RUNNER_WORK_DIR: /work
+      # The engines it claims runs for, comma-separated: the ones the engine
+      # image ships (Dockerfile.engine), claude-code (the default) and opencode.
+      CELMIS_RUNNER_ENGINES: "${CELMIS_FACTORY_RUNNER_ENGINES:-claude-code,opencode}"
+      CELMIS_ENGINE_HOST_URL: "http://engine-host:${CELMIS_ENGINE_HOST_PORT:-8910}"
+      CELMIS_ENGINE_HOST_SECRET_FILE: /workspace/engine-host/secret
+      HOME: /tmp
+    networks:
+      - factory_net
+      # engine-host, never the Docker socket (design §17.3).
+      - factory_engine_host_net
+    volumes:
+      # The claim nonce, kept across a restart so a claim whose answer was
+      # lost is handed the same run again (src/factory/runner_client.py).
+      - factory_runner_state:/state
+      # engine-host's shared secret, read-only (the volume engine-host made it in).
+      - factory_engine_host_secret:/workspace/engine-host:ro
+      - type: bind
+        source: ${CELMIS_FACTORY_RUNNER_TOKEN_FILE:-./secrets/factory-runner.token}
+        target: /run/celmis/runner-token
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      # Each run's directory, removed when the run ends; RAM, gone on restart.
+      # A tree is here up to three times (the checkout, its tar on the way to
+      # or from engine-host, the copy the agent left) plus its bundle.
+      - /work:rw,exec,uid=10010,gid=10010,mode=0700,size=6g
+      - /tmp:rw,mode=1777,size=256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    # tmpfs pages count against this limit, so it is /work's size plus room
+    # for the runner itself; below that a large tree gets the runner killed
+    # in the middle of a run.
+    mem_limit: 7g
+
+  # ─── engine-host — one container per factory run (design §17.3) ─────────
+  #
+  # Off by default: only `--profile factory` (or COMPOSE_PROFILES=factory)
+  # creates it, and nothing outside that profile depends on it (the
+  # factory-runner starts after it is healthy). A box without the factory
+  # behaves exactly as before.
+  #
+  # THE ONLY SERVICE WITH THE DOCKER SOCKET, and the socket is root on the
+  # host, so this service has one job and one network: on a request from the
+  # factory runner (shared secret + the run's lease) it creates a run's
+  # container from ONE image (CELMIS_ENGINE_IMAGE, built from
+  # Dockerfile.engine), with the run's worktree as its only volume, uid 30000
+  # (not the runner's 10010, not the api's 1000, not the sandbox's
+  # 20000-20063), no capabilities, a
+  # read-only root and fixed limits, on an INTERNAL network of its own whose
+  # only other member is the forwarder (connected by engine-host, by its
+  # container name, under the alias `factory-forwarder`). Those per-run
+  # networks are made by engine-host, not declared here: a shared one would
+  # let one run's container reach another's. The runner itself never gets the
+  # socket; it joins `factory_engine_host_net` to reach this service.
+  #
+  # CELMIS_DOCKER_GID is the group that owns /var/run/docker.sock on the host
+  # (`stat -c %g /var/run/docker.sock`). engine-host says so and exits when it
+  # cannot use the socket.
+  #
+  # The shared secret is created on first start in the named volume below; the
+  # runner mounts the same volume read-only at the same path.
+  engine-host:
+    image: ${CELMIS_REGISTRY:-ghcr.io/celmis-labs}/celmis-api:${CELMIS_TAG:-latest}
+    container_name: celmis-engine-host
+    logging: *default-logging
+    restart: unless-stopped
+    profiles: ["factory"]
+    # It joins the forwarder to each run's network, which needs the forwarder
+    # running; without it a run is refused with a 503 and the reason.
+    depends_on:
+      factory-forwarder:
+        condition: service_started
+      # A checks run's install step: without it, that run fails with a 503.
+      egress-proxy:
+        condition: service_started
+    command: ["python", "-m", "src.engine_host"]
+    group_add:
+      - "${CELMIS_DOCKER_GID:-0}"
+      # The group the shared secret is given to (0640), the runner's too.
+      - "${CELMIS_ENGINE_HOST_SHARED_GID:-10020}"
+    environment:
+      CELMIS_ENGINE_IMAGE: "${CELMIS_ENGINE_IMAGE:-celmis-engine:local}"
+      CELMIS_ENGINE_HOST_SECRET_FILE: /workspace/engine-host/secret
+      CELMIS_ENGINE_HOST_SHARED_GID: "${CELMIS_ENGINE_HOST_SHARED_GID:-10020}"
+      CELMIS_ENGINE_HOST_PORT: "${CELMIS_ENGINE_HOST_PORT:-8910}"
+      CELMIS_ENGINE_HOST_ID: "${CELMIS_ENGINE_HOST_ID:-default}"
+      CELMIS_ENGINE_FORWARDER_CONTAINER: "${CELMIS_ENGINE_FORWARDER_CONTAINER:-celmis-factory-forwarder}"
+      CELMIS_ENGINE_FORWARDER_ALIAS: factory-forwarder
+      # A checks run (VERIFY): the sandbox image (python, node, build tools),
+      # uid 30001 (not the engine's), offline but for its install step, which
+      # reaches the registries through the egress proxy above.
+      CELMIS_CHECKS_IMAGE: "${CELMIS_CHECKS_IMAGE:-${CELMIS_REGISTRY:-ghcr.io/celmis-labs}/celmis-sandbox:${CELMIS_TAG:-latest}}"
+      CELMIS_CHECKS_UID: "${CELMIS_CHECKS_UID:-30001}"
+      CELMIS_CHECKS_GID: "${CELMIS_CHECKS_GID:-30001}"
+      CELMIS_ENGINE_PROXY_CONTAINER: celmis-factory-egress-proxy
+      CELMIS_ENGINE_PROXY_ALIAS: factory-egress-proxy
+      CELMIS_ENGINE_MEMORY_MB: "${CELMIS_ENGINE_MEMORY_MB:-2048}"
+      CELMIS_ENGINE_CPUS: "${CELMIS_ENGINE_CPUS:-1.0}"
+      CELMIS_ENGINE_PIDS: "${CELMIS_ENGINE_PIDS:-512}"
+      CELMIS_ENGINE_MAX_RUNS: "${CELMIS_ENGINE_MAX_RUNS:-3}"
+      CELMIS_ENGINE_MAX_RUN_SECONDS: "${CELMIS_ENGINE_MAX_RUN_SECONDS:-14400}"
+      # A worktree crosses in as a tar spooled in /tmp below, twice over (as
+      # sent, then re-owned to the engine's uid), one tree at a time. A tar
+      # of a tree of N MB takes up to N + 391 MB (200,000 members' headers),
+      # so keep the tmpfs at 2 x (MAX_TREE_MB + 391) or more: 3000m for 1024.
+      CELMIS_ENGINE_MAX_TREE_MB: "${CELMIS_ENGINE_MAX_TREE_MB:-1024}"
+      # The run volume is a tmpfs of this size (RAM, not the host's disk),
+      # at least MAX_TREE_MB: all an agent can write in /work.
+      CELMIS_ENGINE_VOLUME_MB: "${CELMIS_ENGINE_VOLUME_MB:-4096}"
+      # off: a run network's bridge has no address on the host, so nothing
+      # the host serves on its own addresses (sshd, a local model server) is
+      # in reach of an engine. on: Docker's usual gateway address.
+      CELMIS_ENGINE_NETWORK_HOST_ADDRESS: "${CELMIS_ENGINE_NETWORK_HOST_ADDRESS:-off}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - factory_engine_host_secret:/workspace/engine-host
+    networks:
+      - factory_engine_host_net
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=3000m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import os,pathlib,urllib.request as u;s=pathlib.Path(os.environ['CELMIS_ENGINE_HOST_SECRET_FILE']).read_text().strip();u.urlopen(u.Request('http://localhost:'+os.environ.get('CELMIS_ENGINE_HOST_PORT','8910')+'/v1/health',headers={'Authorization':'Bearer '+s}),timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
 volumes:
   postgres_data:
     driver: local
@@ -850,6 +1255,14 @@ volumes:
     driver: local
   # Vault — Obsidian-style markdown notes (PRD/BRD per module).
   vault_data:
+    driver: local
+  # The factory-runner's own state (the claim nonce); nothing of the api's.
+  factory_runner_state:
+    driver: local
+  # engine-host's shared secret, written once by engine-host and made 0640 in
+  # group CELMIS_ENGINE_HOST_SHARED_GID on every start; the factory runner
+  # (in that group) mounts it read-only. Profile `factory` only.
+  factory_engine_host_secret:
     driver: local
 
 networks:
@@ -885,6 +1298,21 @@ networks:
   #
   # Referencing `default` from a service's `networks:` list without declaring
   # it here is valid and is what api does.
+  # The Software Factory's (design §5.3, §17.3, §17.4), all internal: nothing
+  # on them has a route out of the host.
+  #
+  #   factory_llm_net          the model forwarder and LiteLLM, nothing else.
+  #   factory_net              the factory-runner and the api (below).
+  #   factory_engine_host_net  the factory-runner and engine-host (below).
+  #
+  # The engine containers are on none of these: engine-host makes an
+  # internal network for each run and joins the forwarder to it.
+  #
+  # LiteLLM joins factory_llm_net whenever the `gateway` profile runs; with no
+  # `factory` profile it is a network with LiteLLM alone on it.
+  factory_llm_net:
+    driver: bridge
+    internal: true
   sandbox_net:
     driver: bridge
     # Pinned so the api can be told which addresses are the sandbox's.
@@ -894,3 +1322,22 @@ networks:
     ipam:
       config:
         - subnet: ${SANDBOX_NET_SUBNET:-172.28.90.0/24}
+  # The factory-runner reaches the api here and nothing else: not postgres,
+  # not qdrant, not litellm, not the internet and not the host (internal: no
+  # gateway). It never reaches the forwarder: a run's model traffic goes from
+  # its engine container (design §17.4 item 5).
+  factory_net:
+    driver: bridge
+    internal: true
+  # The factory runner and engine-host, and nothing else: internal, so neither
+  # reaches the internet through it. The runner reaches the api on
+  # factory_net and never the forwarder; engine containers are on per-run
+  # networks engine-host creates, never on this one.
+  factory_engine_host_net:
+    driver: bridge
+    internal: true
+  # The egress proxy's way out, and its only network: NOT internal. Nothing
+  # else stands on it; a checks run reaches it only through the proxy, which
+  # engine-host joins to that run's own network for its install step.
+  factory_egress_net:
+    driver: bridge

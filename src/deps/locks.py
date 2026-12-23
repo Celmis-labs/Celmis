@@ -24,6 +24,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from src.deps.files import read_regular, regular_file
+
 logger = logging.getLogger(__name__)
 
 # Registry hosts we consider "official" per ecosystem. Anything else in a
@@ -414,7 +416,7 @@ def lock_files(repo_path: Path, notes: list[dict] | None = None) -> list[Path]:
     """
     found: list[tuple[int, Path]] = []
     for path in repo_path.rglob("*"):
-        if path.name not in _LOCK_READERS or not path.is_file():
+        if path.name not in _LOCK_READERS or not regular_file(path):
             continue
         rel_parts = path.relative_to(repo_path).parts
         if any(part in _SKIP_DIRS for part in rel_parts):
@@ -448,7 +450,9 @@ def scan_locks(repo_path: Path, notes: list[dict] | None = None) -> list[LockEnt
     for path in lock_files(repo_path, notes):
         rel = str(path.relative_to(repo_path))
         try:
-            text = path.read_text(encoding="utf-8", errors="replace")
+            text = read_regular(path)
+            if text is None:
+                continue
         except Exception:  # noqa: BLE001
             continue
         try:

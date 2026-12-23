@@ -28,7 +28,17 @@ class TaskStatus(StrEnum):
     PLANNING = "planning"
     AWAITING_PLAN_APPROVAL = "awaiting_plan_approval"
     IMPLEMENTING = "implementing"
+    #: Celmis's own step after an implementation: it turns the runner's patch
+    #: series into commits, pushes them where no CI runs, and later opens the
+    #: branch and the PR. No agent works in it.
     VERIFYING = "verifying"
+    #: The series touches protected paths (src/factory/patches.py): a person
+    #: approves exactly what is listed before any commit is pushed.
+    AWAITING_PATCH_APPROVAL = "awaiting_patch_approval"
+    #: The commits are on ``refs/celmis/…``, where no CI with secrets runs; a
+    #: person reviews the diff in Celmis before the branch and the PR exist
+    #: (design §17.9, the "diff" gate).
+    AWAITING_DIFF_REVIEW = "awaiting_diff_review"
     PR_OPEN = "pr_open"
     #: Review or CI asked for changes on the open PR.
     CHANGES_REQUESTED = "changes_requested"
@@ -60,9 +70,16 @@ R = RunStatus
 #: Where a task may go from each status. FAILED and CANCELLED are reachable from
 #: every status that is not finished (added below), so they are not repeated.
 _TASK_MOVES: dict[TaskStatus, frozenset[TaskStatus]] = {
-    T.NEW: frozenset({T.NEEDS_TRIAGE, T.AWAITING_TASK_APPROVAL, T.CLARIFYING}),
-    T.NEEDS_TRIAGE: frozenset({T.AWAITING_TASK_APPROVAL, T.CLARIFYING}),
-    T.AWAITING_TASK_APPROVAL: frozenset({T.CLARIFYING}),
+    # A started task is clarified first (policy ``clarify: auto``), or goes
+    # straight to its plan; the plan's approval is the gate that is always
+    # there (design §4.1).
+    # A complex task (src/ee/factory/complex.py) is specified first.
+    T.NEW: frozenset({T.NEEDS_TRIAGE, T.AWAITING_TASK_APPROVAL, T.CLARIFYING, T.SPECIFYING,
+                      T.PLANNING}),
+    # A member takes the task (POST /api/factory/tasks/{id}/accept): back to
+    # NEW, where the pipeline starts it like any other.
+    T.NEEDS_TRIAGE: frozenset({T.AWAITING_TASK_APPROVAL, T.CLARIFYING, T.NEW}),
+    T.AWAITING_TASK_APPROVAL: frozenset({T.CLARIFYING, T.NEW}),
     # Small tasks skip the specification (design §4.2).
     T.CLARIFYING: frozenset({T.SPECIFYING, T.PLANNING}),
     T.SPECIFYING: frozenset({T.AWAITING_SPEC_APPROVAL}),
@@ -70,12 +87,23 @@ _TASK_MOVES: dict[TaskStatus, frozenset[TaskStatus]] = {
     # Back to PLANNING on "changes requested", and when the tracker text changed
     # after the plan was approved (design §15.3, snapshot hash).
     T.PLANNING: frozenset({T.AWAITING_PLAN_APPROVAL}),
-    T.AWAITING_PLAN_APPROVAL: frozenset({T.IMPLEMENTING, T.PLANNING}),
-    T.IMPLEMENTING: frozenset({T.VERIFYING, T.PLANNING}),
+    # A step of a complex task whose plan changes files a sibling planned
+    # first starts again (NEW) once that one merged, from the new base.
+    T.AWAITING_PLAN_APPROVAL: frozenset({T.IMPLEMENTING, T.PLANNING, T.NEW}),
+    # A complex task is merged once every one of its steps is.
+    T.IMPLEMENTING: frozenset({T.VERIFYING, T.PLANNING, T.MERGED}),
     # Red checks send the task back for another attempt, up to the policy's
     # limit; a change of tracker text since the approval sends it back to the plan.
-    T.VERIFYING: frozenset({T.PR_OPEN, T.IMPLEMENTING, T.PLANNING}),
-    T.PR_OPEN: frozenset({T.MERGED, T.CHANGES_REQUESTED}),
+    # Protected paths wait for a person before anything is pushed; the diff
+    # waits for one before the branch and the PR exist (§17.9), unless the
+    # policy lifts that gate, and then the PR opens at once.
+    T.VERIFYING: frozenset({T.PR_OPEN, T.IMPLEMENTING, T.PLANNING,
+                            T.AWAITING_PATCH_APPROVAL, T.AWAITING_DIFF_REVIEW}),
+    T.AWAITING_PATCH_APPROVAL: frozenset({T.VERIFYING}),
+    T.AWAITING_DIFF_REVIEW: frozenset({T.VERIFYING, T.IMPLEMENTING}),
+    # A step's PR that no longer merges into its base (a sibling merged
+    # first) is closed and the step starts again from the new base.
+    T.PR_OPEN: frozenset({T.MERGED, T.CHANGES_REQUESTED, T.NEW}),
     # Review asks for a fix inside the plan (IMPLEMENTING) or a different one (PLANNING).
     T.CHANGES_REQUESTED: frozenset({T.IMPLEMENTING, T.PLANNING}),
     T.MERGED: frozenset({T.MEASURING, T.NEW}),
@@ -85,8 +113,13 @@ _TASK_MOVES: dict[TaskStatus, frozenset[TaskStatus]] = {
     T.MEASURED: frozenset({T.NEW}),
     # A new trigger on a finished task starts it again: one task per tracker
     # issue, as many attempts as people ask for (design §15.3).
-    T.FAILED: frozenset({T.NEW}),
-    T.CANCELLED: frozenset({T.NEW}),
+    # A person tries a failed task again (POST /api/factory/tasks/{id}/retry):
+    # from its start, or from its implementation when its plan stays approved.
+    T.FAILED: frozenset({T.NEW, T.IMPLEMENTING}),
+    # After the PR is open its state in git is the authority (design §17.7
+    # item 1): a task cancelled while its PR lived on follows the PR when it
+    # is merged after all, or reopened.
+    T.CANCELLED: frozenset({T.NEW, T.IMPLEMENTING, T.MERGED, T.PR_OPEN}),
 }
 
 #: Statuses with nothing left to do. Only a new trigger leads out of them.
@@ -156,6 +189,8 @@ _TASK_ATTENTION: dict[TaskStatus, Attention] = {
     T.AWAITING_TASK_APPROVAL: Attention.WAITING_ON_ME,
     T.AWAITING_SPEC_APPROVAL: Attention.WAITING_ON_ME,
     T.AWAITING_PLAN_APPROVAL: Attention.WAITING_ON_ME,
+    T.AWAITING_PATCH_APPROVAL: Attention.WAITING_ON_ME,
+    T.AWAITING_DIFF_REVIEW: Attention.WAITING_ON_ME,
     T.NEW: Attention.WORKING,
     T.CLARIFYING: Attention.WORKING,
     T.SPECIFYING: Attention.WORKING,
@@ -174,11 +209,14 @@ _TASK_ATTENTION: dict[TaskStatus, Attention] = {
 
 def attention(task: TaskStatus | str, run: RunStatus | str | None = None) -> Attention:
     """The group a task is shown in. Its latest run can raise it: a run waiting
-    for an answer, or one whose runner vanished, needs a person whatever stage
-    the task is at."""
+    for an answer, a clarify run whose questions wait, or one whose runner
+    vanished, needs a person whatever stage the task is at."""
     if run is not None:
         r = RunStatus(run)
         if r is R.AWAITING_INPUT:
+            return Attention.WAITING_ON_ME
+        if r is R.COMPLETE and TaskStatus(task) is T.CLARIFYING:
+            # Its clarify run asked questions: they wait for a person's answers.
             return Attention.WAITING_ON_ME
         if r in (R.ERROR, R.STALE) and TaskStatus(task) not in TASK_FINISHED:
             return Attention.FAILED

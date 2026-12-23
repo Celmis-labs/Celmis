@@ -54,12 +54,21 @@ def notify(
             _send(chan, title=title, body_md=body_md, severity=severity, link_url=link_url, extra=extra)
             delivered += 1
         except Exception as exc:  # noqa: BLE001
-            logger.warning("notif_send_failed channel=%s kind=%s err=%s",
-                           chan.get("name"), chan.get("kind"), exc)
+            # The type and the HTTP status, never str(exc): an httpx error
+            # names the request URL, and a chat webhook's URL is its secret.
+            logger.warning("notif_send_failed channel=%s kind=%s err=%s status=%s",
+                           chan.get("name"), chan.get("kind"),
+                           type(exc).__name__, _http_status(exc))
     if delivered:
         logger.info("notif_delivered event=%s repo=%s severity=%s delivered=%d",
                     event, repo_slug, severity, delivered)
     return delivered
+
+
+def _http_status(exc: BaseException) -> int | None:
+    """The status code of the response that failed, if there was one."""
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    return status if isinstance(status, int) else None
 
 
 def public_link(path: str) -> str | None:

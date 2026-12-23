@@ -994,8 +994,17 @@ def _format_finding_body(
     # language. The stored finding keeps its English, which is what the
     # fingerprint in the marker below is made of.
     stored, finding = finding, shown(finding, language)
+    # Title, reasoning and body are the model's, written after reading the
+    # author's diff: posted as us, a line `/approve` in them would be a GitLab
+    # quick action run with the connection's rights, an image a request to a
+    # stranger's server. They go through the chat answer's rules first.
+    from src.review.commands.chat import defuse_prose, defuse_quick_actions
+
+    reasoning = defuse_prose(getattr(finding, "reasoning", "") or "")
+    title = defuse_prose(finding.title or "")
+    body = defuse_prose(finding.body or "")
     parts: list[str] = []
-    if getattr(finding, "reasoning", ""):
+    if reasoning:
         # The FIRST line, before the title: the evidence the agent wrote
         # down before it wrote the claim. It went after the body at first
         # (e01531d), and the benchmark image that measured the verifier
@@ -1003,19 +1012,21 @@ def _format_finding_body(
         # The judge reads the whole comment and matches on the issue it
         # names, and a human decides in the first line whether to read the
         # second; both get the derivation before the conclusion.
-        parts.append(f"*{messages.t('finding.why', language)}:* {finding.reasoning}")
+        parts.append(f"*{messages.t('finding.why', language)}:* {reasoning}")
         parts.append("")
     emoji = _severity_emoji(finding.severity.value)
-    if finding.title:
-        parts.append(f"**{emoji} {finding.title}**")
+    if title:
+        parts.append(f"**{emoji} {title}**")
     else:
         parts.append(f"**{emoji} {finding.severity.value.upper()}**")
-    if (finding.body or "").strip():
+    if body.strip():
         parts.append("")
-        parts.append(finding.body)
+        parts.append(body)
 
-    parts.extend(_suggestion_parts(
-        finding, committable=committable, original=original, language=language))
+    at = len(parts)
+    fix = _suggestion_parts(
+        finding, committable=committable, original=original, language=language)
+    parts.extend(fix)
 
     # The footer always renders: confidence is the agent's own number and
     # belongs where telemetry belongs — visible, last, and never the thing
@@ -1049,7 +1060,27 @@ def _format_finding_body(
             parts.append(own)
         parts.append(marker)
 
-    return "\n".join(parts)
+    text = "\n".join(parts)
+    if committable == SUGGESTION_GITHUB:
+        # GitHub runs no quick action, and a suggestion is committed byte for byte.
+        return text
+    # The whole note, not its pieces: the suggested code and a hint are the
+    # model's too, and which lines GitLab skips as code depends on how it
+    # pairs the fences of the entire note (a fence longer than ``` is not
+    # skipped by older versions).
+    safe = defuse_quick_actions(text)
+    if committable == SUGGESTION_GITLAB and finding.suggested_code is not None:
+        # The suggestion block is fix[:4]: "", its fence, the code, its fence.
+        first = len("\n".join(parts[:at]).split("\n"))
+        rows = slice(first, first + len("\n".join(fix[:4]).split("\n")))
+        if text.split("\n")[rows] != safe.split("\n")[rows]:
+            # A suggestion with a line GitLab would run cannot be escaped and
+            # stay the code it suggests: it is shown as a plain block a human
+            # reads, escaped like the rest.
+            parts[at:at + len(fix)] = _suggestion_parts(
+                finding, committable=None, original=original, language=language)
+            safe = defuse_quick_actions("\n".join(parts))
+    return safe
 
 
 _VERDICT_EMOJI = {
@@ -1763,7 +1794,9 @@ def _format_unanchored(
         why = sanitize_prose((f.reasoning or "").strip(), 300)
         if why:
             lines.append(f"   *{messages.t('finding.why', language)}:* {why}")
-        body = (f.body or "").strip()
+        from src.review.commands.chat import defuse_prose
+
+        body = defuse_prose((f.body or "").strip())
         if len(body) > UNANCHORED_BODY_MAX:
             body = _close_open_fence(
                 body[: UNANCHORED_BODY_MAX - 1].rstrip()) + "…"

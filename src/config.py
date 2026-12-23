@@ -272,6 +272,15 @@ class Settings(BaseSettings):
     #: How long MCP call-log rows are kept, in days.
     celmis_mcp_audit_retention_days: int = 180
 
+    # ─── Software Factory ────────────────────────────────────────────
+    #: The operator's switch for the Software Factory (env
+    #: CELMIS_FACTORY_ENABLED). Off (default): nothing under /api/factory is
+    #: mounted — its reads, its licensed acts, the runner API and the run data
+    #: plane — and neither the lease sweeper nor the pipeline worker starts, so
+    #: a licence that grants `factory` adds nothing until this is on. The
+    #: rows already in the database stay.
+    factory_enabled: bool = Field(default=False, validation_alias="CELMIS_FACTORY_ENABLED")
+
     #: Thinking budget for Gemini 3.x, in tokens. The provider default is a
     #: DYNAMIC budget — the model decides, and a review of a large diff can
     #: spend more on thinking than on the answer. That is invisible in the
@@ -399,6 +408,13 @@ class Settings(BaseSettings):
     # CGNAT / ULA — never link-local, multicast or unspecified. Empty = strict.
     # Deliberately NOT implied by egress_allow_private_network.
     litellm_proxy_allowed_hosts: list[str] = Field(default_factory=list)
+    # A workspace's self-hosted (OpenAI-compatible) LLM base URL
+    # (src/llm/self_hosted_url.py) is typed by a workspace admin and called
+    # from the API process. It may resolve to a private / loopback / CGNAT
+    # address only when its host is listed here (exact host or subdomain), or
+    # on a single-tenant install with egress_allow_private_network on. Never
+    # link-local (cloud metadata), multicast or unspecified. Empty = strict.
+    local_llm_allowed_hosts: list[str] = Field(default_factory=list)
     # A workspace's self-hosted GitLab (src/sync/gitlab_instance.py) is set per
     # workspace on the Connections page and must resolve to public addresses.
     # Same escape hatch as above for an instance on the LAN / VPN: list its

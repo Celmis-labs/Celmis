@@ -185,19 +185,33 @@ def _get_secret() -> bytes:
 
 def issue_token(
     *, user_id: str, email: str, scopes: list[str] | None = None,
+    signed_in_at: datetime | None = None,
 ) -> tuple[str, datetime]:
     """Issue a fresh JWT for the given user.
+
+    ``signed_in_at`` is when the credential this token comes from was proven:
+    the moment a password sign-in began, the sign-in behind a refresh
+    credential. It is what an account's sign-in cutoff
+    (``User.session_token_predates_cutoff``) is compared with, so a token
+    finished just after the cutoff from a proof made before it is still
+    refused. Default: now.
 
     Returns (token, expires_at).
     """
     now = datetime.now(UTC)
     from src.api.web_session import access_ttl_seconds
+    from src.users.models import epoch_ms
 
+    if signed_in_at is not None and signed_in_at.tzinfo is None:
+        signed_in_at = signed_in_at.replace(tzinfo=UTC)  # a SQLite row's UTC
     exp = now + timedelta(seconds=access_ttl_seconds())
     payload = {
         "iss": JWT_ISSUER,
         "aud": JWT_AUDIENCE,
         "iat": int(now.timestamp()),
+        # To the millisecond, so the token handed out in the very request that
+        # set the cutoff is not taken for one from before it.
+        "auth_ms": epoch_ms(min(signed_in_at, now) if signed_in_at else now),
         "exp": int(exp.timestamp()),
         "sub": user_id,
         "email": email,

@@ -211,7 +211,7 @@ def run(monkeypatch):
             settings=ReviewSettings(),
             agents=[_Canned("quality", findings)], verifier=VerifierAgent(),
         )
-        monkeypatch.setattr(orch, "_load_policy", lambda slug: policy)
+        monkeypatch.setattr(orch, "_load_policy", lambda slug, _ws: policy)
         monkeypatch.setattr(
             orch, "_build_context",
             lambda pr, **kw: AgentContext(pull_request=pr, llm_client=MagicMock()),

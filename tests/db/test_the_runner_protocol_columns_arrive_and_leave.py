@@ -58,11 +58,18 @@ def engine(tmp_path):
         e.dispose()
 
 
+#: Later revisions on the same tables (e2b7c4d9a153, local runs;
+#: f3c8a1d5e207, complex tasks), run with this one, so the ORM (which maps
+#: every column the model has) can write runs and tasks.
+LATER = (("e2b7c4d9a153", "factory_local_runs"), ("f3c8a1d5e207", "factory_complex_tasks"))
+
+
 def _run(engine, direction: str) -> None:
-    module = _migration()
-    with engine.begin() as conn:
-        module.op = Operations(MigrationContext.configure(conn))
-        getattr(module, direction)()
+    modules = [_migration(), *(_load(*later) for later in LATER)]
+    for module in modules if direction == "upgrade" else reversed(modules):
+        with engine.begin() as conn:
+            module.op = Operations(MigrationContext.configure(conn))
+            getattr(module, direction)()
 
 
 def test_it_follows_the_installation_revision() -> None:

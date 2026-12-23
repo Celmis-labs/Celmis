@@ -34,9 +34,33 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-# Hooks are always disabled for runner-invoked git: the agent can Write into
-# .git/hooks of its own workspace, and hooks would execute that on commit.
-_GIT_BASE = ["git", "-c", "core.hooksPath=/dev/null"]
+# Runner-invoked git never runs a program the repository names. The agent can
+# Write anywhere in its workspace, `.git` included: hooks, and the keys of
+# `.git/config` that name a program (core.fsmonitor on every status, a gpg
+# program on commit, an external diff), are switched off on the command line,
+# which outranks the repository's config (src/repos/safe_git.py). The config
+# itself is put back before every command that runs after the agent did
+# (`_trusted_git`): a key that redirects the push (url.*.insteadOf, a proxy,
+# a credential helper) cannot be switched off one by one.
+def _git_base() -> list[str]:
+    from src.repos.safe_git import PROGRAMS_OFF
+
+    cmd = ["git"]
+    for item in PROGRAMS_OFF:
+        cmd += ["-c", item]
+    return cmd
+
+
+_GIT_BASE = _git_base()
+
+#: `.git/config` for a workspace whose own was not recorded when it was made.
+_DEFAULT_GIT_CONFIG = (b"[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n"
+                       b"\tbare = false\n\tlogallrefupdates = true\n")
+
+#: Files in a git directory that hand git ANOTHER repository's config, objects
+#: or refs. The session never makes any of them.
+_FOREIGN_GIT_POINTERS = ("commondir", "objects/info/alternates",
+                         "objects/info/http-alternates")
 
 #: Hand git the credential without putting it in argv.
 #:
@@ -80,6 +104,12 @@ AGENT_GIT_NAME = "Celmis Agent"
 AGENT_GIT_EMAIL = "agent@celmis.local"
 _AGENT_GIT_USER = ["-c", f"user.name={AGENT_GIT_NAME}", "-c", f"user.email={AGENT_GIT_EMAIL}"]
 
+#: A clone or a push never reads a local path as a remote. A session's address
+#: is built from the parsed repository (an https URL on the provider), so a
+#: local path here could only come from somewhere it should not, and git would
+#: read it as a repository: another tenant's clone lives under repos_dir.
+_NO_LOCAL_REMOTE = ["-c", "protocol.file.allow=never"]
+
 
 def agent_workspaces_root() -> Path:
     from src.config import get_settings
@@ -101,6 +131,9 @@ class RepoCheckout:
     #: An archive upload: a local snapshot with no remote. Edits stay in the
     #: workspace — nothing is pushed and no PR/MR is opened for it.
     read_only: bool = False
+    #: `.git/config` as the session made it, before the agent ran: what is
+    #: put back before the runner's own git commands (`_trusted_git`).
+    git_config: bytes | None = None
 
 
 @dataclass
@@ -134,6 +167,8 @@ class AgentWorkspace:
     root_dir: Path | None = None
     #: See RepoCheckout.gitlab_base — first repo's.
     gitlab_base: str | None = None
+    #: See RepoCheckout.git_config — first repo's.
+    git_config: bytes | None = None
 
     def __post_init__(self) -> None:
         if not self.repos:
@@ -141,7 +176,7 @@ class AgentWorkspace:
                 slug=self.repo_slug or self.repo_dir.name, path=self.repo_dir,
                 clean_url=self.clean_url, push_url=self.push_url,
                 default_branch=self.default_branch, gitlab_base=self.gitlab_base,
-                read_only=self.read_only,
+                read_only=self.read_only, git_config=self.git_config,
             )]
         if self.root_dir is None:
             self.root_dir = self.repo_dir
@@ -190,7 +225,11 @@ def _run(cmd: list[str], cwd: Path, timeout: int = 300,
     """
     from src.sync.git_providers import strip_credentials
     env = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "echo",
-           "PATH": "/usr/bin:/bin:/usr/local/bin"}
+           "PATH": "/usr/bin:/bin:/usr/local/bin",
+           # No system or user config either: only the command line and the
+           # repository's own, which `_trusted_git` puts back.
+           "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+           "HOME": "/nonexistent"}
     env.update(env_extra or {})
     proc = subprocess.run(
         cmd, cwd=str(cwd), capture_output=True, text=True, timeout=timeout,
@@ -202,6 +241,36 @@ def _run(cmd: list[str], cwd: Path, timeout: int = 300,
             f"{strip_credentials(proc.stderr.strip()[:500])}"
         )
     return proc
+
+
+def _git_config_of(repo_dir: Path) -> bytes:
+    """The workspace's `.git/config` as the session made it."""
+    return (repo_dir / ".git" / "config").read_bytes()
+
+
+def _trusted_git(repo: RepoCheckout) -> list[str]:
+    """`git` for a runner command in ``repo`` AFTER the agent ran there.
+
+    The git directory must still be the session's own directory (not a link,
+    not a `.git` file naming another repository's), with nothing in it that
+    borrows another repository's config, objects or refs; its config is put
+    back as the session made it. Then git is given that directory and the
+    tree explicitly, so nothing is discovered. Raises RuntimeError otherwise:
+    nothing is committed or pushed from a tree whose git was swapped.
+    """
+    gitdir = repo.path / ".git"
+    if gitdir.is_symlink() or not gitdir.is_dir():
+        raise RuntimeError(f"{repo.slug}: the workspace's git directory was replaced")
+    for name in _FOREIGN_GIT_POINTERS:
+        pointer = gitdir / name
+        if pointer.is_symlink() or pointer.exists():
+            raise RuntimeError(f"{repo.slug}: the workspace's git directory points elsewhere")
+    config = gitdir / "config"
+    if config.is_symlink() or (config.exists() and not config.is_file()):
+        raise RuntimeError(f"{repo.slug}: the workspace's git config was replaced")
+    recorded = getattr(repo, "git_config", None)
+    config.write_bytes(recorded if recorded is not None else _DEFAULT_GIT_CONFIG)
+    return _GIT_BASE + [f"--git-dir={gitdir}", f"--work-tree={repo.path}"]
 
 
 #: Largest unpacked archive a session will copy into its workspace. Every
@@ -285,8 +354,17 @@ def _prepare_upload_workspace(session_id: str, repo_url: str) -> AgentWorkspace:
     return AgentWorkspace(
         session_id=session_id, repo_dir=repo_dir, home_dir=home_dir,
         clean_url=repo_url, push_url=repo_url, default_branch="main",
-        repo_slug=slug, read_only=True,
+        repo_slug=slug, read_only=True, git_config=_git_config_of(repo_dir),
     )
+
+
+def _clone_address(parsed) -> str:
+    """The provider's https URL for a GitHub or Bitbucket repository: the only
+    address a session clones it from (tests that clone a local bare repository
+    replace this, and lift `_NO_LOCAL_REMOTE`, for themselves)."""
+    from src.sync.git_providers import build_clone_url
+
+    return build_clone_url(parsed)
 
 
 def prepare_workspace(
@@ -305,15 +383,24 @@ def prepare_workspace(
         return _prepare_upload_workspace(session_id, repo_url)
 
     from src.credentials import resolve_git_credential
-    from src.sync.git_providers import build_authenticated_url, parse_repo_url
+    from src.sync.git_providers import (
+        NotARemoteRepository,
+        build_authenticated_url,
+        build_clone_url,
+        check_remote_identifier,
+        parse_repo_url,
+    )
 
+    try:
+        check_remote_identifier(repo_url)
+    except NotARemoteRepository as exc:
+        raise RuntimeError(f"This repository has no usable address: {exc}") from None
     gitlab_base: str | None = None
     clone_cred: dict[str, str] | None = None
     gl = _gitlab_target(repo_url, workspace_id)
     if gl is not None:
         from src.http import allowed_hosts
         from src.security.egress import assert_url_allowed
-        from src.sync.git_providers import build_clone_url
 
         parsed, inst = gl
         gitlab_base = None if inst.is_default else inst.base_url
@@ -323,6 +410,9 @@ def prepare_workspace(
         assert_url_allowed(repo_url, allowed_hosts(() if inst.is_default else (inst.host,)))
     else:
         parsed = parse_repo_url(repo_url)
+        # Never the stored string itself: what git clones is the provider's
+        # https URL for this owner/name, whatever the registration said.
+        repo_url = _clone_address(parsed)
     creds = resolve_git_credential(
         parsed.provider.value, workspace_id=workspace_id,
     )
@@ -362,17 +452,18 @@ def prepare_workspace(
     # GitLab: the plain URL plus the env credential helper, so the token is
     # never in argv (ps) — and the instance's address pin / CA bundle.
     if clone_cred is not None:
-        base_clone = (_GIT_BASE + _PUSH_CREDENTIAL + _instance_args(gitlab_base)
-                      + ["clone", "--depth", "50"])
+        base_clone = (_GIT_BASE + _NO_LOCAL_REMOTE + _PUSH_CREDENTIAL
+                      + _instance_args(gitlab_base) + ["clone", "--depth", "50"])
         clone_from = clean_url
     else:
-        base_clone = _GIT_BASE + _instance_args(gitlab_base) + ["clone", "--depth", "50"]
+        base_clone = (_GIT_BASE + _NO_LOCAL_REMOTE + _instance_args(gitlab_base)
+                      + ["clone", "--depth", "50"])
         clone_from = push_url
     wanted = (branch or "").strip()
     try:
         _run(
             base_clone + (["--branch", wanted] if wanted else [])
-            + [clone_from, str(repo_dir)],
+            + ["--", clone_from, str(repo_dir)],
             cwd=root, timeout=600, env_extra=clone_cred,
         )
     except RuntimeError:
@@ -386,7 +477,7 @@ def prepare_workspace(
             session_id, parsed.slug, wanted,
         )
         shutil.rmtree(repo_dir, ignore_errors=True)
-        _run(base_clone + [clone_from, str(repo_dir)], cwd=root, timeout=600,
+        _run(base_clone + ["--", clone_from, str(repo_dir)], cwd=root, timeout=600,
              env_extra=clone_cred)
     # Immediately scrub the credentialed URL out of .git/config.
     _run(_GIT_BASE + ["remote", "set-url", "origin", clean_url], cwd=repo_dir)
@@ -403,6 +494,7 @@ def prepare_workspace(
         session_id=session_id, repo_dir=repo_dir, home_dir=home_dir,
         clean_url=clean_url, push_url=push_url, default_branch=default_branch,
         repo_slug=parsed.slug, gitlab_base=gitlab_base,
+        git_config=_git_config_of(repo_dir),
     )
 
 
@@ -493,9 +585,10 @@ def _commit_message(ws: AgentWorkspace, repo, *, summary: str,
          included. Listing only the green ones would read as proof while
          hiding the attempt that did not work.
     """
-    stat = _run(_GIT_BASE + ["diff", "--cached", "--stat"], cwd=repo.path).stdout.strip()
+    git = _trusted_git(repo)
+    stat = _run(git + ["diff", "--cached", "--stat"], cwd=repo.path).stdout.strip()
     if not stat:
-        stat = _run(_GIT_BASE + ["diff", "--stat", "HEAD"], cwd=repo.path).stdout.strip()
+        stat = _run(git + ["diff", "--stat", "HEAD"], cwd=repo.path).stdout.strip()
 
     summary = (summary or "").strip()
     subject = _subject_line(title, summary, ws.session_id)
@@ -621,6 +714,47 @@ def _described(target: Path, rel: str, ws: AgentWorkspace) -> str:
                                     f"{Path(report).name}" if report else None)
 
 
+ATTACHMENTS = "_attachments"
+
+
+def _attachments_dir_fd(root: Path) -> int:
+    """An open descriptor of ``root/_attachments``, a real directory.
+
+    The directory sits inside a clone of somebody's repository, which may have
+    committed ``_attachments`` as a symlink, or files under it as symlinks. The
+    API writes here as the user that owns its own code, so a write that
+    followed one would create or replace any file the API can reach. A
+    committed link or file in its place is removed (it is the session's own
+    clone); the directory is then opened with O_NOFOLLOW, so a link put back in
+    between is refused rather than followed."""
+    path = root / ATTACHMENTS
+    if path.is_symlink() or (path.exists() and not path.is_dir()):
+        path.unlink()
+    with contextlib.suppress(FileExistsError):
+        os.mkdir(path, 0o700)
+    return os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+
+
+def store_attachment(root: Path, name: str, data: bytes) -> Path:
+    """Write ``data`` as ``_attachments/<name>`` under ``root`` without following
+    any link the repository put there (see :func:`_attachments_dir_fd`).
+    ``name`` is a bare file name. Returns the path written."""
+    if not name or name in (".", "..") or "/" in name or "\\" in name or "\x00" in name:
+        raise ValueError("an attachment name is a bare file name")
+    dir_fd = _attachments_dir_fd(root)
+    try:
+        with contextlib.suppress(FileNotFoundError):
+            if os.stat(name, dir_fd=dir_fd, follow_symlinks=False).st_mode & 0o170000 == 0o120000:
+                os.unlink(name, dir_fd=dir_fd)
+        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600,
+                     dir_fd=dir_fd)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+    finally:
+        os.close(dir_fd)
+    return root / ATTACHMENTS / name
+
+
 def adopt_staged(session_id: str, ws: AgentWorkspace) -> list[str]:
     """Move anything staged before the session started into its workspace.
 
@@ -631,16 +765,18 @@ def adopt_staged(session_id: str, ws: AgentWorkspace) -> list[str]:
     src = staging_root(session_id)
     if not src.exists():
         return []
-    dest = (ws.root_dir or ws.repo_dir) / "_attachments"
-    dest.mkdir(parents=True, exist_ok=True)
+    root = ws.root_dir or ws.repo_dir
     moved: list[str] = []
     for item in sorted(src.iterdir()):
-        if not item.is_file():
+        if item.is_symlink() or not item.is_file():
             continue
         try:
-            target = dest / item.name
-            item.replace(target)
-            moved.append(_described(target, f"_attachments/{item.name}", ws))
+            # Copied through store_attachment, never renamed into place: a
+            # rename into a directory the repository made a link would land
+            # wherever the link points.
+            target = store_attachment(root, item.name, item.read_bytes())
+            item.unlink()
+            moved.append(_described(target, f"{ATTACHMENTS}/{item.name}", ws))
         except Exception as exc:  # noqa: BLE001
             logger.warning("staged_attachment_move_failed session=%s file=%s err=%s",
                            session_id, item.name, exc)
@@ -658,10 +794,10 @@ def adopt_staged(session_id: str, ws: AgentWorkspace) -> list[str]:
 _NOT_ATTACHMENTS = (".", ":(exclude)_attachments")
 
 
-def _has_changes(path: Path) -> bool:
+def _has_changes(repo: RepoCheckout) -> bool:
     try:
-        status = _run(_GIT_BASE + ["status", "--porcelain", "--", *_NOT_ATTACHMENTS],
-                      cwd=path)
+        status = _run(_trusted_git(repo) + ["status", "--porcelain", "--", *_NOT_ATTACHMENTS],
+                      cwd=repo.path)
     except Exception:  # noqa: BLE001 - "unknown" must not break the wrap-up
         return False
     return bool(status.stdout.strip())
@@ -670,7 +806,7 @@ def _has_changes(path: Path) -> bool:
 def read_only_changes(ws: AgentWorkspace) -> list[str]:
     """Slugs of archive-upload repos the agent changed. Those edits are never
     pushed, so the session tells the user they stay in the workspace."""
-    return [r.slug for r in ws.repos if r.read_only and _has_changes(r.path)]
+    return [r.slug for r in ws.repos if r.read_only and _has_changes(r)]
 
 
 def commit_and_push(ws: AgentWorkspace, *, summary: str = "",
@@ -694,21 +830,23 @@ def commit_and_push(ws: AgentWorkspace, *, summary: str = "",
         if repo.read_only:
             # An archive upload has no remote. Its edits are in the session
             # workspace only; say so rather than push anywhere.
-            if _has_changes(repo.path):
+            if _has_changes(repo):
                 skipped.append(repo.slug)
             continue
-        status = _run(_GIT_BASE + ["status", "--porcelain", "--", *_NOT_ATTACHMENTS],
+        git = _trusted_git(repo)
+        status = _run(git + ["status", "--porcelain", "--", *_NOT_ATTACHMENTS],
                       cwd=repo.path)
         if not status.stdout.strip():
             # Untouched repo. A session that reads three and edits one must
             # not leave two empty branches behind for a human to clean up.
             continue
-        _run(_GIT_BASE + ["add", "-A", "--", *_NOT_ATTACHMENTS], cwd=repo.path)
+        _run(git + ["add", "-A", "--", *_NOT_ATTACHMENTS], cwd=repo.path)
         message = _commit_message(
             ws, repo, summary=summary, prompt=prompt,
             requested_by=requested_by, title=title,
             verifications=verifications or [])
-        _run(_GIT_BASE + _AGENT_GIT_USER + ["commit", "-m", message],
+        git = _trusted_git(repo)
+        _run(git + _AGENT_GIT_USER + ["commit", "-m", message],
              cwd=repo.path)
         # The credential goes through the environment for this one
         # invocation; the URL git is given carries none.
@@ -716,19 +854,20 @@ def commit_and_push(ws: AgentWorkspace, *, summary: str = "",
         gl_base = getattr(repo, "gitlab_base", None)
         if cred is None:
             # No credential to move out of the way — a public remote, or a
-            # local path in a test. `push_url` is still WHERE to push, so it
+            # local path in a test (which lifts `_NO_LOCAL_REMOTE` for itself;
+            # nothing else may). `push_url` is still WHERE to push, so it
             # is used unchanged; substituting `clean_url` here would send a
             # local bare repo's push to github.com.
-            _run(_GIT_BASE + _instance_args(gl_base)
+            _run(git + _NO_LOCAL_REMOTE + _instance_args(gl_base)
                  + ["push", repo.push_url, f"HEAD:refs/heads/{branch}"],
                  cwd=repo.path, timeout=300)
         else:
             clean, user, secret = cred
-            _run(_GIT_BASE + _PUSH_CREDENTIAL + _instance_args(gl_base)
+            _run(git + _NO_LOCAL_REMOTE + _PUSH_CREDENTIAL + _instance_args(gl_base)
                  + ["push", clean, f"HEAD:refs/heads/{branch}"],
                  cwd=repo.path, timeout=300,
                  env_extra={"CELMIS_GIT_USER": user, "CELMIS_GIT_PW": secret})
-        sha = _run(_GIT_BASE + ["rev-parse", "HEAD"], cwd=repo.path).stdout.strip()
+        sha = _run(git + ["rev-parse", "HEAD"], cwd=repo.path).stdout.strip()
         pushed.append({
             "repo_slug": repo.slug,
             "branch": branch,
@@ -833,6 +972,7 @@ def prepare_multi_workspace(
             slug=slug, path=target, clean_url=staged.clean_url,
             push_url=staged.push_url, default_branch=staged.default_branch,
             gitlab_base=staged.gitlab_base, read_only=staged.read_only,
+            git_config=staged.git_config,
         ))
 
     first = checkouts[0]
@@ -841,7 +981,7 @@ def prepare_multi_workspace(
         clean_url=first.clean_url, push_url=first.push_url,
         default_branch=first.default_branch, repo_slug=first.slug,
         repos=checkouts, root_dir=repos_dir, gitlab_base=first.gitlab_base,
-        read_only=first.read_only,
+        read_only=first.read_only, git_config=first.git_config,
     )
 
 

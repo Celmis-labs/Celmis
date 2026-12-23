@@ -2,7 +2,9 @@
 # see LICENSING.md and ee/README.md in the repository root.
 """Software Factory, the licensed routes: a task typed in by hand, and who may use it.
 
-    POST   /api/factory/tasks              create a manual task (trial limits apply)
+    POST   /api/factory/tasks              create a manual task (trial limits apply; review
+                                           or admin on each repository); the pipeline then
+                                           makes its clarify or plan run
     GET    /api/factory/access             the workspace's people and who has access
     PUT    /api/factory/access/{user_id}   give a person access
     DELETE /api/factory/access/{user_id}   take it away (their runners and open runs end)
@@ -22,7 +24,7 @@ import contextlib
 import hashlib
 import logging
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -64,6 +66,9 @@ class TaskIn(BaseModel):
     title: StorableText = Field(min_length=1, max_length=300)
     description: StorableText = Field(default="", max_length=20000)
     repo_slugs: list[StorableText] = Field(min_length=1, max_length=MAX_REPOS)
+    #: "complex": specified, decided, split into steps and built step by step
+    #: (src/ee/factory/complex.py); "small": one plan, one PR.
+    size_class: Literal["small", "complex"] = "small"
 
     @field_validator("title")
     @classmethod
@@ -115,6 +120,18 @@ def create_task(
     limits = entitlement.limits_of(lic)
     with _session() as s:
         _readable_repos(s, caller, payload.repo_slugs)
+    # What the factory then pushes and opens with the workspace's token takes
+    # the review or admin permission on each repository (design §9.4).
+    from src.ee.factory.gates import require_review
+
+    require_review(caller, payload.repo_slugs)
+    from src.ee.factory import winddown
+
+    with _session() as s:
+        stopped = winddown.refusal(s, caller.workspace_id)
+    if stopped is not None:
+        return JSONResponse(status_code=409, content={
+            "detail": f"No new task starts: {stopped}.", "code": "factory_stopped"})
     if limits is not None:
         try:
             installation.observe_clock()
@@ -141,7 +158,8 @@ def create_task(
                 task = FactoryTask(
                     id=str(uuid.uuid4()), workspace_id=caller.workspace_id, source="manual",
                     site="", external_id=str(uuid.uuid4()), title=payload.title, status="new",
-                    accountable_user_id=caller.user.id, repo_slugs=list(payload.repo_slugs))
+                    accountable_user_id=caller.user.id, repo_slugs=list(payload.repo_slugs),
+                    size_class=payload.size_class)
                 s.add(task)
                 s.flush()
                 if payload.description.strip():
@@ -164,6 +182,11 @@ def create_task(
                         "trial": limits is not None})
     except LicenseError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from None
+    # The pipeline's worker makes the plan run (src/ee/factory/pipeline.py):
+    # it fetches the code, which is no work for this request.
+    from src.ee.factory import pipeline
+
+    pipeline.kick()
     with _session() as s:
         return task_out(_task_or_404(s, caller.workspace_id, task_id), None, _People(users))
 

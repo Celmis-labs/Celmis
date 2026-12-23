@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import os
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -24,6 +24,8 @@ from src.factory.gitops import (
     NOT_WIRED,
     REQUIRED_CONFIG,
     REQUIRED_ENV,
+    ROLES,
+    RUNNER_OPTIONS,
     SUBCOMMAND_OPTIONS,
     GitFailed,
     check_args,
@@ -310,10 +312,16 @@ def test_every_name_git_treats_as_one_of_its_files_is_that_file(name, same_as):
     assert git_dotfile(name) == same_as
     for path in (name, f"sub/dir/{name}"):
         [item] = protected([FileChange(path=path, change="create", new_mode="100644")])
-        assert item.reasons[0].startswith(same_as), item
+        # Named in the reason when the path spells it another way; a path
+        # that is the name itself is not told its own name again.
+        if PurePosixPath(path).name == same_as:
+            assert item.reasons[0].startswith("git reads it as configuration"), item
+        else:
+            assert item.reasons[0].startswith(same_as), item
     # A symlink by such a name, the case git itself refuses, says both.
     [item] = protected([FileChange(path=name, change="create", new_mode="120000")])
-    assert "symlink" in item.reasons[0] and item.reasons[1].startswith(same_as)
+    assert "symlink" in item.reasons[0]
+    assert same_as in f"{name} {item.reasons[1]}" and "configuration" in item.reasons[1]
 
 
 @pytest.mark.parametrize("name", ["gitmodules.txt", "GITMOD~5", "GITMOD~", "gi7eba~0", "gi7eba",
@@ -475,8 +483,9 @@ def test_the_token_reaches_git_through_the_environment_only(world):
     ["-c"], [], ["-c", "credential.helper="], ["write-tree\0"], ["Status"],
 ])
 def test_a_caller_cannot_override_what_safe_git_sets(world, args):
-    with pytest.raises(ValueError):
-        check_args(args)
+    for role in ROLES:
+        with pytest.raises(ValueError):
+            check_args(args, role=role)
     # The test implementation checks before it records or runs anything.
     with pytest.raises(ValueError):
         world.git.run(args, git_dir=world.tmp, timeout=5)
@@ -491,19 +500,41 @@ def test_the_options_a_caller_may_give_are_the_credential_helper_and_no_redirect
                  ["rev-parse", "--verify", "--end-of-options", "x"],
                  # After the separator every argument is an operand.
                  ["ls-remote", "--", "--upload-pack=x"]):
-        check_args(args)
+        check_args(args, role="api")
 
 
 def test_the_option_lists_are_exactly_what_the_factory_passes(world):
-    # A series with a symlink (so cat-file runs), approved, built and pushed:
-    # every subcommand and option the factory passes, and nothing listed that
-    # it does not.
+    # The factory's own clone made and fetched, its base bundled (clones.py);
+    # a series with a symlink (so cat-file runs), approved, built and pushed,
+    # its diff read: every subcommand and option the factory passes, and
+    # nothing listed that it does not.
+    from src.factory import clones
+
+    sh(world.src, "push", "-q", str(world.remote), "main")
+    sh(world.remote, "symbolic-ref", "HEAD", "refs/heads/main")
+    own, remote = world.tmp / "factory-clone.git", world.remote_url()
+    branch = clones.default_branch(clones.ensure_clone(own, git=world.git), remote,
+                                   token=TOKEN, schemes=TEST_SCHEMES, git=world.git)
+    ref = clones.base_ref("0" * 8 + "-0000-4000-8000-" + "0" * 12)
+    assert clones.fetch_base(own, remote, branch, ref, token=TOKEN,
+                             schemes=TEST_SCHEMES, git=world.git) == world.base
+    out = world.tmp / "base.bundle"
+    clones.bundle(own, ref, out, git=world.git)
+    assert out.read_bytes().startswith(b"# v2 git bundle")
     patch, data = _patch_for(world, "link", _symlink)
     with pytest.raises(ProtectedChange) as refused:
         world.build(patch, data)
     shas = world.build(patch, data, approval=refused.value.approval_token)
     push_commits(world.bare, world.remote_url(), "refs/celmis/KEY-1-a1", shas[-1], TOKEN,
                  schemes=TEST_SCHEMES, git=world.git)
+    # The applied commit under the task's verify ref, bundled for a VERIFY run.
+    task_id = "0" * 8 + "-0000-4000-8000-" + "0" * 12
+    checked = clones.mark_applied(world.bare, task_id, shas[-1], git=world.git)
+    assert checked == clones.verify_ref(task_id)
+    clones.bundle(world.bare, checked, world.tmp / "applied.bundle", git=world.git)
+    # Read from the objects: the symlink is its target as text, never the file it names.
+    diff = clones.diff_view(world.bare, world.base, shas[-1], git=world.git).text
+    assert "new file mode 120000" in diff and "+../../../etc/passwd" in diff
     used: dict[str, set[str]] = {}
     for call in world.git.calls:
         args = call.argv[next(i for i, a in enumerate(call.argv)
@@ -520,8 +551,66 @@ def test_the_option_lists_are_exactly_what_the_factory_passes(world):
                 next(rest)
             if arg in options.separators:
                 break
+    # The API's table (SUBCOMMAND_OPTIONS is its earlier name); the server
+    # runner's is held the same way, by its own flow
+    # (tests/factory/test_the_server_runner_works_a_claim.py).
     listed = {sub: {*o.flags, *o.valued, *o.separators} for sub, o in SUBCOMMAND_OPTIONS.items()}
     assert used == listed
+
+
+@pytest.mark.parametrize("args", [
+    ["fetch", "--no-tags", "--quiet", "--no-recurse-submodules", "--", "https://h.test/r", "x"],
+    ["ls-remote", "--symref", "--", "https://h.test/r", "HEAD"],
+    ["ls-remote", "--", "https://h.test/r"],
+    ["push", "--porcelain", "--", "https://h.test/r", "a:b"],
+    ["bundle", "create", "/tmp/anywhere.bundle", "HEAD"],
+    ["init", "--bare", "--quiet"],
+    ["apply", "--cached", "-"],
+    ["cat-file", "blob", "x"],
+    ["diff-tree", "-r", "-p", "a", "b"],
+])
+def test_the_runner_s_git_has_no_transport_and_none_of_the_pipeline_s_commands(args):
+    """What the API's factory git runs and the runner's must not: the runner
+    works next to an agent, so no network transport and nothing that writes a
+    file wherever an operand says."""
+    check_args(args, role="api")
+    with pytest.raises(ValueError):
+        check_args(args, role="runner")
+    assert args[0] not in RUNNER_OPTIONS or args[0] in ("bundle", "init")
+
+
+@pytest.mark.parametrize("args", [
+    ["add", "-A"], ["format-patch", "--stdout", "--end-of-options", "a..b"],
+    ["bundle", "unbundle", "/tmp/x.bundle"], ["read-tree", "--reset", "-u", "x"],
+    ["init", "--bare", "/tmp/elsewhere"],
+])
+def test_the_api_s_git_runs_none_of_the_runner_s_own_commands(args):
+    with pytest.raises(ValueError):
+        check_args(args, role="api")
+
+
+def test_a_role_is_chosen_when_safe_git_is_installed():
+    from src.factory import gitops
+
+    previous = gitops.set_safe_git(None)
+    try:
+        assert gitops.installed_role() is None
+        gitops.set_safe_git(SubprocessSafeGit(role="api"))
+        assert gitops.installed_role() == "api"
+        check_args(["fetch", "--", "u", "r"])
+        gitops.set_safe_git(SubprocessSafeGit(), role="runner")
+        assert gitops.installed_role() == "runner"
+        with pytest.raises(ValueError):
+            check_args(["fetch", "--", "u", "r"])
+        with pytest.raises(ValueError):
+            gitops.set_safe_git(SubprocessSafeGit(), role="root")
+        gitops.set_safe_git(None)
+        # Nothing installed: the runner's table, the one with no transport.
+        assert gitops.installed_role() is None and gitops.DEFAULT_ROLE == "runner"
+        with pytest.raises(ValueError):
+            check_args(["ls-remote", "--", "u"])
+    finally:
+        gitops.set_safe_git(previous)
 
 
 def test_push_and_ls_remote_follow_no_redirect_with_or_without_a_token(world):
@@ -567,12 +656,33 @@ def test_a_failed_push_says_so_without_the_token(world, tmp_path):
     assert "push failed" in str(failed.value)
 
 
+def test_a_refused_push_gives_the_host_s_reason_and_what_to_do_about_ci_files():
+    from src.factory.patches import WORKFLOW_SCOPE_HINT, push_refusal
+
+    stdout = (b"To https://github.com/acme/app.git\n"
+              b"!\tabc:refs/celmis/T-1-a1\t[remote rejected] (refusing to allow a Personal "
+              b"Access Token to create or update workflow `.github/workflows/ci.yml` without "
+              b"`workflow` scope)\nDone\n")
+    stderr = b"error: failed to push some refs to 'https://github.com/acme/app.git'\n"
+    said = push_refusal(stdout, stderr, [TOKEN])
+    assert said.startswith(WORKFLOW_SCOPE_HINT)
+    assert "[remote rejected] (refusing to allow a Personal Access Token" in said
+    assert "failed to push some refs" not in said
+
+    plain = push_refusal(b"", b"remote: Permission to acme/app.git denied to bot.\n"
+                              b"fatal: unable to access 'https://github.com/acme/app.git/': "
+                              b"The requested URL returned error: 403\n", [TOKEN])
+    assert plain.startswith("push failed: remote: Permission to acme/app.git denied to bot.")
+    assert "error: 403" in plain
+    assert push_refusal(b"", f"remote: {TOKEN}\n".encode(), [TOKEN]).count(TOKEN) == 0
+
+
 class _FailsWith:
     def __init__(self, stderr: bytes) -> None:
         self.stderr = stderr
 
     def run(self, args, **kw):
-        check_args(args)
+        check_args(args, role="api")
         return subprocess.CompletedProcess(["git", *args], 1, b"", self.stderr)
 
 
@@ -601,7 +711,7 @@ def test_a_failed_push_with_the_token_at_the_cut_says_nothing_of_it(world):
     class _PushFails(SubprocessSafeGit):
         def run(self, args, **kw):
             if "push" in args:
-                check_args(args)
+                check_args(args, role="api")
                 stderr = ("x" * 900 + TOKEN + "y" * (600 - len(TOKEN) // 2)).encode()
                 return subprocess.CompletedProcess(["git", *args], 1, b"", stderr)
             return super().run(args, **kw)

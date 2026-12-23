@@ -1283,7 +1283,7 @@ def _register_tools(mcp, legacy_tools) -> None:  # noqa: ANN001
 
         try:
             actor = _actor("mcp", writing=True)
-            return {"ok": True, **set_auto_review(
+            return {"ok": True, **await set_auto_review(
                 actor, repo_slugs=repo_slugs, owner=owner, enabled=enabled,
                 branch=branch, mode=mode,
             )}
@@ -1978,39 +1978,61 @@ def _to_indexed_slug(candidate: str | None) -> str | None:
     (``gitlab_owner-name``). Comparing the two forms never matches, which
     turns an access check into a silent no-op — so resolve here instead.
 
-    Order: exact indexed slug → canonical ``parse_repo_url`` form → a
-    punctuation-insensitive suffix match. Returns None when nothing matches,
-    which callers treat as "unknown repo", not "allowed".
+    EXACTLY, or not at all: the indexed slug itself, or the slug
+    ``parse_repo_url`` builds from it (``github:corp/api`` is
+    ``github_corp-api``). There used to be a third step, a
+    punctuation-insensitive suffix match over every indexed slug on the
+    install, first hit wins: ``corp/api`` resolved to ``github_bigcorp-api``,
+    a GitLab run to a GitHub repository, and the access check was asked about
+    a repository the caller could read while the findings shown were another
+    one's. None is "unknown repo", which callers refuse.
     """
     if not candidate:
         return None
     try:
         from src.mcp_server import tools as legacy
-        indexed = legacy.list_repo_slugs()
+        indexed = set(legacy.list_repo_slugs())
     except Exception as exc:  # noqa: BLE001
         logger.debug("indexed_slug_lookup_failed err=%s", exc)
-        return candidate
+        return None
 
     if candidate in indexed:
         return candidate
-
     try:
         from src.sync.git_providers import parse_repo_url
         canonical = parse_repo_url(candidate).slug
-        if canonical in indexed:
-            return canonical
     except Exception:  # noqa: BLE001
-        canonical = None
+        return None
+    return canonical if canonical in indexed else None
 
-    def norm(v: str) -> str:
-        return "".join(ch for ch in v.lower() if ch.isalnum())
 
-    want = norm(candidate)
-    for slug in indexed:
-        n = norm(slug)
-        if n == want or n.endswith(want) or want.endswith(n):
-            return slug
-    return canonical or candidate
+def _run_repo_slug(row: Any) -> str | None:
+    """The indexed slug of the run's repository, resolved exactly, or None.
+
+    From the stored ``pr_provider`` and ``pr_repo`` when the run has both, else
+    from the stored ref (``github:corp/api#12``, or the PR's URL). A
+    ``pr_repo`` with no provider counts only when it IS an indexed slug: a bare
+    ``owner/repo`` names a different repository on every host. Nothing here is
+    a near match.
+    """
+    keys = row.keys()
+    provider = row["pr_provider"] if "pr_provider" in keys else None
+    repo = row["pr_repo"] if "pr_repo" in keys else None
+    if provider and repo:
+        return _to_indexed_slug(f"{provider}:{repo}")
+    if repo and "/" not in repo:
+        exact = _to_indexed_slug(repo)
+        if exact == repo:
+            return exact
+    ref = str(row["pr_ref"] or "").strip()
+    if "://" in ref:
+        from src.api.deps import slug_from_pr_ref
+
+        path = slug_from_pr_ref(ref)
+        host = ref.split("://", 1)[1].split("/", 1)[0]
+        return _to_indexed_slug(f"https://{host}/{path}") if path else None
+    # A bare `owner/repo#N` is Bitbucket's legacy form (`detect_provider`).
+    return _to_indexed_slug(ref.split("#", 1)[0])
 
 
 def _list_accessible_repos_impl() -> dict[str, Any]:
@@ -2070,13 +2092,10 @@ def _get_review_impl(pr_ref: str) -> dict[str, Any]:
     # repo the run actually belongs to (resolved from the STORED row, not the
     # possibly-partial input ref) and drop findings on deny-globbed paths.
     keys = row.keys()
-    from src.api.deps import slug_from_pr_ref
-    raw_slug = (row["pr_repo"] if "pr_repo" in keys and row["pr_repo"]
-                else slug_from_pr_ref(row["pr_ref"]))
     # `owner/repo` (what a PR ref carries) is NOT the indexed slug form
     # (`gitlab_owner-name`), so gating on it directly silently matched nothing
-    # and let every run through. Normalise before asking about access.
-    repo_slug = _to_indexed_slug(raw_slug)
+    # and let every run through. Resolve it, provider and all, exactly.
+    repo_slug = _run_repo_slug(row)
     dec = None
     if not repo_slug:
         # A run whose repository cannot be named cannot be checked against
@@ -2447,12 +2466,17 @@ def _get_review_policy_impl(repo_slug: str) -> dict[str, Any]:
 
     from src.db.models import RepoReviewPolicy
     with Session(_sync_engine()) as s:
-        row = s.get(RepoReviewPolicy, repo_slug)
         from src.mcp_server import tenancy
-        if row is not None and tenancy.enforced():
+        if tenancy.enforced():
+            # The caller's own workspace's row only, as the REST twin reads it.
             from src.mcp_server.identity import resolve_caller
-            if row.workspace_id != resolve_caller().workspace_id:
-                row = None  # another tenant's policy — the REST twin hides it too
+            row = s.get(RepoReviewPolicy, RepoReviewPolicy.key(
+                resolve_caller().workspace_id or "", repo_slug))
+        else:
+            from sqlalchemy import select
+            row = s.scalars(select(RepoReviewPolicy)
+                            .where(RepoReviewPolicy.repo_slug == repo_slug)
+                            .order_by(RepoReviewPolicy.workspace_id)).first()
         if row is None:
             return {
                 "repo_slug": repo_slug,

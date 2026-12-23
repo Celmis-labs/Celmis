@@ -114,8 +114,10 @@ class _Session:
     def __init__(self, row=None):
         self.row = row
 
-    async def get(self, _model, _key):
-        return self.row
+    async def get(self, _model, key):
+        # Keyed by (workspace, slug), as the table is.
+        mine = getattr(self.row, "workspace_id", key["workspace_id"]) == key["workspace_id"]
+        return self.row if mine else None
 
 
 @pytest.fixture
@@ -471,12 +473,18 @@ async def test_the_fallback_has_the_policy_pages_gates(
 @pytest.mark.asyncio
 async def test_another_workspaces_policy_row_is_not_overwritten(
         repos, person, routes, no_optional_modules):
-    from src.automation.actions import ActionError, propose_review_rules
+    """Another workspace's row under the same slug is not this workspace's:
+    it is neither read nor written, and this workspace's own policy is."""
+    from src.automation.actions import propose_review_rules
 
-    foreign = types.SimpleNamespace(workspace_id="ws-other", folder_rules=[])
-    with pytest.raises(ActionError, match="not found in this workspace"):
-        await propose_review_rules(_actor(), _Session(foreign),
-                                   repo_slug="payments", rules=RULES)
+    foreign = types.SimpleNamespace(workspace_id="ws-other",
+                                    folder_rules=[{"pattern": "x/**", "prompt": "theirs"}])
+    await propose_review_rules(_actor(), _Session(foreign),
+                               repo_slug="payments", rules=RULES)
+    slug, payload, ws = routes["policy"]
+    assert (slug, ws) == ("payments", WS)
+    assert "theirs" not in [r.prompt for r in payload.folder_rules]
+    assert foreign.folder_rules == [{"pattern": "x/**", "prompt": "theirs"}]
 
 
 # ─── execution: settings ─────────────────────────────────────────────

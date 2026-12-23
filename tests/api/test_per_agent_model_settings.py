@@ -40,6 +40,10 @@ from fastapi.testclient import TestClient
 
 from src.api.deps import current_workspace_id, get_current_user, require_workspace_admin
 from src.api.routers import llm as llm_router
+from tests.llm.lan_llm import lan_llm  # noqa: F401 — the operator listed the LAN model host
+
+pytestmark = pytest.mark.usefixtures("lan_llm")
+
 
 # Known to the installed litellm, reasons, and takes an effort WORD.
 KNOWN_PROVIDER = "google"

@@ -94,6 +94,25 @@ def archive_kind(filename: str) -> str:
 # ─── names ───────────────────────────────────────────────────────────
 
 
+def _is_git_metadata(parts: list[str]) -> bool:
+    """A member inside a `.git` folder (however spelled): dropped, never
+    unpacked. A zipped clone often carries one, and git would run what its
+    config names on the first command in the tree."""
+    from src.security.secret_files import is_git_internal
+
+    return is_git_internal("/".join(parts))
+
+
+def _refuse_a_gitdir_root(root: Path) -> None:
+    """A repository's insides at the top of the archive (HEAD, objects/, refs/)
+    are a gitdir, not a project: refused, because git would take the tree for
+    a repository of its own and read the config beside them."""
+    if (root / "HEAD").is_file() and (root / "objects").is_dir() and (root / "refs").is_dir():
+        raise ArchiveError(
+            "The archive is a git repository's internal folder, not a project. "
+            "Upload the project's files.")
+
+
 def _clean_member_name(raw: str) -> list[str]:
     """The path segments of a member name, or ArchiveError if it escapes."""
     name = unicodedata.normalize("NFC", raw).replace("\\", "/")
@@ -209,7 +228,7 @@ def _unzip(archive: Path, staging: Path) -> None:
             if info.flag_bits & 0x1:
                 raise ArchiveError("Encrypted archives are not supported.")
             parts = _clean_member_name(_zip_name(info))
-            if not parts:
+            if not parts or _is_git_metadata(parts):
                 continue
             target = _target(staging, parts)
             if info.is_dir():
@@ -248,7 +267,7 @@ def _untar(archive: Path, staging: Path) -> None:
                         f"The archive contains a special file ({name[:80]!r}); "
                         "only regular files and folders are accepted.")
                 parts = _clean_member_name(name)
-                if not parts:
+                if not parts or _is_git_metadata(parts):
                     continue
                 target = _target(staging, parts)
                 if member.isdir():
@@ -294,6 +313,7 @@ def extract_archive(archive: Path, filename: str, staging: Path) -> Path:
     else:
         _untar(archive, staging)
     root = _strip_single_top(staging)
+    _refuse_a_gitdir_root(root)
     if not any(p.is_file() for p in root.rglob("*")):
         raise ArchiveError("The archive contains no files.")
     return root

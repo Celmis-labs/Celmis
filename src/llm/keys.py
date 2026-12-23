@@ -89,6 +89,10 @@ _ENV_FALLBACK: Final[dict[str, str]] = {
     "deepseek": "DEEPSEEK_API_KEY",
     "mistral": "MISTRAL_API_KEY",
     "together_ai": "TOGETHER_API_KEY",
+    # Qwen (Alibaba Cloud Model Studio) and Kimi, by LiteLLM's names for them.
+    "dashscope": "DASHSCOPE_API_KEY",
+    "moonshot": "MOONSHOT_API_KEY",
+    "xai": "XAI_API_KEY",
     # Self-hosted OpenAI-compatible server (vLLM, llama.cpp, LM Studio, …).
     # Same slug the embeddings side uses in src/config.py. The env var is for
     # servers started WITH auth (vLLM --api-key); a keyless server resolves to
@@ -136,8 +140,42 @@ def _is_placeholder(value: str) -> bool:
     return len(stripped) < 8
 
 
+#: The operator's typed decision to fund every workspace on a multi-tenant
+#: install with the house keys. Off by default.
+HOUSE_KEYS_ENV: Final[str] = "LLM_HOUSE_ACCOUNT_FOR_EVERY_WORKSPACE"
+
+
+def house_key_reaches(provider: str, workspace_id: str) -> bool:
+    """May ``workspace_id`` call ``provider`` on the operator's env key?
+
+    The "default" workspace always may: it is the operator's own.
+
+    ``openai_compatible`` never for any other workspace. Its base URL is typed
+    by that workspace's administrator, and every account administers one, so
+    the operator's OPENAI_COMPATIBLE_API_KEY went as a Bearer token to
+    whatever host they named.
+
+    The hosted providers on a single-tenant install, where every workspace
+    belongs to the one customer the key was bought for. On a multi-tenant
+    install the workspaces are different customers: the operator would pay for,
+    and stand between a vendor and, other organisations' use of its key, which
+    vendors' terms (Anthropic's among them) do not allow. There a workspace
+    brings its own key unless the operator sets HOUSE_KEYS_ENV=true.
+    """
+    if workspace_id == "default":
+        return True
+    if provider == "openai_compatible":
+        return False
+    from src.deployment import is_multi_tenant
+
+    if not is_multi_tenant():
+        return True
+    return os.environ.get(HOUSE_KEYS_ENV, "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def resolve_api_key(
     provider: str, user_id: str = "default", *, workspace_id: str = "default",
+    env_fallback: bool = True,
 ) -> str:
     """Resolve an LLM API key for `provider` scoped to `workspace_id`.
 
@@ -148,6 +186,12 @@ def resolve_api_key(
     `workspace_id` selects the authoritative `ws:{id}` slot. Non-default
     workspaces resolve strictly their own slot then env — never another
     tenant's. `user_id` only matters for the legacy "default" transition tenant.
+
+    `env_fallback=False` answers with the workspace's OWN stored key or
+    raises: never the operator's environment key, never the keyless-local
+    sentinel. A Software Factory run on the server is paid for by the
+    workspace whose people run it, never by a key the operator shares between
+    organisations (design §17.4 item 7).
     """
     if provider not in _KNOWN_PROVIDERS:
         raise LLMCredentialError(
@@ -220,10 +264,16 @@ def resolve_api_key(
                     )
                 return stored.secret
 
-    # ── Tier 3: environment fallback ──
+    # ── Tier 3: environment fallback (the operator's house key) ──
     env_name = _ENV_FALLBACK[provider]
+    if not env_fallback:
+        raise LLMCredentialError(
+            f"workspace {workspace_id!r} has no {provider!r} key of its own. "
+            "Add it on the Connections page."
+        )
     env_value = os.environ.get(env_name, "")
-    if env_value and not _is_placeholder(env_value):
+    if env_value and not _is_placeholder(env_value) and house_key_reaches(
+            provider, workspace_id):
         return env_value
 
     # ── Tier 4 (openai_compatible only): the keyless-local sentinel ──

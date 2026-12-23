@@ -113,7 +113,7 @@ def run(monkeypatch):
 
     def _run(context_of) -> ReviewBatch:
         orch = ReviewOrchestrator(agents=[], verifier=_PassThroughVerifier())
-        monkeypatch.setattr(orch, "_load_policy", lambda slug: None)
+        monkeypatch.setattr(orch, "_load_policy", lambda slug, _ws: None)
         monkeypatch.setattr(orch, "_build_context", lambda pr, **kw: context_of(pr))
         return orch.review(
             "github", "acme/api", 7, dry_run=True, post_comments=False,
@@ -170,7 +170,7 @@ def _quiet(orch, monkeypatch):
     """Everything `_build_context` reaches for besides the graph, stubbed."""
     monkeypatch.setattr(orch, "_build_cross_repo_drift", lambda pr, **_kw: "")
     monkeypatch.setattr(orch, "_build_custom_rules", lambda pr, policy: "")
-    monkeypatch.setattr(orch, "_build_mcp_evidence", lambda pr, user_id: "")
+    monkeypatch.setattr(orch, "_build_mcp_evidence", lambda pr, **_kw: "")
     monkeypatch.setattr(orch, "_build_llm_client", lambda u, w, p: (None, {}))
     monkeypatch.setattr(orch, "_load_repo_overview", lambda pr, **_kw: "")
     monkeypatch.setattr(orch, "_load_style_guide", lambda pr, **_kw: "")

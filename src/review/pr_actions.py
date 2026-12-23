@@ -366,7 +366,12 @@ def _complemented(author: str, insights: str,
         merged = None
     if not merged or not merged.strip():
         return None
-    return _join(merged, _ORIGINAL_OPEN + author + _ORIGINAL_CLOSE)
+    # Escaped as one text: a fence the merged text leaves open pairs anew with
+    # the author's, and a `/word` line of theirs a block hid from GitLab would
+    # stand outside it, run as us when the description is written.
+    from src.review.commands.chat import defuse_quick_actions
+
+    return defuse_quick_actions(_join(merged, _ORIGINAL_OPEN + author + _ORIGINAL_CLOSE))
 
 
 def description_insights(batch: ReviewBatch) -> str:

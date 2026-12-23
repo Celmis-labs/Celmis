@@ -24,7 +24,7 @@ def _pr(title: str) -> PullRequest:
     return PullRequest(
         provider="github", repo="acme/api", number=31, title=title, description="",
         author="a", base_ref="main", base_sha="x", head_ref="feat", head_sha="y",
-        state="open",
+        state="open", repo_private=True,
         hunks=[Hunk(file_path="a.py", old_file_path="a.py", old_start=1, old_count=1,
                     new_start=1, new_count=2, content="@@ -1 +1,2 @@\n+x = 1\n")],
     )
@@ -86,7 +86,7 @@ def world(monkeypatch, site):
         provider = _Provider(title, commits)
         orch = ReviewOrchestrator(agents=[_Agent("defect"), logic],
                                   verifier=_PassThroughVerifier())
-        monkeypatch.setattr(orch, "_load_policy", lambda slug: policy)
+        monkeypatch.setattr(orch, "_load_policy", lambda slug, _ws: policy)
         monkeypatch.setattr(orch, "_load_workspace_defaults", lambda ws: None)
         batch = orch.review("github", "acme/api", 31, dry_run=True, post_comments=False,
                             provider=provider, workspace_id="ws-a").batch

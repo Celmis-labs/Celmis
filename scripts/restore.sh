@@ -14,6 +14,15 @@ set -euo pipefail
 
 PG_DUMP_FILE="${1:?usage: restore.sh <pg_dump> [data_tar]}"
 DATA_TAR="${2:-}"
+# Checked before anything is dropped: only data/ (or workspace/data/), plain
+# files and directories. Anything else in a backup is not ours to unpack.
+DATA_ROOT=""
+if [ -n "$DATA_TAR" ]; then
+  DATA_ROOT="$(python3 "$(dirname "$0")/backup_archive_root.py" "$DATA_TAR")" || {
+    echo "[restore] $DATA_TAR is not a Celmis data archive; nothing was changed" >&2
+    exit 1
+  }
+fi
 PG_CONTAINER="${PG_CONTAINER:-celmis-postgres}"
 API_CONTAINER="${API_CONTAINER:-celmis-api}"
 PG_USER="${POSTGRES_USER:-postgres}"
@@ -45,7 +54,8 @@ echo "[restore] postgres restored"
 
 # 2) Data volume
 if [ -n "$DATA_TAR" ]; then
-  docker exec -i "$API_CONTAINER" sh -c 'cd / && tar xzf -' < "$DATA_TAR"
+  docker exec -i "$API_CONTAINER" tar xzf - --no-same-owner --no-same-permissions \
+    -C "$DATA_ROOT" < "$DATA_TAR"
   echo "[restore] data volume restored"
 fi
 

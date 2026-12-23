@@ -17,6 +17,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { KeyValueList } from "@/components/ui/key-value";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { FactoryAccessToggle } from "@/ee/factory/access-toggle";
 import { formatDay } from "../../_instance/format";
 
 export function methodLabel(t: (k: string) => string, m: string): string {
@@ -107,6 +108,8 @@ export function UserPanelBody({
                 <span className="block truncate font-mono text-xs text-[var(--color-muted-foreground)]">{m.workspace_slug}</span>
               </span>
               <span className="flex items-center gap-1">
+                {/* This page is the superadmin's, who gives factory access in any workspace. */}
+                <FactoryAccessToggle workspace={m.workspace_slug} userId={user.id} email={user.email} />
                 <Select
                   className="w-auto"
                   value={m.role}

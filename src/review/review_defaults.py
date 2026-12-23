@@ -614,8 +614,10 @@ def settings_for_repo(provider: str, full_name: str, names: tuple[str, ...] | li
         engine = create_engine(url, pool_pre_ping=True)
         try:
             with Session(engine) as s:
-                row = s.get(RepoReviewPolicy, slug)
-                owner = row.workspace_id if row is not None else cfg.workspace_id
+                # The registration's own workspace: a policy row of another
+                # workspace under the same slug is never read.
+                owner = cfg.workspace_id
+                row = s.get(RepoReviewPolicy, RepoReviewPolicy.key(owner, slug))
                 ws = s.get(WorkspaceReviewDefaults, owner)
                 for name in names:
                     value = getattr(row, name, None) if row is not None else None

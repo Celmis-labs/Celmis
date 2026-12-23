@@ -177,6 +177,7 @@ _HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 _IMAGE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
 _LINK = re.compile(r"\[([^\]]*)\]\((?:[^)]*)\)")
 _MENTION = re.compile(r"(?<![\w`])@(?=[A-Za-z0-9_-])")
+_LEADING_SLASH = re.compile(r"^/[A-Za-z_][\w\-]*")
 
 
 def sanitize_prose(text: str, limit: int) -> str:
@@ -193,6 +194,9 @@ def sanitize_prose(text: str, limit: int) -> str:
     s = s.replace("<", "&lt;").replace(">", "&gt;")
     s = _MENTION.sub("@​", s)
     s = " ".join(s.split())
+    # Our comment puts the overview at the start of a line, where GitLab runs
+    # a `/word` (`/approve`, `/merge`) as a quick action with the token's rights.
+    s = _LEADING_SLASH.sub(lambda m: f"`{m.group(0)}`", s)
     if len(s) > limit:
         s = s[: limit - 1].rstrip() + "…"
     return s
@@ -414,9 +418,14 @@ def complement_description(
     fence = re.fullmatch(r"\s*```(?:markdown|md)?\s*\n(.*?)\n```\s*", raw, re.DOTALL)
     if fence:
         raw = fence.group(1)
-    text = strip_markers(_IMAGE.sub(r"\1", raw))
+    # Written into the description as us: the chat answer's rules, so a line
+    # `/merge` is no GitLab quick action and an image fetches nothing.
+    from src.review.commands.chat import defuse_prose, defuse_quick_actions
+
+    text = strip_markers(defuse_prose(raw)).strip()
     if len(text) > COMPLEMENT_MAX_CHARS:
-        text = text[: COMPLEMENT_MAX_CHARS - 1].rstrip() + "…"
+        # The cut can leave a block GitLab skipped open: escaped again.
+        text = defuse_quick_actions(text[: COMPLEMENT_MAX_CHARS - 1].rstrip() + "…")
     out = ComplementResult(
         text=text or None,
         tokens_in=int(getattr(result, "input_tokens", 0) or 0),

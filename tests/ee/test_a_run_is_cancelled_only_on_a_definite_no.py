@@ -343,3 +343,81 @@ async def test_every_other_caller_still_narrows_on_an_unreadable_registry(
                 lambda: repo_grant_candidates(A_REPO, WS_A, strict=True)):
             with pytest.raises(sqlite3.OperationalError):
                 strict_read()
+
+
+# ─── an engine no server runner offers ───────────────────────────────
+
+
+async def test_a_server_run_on_an_engine_no_server_runner_offers_is_cancelled_with_why(
+        fw) -> None:
+    """CELMIS_FACTORY_RUNNER_ENGINES without the policy's engine: the run is
+    cancelled at the runner's first claim, with the reason the task shows,
+    not left pending for ever."""
+    from src.ee.factory.runner_service import ENGINE_NOT_OFFERED
+
+    runner_id, token = server_runner(fw)
+    run_id = add_run(fw, placement="server", engine="claude-code")
+    assert (await claim(fw, token, engines=("opencode",))).status_code == 204
+    row = run_row(fw, run_id)
+    reason = ENGINE_NOT_OFFERED.format(engine="claude-code")
+    assert (row.status, row.status_reason) == ("cancelled", reason)
+    assert "CELMIS_FACTORY_RUNNER_ENGINES" in reason
+    [audit] = _cancel_audits(fw)
+    assert (audit["target"], audit["actor"], audit["detail"]["reason"]) == (
+        f"run:{run_id}", f"runner:{runner_id}", reason)
+
+
+async def test_a_run_another_live_server_runner_offers_is_left_for_it(fw, monkeypatch) -> None:
+    from src.db.models import FactoryRunner
+    from src.ee.factory import runner_service as svc
+
+    monkeypatch.setattr(svc, "RETIRE_EVERY_SECONDS", 0.0)
+    _a, opencode_only = server_runner(fw)
+    b_id, claude = server_runner(fw)
+    assert (await claim(fw, claude, engines=("claude-code",))).status_code == 204
+    run_id = add_run(fw, placement="server", engine="claude-code")
+    assert (await claim(fw, opencode_only, engines=("opencode",))).status_code == 204
+    assert run_row(fw, run_id).status == "pending"
+    # A runner neither claiming nor seen for a while offers nothing any more.
+    long_ago = datetime.now(UTC) - timedelta(seconds=svc.OFFER_FRESH_SECONDS + 5)
+    with Session(fw.engine) as s:
+        row = s.get(FactoryRunner, b_id)
+        row.capabilities = {**row.capabilities, "offered_at": long_ago.isoformat()}
+        row.last_seen_at = long_ago
+        s.commit()
+    assert (await claim(fw, opencode_only, engines=("opencode",))).status_code == 204
+    assert run_row(fw, run_id).status == "cancelled"
+
+
+async def test_a_runner_busy_on_a_run_still_offers_its_engines(fw, monkeypatch) -> None:
+    """A runner working a long run claims nothing, but its heartbeats say it
+    is up: a run on its engine waits for it rather than being cancelled
+    because another runner, offering other engines, claims meanwhile."""
+    from src.db.models import FactoryRunner
+    from src.ee.factory import runner_service as svc
+
+    monkeypatch.setattr(svc, "RETIRE_EVERY_SECONDS", 0.0)
+    _a, opencode_only = server_runner(fw)
+    b_id, claude = server_runner(fw)
+    assert (await claim(fw, claude, engines=("claude-code",))).status_code == 204
+    run_id = add_run(fw, placement="server", engine="claude-code")
+    long_ago = datetime.now(UTC) - timedelta(seconds=svc.OFFER_FRESH_SECONDS + 5)
+    with Session(fw.engine) as s:
+        row = s.get(FactoryRunner, b_id)
+        row.capabilities = {**row.capabilities, "offered_at": long_ago.isoformat()}
+        row.last_seen_at = datetime.now(UTC) - timedelta(seconds=20)   # a heartbeat
+        s.commit()
+    assert (await claim(fw, opencode_only, engines=("opencode",))).status_code == 204
+    assert run_row(fw, run_id).status == "pending"
+
+
+async def test_with_no_server_runner_up_nothing_is_cancelled_for_its_engine(fw) -> None:
+    """Only a claim says what a runner offers: a run made before any runner
+    claimed is not judged on a guess."""
+    from src.ee.factory import runner_service as svc
+
+    server_runner(fw)
+    run_id = add_run(fw, placement="server", engine="claude-code")
+    with Session(fw.engine) as s:
+        assert svc.retire_not_offered(s, WS_A, datetime.now(UTC)) == []
+    assert run_row(fw, run_id).status == "pending"

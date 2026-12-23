@@ -85,7 +85,7 @@ def test_the_orchestrator_puts_the_rules_on_the_policy(monkeypatch):
 
     orch = ReviewOrchestrator.__new__(ReviewOrchestrator)
     seen = {}
-    monkeypatch.setattr(orch, "_load_policy", lambda slug: None, raising=False)
+    monkeypatch.setattr(orch, "_load_policy", lambda slug, _ws: None, raising=False)
     monkeypatch.setattr(orch, "_load_workspace_defaults", lambda ws: None, raising=False)
 
     def _rules(ws, slug):

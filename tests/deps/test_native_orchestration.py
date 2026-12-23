@@ -45,7 +45,9 @@ def _tree(tmp_path):
     у корені без встановленого інструмента."""
     api = tmp_path / "api"
     api.mkdir()
-    (api / "requirements.txt").write_text("urllib3>=1.26\n")
+    # Pinned: no uv answers here, and without uv only pinned lines are audited
+    # (resolving a range with pip would run the repository's build code).
+    (api / "requirements.txt").write_text("urllib3==1.26\n")
 
     web = tmp_path / "web"
     web.mkdir()
@@ -195,4 +197,5 @@ def test_broken_output_is_failed_not_checked(tmp_path) -> None:
     result = audit_repo(tmp_path, declared=[], runner=runner)
     pypi = [c for c in result.checks if c.ecosystem == "PyPI"]
     assert pypi and pypi[0].status == "failed"
-    assert "could not resolve" in pypi[0].reason
+    assert "server log" in pypi[0].reason
+    assert "could not resolve" not in pypi[0].reason, "stderr is not a reason"

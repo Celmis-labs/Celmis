@@ -122,6 +122,7 @@ def test_a_bitbucket_diff_that_redirects_is_followed() -> None:
     assert pr.reported_files is None, "a diff that arrived needs no diffstat"
     assert fake.paths() == [
         "/repositories/ws/r/pullrequests/4821",
+        "/repositories/ws/r?fields=is_private",  # whether the Jira guard may read
         "/repositories/ws/r/pullrequests/4821/diff",
         "/repositories/ws/r/diff/aaa111bbb222..ccc333ddd444?topic=true",
     ]

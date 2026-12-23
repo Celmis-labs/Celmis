@@ -1952,6 +1952,9 @@ def factory_add_server_runner_cmd(
         "*", "--repos", "-r",
         help="Comma-separated repository slugs and/or globs it may work on ('*': all of them)."),
     name: str = typer.Option("server", "--name", help="Shown in the runner list."),
+    token_file: str = typer.Option(
+        "", "--token-file",
+        help="Write the token to this new file (0600) instead of stdout; it must not exist."),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """Create a SERVER runner for one workspace and print its token once.
@@ -1959,11 +1962,66 @@ def factory_add_server_runner_cmd(
     A server runner is never registered over HTTP: only here, by whoever holds
     the host and its database, with the superadmin's standing. It serves one
     workspace; a second workspace needs a second runner. Needs a licence that
-    grants `factory`. The token goes to stdout and is never stored (only its
-    hash); the details go to stderr.
+    grants `factory`. The token goes to stdout, or with --token-file into a
+    new file only its owner may read, and is never stored (only its hash);
+    the details go to stderr.
     """
     _setup_logging(verbose)
+    import os
     import sys
+    from pathlib import Path
+
+    target = Path(token_file).expanduser() if token_file else None
+    fd: int | None = None
+    if target is not None:
+        # Made first, and only new: the token is written into it BEFORE the
+        # runner is committed, so a runner nobody holds the token of is never
+        # left behind (a file that appeared, a full disk, no permission).
+        try:
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        except OSError as exc:
+            console.print(f"[red]✗[/red] {target}: {exc.strerror}; the token goes into a new "
+                          "file only")
+            raise typer.Exit(1) from None
+    try:
+        out, ws_id = _add_server_runner(workspace, repos, name, fd)
+    except BaseException as exc:
+        if fd is not None:
+            os.close(fd)
+            target.unlink(missing_ok=True)
+        if isinstance(exc, OSError):
+            console.print(f"[red]✗[/red] the token could not be written to {target} "
+                          f"({exc.strerror or exc}); no runner was made")
+            raise typer.Exit(1) from None
+        raise
+    try:
+        from src.security.audit import record_action
+
+        record_action(action="factory.runner_registered", actor="cli", workspace_id=ws_id,
+                      target=f"runner:{out.runner_id}",
+                      detail={"placement": "server", "name": name, "via": "cli"})
+    except Exception:  # noqa: BLE001 — never block the operation it records
+        pass
+    if fd is None:
+        print(out.token)
+    else:
+        os.close(fd)
+        sys.stderr.write(f"# token written to {target} (0600)\n")
+    sys.stderr.write(f"# runner={out.runner_id} workspace={ws_id} placement=server\n")
+    from src.config import get_settings
+
+    if not get_settings().factory_enabled:
+        # Made all the same: the operator may be preparing an install. The
+        # runner itself stops at its first claim until the switch is on.
+        sys.stderr.write("# warning: the Software Factory is off on this instance "
+                         "(CELMIS_FACTORY_ENABLED is not true): the api serves no runner API, "
+                         "so this runner stops at its first claim until it is turned on\n")
+
+
+def _add_server_runner(workspace: str, repos: str, name: str, fd: int | None):  # noqa: ANN202
+    """Provision the runner; with ``fd``, write its token there (and to the
+    disk) before the commit. Returns (RegisterOut, workspace id)."""
+    import os
 
     from sqlalchemy import or_, select
     from sqlalchemy.orm import Session
@@ -1995,17 +2053,43 @@ def factory_add_server_runner_cmd(
         except ValueError as exc:
             console.print(f"[red]✗[/red] {exc}")
             raise typer.Exit(1) from None
+        ws_id = ws.id               # read before the commit expires the row
+        if fd is not None:
+            data = (out.token + "\n").encode("ascii")
+            if os.write(fd, data) != len(data):
+                raise OSError("the token was not written whole")
+            os.fsync(fd)
         s.commit()
-    try:
-        from src.security.audit import record_action
+    return out, ws_id
 
-        record_action(action="factory.runner_registered", actor="cli", workspace_id=ws.id,
-                      target=f"runner:{out.runner_id}",
-                      detail={"placement": "server", "name": name, "via": "cli"})
-    except Exception:  # noqa: BLE001 — never block the operation it records
+
+@factory_app.command("runner")
+def factory_runner_cmd() -> None:
+    """Run the `factory-runner` process: claim SERVER runs and work them.
+
+    Holds no database, credential key or git token, and refuses to start when
+    its environment has any (src/factory/runner.py lists them and the settings
+    it reads: CELMIS_RUNNER_URL, CELMIS_RUNNER_TOKEN_FILE, CELMIS_RUNNER_STATE_DIR,
+    CELMIS_RUNNER_WORK_DIR, CELMIS_RUNNER_ENGINES).
+    """
+    import os
+
+    from src.factory import runner
+
+    try:
+        runner.refuse_secrets(os.environ)
+    except runner.StartRefused as exc:
+        console.print(f"[red]✗[/red] {exc}")
+        raise typer.Exit(2) from None
+    try:
+        # The product's SafeGit, the only git factory code runs (design §17.2),
+        # with the runner's option table: no transport, no `bundle create`.
+        from src.repos.safe_git import install_factory_git
+    except ImportError:
         pass
-    print(out.token)
-    sys.stderr.write(f"# runner={out.runner_id} workspace={ws.id} placement=server\n")
+    else:
+        install_factory_git(role="runner")
+    raise typer.Exit(runner.main())
 
 
 # ─── Group commands ─────────────────────────────────────────────────

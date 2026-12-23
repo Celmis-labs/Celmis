@@ -37,7 +37,7 @@ from pathlib import Path
 import pytest
 
 from src import deployment
-from src.deployment import UNGUARDED_HTTP_SITES
+from src.deployment import OTHER_PROCESS_HTTP_SITES, UNGUARDED_HTTP_SITES
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src"
@@ -142,8 +142,9 @@ def test_the_work_list_matches_the_tree_exactly():
     consults. If it drifts from reality, strict mode either refuses over work
     that is done or permits a hole that is open."""
     found = scan(SRC, base=ROOT)
-    unlisted = sorted(set(found) - set(UNGUARDED_HTTP_SITES))
-    stale = sorted(set(UNGUARDED_HTTP_SITES) - set(found))
+    listed = set(UNGUARDED_HTTP_SITES) | set(OTHER_PROCESS_HTTP_SITES)
+    unlisted = sorted(set(found) - listed)
+    stale = sorted(listed - set(found))
     assert not unlisted, (
         "these modules build an httpx client directly and are not in "
         "src/deployment.py:UNGUARDED_HTTP_SITES — route them through "
@@ -155,8 +156,23 @@ def test_the_work_list_matches_the_tree_exactly():
     )
 
 
+def test_a_client_of_another_process_is_never_imported_by_the_api():
+    """OTHER_PROCESS_HTTP_SITES is outside strict mode only because the API
+    process never loads those modules: no module of the API's imports one."""
+    assert not set(UNGUARDED_HTTP_SITES) & set(OTHER_PROCESS_HTTP_SITES)
+    modules = {p.removesuffix(".py").replace("/", ".") for p in OTHER_PROCESS_HTTP_SITES}
+    for top in ("api", "ee", "mcp_server"):
+        for path in sorted((SRC / top).rglob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                names = ([a.name for a in node.names] if isinstance(node, ast.Import)
+                         else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
+                hit = [n for n in names if any(n == m or n.startswith(m + ".") for m in modules)]
+                assert not hit, f"{path.relative_to(ROOT)} imports {hit}"
+
+
 def test_every_entry_carries_a_reason_and_a_real_file():
-    for path, why in UNGUARDED_HTTP_SITES.items():
+    for path, why in {**UNGUARDED_HTTP_SITES, **OTHER_PROCESS_HTTP_SITES}.items():
         assert (ROOT / path).is_file(), f"{path} does not exist"
         assert len(why.strip()) >= 20, f"{path} has no usable reason: {why!r}"
 

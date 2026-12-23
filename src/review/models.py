@@ -185,6 +185,10 @@ class PullRequest:
     state: str               # 'open' | 'closed' | 'merged' | 'draft'
     is_draft: bool = False
     url: str = ""            # web URL for the PR
+    #: True / False when the provider said whether the repository is private,
+    #: None when it did not. A public repository's pull request text is a
+    #: stranger's, which decides what of the Jira site a review may echo.
+    repo_private: bool | None = None
     hunks: list[Hunk] = field(default_factory=list)
     raw_diff: str = ""       # unified diff text (for debugging / fallback parsing)
     skipped_files: list[str] = field(default_factory=list)

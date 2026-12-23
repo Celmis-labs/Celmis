@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
 
@@ -52,6 +52,10 @@ class User:
     name: str = ""  # display name
     oidc_iss: str | None = None  # OIDC issuer URL
     oidc_sub: str | None = None  # OIDC subject — stable per issuer
+    #: Session access tokens issued before this moment (epoch milliseconds) are
+    #: refused; see :meth:`session_token_predates_cutoff`. Written only through
+    #: ``UserStore.end_sessions_before``, never by ``UserStore.update``.
+    credentials_valid_after_ms: int | None = None
 
     def __post_init__(self) -> None:
         if not self.created_at:
@@ -68,3 +72,51 @@ class User:
     @property
     def has_oidc(self) -> bool:
         return bool(self.oidc_sub)
+
+    def session_token_predates_cutoff(self, claims: dict) -> bool:
+        """Does this session access token come from a sign-in made before the
+        account last ended every sign-in (an identity link, a password reset)?
+
+        A token minted by this build carries ``auth_ms``: when the credential
+        it comes from was proven, to the millisecond (``jwt_auth.issue_token``).
+        So the token issued to the owner in the very request that set the
+        cutoff passes, while one finished a moment after the cutoff from a
+        password checked, or a refresh credential read, before it does not. A
+        token without it (issued by an older build, at most one access lifetime
+        ago) is judged by whole seconds of ``iat``: refused only when issued a
+        second before the cutoff's second, erring towards letting through a
+        token from the same second rather than refusing the owner's.
+        """
+        cutoff = self.credentials_valid_after_ms
+        if not cutoff:
+            return False
+        precise = claims.get("auth_ms")
+        if isinstance(precise, int) and not isinstance(precise, bool):
+            return precise < cutoff
+        issued = claims.get("iat")
+        if not isinstance(issued, int) or isinstance(issued, bool):
+            return True  # no issue time: it cannot show it came after
+        return issued < cutoff // 1000
+
+    def proven_before_cutoff(self, moment: datetime | None) -> bool:
+        """Was a credential proven at ``moment`` (a refresh credential's sign-in,
+        an OAuth code's consent) proven before the account last ended every
+        sign-in? Unknown counts as before, once there is a cutoff."""
+        cutoff = self.credentials_valid_after_ms
+        if not cutoff:
+            return False
+        if moment is None:
+            return True
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=UTC)  # a SQLite row's UTC
+        return epoch_ms(moment) < cutoff
+
+
+def epoch_ms(moment: datetime) -> int:
+    """Whole milliseconds since the epoch, in integer arithmetic (no float
+    rounding), so a cutoff and a token stamped from the same clock compare
+    exactly."""
+    return (moment - _EPOCH) // timedelta(milliseconds=1)
+
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)

@@ -167,6 +167,21 @@ WEB_IMPORTERS = {
     # The Software Factory list draws the EE new-task dialog only when
     # canCreateTask(status) holds: a licence in force, access, tasks left.
     "app/(app)/factory/page.tsx",
+    # A task's page draws the EE "take the task" card only while the licence
+    # is in force (status.licensed), when the accept route is mounted.
+    "app/(app)/factory/[id]/page.tsx",
+    # The gate buttons of a task's page are drawn only with a licence in force
+    # and the review permission (status.licensed, task.can_review).
+    "app/(app)/factory/_components/gates.tsx",
+    # `runner login`'s confirm page and the person's Runners page draw their
+    # EE parts only with a licence in force (status.licensed).
+    "app/(app)/factory/device/page.tsx",
+    "app/(app)/factory/runners/page.tsx",
+    # The members lists draw the EE Software Factory access switch only once
+    # GET /api/factory/access answered for that workspace: without the licence
+    # (or with the factory off) the route is not mounted, and nothing is drawn.
+    "app/(app)/admin/workspaces/_components/members-tab.tsx",
+    "app/(app)/admin/users/_components/user-panel.tsx",
 }
 
 _IMPORT_EE = re.compile(r"""^\s*(?:import|export)\b[^;]*?from\s+["']@/ee/""", re.M | re.S)

@@ -223,6 +223,11 @@ WORKDIR /app
 COPY --from=builder --chown=celmis:celmis /opt/venv /opt/venv
 COPY --from=builder --chown=celmis:celmis /opt/pip-audit /opt/pip-audit
 RUN ln -sf /opt/pip-audit/bin/pip-audit /usr/local/bin/pip-audit
+# The Python audit resolves a manifest without a lock with `uv pip compile
+# --no-build`, which reads metadata and never builds. Without uv here it could
+# only audit pinned lines: pip's resolution would run the repository's
+# setup.py or build backend in this process (src/deps/native.py).
+COPY --from=builder /usr/local/bin/uv /usr/local/bin/uv
 
 ENV PATH="/opt/venv/bin:${PATH}" \
     VIRTUAL_ENV=/opt/venv \
@@ -233,7 +238,7 @@ COPY --chown=celmis:celmis alembic/ ./alembic/
 COPY --chown=celmis:celmis alembic.ini pyproject.toml ./
 
 # Mount points + permissions
-RUN mkdir -p /workspace/data /workspace/vault \
+RUN mkdir -p /workspace/data /workspace/vault /workspace/engine-host \
     && chown -R celmis:celmis /workspace /app
 
 USER celmis

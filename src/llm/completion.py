@@ -270,7 +270,8 @@ def completion_route(p: Profile) -> dict:
                 "self-hosted LLM profile has no base URL — set it in "
                 "/settings/llm; refusing to default to api.openai.com"
             )
-        return {"api_base": p.api_base}
+        from src.llm.self_hosted_url import ensure_call_target
+        return {"api_base": ensure_call_target(p.api_base)}
     if p.provider == "litellm":
         from src.llm.litellm_proxy import require_api_base
         return {"api_base": require_api_base(p.api_base)}

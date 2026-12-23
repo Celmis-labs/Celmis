@@ -9,14 +9,19 @@
  *                 the banner a lapsed licence or an exhausted trial needs
  *   NoLicence     what the factory does, the stages, what a trial covers, and
  *                 the installation id a trial key is issued for
+ *   BuyModule     the same place once the installation has used its trial:
+ *                 the module is offered instead of a second trial
  *   NoAccess      who can give access
+ *   NotEnabled    the operator has not turned the factory on (nothing under
+ *                 /api/factory is served, so its status answers 404)
  *   TrialStrip    a trial in force: tasks and repositories used, and its end
  *   NotFound      a task or a run that is not there (or not in this workspace)
  */
 
 import Link from "next/link";
 import {
-  ArrowLeftIcon, ArrowRightIcon, FactoryIcon, KeyRoundIcon, LockKeyholeIcon, SearchXIcon,
+  ArrowLeftIcon, ArrowRightIcon, FactoryIcon, KeyRoundIcon, LockKeyholeIcon, PowerOffIcon,
+  SearchXIcon,
 } from "lucide-react";
 import { useSession } from "next-auth/react";
 
@@ -27,9 +32,11 @@ import { Callout } from "@/components/ui/callout";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import {
-  STAGES, factoryMode, trialExhausted, useFactoryStatus, type FactoryStatusDoc,
+  FACTORY_PRICING_URL, STAGES, factoryMode, trialExhausted, useFactoryStatus,
+  type FactoryStatusDoc,
 } from "@/lib/factory";
 import { useT } from "@/lib/i18n";
 
@@ -54,6 +61,10 @@ export function FactoryGate({
       </PageShell>
     );
   }
+  // Off on this server (CELMIS_FACTORY_ENABLED): no route of it is mounted.
+  if (status.error instanceof ApiError && status.error.status === 404) {
+    return <NotEnabled />;
+  }
   if (status.isError || !status.data) {
     return (
       <Shell>
@@ -64,6 +75,7 @@ export function FactoryGate({
   const s = status.data;
   const mode = factoryMode(s);
   if (mode === "no_licence") return <NoLicence status={s} />;
+  if (mode === "buy_module") return <BuyModule />;
   if (mode === "no_access") return <NoAccess status={s} />;
   return <>{children(s)}</>;
 }
@@ -72,9 +84,12 @@ export function FactoryGate({
 export function Shell({
   children,
   actions,
+  badge,
 }: {
   children: React.ReactNode;
   actions?: React.ReactNode;
+  /** Beside the title (the workspace's autonomy level). */
+  badge?: React.ReactNode;
 }) {
   const t = useT();
   return (
@@ -84,6 +99,7 @@ export function Shell({
         // A product name: the same in every language.
         title={t("factory.title")}
         description={t("factory.subtitle")}
+        badge={badge}
         actions={actions}
         tabs={<SectionTabs set="agent" />}
       />
@@ -95,12 +111,32 @@ export function Shell({
 /** The banner above a page whose licence is over or whose trial is used up. */
 export function LicenceBanner({ status }: { status: FactoryStatusDoc }) {
   const t = useT();
+  if (factoryMode(status) === "ended" && status.suspended) {
+    return (
+      <Callout tone="warning">
+        <span className="font-medium">{t("factory.suspended.title")}</span>{" "}
+        {t("factory.suspended.body")}
+      </Callout>
+    );
+  }
   if (factoryMode(status) === "ended") {
     return (
       <Callout tone="warning">
         <span className="font-medium">{t("factory.ended.title")}</span>{" "}
         {t("factory.ended.body", { date: formatDate(status.expires_at) })}{" "}
+        {status.trial_used && <><BuyLink />{" · "}</>}
         <PasteKeyLink />
+      </Callout>
+    );
+  }
+  if (status.switched_off) {
+    return (
+      <Callout tone="warning">
+        <span className="font-medium">{t("factory.switchedOff.title")}</span>{" "}
+        {t("factory.switchedOff.body", {
+          name: status.switched_off.by?.name ?? t("factory.switchedOff.someone"),
+          date: formatDate(status.switched_off.at),
+        })}
       </Callout>
     );
   }
@@ -202,6 +238,21 @@ export function PasteKeyLink({ asButton = false }: { asButton?: boolean }) {
     <Link href="/admin/health" className="font-medium underline underline-offset-2">
       {t("factory.pasteKey")}
     </Link>
+  );
+}
+
+/** "Buy the module": the Software Factory on the Celmis site's pricing page. */
+function BuyLink({ asButton = false }: { asButton?: boolean }) {
+  const t = useT();
+  return (
+    <a
+      href={FACTORY_PRICING_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={asButton ? buttonVariants() : "font-medium underline underline-offset-2"}
+    >
+      {t("factory.licence.buy")}
+    </a>
   );
 }
 
@@ -313,6 +364,43 @@ function NoKeyHint({ status }: { status: FactoryStatusDoc }) {
         </>
       )}
     </>
+  );
+}
+
+/** No key grants the factory and this installation already used its trial:
+ *  a second trial would be refused, so the module is offered instead. */
+function BuyModule() {
+  const t = useT();
+  return (
+    <Shell>
+      <Card>
+        <CardContent>
+          <EmptyState
+            icon={FactoryIcon}
+            title={t("factory.licence.buyTitle")}
+            description={t("factory.licence.buyBody")}
+            action={<><BuyLink asButton /><PasteKeyLink asButton /></>}
+          />
+        </CardContent>
+      </Card>
+    </Shell>
+  );
+}
+
+function NotEnabled() {
+  const t = useT();
+  return (
+    <Shell>
+      <Card>
+        <CardContent>
+          <EmptyState
+            icon={PowerOffIcon}
+            title={t("factory.notEnabled.title")}
+            description={t("factory.notEnabled.body")}
+          />
+        </CardContent>
+      </Card>
+    </Shell>
   );
 }
 

@@ -284,6 +284,72 @@ async def test_an_allowed_command_is_still_refused_in_a_read_only_stage(tree: Pa
     assert report["terminal"][0] == "error"
 
 
+async def _mcp(tree: Path, *, stage: Stage = Stage.IMPLEMENT, **options) -> tuple[list, dict]:
+    engine = AcpEngine(_spec("mcp"), **options)
+    session = await engine.start(EngineStart(claim=_claim(stage), workdir=tree, env=dict(GIVEN)))
+    events = await asyncio.wait_for(_drain(session), 30)
+    await session.stop()
+    return events, _report(events)
+
+
+async def test_run_command_is_served_over_acp_and_runs_what_the_policy_allows(tree: Path) -> None:
+    events, report = await _mcp(tree, command_tool=True,
+                                commands=allow_commands([(sys.executable, "-c")]))
+
+    assert report["servers"] == [{"type": "acp", "name": "celmis",
+                                  "serverId": "celmis-commands"}]
+    # The prompt names the tool, not "no terminal command runs here".
+    assert acp_engine.SANDBOX_TERMINAL in report["prompt"]
+    assert acp_engine.NO_TERMINAL not in report["prompt"]
+    assert report["discover"] == ["ok", {"result": {
+        "supportedVersions": ["2026-07-28"], "capabilities": {"tools": {}},
+        "serverInfo": {"name": "celmis", "version": "1"}}}]
+    [tool] = report["tools"][1]["result"]["tools"]
+    assert tool["name"] == "run_command" and tool["inputSchema"]["required"] == ["argv"]
+    run = report["run"][1]["result"]
+    assert run["isError"] is True
+    assert run["content"][0]["text"] == "from the command\n\n(exit code 3)"
+    refused = report["refused"][1]["result"]
+    assert refused["isError"] is True and "not allowed" in refused["content"][0]["text"]
+    assert report["no_argv"][1]["result"]["isError"] is True
+    assert report["unknown"][0] == "error"
+    # A command the tool ran is reported like a terminal's.
+    [command] = [e for e in events if e.type is EventType.COMMAND]
+    assert command.data["exit_code"] == 3
+
+
+async def test_commands_that_ended_hold_no_terminal_and_a_timed_out_one_frees_its_own(
+        tree: Path) -> None:
+    """More run_command calls than terminals may run at once, the first of
+    them stopped at its time limit: every one runs."""
+    engine = AcpEngine(_spec("mcp-many"), command_tool=True, command_timeout=1.0,
+                       commands=allow_commands([(sys.executable, "-c")]))
+    session = await engine.start(EngineStart(claim=_claim(Stage.IMPLEMENT), workdir=tree,
+                                             env=dict(GIVEN)))
+    events = await asyncio.wait_for(_drain(session), 60)
+    await session.stop()
+    texts = _report(events)["texts"]
+    assert len(texts) == 1 + 12 > acp_engine.MAX_TERMINALS
+    assert texts[0].endswith("(stopped after 1 s)")
+    assert texts[1:] == [f"command {n}\n\n(exit code 0)" for n in range(12)]
+
+
+@pytest.mark.parametrize("stage,options", [
+    (Stage.IMPLEMENT, {}),                                         # not offered
+    (Stage.IMPLEMENT, {"command_tool": True}),                     # no command policy
+    (Stage.PLAN, {"command_tool": True,
+                  "commands": allow_commands([(sys.executable, "-c")])}),   # read-only
+])
+async def test_run_command_is_not_declared_without_a_policy_or_in_a_read_only_stage(
+        tree: Path, stage: Stage, options: dict) -> None:
+    events, report = await _mcp(tree, stage=stage, **options)
+
+    assert report["servers"] == []
+    assert acp_engine.NO_TERMINAL in report["prompt"]
+    assert report["unknown"][0] == "error"
+    assert not [e for e in events if e.type is EventType.COMMAND]
+
+
 async def test_the_engine_and_its_session_meet_the_contract(tree: Path) -> None:
     engine = AcpEngine(_spec("full"))
     assert isinstance(engine, Engine)
@@ -370,3 +436,73 @@ async def test_an_engine_that_is_not_installed_fails_to_start(tree: Path) -> Non
     with pytest.raises(OSError):
         await AcpEngine(spec).start(EngineStart(claim=_claim(), workdir=tree, env=dict(GIVEN)))
 
+
+
+async def test_a_refused_model_key_says_who_fixes_it_not_to_sign_in(tree: Path) -> None:
+    """On the server there is no /login to run: the run's error names the
+    key and the settings page instead."""
+    from src.factory.acp_engine import KEY_REFUSED
+
+    engine = AcpEngine(_spec("badkey"))
+    session = await engine.start(EngineStart(claim=_claim(), workdir=tree, env=dict(GIVEN)))
+    events = await asyncio.wait_for(_drain(session), 30)
+    await session.stop()
+    [error] = [e for e in events if e.type is EventType.ERROR]
+    assert error.text.startswith(KEY_REFUSED) and "Authentication required" in error.text
+
+
+def test_the_prompt_always_names_the_language_a_reviewer_reads():
+    """A CLAUDE.md that says which language to answer in does not choose the
+    language of the questions, the spec, the plan and the commits: the prompt
+    names the workspace's language, or the task's own when there is none."""
+    plain = acp_engine.default_prompt(_claim(Stage.CLARIFY))
+    assert "in the language the task above is written in, whatever a CLAUDE.md" in plain
+    chosen = acp_engine.default_prompt(_claim(Stage.CLARIFY).model_copy(update={"language": "en"}))
+    assert "in the language en, whatever a CLAUDE.md" in chosen
+
+
+def test_the_plan_prompt_asks_for_the_files_section_the_pipeline_reads():
+    """A plan without ``## Files`` gives the approved change an empty
+    boundary: the plan stage's prompt asks for it, in the pipeline's words."""
+    from src.factory.protocol import PLAN_FORMAT
+
+    assert "## Files" in PLAN_FORMAT
+    assert PLAN_FORMAT in acp_engine.default_prompt(_claim(Stage.PLAN))
+    assert PLAN_FORMAT not in acp_engine.default_prompt(_claim(Stage.IMPLEMENT))
+
+
+def test_a_server_agent_is_told_to_read_with_its_tools_not_a_shell():
+    """No command runs on the server and the tree has no .git: an agent that
+    tried `ls` or `git ls-files` learnt nothing and asked the person instead."""
+    for stage in (Stage.CLARIFY, Stage.PLAN, Stage.IMPLEMENT):
+        prompt = acp_engine.default_prompt(_claim(stage))
+        assert "No terminal command runs here" in prompt and "Glob and Grep" in prompt
+    local = _claim(Stage.PLAN).model_copy(update={"placement": Placement.LOCAL})
+    assert "No terminal command runs here" not in acp_engine.default_prompt(local)
+
+
+def test_an_implementation_is_asked_to_say_what_it_could_not_finish_and_gets_the_work_so_far():
+    from src.factory import acp_engine
+    from src.factory.protocol import UNFINISHED_FORMAT, UNFINISHED_PREFIX
+
+    claim = _claim(Stage.IMPLEMENT)
+    prompt = acp_engine.default_prompt(claim)
+    assert UNFINISHED_FORMAT in prompt and UNFINISHED_PREFIX in prompt
+    assert UNFINISHED_FORMAT not in acp_engine.default_prompt(_claim(Stage.PLAN))
+    assert "<previous_work>" not in prompt
+    carried = claim.model_copy(update={"previous_work": "From abc\n+half done\n"})
+    prompt = acp_engine.default_prompt(carried)
+    assert "<previous_work>" in prompt and "+half done" in prompt
+    assert "git am" not in prompt                 # no terminal runs on the server
+    assert "money budget" in prompt and "sent it back" not in prompt
+
+
+def test_a_change_sent_back_from_the_diff_review_comes_with_the_reason_and_its_series():
+    from src.factory import acp_engine
+
+    claim = _claim(Stage.IMPLEMENT).model_copy(update={
+        "changes_requested": "run npm install for the lock file", "previous_work": "From x\n"})
+    prompt = acp_engine.default_prompt(claim)
+
+    assert "sent it back" in prompt and "run npm install for the lock file" in prompt
+    assert "<previous_work>" in prompt and "money budget" not in prompt

@@ -89,6 +89,12 @@ LITELLM_SALT_KEY=...
 # litellm-init service; you do NOT run createdb by hand.
 LITELLM_DB=litellm
 
+# Password of the proxy's own Postgres role, `litellm`, which owns that
+# database and nothing else (litellm-init creates it, and hands an existing
+# database to it). init-env.sh generates it; empty falls back to
+# POSTGRES_PASSWORD. The proxy never connects as POSTGRES_USER.
+LITELLM_DB_PASSWORD=...
+
 # Leave this one OUT on the first deploy — add it in step 2 below.
 # LITELLM_PROXY_URL=http://litellm:4000
 ```
@@ -261,3 +267,84 @@ calls `src/llm/gateway.py` makes (`/team/new`, `/team/info`, `/model/info`,
 against that exact version. Before bumping the tag, re-run
 `tests/llm/test_gateway_contract.py` against the new version's request models
 and then `./scripts/verify_gateway.sh` on the box.
+
+---
+
+## 9. Software Factory server runs: a key per run, the forwarder, the proxy's own role
+
+A Software Factory run on the server never holds a provider key. When a server
+runner claims a run on an API key, the API makes, on this proxy, a deployment
+named `<model>--celmis-run-<run id>` holding the **workspace's own** stored key
+for its agent model (Settings → LLM; the operator's environment key is never
+used), and a virtual key `sk-celmis-run-…` that allows only that deployment,
+spends at most the run's budget, expires at the run's deadline and is aliased
+`celmis-run-<run id>` in the workspace's team. The key is deleted when the run
+ends. A workspace without its own key gets no run key: its server runs are
+cancelled with the reason (design §17.4 item 7).
+
+The workspace's agent model may be on any provider LiteLLM speaks to
+(Anthropic, OpenAI, Gemini, Mistral, Groq, Qwen through DashScope, Kimi through
+Moonshot, …), or on the workspace's **own** LiteLLM proxy: then the deployment
+is `litellm_proxy/<model>` at that proxy's address, checked again when the key
+is made, with the workspace's virtual key behind it. A self-hosted server
+(`openai_compatible`) is not used for server runs. Both server engines take
+every one of them: Claude Code (the default) speaks Anthropic Messages, which
+the proxy translates for every provider, and OpenCode speaks OpenAI chat
+completions.
+
+The engine reaches the proxy only through the model forwarder
+(`src/factory_forwarder/`, compose service `factory-forwarder`, profile
+`factory`): `POST /v1/messages`, `/v1/messages/count_tokens` and
+`/v1/chat/completions`, run keys only, routing and logging fields stripped,
+everything else 404. It refuses anything that would have the provider or the
+proxy fetch something for the agent (server tools, MCP, Gemini search tools,
+media by URL or file id, xAI and OpenRouter search fields), and the proxy
+itself fetches no image URL (`MAX_IMAGE_URL_DOWNLOAD_SIZE_MB=0`). Engines it
+does not serve (Codex, Gemini CLI, Antigravity) are refused on the server.
+The workspace's owner picks the engine on the Factory page: Claude Code or
+OpenCode on the agent model's API key (any provider LiteLLM speaks, or the
+workspace's own LiteLLM proxy), or OpenCode on a local model. An
+OpenAI-compatible agent profile (its base URL) becomes `openai/<model>` at that
+address: a public https server as it is, a private or plain-http one only when
+its host is in `CELMIS_FACTORY_MODEL_HOSTS` (never a link-local address); a
+local-model run needs such a profile, and its run and task pages carry the
+quality note.
+Run deployments a deletion missed are swept every ten minutes. It stands on one internal network in compose,
+`factory_llm_net`, where the proxy is its only neighbour; engine-host joins it
+to each run's own network, under the name `factory-forwarder`, for that run.
+
+To turn it on:
+
+1. `COMPOSE_PROFILES=gateway,factory`.
+2. `CELMIS_FACTORY_FORWARDER_URL=http://factory-forwarder:4100` (the address as
+   the engine containers see it).
+3. The proxy signs in to Postgres as its own role, `litellm`, which
+   `litellm-init` creates and which owns the proxy's database and nothing
+   else; its password is `LITELLM_DB_PASSWORD`. Compose gives the api the
+   proxy's own `DATABASE_URL` as `LITELLM_DATABASE_URL`, and server runs are
+   refused while that URL names `POSTGRES_USER` or `postgres`, or has a
+   password shorter than 16 characters or equal to `POSTGRES_PASSWORD`,
+   because the proxy parses what their agents write and must not be able to
+   sign in as the main role. Until `litellm-init` makes that role, the
+   proxy signs in as the main role and server runs are refused with that
+   reason.
+4. `CELMIS_FACTORY_ENABLED=true` and a licence that grants `factory`.
+5. Build the engine image on the host, from this repository:
+   `docker build -f Dockerfile.engine -t celmis-engine:local .` (or set
+   `CELMIS_ENGINE_IMAGE` to your own build of it). Nothing builds or publishes
+   it for you, and without it every run fails when its container is made.
+6. `CELMIS_DOCKER_GID` = the group of the host's Docker socket,
+   `stat -c %g /var/run/docker.sock`. engine-host is the only service with the
+   socket; with the wrong group it exits, and the runner, which waits for it
+   to be healthy, never starts.
+7. `docker compose up -d api`, then make the server runner's token on the
+   host (the runner mounts it and does not start without it):
+   `docker compose exec -T api analyzer factory add-server-runner -w <workspace> > secrets/factory-runner.token`,
+   then `chmod 0400` and `chown 10010:10010` it (`.env.example`,
+   `CELMIS_FACTORY_RUNNER_TOKEN_FILE`).
+8. `docker compose up -d`.
+
+The calls this makes were checked against the pinned image on a stand: a custom
+`key` is kept, `key_alias` is unique, `/key/delete` takes `key_aliases`,
+`duration` sets the expiry, an exhausted budget answers 429 and another model
+403, and the proxy migrates and serves under its own role.

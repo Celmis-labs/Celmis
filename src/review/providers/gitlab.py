@@ -229,7 +229,31 @@ class GitLabPRProvider(PullRequestProvider):
             raw_diff=raw_diff,
             skipped_files=skipped_files,
             reported_files=_count(meta.get("changes_count")),
+            repo_private=self._project_private(project_path),
         )
+
+    def _project_private(self, project_path: str) -> bool | None:
+        """Whether the project is private, from its `visibility`; None when
+        GitLab did not say (the Jira guard then treats it as public).
+
+        Only `private` is private. An `internal` project is open to every
+        account of the instance: any of them may write the merge request's
+        text and read the note it gets, as on a public one. The token reads
+        the merge request of this project, so it may read the project too.
+        """
+        try:
+            resp = self._http.get(f"{self.api_base}/projects/{project_path}")
+            if resp.status_code != 200:
+                return None
+            body = resp.json()
+        except (httpx.HTTPError, ValueError):
+            return None
+        visibility = body.get("visibility") if isinstance(body, dict) else None
+        if visibility == "private":
+            return True
+        if visibility in ("internal", "public"):
+            return False
+        return None
 
     def _build_diff_from_changes(
         self, project_path: str, mr_iid: int,

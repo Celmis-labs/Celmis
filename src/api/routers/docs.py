@@ -40,10 +40,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.auto_review import get_auto_review_store
-from src.api.deps import current_workspace_id, get_current_user
+from src.api.deps import ISSUE_WRITE_ROLES, current_workspace_id, get_current_user, workspace_role
 from src.db.session import get_async_session
 from src.users import User
-from src.vault.reader import note_file, vault_note_files
+from src.vault.reader import confined_note, note_file, vault_note_files
 
 logger = logging.getLogger(__name__)
 
@@ -488,6 +488,22 @@ def regenerate_notes(
     cfg = store.get_in_workspace(workspace_id, slug)
     if cfg is None:
         raise HTTPException(status_code=404, detail="Repo not registered")
+    # Rewriting notes is writing: a viewer reads only, and the caller must be
+    # able to read this repository's documentation in the first place.
+    vault, _dec = _readable_vault(slug, user, workspace_id)
+    if not getattr(user, "is_admin", False) and \
+            workspace_role(user.id, workspace_id) not in ISSUE_WRITE_ROLES:
+        raise HTTPException(status_code=403,
+                            detail="Regenerating documentation needs a member of this "
+                                   "workspace; viewers read only.")
+    # Each path names a note of THIS repository's vault: no `..`, no absolute
+    # path, nothing that resolves outside it (the worker opens and rewrites
+    # what it is given).
+    outside = [p for p in payload.note_paths if confined_note(vault, p) is None]
+    if outside:
+        raise HTTPException(status_code=400,
+                            detail="Every note path must name a note in this repository's "
+                                   "documentation.")
 
     if payload.engine is not None and payload.engine not in ENGINES:
         raise HTTPException(

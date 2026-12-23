@@ -50,18 +50,23 @@ def _settle(ctx: Any, text: str) -> None:
 def business_logic_command(ctx: Any) -> str | None:
     """Run the check for the comment in `ctx` and answer it. Returns None (the
     dispatcher's "nothing more to say")."""
+    from src.review.commands.gate import has_repository_access
     from src.review.orchestrator import ReviewOrchestrator
     from src.review.task_context.on_demand import run_business_logic_check
 
     ev = ctx.ev
     ctx.acknowledge("command.ack_business_logic")
     pr = ctx.provider.fetch_pull_request(ev.repo, ev.pr_number)
+    said = getattr(ev, "repo_private", None)
+    if getattr(pr, "repo_private", None) is None and said is not None:
+        pr.repo_private = said   # the webhook said; the API may not have
     orch = ReviewOrchestrator()
     policy = orch.policy_for(pr, ctx.workspace_id)
     result = run_business_logic_check(
         pr, str(getattr(ctx.command, "args", "") or ""),
         workspace_id=ctx.workspace_id, user_id=ctx.user_id, policy=policy,
-        provider=ctx.provider, orchestrator=orch, language=ctx.language)
+        provider=ctx.provider, orchestrator=orch, language=ctx.language,
+        commenter_has_access=has_repository_access(ev, ctx.provider))
     # The answer carries the model's wording about text a stranger wrote (a task,
     # a diff): it gets the same treatment as a chat answer before it is posted as us.
     from src.review.commands.chat import clean_answer

@@ -340,7 +340,9 @@ def test_an_attachment_lands_inside_the_sandbox():
     i = ROUTES.find("async def attach(")
     body = ROUTES[i:i + 3000]
     assert "session_root(session_id)" in body
-    assert '"_attachments"' in body
+    # Written through store_attachment, which follows no link the clone made
+    # (tests/security/test_an_attachment_never_follows_a_repository_link.py).
+    assert "store_attachment(root, name, blob)" in body
     # The name is taken apart so an upload cannot climb out of it.
     assert "Path(file.filename or" in body and ").name" in body
 

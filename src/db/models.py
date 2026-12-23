@@ -244,13 +244,23 @@ class RepoReviewPolicy(Base, TimestampMixin):
     - `suppressed_rules` — rule ids the prefilter hides for this repo; NULL
       inherits `ReviewSettings.suppressed_rules`, a list replaces it.
 
-    Row exists per repo_slug; absence means "default behaviour, no overrides".
+    Row exists per (workspace_id, repo_slug); absence means "default
+    behaviour, no overrides". The workspace is part of the key: a row keyed by
+    the slug alone outlived its repository's registration, and the next
+    workspace to register that repository was reviewed under it.
     """
 
     __tablename__ = "repo_review_policies"
 
     repo_slug: Mapped[str] = mapped_column(Text, primary_key=True)
-    workspace_id: Mapped[str] = mapped_column(Text, nullable=False, server_default="default")
+    workspace_id: Mapped[str] = mapped_column(
+        Text, primary_key=True, default="default", server_default="default")
+
+    @staticmethod
+    def key(workspace_id: str, repo_slug: str) -> dict[str, str]:
+        """The primary key of one workspace's policy for one repository, in
+        the form ``Session.get`` takes."""
+        return {"workspace_id": workspace_id, "repo_slug": repo_slug}
     enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=func.true(),
     )
@@ -2844,6 +2854,9 @@ class KnowledgePackToken(Base):
 FACTORY_RUN_LIVE_WHERE = "status IN ('pending', 'active', 'awaiting_input')"
 #: The statuses in which a runner holds a run (RUN_HELD): one per runner.
 FACTORY_RUN_HELD_WHERE = "status IN ('active', 'awaiting_input')"
+#: A run on somebody's own subscription that a runner holds: one per person.
+FACTORY_RUN_SUBSCRIPTION_HELD_WHERE = (
+    "model_source = 'subscription' AND status IN ('active', 'awaiting_input')")
 
 
 def _ts(*, nullable: bool = True, now: bool = False):
@@ -2870,8 +2883,15 @@ class FactoryTask(Base, TimestampMixin):
     title: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="new")
     status_reason: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
-    #: "small" | "large": whether a specification comes before the plan.
+    #: "small" | "large" | "complex": whether a specification comes before
+    #: the plan; a complex task is also decomposed into steps (child tasks)
+    #: and followed to a verified deploy.
     size_class: Mapped[str] = mapped_column(Text, nullable=False, server_default="small")
+    #: The complex task this task is a step of; None for a task of its own.
+    parent_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("factory_tasks.id", ondelete="CASCADE"), nullable=True)
+    #: Ids of the sibling steps that have to merge before this one starts.
+    depends_on: Mapped[list] = mapped_column(JSONB, nullable=False, server_default="[]")
     #: The member who handed the task over and answers for the result.
     accountable_user_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     repo_slugs: Mapped[list] = mapped_column(JSONB, nullable=False, server_default="[]")
@@ -2886,6 +2906,54 @@ class FactoryTask(Base, TimestampMixin):
         UniqueConstraint("workspace_id", "source", "site", "external_id",
                          name="uq_factory_tasks_external"),
         Index("ix_factory_tasks_ws_status", "workspace_id", "status"),
+        Index("ix_factory_tasks_parent", "parent_id"),
+    )
+
+
+class FactoryArtefact(Base, TimestampMixin):
+    """What the pipeline keeps up to date about a complex task: an ADR, a
+    blocker, a nuance or a doc change. Unlike an artifact (which never
+    changes) a row is upserted by its ``(task_id, kind, dedup_key)``: the
+    same blocker reported twice is one row, and a resolved one is closed,
+    not deleted (src/ee/factory/artefacts.py)."""
+
+    __tablename__ = "factory_artefacts"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True, default=_uuid_pk)
+    workspace_id: Mapped[str] = mapped_column(Text, nullable=False)
+    #: The complex task (or the task of its own) the artefact is kept on.
+    task_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("factory_tasks.id", ondelete="CASCADE"), nullable=False)
+    #: The step it came from, when it came from one.
+    step_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: "adr" | "blocker" | "nuance" | "doc".
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    #: What makes two reports the same artefact: ``run_failed:<task>``,
+    #: ``question:<id>``, ``policy:<run>:<rule>``, ``dep_unmerged:<task>``,
+    #: ``budget:<scope>``, a nuance's normalised-text hash, ``adr:<n>``.
+    dedup_key: Mapped[str] = mapped_column(Text, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    summary: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    body: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    #: adr: proposed | accepted | rejected | superseded; blocker: open |
+    #: resolved; nuance: open; doc: proposed | in_task | merged.
+    state: Mapped[str] = mapped_column(Text, nullable=False, server_default="open")
+    #: Who takes the next step: "person" | "agent" | "system".
+    owner_kind: Mapped[str] = mapped_column(Text, nullable=False, server_default="system")
+    owner_user_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    owner_action: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    owner_link: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    source_label: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    source_href: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    #: How many times it was reported (a nuance seen again counts up).
+    seen: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+    resolved_at: Mapped[datetime | None] = _ts(nullable=True)
+    #: "user:<id>" | "system" | "agent:<run_id>".
+    resolved_by: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+
+    __table_args__ = (
+        UniqueConstraint("task_id", "kind", "dedup_key", name="uq_factory_artefacts_key"),
+        Index("ix_factory_artefacts_ws_owner", "workspace_id", "owner_user_id", "state"),
     )
 
 
@@ -2988,7 +3056,12 @@ class FactoryRun(Base):
     `claimed_at`, when that claim took the run (a redelivery moves
     `started_at` and `heartbeat_at`, never `claimed_at`). At most one run of a task is live (pending,
     active, awaiting_input), and a runner holds at most one run (active,
-    awaiting_input): partial unique indexes, not conventions."""
+    awaiting_input): partial unique indexes, not conventions.
+
+    `started_by_user_id` is set on a LOCAL run only: the person who chose
+    "Start on my machine" for its task. Only that person's own runners take
+    it, and one person holds at most one run on their own subscription at a
+    time (a partial unique index too)."""
 
     __tablename__ = "factory_runs"
 
@@ -3011,6 +3084,7 @@ class FactoryRun(Base):
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
     status_reason: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     branch: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    started_by_user_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     pr_url: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     review_run_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     budget_usd: Mapped[float] = mapped_column(Float, nullable=False, server_default="0")
@@ -3035,6 +3109,9 @@ class FactoryRun(Base):
         Index("uq_factory_runs_one_held_per_runner", "runner_id", unique=True,
               postgresql_where=text(FACTORY_RUN_HELD_WHERE),
               sqlite_where=text(FACTORY_RUN_HELD_WHERE)),
+        Index("uq_factory_runs_one_subscription_run_per_person", "started_by_user_id",
+              unique=True, postgresql_where=text(FACTORY_RUN_SUBSCRIPTION_HELD_WHERE),
+              sqlite_where=text(FACTORY_RUN_SUBSCRIPTION_HELD_WHERE)),
         UniqueConstraint("task_id", "stage", "attempt", name="uq_factory_runs_attempt"),
         CheckConstraint("placement IN ('local', 'server')", name="placement"),
         CheckConstraint("model_source IN ('subscription', 'api_key', 'local_model')",
@@ -3115,6 +3192,29 @@ class FactoryAccess(Base):
     revoked_at: Mapped[datetime | None] = _ts()
 
 
+class FactoryDeviceCode(Base):
+    """One `runner login` in flight (src/ee/factory/device_flow.py): the
+    device code the companion polls with and the user code a person confirms
+    in the browser, both kept only as hashes. A confirmation fills in who and
+    where; the runner is registered, and its token shown, by the one poll
+    that marks the row delivered. Expired rows are deleted by later starts."""
+
+    __tablename__ = "factory_device_codes"
+
+    device_code_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_code_hash: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    #: The runner the companion asked for (protocol RegisterIn, as JSON).
+    request: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default="{}")
+    created_at: Mapped[datetime] = _ts(nullable=False, now=True)
+    expires_at: Mapped[datetime] = _ts(nullable=False)
+    workspace_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    confirmed_by: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: The asked repositories the confirming person may read, as slugs.
+    repo_slugs: Mapped[list] = mapped_column(JSONB, nullable=False, server_default="[]")
+    confirmed_at: Mapped[datetime | None] = _ts()
+    delivered_at: Mapped[datetime | None] = _ts()
+
+
 class TrackerDelivery(Base):
     """A webhook delivery already seen. Trackers redeliver (Jira up to five
     times), and dedup in process memory forgets on restart and is not shared
@@ -3127,6 +3227,31 @@ class TrackerDelivery(Base):
     delivery_id: Mapped[str] = mapped_column(Text, primary_key=True)
     workspace_id: Mapped[str] = mapped_column(Text, nullable=False)
     received_at: Mapped[datetime] = _ts(nullable=False, now=True)
+
+
+class TrackerAccountLink(Base):
+    """Which Celmis member a tracker account is, in one workspace (design
+    §15.3, §17.10 item 3). Set by an explicit link, never by e-mail: Jira Cloud
+    often hides the address. A trigger starts work, and a comment reaches a
+    prompt, only when its account is linked here to a member with access.
+
+    One person per account and one account per person, per workspace, tracker
+    and site."""
+
+    __tablename__ = "tracker_account_links"
+
+    workspace_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    source: Mapped[str] = mapped_column(Text, primary_key=True)
+    site: Mapped[str] = mapped_column(Text, primary_key=True)
+    account_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[str] = mapped_column(Text, nullable=False)
+    linked_by: Mapped[str] = mapped_column(Text, nullable=False)
+    linked_at: Mapped[datetime] = _ts(nullable=False, now=True)
+
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "source", "site", "user_id",
+                         name="uq_tracker_account_links_user"),
+    )
 
 
 class Installation(Base):

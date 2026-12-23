@@ -9,7 +9,8 @@ here does NOT verify against the embedded public key, which is itself
 asserted in tests/ee/test_the_licence_gate.py.
 
 Trial keys are signed by a SECOND throwaway pair, entered in
-`src.ee.license.TRIAL_PUBLIC_KEYS` (empty in the repository) under
+`src.ee.license.TRIAL_PUBLIC_KEYS` (the production trial key only, in the
+repository) under
 :data:`TRIAL_KID` for the length of one test.
 """
 
@@ -17,7 +18,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -123,6 +124,7 @@ def trust_test_trial_key(mp) -> None:
     from src.ee import license as lic
 
     mp.setitem(lic.TRIAL_PUBLIC_KEYS, TRIAL_KID, TRIAL_PUBLIC_PEM)
+    mp.setitem(lic.TRIAL_KEY_LAST_DAY, TRIAL_KID, datetime(2999, 1, 1, tzinfo=UTC))
 
 
 def trust_test_key(mp) -> None:

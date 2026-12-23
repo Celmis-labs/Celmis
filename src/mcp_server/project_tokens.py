@@ -70,6 +70,23 @@ def is_project_token(raw: str | None) -> bool:
     return bool(raw) and raw.startswith(PREFIX)
 
 
+def project_token_id(access_token) -> str | None:  # noqa: ANN001
+    """The project-token row behind a verified ``AccessToken``, or None.
+
+    Decided on the BEARER, never on ``client_id`` alone. A person's own JWT
+    carries a ``client_id`` claim made from the label they typed, so
+    ``mcp-project:<id>`` there was a way to be taken for somebody's project
+    token. Only an opaque ``cmcp_`` bearer reaches the verifier path that sets
+    the prefix, from the row its hash found.
+    """
+    if access_token is None or not is_project_token(getattr(access_token, "token", None)):
+        return None
+    client = str(getattr(access_token, "client_id", "") or "")
+    if not client.startswith(CLIENT_PREFIX):
+        return None
+    return client[len(CLIENT_PREFIX):] or None
+
+
 def hash_token(raw: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
@@ -231,11 +248,11 @@ def current_view() -> ProjectTokenView | None:
         token = get_access_token()
     except Exception:  # noqa: BLE001
         return None
-    client = str(getattr(token, "client_id", "") or "")
-    if token is None or not client.startswith(CLIENT_PREFIX):
+    token_id = project_token_id(token)
+    if token_id is None:
         return None
     try:
-        return lookup_id(client[len(CLIENT_PREFIX):])
+        return lookup_id(token_id)
     except Exception as exc:  # noqa: BLE001 — fail closed
         logger.warning("mcp_project_token_lookup_failed err=%s", type(exc).__name__)
         return None

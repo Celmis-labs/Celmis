@@ -254,7 +254,7 @@ async def _b_untouched(w) -> None:
     assert defaults.summary_instructions == f"{B_SECRET} summary instructions"
     assert defaults.disabled_agents == ["structural"]
     assert defaults.base_instruction is None and defaults.run_on_drafts is None
-    policy = await w.scalar(RepoReviewPolicy, B_REPO)
+    policy = await w.scalar(RepoReviewPolicy, RepoReviewPolicy.key(w.ws["ws-b"], B_REPO))
     assert policy is not None and policy.prompt_template == f"{B_SECRET} prompt rules"
     assert policy.base_instruction is None and policy.approve_when_clean is None
     assert (await w.scalar(ReviewIssue, "issue-b")).status == "open"

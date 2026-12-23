@@ -897,12 +897,13 @@ async def attach(
     if root is None:
         raise HTTPException(status_code=409, detail="Session has no workspace.")
 
-    target_dir = root / "_attachments"
-    target = target_dir / name
+    from src.agent.workspace import store_attachment
+
     try:
-        target_dir.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(blob)
-    except OSError as exc:
+        # Never a plain write: the clone may have made `_attachments`, or the
+        # name, a link to anywhere (src/agent/workspace.py:store_attachment).
+        target = store_attachment(root, name, blob)
+    except (OSError, ValueError) as exc:
         # The reason names a path on the server's disk; it goes to the log, and
         # the person gets a sentence that is the same whatever went wrong.
         logger.warning("agent_attachment_store_failed session=%s err=%s",

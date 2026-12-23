@@ -20,8 +20,148 @@ derives it from there.
 
 ## [Unreleased]
 
-### Added
+## [3.4.0] — 2026-12-24
 
+### Software Factory and webhooks — read before updating
+
+- **Software Factory is off unless `CELMIS_FACTORY_ENABLED=true`.** Server runs also need a
+  server runner (`analyzer factory add-server-runner`) and LiteLLM's own Postgres password
+  (`LITELLM_DB_PASSWORD`, see **Before updating** under Security): while it is empty, every
+  server run is refused. [docs/FACTORY.md](docs/FACTORY.md) is the operator's guide.
+- **Review webhooks also subscribe to issue events** (GitHub `issues`, GitLab issue events),
+  for the factory's tracker triggers. After the update every installed review webhook shows
+  as outdated until an admin repairs it from the repository's webhook settings. Reviews keep
+  working meanwhile.
+
+### Changed for reviews on the Claude Code engine — read before updating
+
+- **Reviews and documentation builds no longer run on a Claude subscription token.** A review runs
+  as the review config's owner, mostly from a webhook, so on an installation whose Claude account
+  was a personal subscription token it spent that person's subscription on every pull request
+  without them doing anything; a documentation build is a background job in the same position.
+  Both now skip a subscription token, whoever starts them.
+  - With an Anthropic API key (the workspace slot on `/claude`, a personal key there, or the
+    workspace's Anthropic key on LLM Setup) a review still runs on Claude Code, **billed per token**
+    to the key's owner.
+  - Without one, a review **runs on the standard pipeline** with the workspace's configured
+    provider, and the run's stages say why ("Claude Code engine skipped: …"); a documentation
+    build uses the API engine. A Claude Code review with no Claude credential at all fails as it
+    always did.
+  - **Before updating:** to keep reviewing with Claude Code, add an Anthropic API key in one of the
+    places above. To accept the standard pipeline, do nothing.
+  - Agent sessions and dependency reports, which a person starts, are unchanged.
+  - A run on an API key held in a connection slot is now booked as billed per token; it was filed
+    as a free subscription run.
+
+### Security
+
+A security review of the code, the deployment scripts and the release pipeline. Nothing below
+needs action unless it is listed under **Before updating**.
+
+**Before updating**
+
+- **A self-hosted model server on your network** (Ollama, vLLM, LM Studio: provider
+  `openai_compatible`, or a workspace base URL that resolves to a private address) is now used only
+  if its host is listed in `LOCAL_LLM_ALLOWED_HOSTS` (a JSON list), or, on a single-tenant install,
+  with `EGRESS_ALLOW_PRIVATE_NETWORK=1`. The "Test connection" button already asked for the second.
+  Cloud metadata, link-local addresses and the stack's own services are never accepted.
+- **Multi-tenant installs that pay for every workspace's model calls with the provider keys in
+  `.env`** must now set `LLM_HOUSE_ACCOUNT_FOR_EVERY_WORKSPACE=true`. Without it those keys serve
+  only the default workspace, and other workspaces bring their own. Single-tenant installs are
+  unchanged.
+- **The sandbox can no longer reach the private network or cloud metadata.** If a project's tests
+  need a host on your LAN, set `CELMIS_SANDBOX_REACHES_PRIVATE_NETWORK=1` in `.env`. Metadata
+  stays closed regardless.
+- **The LiteLLM gateway gets its own Postgres role.** On the next start `litellm-init` creates a
+  role `litellm` that has no privileges outside its own database, and hands the existing gateway
+  database to it in one transaction. Run `./scripts/init-env.sh` to give the role its own password
+  (`LITELLM_DB_PASSWORD`). Until you do, it uses `POSTGRES_PASSWORD`.
+- **Releases are built only from a `v*` tag**, and the workflow waits on a GitHub environment
+  named `release`. Add required reviewers and a `v*` tag rule to it in the repository settings. A
+  manual run must pick the tag under "Use workflow from".
+- **Backups no longer include `jwt.key`, and leave out `.master.key` when `CREDENTIAL_MASTER_KEY` is
+  set.** Keep that variable somewhere other than the backups, or a restore will not open the
+  stored credentials. On an install where the key exists only as a file, the file is still backed
+  up and the script warns.
+
+**Repositories and the code they contain**
+
+- A repository's own git configuration no longer makes the API run any program, including during
+  an agent session's commit and push, which now pushes only where the session said. A repository
+  is cloned only from its provider, never from a path on the server.
+- Attachments and dependency audits no longer follow links that a repository commits. A dependency
+  audit reads only that clone's own files, never runs the
+  repository's build code, and gets none of the API's secrets. A verification run no longer sends
+  the sandbox files that git ignores.
+- Code running in the sandbox can no longer reach cloud metadata or addresses on the private
+  network. The deploy script installs the rule and the boot unit reinstates it.
+
+**Workspaces and who may see what**
+
+- A team grant can only name a repository of the team's own workspace, and every repository
+  permission is checked against that workspace first. A review's policy, its MCP credentials and
+  the review shown in the MCP tools all belong to one repository of one workspace.
+- Continuing a chat follows the same rule as reading it. Regenerating notes reads and writes only
+  that repository's vault, and only a workspace member may ask for it.
+- A cross-repository drift check names where a removed value is still used, but no longer quotes
+  another repository's source into the review.
+- A text search matches and scores each line as the caller sees it, with masked values masked. It
+  can no longer be used to confirm a guess at a secret.
+
+**Accounts, tokens and keys**
+
+- An OAuth client that a workspace owner registers must use the redirect allowlist, and is trusted
+  only in that workspace. A token's label can no longer make a person's token pass for a project
+  token.
+- When an existing account is linked to Google or single sign-on, its password, sessions and MCP
+  tokens from before the link stop working.
+- The operator's provider keys in `.env` are never shown, even partly, to workspace members, and
+  reach only the workspaces listed under **Before updating**.
+- The agent session's MCP token is revoked when the session ends, instead of staying valid for
+  hours.
+
+**Reviews and bots**
+
+- On a public repository, a stranger can no longer make the bot publish Jira tasks. Text a review
+  model wrote is posted as the bot only after the same rules as a chat answer. Apply-fix never
+  creates a branch in the base repository at a fork's commit.
+
+**The server and its operation**
+
+- A self-hosted LLM base URL can no longer point the API at cloud metadata, the stack's own
+  services or an unlisted private host (see **Before updating**).
+- A Web Push subscription must point to a browser push service, and a delivery follows no
+  redirect.
+- A regular expression sent by a caller or chosen by the model now runs in a separate process with
+  a time limit, so it can no longer stall the API.
+- The operator log view (`/api/ops/logs`) masks tokens and webhook keys in every message and
+  traceback it keeps.
+- `scripts/init-env.sh` makes `.env` readable by its owner only on every run, not only on runs
+  that filled in a value.
+- `scripts/backup.sh` makes the backup directory and its files readable by their owner only.
+  `scripts/restore.sh` checks a data archive before changing anything, and unpacks only the data
+  directory, to the place the backup took it from.
+- The LiteLLM gateway no longer connects as the Postgres superuser (see **Before updating**).
+- The release workflow builds only the tag, never a branch of the same name. With
+  `CELMIS_VERIFY_IMAGES=1` in `.env`, `scripts/deploy-on-server.sh` starts only images whose digest
+  carries the release workflow's signed attestation from a `v*` tag. This needs `gh` on the server,
+  logged in, so it is off unless you set it.
+
+
+**Follow-up after the review was checked on a running server**
+
+- Dependency audits for npm projects run again; they had stopped after the audit environment was
+  tightened. A requirements file is audited as a list of packages and never reaches outside its
+  repository.
+- A sign-in made before an account is linked to Google or single sign-on, or before a password
+  reset, ends at that moment instead of up to an hour later; so do pack publish tokens from before it.
+- Push notification addresses, text search, grep and ranking, log redaction of Slack, Discord and
+  Teams webhook URLs, GitLab bot comments and sandbox DNS are tightened further.
+- Operators: the sandbox's DNS now goes only to its resolver. If the sandbox uses a resolver on a
+  private address, list it in `CELMIS_SANDBOX_DNS_RESOLVERS` (unquoted) before running
+  `scripts/deploy-on-server.sh`.
+
+### Added
 - **Pages now have shared building blocks for the moments when there is nothing to show.** A failed
   load says in plain words what happened (sign in again, too many requests with a countdown and
   automatic retry, cannot reach the server), with the technical message behind "Show details". A
@@ -52,110 +192,697 @@ derives it from there.
   Baselines are pictures of a real instance and stay outside the repository. Not part of CI: CI
   has no running backend. `web/e2e/README.md` says how to run it and what CI would need.
 
-### Changed for reviews on the Claude Code engine — read before updating
+- **An operator runbook for the Software Factory.** docs/FACTORY.md covers
+  the switches (the `CELMIS_FACTORY_ENABLED` flag, off by default; the licence;
+  per-person grants), the environment variables, the `factory` compose
+  profile, the engine host and the model forwarder, the order in which to
+  turn them on, how to turn them off, and the reasons a run is cancelled.
 
-- **Reviews and documentation builds no longer run on a Claude subscription token.** A review runs
-  as the review config's owner, mostly from a webhook, so on an installation whose Claude account
-  was a personal subscription token it spent that person's subscription on every pull request
-  without them doing anything; a documentation build is a background job in the same position.
-  Both now skip a subscription token, whoever starts them.
-  - With an Anthropic API key (the workspace slot on `/claude`, a personal key there, or the
-    workspace's Anthropic key on LLM Setup) a review still runs on Claude Code, **billed per token**
-    to the key's owner.
-  - Without one, a review **runs on the standard pipeline** with the workspace's configured
-    provider, and the run's stages say why ("Claude Code engine skipped: …"); a documentation
-    build uses the API engine. A Claude Code review with no Claude credential at all fails as it
-    always did.
-  - **Before updating:** to keep reviewing with Claude Code, add an Anthropic API key in one of the
-    places above. To accept the standard pipeline, do nothing.
-  - Agent sessions and dependency reports, which a person starts, are unchanged.
-  - A run on an API key held in a connection slot is now booked as billed per token; it was filed
-    as a free subscription run.
+- **A run that goes on at its budget says so.** In the overview's "Running",
+  an implementation that continues from what earlier runs handed back at
+  their run budget reads "continues (budget step N)", so it is not taken
+  for a new attempt.
 
-### Changed
+- **A cancelled step shows in the overview.** Under "Blocked", a cancelled
+  step of a complex task that is not finished reads "Step cancelled: the
+  steps after it wait", with a button that runs it again: from
+  implementation while its approved plan still holds, else from the start.
 
-- **The personal Claude slot takes a subscription token only after a named warning.** Anthropic's
-  terms do not allow a third-party product to store a Claude subscription token (`claude
-  setup-token`, `sk-ant-oat…`) or to send requests on a subscription on its user's behalf, and
-  Anthropic may block such use without notice. The workspace slot already refused one. Saving one
-  in the personal slot now returns 422 (`detail.code` `subscription_terms_required`) unless the
-  request carries `acknowledge_subscription_terms: true`; the page asks for it with a checkbox, and
-  the audit log records who stored one after acknowledging, and when, never the token. While such
-  a token is stored, the connection card keeps saying so (`GET /api/claude/connection` reports
-  `personal_kind`). An Anthropic API key is unaffected.
-- **Help, README and the in-app assistant lead with an Anthropic API key.** They described the
-  subscription token as the way to connect, "the way Cursor does it". Celmis will stop using
-  stored subscription tokens on the server; a subscription belongs in your own `claude` on your
-  own computer.
-- **The interface takes the colours and typefaces of the Celmis design system, the same as the
-  site.** The action colour moves from teal to green (`#0e5537` in light, `#3dbe83` in dark), the
-  greys take a green-grey undertone, and the status colours (info, success, warning, attention,
-  danger) take the system's values (light `success` is a notch darker than the design value so
-  that it stays at 4.5:1 on a selected row). Only the values in `web/app/globals.css` changed: every
-  variable keeps its name, and the header of that file says which design token each one carries.
-  `--color-muted-foreground` and `--color-subtle-foreground` are now the same colour (the system
-  has three ranks of text, and both were its third); `--color-supporting-foreground` is new and
-  carries the middle rank for call sites that want it.
-- **`--color-muted` keeps its light value (a shade under the card) and, in dark, is a raised fill.**
-  The design token is a "sunken" ground, but every `bg-muted` in the app is a fill that has to be
-  seen on a card (a skeleton, a hover wash, an inline code chip, a progress track), and the token's
-  dark value was 1.04:1 on the card, so they vanished. In dark it is now `#1e2623`, 1.2:1 on the
-  card, with muted text still 5.3:1 on it. The skeleton is filled with `selected`, which shows on a
-  card in both themes. A recessed well in dark should use `--color-background`.
-- Buttons, inputs, selects and text areas have a 6px corner (was 8px) and cards and dialogs a
-  10px one (was 12px). This is set once, in the Tailwind radius scale (`rounded-lg` is 6px and
-  `rounded-xl` is 10px), so anything else that says `rounded-lg` is 6px too. Bare `rounded` (chips,
-  code boxes) is 4px: Tailwind 4 reads it from `--radius`, which is now 4px and no longer the card
-  radius; the tour popover and toasts read `--radius-xl`. Two bordered boxes in the review
-  settings still read `--radius` and are 4px until they say `rounded-xl`.
-- The typefaces are Archivo (text) and IBM Plex Mono (code and identifiers) in place of Geist and
-  Geist Mono. Headings use Archivo's wider cut. **Archivo has no Cyrillic, Greek or CJK glyphs**:
-  Ukrainian, Japanese, Korean and Chinese text is drawn in the system's interface font, as CJK
-  already was. IBM Plex Mono covers Latin and Cyrillic.
-- **Building the web image no longer downloads fonts from Google.** The fonts were loaded with
-  `next/font/google`, which fetches them from `fonts.googleapis.com` during `next build`, so a
-  build in a closed network had no way to get them. They are files in `web/app/fonts` now (SIL
-  Open Font License 1.1, licence texts beside them, origin in `PROVENANCE.md`) and are served
-  by the instance like any other asset.
-- The brand mark is the soft accent tile with the mono "Cl" of the design system, not a solid
-  accent square. The installed app (PWA) opens on the new dark canvas, `#080a09`.
-- **The interface takes every colour and every type size from the tokens in
-  `web/app/globals.css`.** Release 3.2.10 had 199 raw Tailwind palette classes (`text-red-600`,
-  `bg-amber-500/10`) and 252 arbitrary font sizes in `web/app`, `web/components` and `web/ee`;
-  21 are left, all in files other work has open (the Claude Code pages, the section tabs). A
-  class is mapped by what it means, not by its hue. On the jobs page a running job is now the
-  `status-running` blue and a pending one the queued grey (they were amber and blue), a failed
-  and a dead job share the failed red, and a deferred one is the attention copper. Log levels
-  use the severity scale, so ERROR is copper and CRITICAL red. Warnings, errors and confirmations
-  that carried a light and a `dark:` palette class carry one token, which has both values.
-- **Nothing is set smaller than 11px.** Two type sizes are added to the theme: `text-2xs` (11px
-  on a 16px line) and `text-dense` (13px on a 20px line). Text that was 9px or 10px is 11px, so
-  the small badges on the dependency, usage and jobs pages are wider and as tall as an ordinary
-  badge. `text-[12px]` is `text-xs`.
-- `--color-brand`, `--color-brand-foreground` and `--color-brand-muted` are no longer used in
-  `web/`; call sites say `--color-primary`, `--color-primary-foreground` and
-  `--color-primary-soft`. The three old names stay defined in `globals.css` for one release.
-  The indigo fallback `var(--color-brand,#4f46e5)` is gone.
-- The provider tiles (GH, GL, BB, Jira) take their colour from new `--color-provider-*` tokens
-  with the values they had. Menus and cards that used Tailwind's `shadow-md` / `shadow-lg` use
-  the theme's shadow token, which has a value for each theme. White text on the primary and on the
-  danger button is the matching `-foreground` token; on the dashboard's step counter that is
-  dark text on the light teal of the dark theme, where it was white.
-- **Seats come from the paid keys only, the most generous of them.** An unlimited key wins, and
-  with no paid key the community limits apply. Each key's seats and features lapse with that key,
-  so a key that runs out while the process runs takes only what it gave (`set_licence_grants` in
-  `src/users/seats.py`, `publish_grants` in `src/ee/sso/allowance.py`).
-- **A paid key without a `seats` claim is unlimited only if it was minted before this release.**
-  Such a key has no `kid` in its header and was issued before 2026-12-22
-  (`LEGACY_UNLIMITED_SEATS_BEFORE` in `src/ee/license.py`); every licence you hold today keeps
-  working unchanged. `scripts/ee_mint_license.py` now writes `kid: celmis-main-1` on every key,
-  and a key minted since that has no `seats` adds no seats, so buying one module (say `factory`)
-  does not lift the installation's limit of five people. Mint `--seats 1000000` for no practical
-  limit.
-- **A key taken out of `CELMIS_LICENSE_KEY` / `CELMIS_LICENSE_FILE` stays in force until the API
-  restarts**, as a single key always did; a key removed on `/admin/health` goes at once.
+- **A stopped complex task says why it waits.** When a step failed or was
+  cancelled, or the task's money limit refuses the next run, the complex
+  task's page shows a banner at the top. It names each such step with its
+  reason and a "Try again" button. When the limit is the cause, it shows
+  the spend against the limit and a link that opens Factory settings, where
+  the workspace owner raises it. Its time to production reads "Stopped:
+  waits for you" instead of an estimate, its badge reads "Stopped at
+  <stage>", and the stage it stands at is drawn as waiting, not moving. In
+  the overview, a failed step is under "Needs you" as "A step failed: try
+  it again".
 
-### Added
+- **A task says why it waits.** While something holds a task (a pull request
+  Celmis did not merge at L2, a pull request that no longer merges into its
+  base, a plan Celmis did not approve on its own), its page shows the reason
+  above the tabs, with what to do about it when the server names a fix. In
+  the task list, a task that needs you shows the reason under its title, not
+  only on hover of its status.
+
+- **The overview says when no server runner is up.** A server run that has
+  waited more than two minutes while no server runner of the workspace was
+  heard from shows under "Blocked" as "Waiting for a server runner: none is
+  running". A person who decides the task's gates also sees the command that
+  starts one. The task goes on by itself once a runner is up.
+
+- **The Software Factory opens on an overview.** A strip says how many
+  decisions wait for you, what runs (on the server and on developers'
+  machines), what is blocked, and what the week cost against its cap, with
+  runs on a person's own subscription counted apart. Under it, the lists
+  themselves, each line a link to its task. Complex tasks come next, each on
+  one card: where it is on the way to production (research, deciding,
+  building with steps merged of all, review, merging, deploying, checking in
+  production, done or rolled back), its autonomy level, a hard stop that
+  holds it, time left as a range with the expected wait for people, money
+  spent against its cap, blockers and last activity. Other tasks keep the
+  filtered table in a tab beside them. A server without complex tasks shows
+  the strip and the table. The engine for server runs is chosen under
+  Settings, not above the work.
+- **A complex task has a page of its own.** The stages by name, then what
+  needs you next, what runs now and the steps in the order they merge. The
+  research and the decisions (ADRs) are a tab away, and the task's own gates
+  and runs are under Log. A rail keeps decisions, blockers (with who takes
+  the next step), nuances and docs, a few lines each. When the task itself
+  waits for you (the agent's questions, its spec, its steps), the form comes
+  first on the overview, "Now" says what it waits for, and the blocker's link
+  leads to it. The goal reads as the markdown it was written in, folded when
+  long.
+  Approve and Reject stay at the bottom of the window while a long spec or
+  list of steps is read; a spec written again after review leads with its
+  "Changes after review", marked; and a list in the rail whose lines share
+  one next step says it once.
+- **A merged task says what happens to its deploy.** Under its title: what
+  was merged into which branch (with the pull request), and whether Celmis
+  waits for the deploy, follows it, saw it done or saw it fail, with the
+  revert pull request Celmis opened for a person to merge. Superseded and
+  rejected ADRs sit after the ones in force, struck through, and the
+  Decisions tab counts only those in force; a step keeps its number from the
+  plan.
+- **A step of a complex task shows what holds it.** A hard stop (a
+  protected path, a CI file, a secret, the budget, a policy) is marked on its
+  line, and a step that waits to start again, failed or was cancelled says
+  why: one whose files overlap a sibling's starts again from the new base once
+  that one merges, and the sibling joins what it waits for.
+- **A complex task starts from the New task form and is decided in two
+  places.** A box on the form makes the task complex: it runs through a
+  spec and steps to a verified deploy. The spec (context, research,
+  decisions) waits for your approval first on its page; then the steps the
+  plan splits it into, each with what it waits for and its repositories,
+  the docs step last. Approving them makes each step a task, and a step's
+  page leads back to its complex task. A plan of no steps cannot be
+  approved.
+- **Request changes on an open pull request.** A reviewer of the task's
+  repositories says in words what to change; the agent reworks the same
+  branch and the same pull request gets a new commit on top, with no force
+  push. A pull request that changed meanwhile is read again rather than
+  asked about blind.
+- **A failed task can be run again.** Beside its error on the task page:
+  Try again, which plans it again, and, while the approved plan still holds
+  for its text, From implementation. A failed run in the overview's Blocked
+  list offers Try again on its line.
+
+- **The factory's policy is set under Settings.** The workspace's owner
+  chooses how far a task goes without a person: L0 (a person approves every
+  gate and merges), L1 (a diff whose checks pass needs nobody; a person
+  decides a complex task's ADRs and merges) or L2 (merges on green CI and a
+  clean Celmis review, follows the deploy and opens a revert pull request
+  when it fails), with a warning on L2 and a note that hard stops wait at
+  every level. The same form sets the language of plans, commits and pull
+  requests and the budget of one run, with the task's limit it gives.
+
+- **A diff can be sent back.** At the diff review a person can send the
+  change back with what to change: the agent implements the task again on
+  the approved plan, given that text and the change it made, and nothing is
+  cancelled. Reject stays, labelled for what it does: it cancels the task.
+- **A cancelled task can be tried again.** Its page offers "Try again", from
+  the start or from implementation while the approved plan still holds, as
+  for a failed task. A cancelled step no longer holds the steps after it for
+  good.
+
+- **The first Software Factory routes: list tasks, show a task or a run, create a task by hand.**
+  `GET /api/factory/status` says whether a licence in force grants `factory` (paid or trial), when
+  it ends, the trial's limits and how many tasks it has used, this installation's id, and whether
+  the caller may use the factory in the workspace and may give access to it (and, when not, whom
+  to ask). `GET /api/factory/tasks` (by status or repository, newest change first, paged),
+  `GET /api/factory/tasks/{id}` (artifacts, approvals, runs) and `GET /api/factory/runs/{id}`
+  (with its evidence, shown by who checked) are free and stay readable when a licence lapses.
+  Every route but the status answers 403 to a person without factory access, and a task or run of
+  another workspace is 404. No response carries a lease hash, a runner token hash or a tracker
+  snapshot. A task is shown only to a person who can read every repository it names. With the `factory` licence, `POST /api/factory/tasks` creates a task typed in by hand
+  (its text is stored as the task's first `brief` artifact), and `GET`, `PUT` and `DELETE`
+  `/api/factory/access` let the workspace owner or the superadmin see, give and take away a
+  person's access, each change written to the audit log; an admin or a global admin who is not the
+  superadmin cannot. A trial licence is held to its limits: a task or a repository beyond them is
+  refused with 402 and `trial_limit`, and the tasks used are counted in the trial ledger under a lock, so two requests cannot both pass a limit. A paid key for another module does not lift the factory trial's limits; one that grants `factory` does, until it lapses. The status also says when a factory licence has ended and which repositories the trial counts. A task or run id that is not a UUID, or a user id with characters no user id has (a NUL byte, say), is answered 404 like an unknown one and never reaches the database, and a list cursor with such an id is 422. Giving access to somebody who has it already (a grant, the owner, the superadmin) writes and audits nothing, and taking access from somebody who is not a member is 404, as giving it is. A new task that nothing works on yet reads as `queued`, not `running`, and so does a task whose run no runner has claimed. A member without access is told to ask the workspace's owners; the superadmin is named only when the workspace has no other owner. The
+  contract is `docs/handoff/factory-api-v1.md`.
+
+- **On the server, a factory run's coding agent runs in a short-lived container of its own.**
+  A new service, `engine-host` (compose profile `factory`, off by default), is the only one with
+  the Docker socket. For each server run it creates a container from one configured engine image
+  (`Dockerfile.engine`: the ACP adapter for Claude Code, `@agentclientprotocol/claude-agent-acp`
+  0.119.0, installed from a lockfile), with the run's worktree as its only volume (a tmpfs of a
+  configured size, so an agent that fills it fills nothing else), uid 30000 (not the
+  runner's, not the sandbox's), every capability dropped, no new privileges, a read-only root and
+  fixed memory, CPU and process limits, on an internal network of its own whose only other member
+  is the forwarder and whose bridge has no address on the host. The runner never gets the socket:
+  it asks engine-host with a shared secret and the run's lease, copies the worktree in as a tar
+  (its git directory stays behind), and gets the tree back as a tar, read no further than a tree
+  within the limit can take, that is unpacked into a new directory, refusing anything that would
+  leave it, symlinks included, also those that leave only through each other; a FIFO is skipped
+  and a hard link becomes a copy. The agent's `fs/*` requests and the commands it is allowed are
+  carried out in that container, never in the runner. Containers, networks and volumes go when
+  the run ends, at its deadline, and, for any a previous engine-host left, when it starts; a
+  removal Docker fails is tried again until it succeeds, and nothing a run left is reused by the
+  next attempt of the same run.
+  The adapter loads no setting source from the repository and offers no web tool; the image's
+  managed settings deny them too. The local launcher, for a runner on a developer's machine (no
+  client for that is part of this release), is unchanged.
+
+- **A Software Factory run on the server reaches its model only through the model forwarder, with
+  a LiteLLM key made for that run, on the workspace's own provider key.** The claim of a server run
+  on an API key carries `model_base_url`, `model_key` and `model`; the key allows the run's one
+  deployment, spends at most its budget, expires at its deadline, is named `celmis-run-<run id>`
+  in the workspace's team, and is deleted however the run ends (result, cancel, lease sweeper,
+  revoked runner, ended access; replaced when a lost claim answer is delivered again). The
+  deployment behind it holds the workspace's own stored key for its agent model, never the
+  operator's environment key: a workspace without one, an instance without the gateway or
+  `CELMIS_FACTORY_FORWARDER_URL`, and a run without a budget are cancelled with the reason. The new `factory-forwarder` service (compose profile
+  `factory`, on one internal network it shares with LiteLLM alone, and joined by engine-host to
+  each run's own network as `factory-forwarder`) passes
+  `POST /v1/messages`, `/v1/messages/count_tokens` and `/v1/chat/completions` through unchanged,
+  streaming included, accepts only run keys, strips the body fields and refuses the headers that
+  would re-route, re-bill or re-log a request, refuses provider-side web tools, caps the body, logs
+  no key, header or body, and answers 404 to everything else. Local runs and installations without the factory are
+  unchanged. `docs/LITELLM_GATEWAY.md` §9.
+- **The model forwarder lets no request reach out for the agent, and no one engine take it
+  over; run keys are refused where they could not be kept safe.** A tool must be a client tool
+  (an OpenAI function, an Anthropic custom tool, `bash_*`, `text_editor_*`, `computer_*`,
+  `memory_*`, the tool search tools); media in `messages`, `system` and tool results must be
+  inline (`base64`/`text` sources, `data:` URIs, no `file_id`); `search_parameters`, `plugins`,
+  `container`, `models`, `route` and `specific_deployment` are refused, and a top-level field
+  outside the route's own format is dropped. A body with a duplicate key or NaN is refused, and
+  what goes on is always the forwarder's own serialisation of what it checked. At most 8 requests
+  at once per run key (the key carries the same `max_parallel_requests`, and `rpm_limit` 240), 64
+  in all, and 40 MiB of bodies being checked at once. LiteLLM fetches no image URL
+  (`MAX_IMAGE_URL_DOWNLOAD_SIZE_MB=0`). Server runs are cancelled with the reason when LiteLLM does
+  not sign in to Postgres as a role of its own (the api now gets `LITELLM_DATABASE_URL`, the very
+  URL compose gives LiteLLM; it must name neither `POSTGRES_USER` nor `postgres`, with a password
+  that is not `POSTGRES_PASSWORD`), when `CELMIS_FACTORY_FORWARDER_URL` is not a bare `http(s)://host[:port]`, or when the
+  engine is one the forwarder does not serve (Codex, Gemini CLI, Antigravity). A LiteLLM answer
+  about itself (401, 403, 408, 409, 429) leaves the run pending instead of cancelling it; minting
+  a key takes at most 10 s however slow the proxy is; the claim is checked against the contract
+  before it is committed; keys are deleted whenever the gateway is configured, and the lease
+  sweeper deletes, every ten minutes, the run keys and deployments LiteLLM still holds for runs
+  that ended or are gone; `revoke_workspace_key` takes the workspace's run deployments too.
+
+- This build accepts factory trial keys signed by the trial issuer's production key (kid
+  `trial-2027-1`); before it, every trial key was refused as one this version does not accept.
+
+- **Every server run's agent runs in a container of its own, never in the runner.** The
+  factory runner opens each run's engine container through engine-host, copies the tree into it,
+  starts the engine there, copies back the tree the agent left (refusing whatever would leave
+  it) and builds the patch series from that copy; the container, its network and its volume are
+  removed however the run ends. A tree crosses through the runner's work volume, not its small
+  `/tmp`, and compose gives the runner the memory that volume can take (7g against its 6g).
+  A run handed out again after a restart replaces the container its first delivery made.
+  The runner does not start when engine-host does not answer its health check or its shared
+  secret cannot be read; compose gives the runner that secret read-only, through a group it
+  shares with engine-host (`CELMIS_ENGINE_HOST_SHARED_GID`, default 10020), and starts it after
+  engine-host is healthy. `.env.example` and the gateway guide's steps say how to build the
+  engine image (`Dockerfile.engine`, `CELMIS_ENGINE_IMAGE`), which group owns the Docker socket
+  (`CELMIS_DOCKER_GID`) and how to make the runner's token.
+- **Claude Code is the server's default engine, and OpenCode is offered beside it.** On the
+  server Claude Code runs through its ACP adapter on the workspace's API key, behind a key made
+  for the run, never on a subscription. The engine image ships both, pinned by version and
+  integrity hash (`opencode-ai` 1.19.6 beside `@agentclientprotocol/claude-agent-acp` 0.119.0),
+  and the runner offers both by default (`CELMIS_FACTORY_RUNNER_ENGINES`).
+- **A server run reaches the model named in its claim.** The forwarder's address, the run's
+  own key and its model go into the engine's environment and nowhere else: for Claude Code as
+  `ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY` and every model slot; for OpenCode as a provider of
+  its own on the forwarder's OpenAI-compatible route. An engine that needs files in its home for
+  this is not started on the server.
+- **A server run takes the workspace's agent model on any provider, or on its own LiteLLM
+  proxy.** Anthropic, OpenAI, Gemini, Mistral, Groq, Qwen (DashScope), Kimi (Moonshot) and the
+  other providers LiteLLM speaks to, with Claude Code as well as OpenCode; a workspace's own
+  proxy stands behind the run's key at its own address, checked again when the key is made. A
+  self-hosted server is still not used for server runs, with the reason.
+- **Qwen and Kimi keys can be saved for a workspace.** The LLM settings and onboarding list
+  Qwen (Alibaba Cloud Model Studio, `dashscope`) and Kimi (Moonshot AI, `moonshot`), and the
+  connection test checks such a key against the provider's model list.
+
+- **The owner sets the factory policy without psql.** `GET`/`PUT /api/factory/policy` reads and changes the workspace's autonomy (L0, L1, L2), language, budgets, gates and checks, each value checked as the pipeline reads it; one bad key refuses the whole change, `null` restores a default, and every change is audited as `factory.policy_set`. Only the workspace's owner or the superadmin.
+
+- **A complex task's steps share files, money and checks safely.** A step whose plan changes files a sibling not merged yet planned first waits for that sibling's merge and starts again from the new base, so side-by-side steps never open conflicting PRs. The complex task's money limit now holds it and its steps together and stops a step's run that would pass it. A step's checks include those of the steps already merged. What holds a task whatever the autonomy (protected paths, CI files, the secrets check, files outside the plan, the money limit) is named as `hard_stop` on the complex task, its steps and the overview; a secrets check that could not read the secrets says what to grant.
+- `GET /api/factory/runner/whoami` adds `repo_names`, the runner's repositories as `owner/name`.
+
+- **At L2 a PR that does not merge on its own says why, and a step whose PR conflicts starts
+  again by itself.** A PR Celmis holds back from the merge gives its task a reason and a
+  blocker; CI the git connection may not read is one, with the permission to grant, and on
+  GitHub a token without "Checks" (every fine-grained token) has the commit's Actions runs read
+  instead, with "Actions: Read-only". Moving the workspace to L2 warns of each repository whose
+  CI cannot be read. A PR whose head someone pushed is merged only at that head, after a Celmis
+  review of it and its CI, its files held to the hard stops. The factory's review is always of
+  the whole PR, so a pushed merge that resolved a conflict is reviewed; a skipped review is
+  asked for again (three times a head) and never counts as a pass. At L1 and L2 a step's PR that
+  conflicts with its base is closed and the step starts again from the new base, at most
+  twice; any other conflict waits for a person.
+- **At L2 an ordinary task's plan passes on its own, when a check runs its tests.** The plan
+  names its files, touches no protected path or CI file, and some check of its `## Verify` or
+  of the policy runs the code's tests (a compile, a lint or an `echo` alone does not); a
+  documentation-only plan needs none. Otherwise it waits for a person, with why. The merge at
+  L2 holds on the same condition. The planner is told what the checks' sandbox installs
+  (`uv sync --locked` per uv project, requirements.txt, `npm ci`). An open PR whose task says
+  why it waits is `needs_you` in the task list, not `waiting`.
+
+- **A runner lists the tasks that need its person.** `GET /api/factory/runner/tasks`, with the
+  runner's token, gives the tasks of its repositories that need a person or that it ran: title,
+  status, attention, reason, placement, money spent and the page's address, nothing else.
+- **A task's page names what holds it and what to do.** `GET /api/factory/tasks/{id}` carries
+  the task's open blockers (`blockers`), each with its owner's action.
+
+- **A server attempt stopped at its budget is finished, not started again.** The runner hands
+  back what the agent wrote, and the next attempt's claim carries it (`previous_work`, runner
+  protocol 4, server runs only) to apply and finish.
+- **A step is built to its spec, and an unfinished one says so.** A step's implementation gets
+  its complex task's approved spec, as its plan did. An implementation that could not finish
+  ends with an `Incomplete:` line, and its diff waits for a person whatever the autonomy.
+- **The checks install every project's lock file up to two directories down.** `npm ci` runs
+  for each package-lock.json and `uv sync --locked` for each uv project there; a check that
+  could not run holds the diff with the programs it could not find.
+- An implement run's agent on the server can now run commands: the runner's
+  `run_command` tool (MCP over ACP) runs each in the run's own sandbox, a
+  container with the checks uid and no model key, offline but for `npm
+  install`/`ci` and `uv lock`/`sync`/`add` with registry package names, which
+  reach the egress proxy's registries; the lock files an install changed come
+  back into the agent's tree.
+- At the diff gate a person can send the change back with a reason (`POST
+  …/diff/send-back`): the implementation starts again on the approved plan
+  from the sent-back series, told why. A cancelled task (or step) can be
+  tried again like a failed one.
+- An implementation's `Unverified:` summary line (what its change rests on and
+  it could not check) holds its diff for a person at any autonomy, as
+  `Incomplete:` does.
+- A run on a person's own subscription is not refused for a run budget it
+  never spends.
+- The overview lists a cancelled step of a complex task still under way as
+  blocked (`what: "cancelled_step"`): it holds the steps after it until it
+  is tried again.
+- A task found implementing after its implementation was applied fails and
+  says why (and can be tried again) instead of waiting for a run nobody
+  makes.
+- The agent's `run_command` tool says it takes any command or shell line in
+  the sandbox; only a plain install command, given as its own argv, reaches
+  the registries.
+- The overview lists a server run that has waited over two minutes while no
+  server runner of the workspace has been heard from for five as blocked
+  (`what: "no_server_runner"`); it runs once a runner is up.
+- At L1 and L2 an open PR whose CI fails, or whose Celmis review finds
+  critical or error findings, is reworked by the agent, told the failed jobs
+  (with their platform) and the lines of their logs that say why and each
+  finding's file, line and fix, at most the policy's `max_attempts` times;
+  then it waits for a person, its reason saying what still fails.
+- An `Unverified:` line that ends `(CI: <jobs>)` (what only the PR's CI can
+  check, such as code for another OS) no longer holds the diff where the
+  policy lifts the gate: the PR opens and its CI decides. A held PR's reason
+  names every hold, not the first; an implementation is told the CI runs its
+  change on every platform it names.
+- A model that refuses a temperature saying which one it takes ("Only
+  temperature=1 is supported") is sent no other value after that one
+  refusal, so a review's agents no longer pay a refused call per value.
+- The server runner takes one run per token it is given: a checks slot
+  (`CELMIS_RUNNER_CHECKS_TOKEN_FILE`) takes verify runs only, so checks never
+  wait behind an implementation, and more token files in
+  `CELMIS_RUNNER_TOKEN_FILE` (comma-separated) are more general slots. A claim
+  may name the `stages` it takes. Compose's `CELMIS_ENGINE_MAX_RUNS` is `3`.
+- A server run stops before its budget, not a step after it: once the cost it
+  has spent plus a step as dear as its last would pass the run budget, the
+  runner stops the engine and says both figures.
+- An implementation stopped at its run budget that handed back new work is a
+  budget step, not a failed attempt: the next run goes on from it, only the
+  task's cost limit bounds the steps, and the overview's running item says
+  which step it is (`budget_step`). A task that used its `max_attempts` names
+  what each of its last three failures failed on (the failed checks, why the
+  series did not apply, or why the run ended).
+- A complex task stopped by a failed or cancelled step, or by a money limit
+  that refuses its next run, says so: its summary's `stopped` names the steps
+  and why, whether it is over its cap, and the actions (`retry_step`,
+  `raise_cap`); its time to production is null meanwhile, and the overview
+  lists a failed step of an open complex task under "Needs you"
+  (`step_failed`), not "Blocked".
+- The agent's sandbox commands, the install step and the checks share one
+  environment, `CI=true` and `CELMIS_RUN=1`, so a repository can skip a test
+  that needs its own CI's tools in a Celmis run; the agent is told so.
+- A server agent's `run_command` no longer stops working after eight
+  commands: only commands still running count toward the eight. A command
+  killed at its time limit frees its place even when the kill does not take,
+  and one the kill does not stop takes the sandbox with it, so the next
+  command runs in a new sandbox instead of waiting.
+- A protected path's change a person approved before the push is not asked
+  about again at the diff gate (an evidence row records the approval), while
+  a different change to them is held again.
+- At autonomy L2 no person is asked about protected paths or files that run
+  in CI: not in the plan, before the push, at the diff or at the merge. An
+  evidence row lists them as pushed unasked. Symlinks and submodules are
+  still asked about, and a PR head moved outside Celmis still holds.
+- An agent's `Manual check:` lines (checks only a person can make by hand)
+  hold nothing: an evidence row keeps them and the PR carries them. The last
+  `Unverified:` or `Incomplete:` line that says something is the agent's
+  word, and `none` says nothing, so the reason and the diff record agree.
+- An empty file an agent made outside the plan's files is left out of its
+  series (the summary names it) instead of holding the diff; the agent is
+  told to keep such files under `$TMPDIR`.
+- Trying a step again while its complex task's money limit refuses the next
+  run answers 402 with what was spent, from either start, instead of a retry
+  that fails at once (or a 409 that sent the page to start from the plan).
+- A CI log or a tool's output with NUL or other control bytes no longer
+  stops a PR's rework: they are kept as U+FFFD in what Celmis writes. A
+  rework that fails the same way three polls in a row says so on the task
+  ("Celmis could not hand the PR back to the agent: …") instead of leaving
+  the PR open in silence.
+- A server run's spending is what the gateway charged its key, not the
+  engine's own estimate. Claude Code priced Sonnet 5.6's cache reads at
+  twice their price, so runs showed up to 25% more than was paid, and tasks
+  reached their limit early.
+
+- **A Software Factory task can run on your own machine.** "Start on my machine" on the task page (`POST /api/factory/tasks/{id}/placement`, `{"placement": "local"}`) makes the task's next clarify, plan and implementation runs local. Only your own runner (`celmis runner login`) takes them, on your own subscription. The claim carries the repository's remote without credentials, the branch to push, user settings only and the run's own MCP token. It carries no model key and no git token. "Run on the server" moves the task back. A pending run that no runner has taken yet is made again in the new place.
+- **The server checks the branch a local run pushed before using it.** The API's own git fetches the branch. It must sit at exactly the reported commit: one commit whose only parent is the base. Anything else is a failed attempt. Then the diff, the checks run by the system on that commit (on the server, never on the laptop) and the diff gate follow, as for a server run. The draft pull request opens from the pushed branch, which is read again first and never pushed by Celmis. The pushed branch is already on the remote, so protected paths in it wait at the diff gate whatever the policy says.
+
+- **The Software Factory takes a task typed in by hand to a merged pull request, on a server
+  runner.** The pipeline's worker starts with the API, does nothing while no licence in force
+  grants `factory`, and is woken at once by a new task (`CELMIS_DISABLE_FACTORY_PIPELINE=1` keeps it
+  off). It fetches each repository's branch into a bare clone of the factory's own under the data
+  directory (`src/factory/clones.py`, all git through SafeGit, the token through the credential
+  helper only), records that base, and makes the plan run with a `git bundle` of it, served from
+  the run's fixed `bundle/<slug>` file. The plan a runner reports becomes the task's `plan` artifact
+  and the task waits for a person: `POST /api/factory/tasks/{id}/plan/approve` with the plan's
+  sha256 (and, optionally, the files it may change) makes the implementation run with the approved
+  plan, its file boundary and the snapshot it was approved on; `plan/reject` with a reason makes
+  another plan run that carries the reason. A server runner uploads its `git format-patch` series to
+  `PUT /api/factory/runner/runs/{id}/patches/{slug}` (its token and the run's lease), and the series
+  becomes bot commits pushed to `refs/celmis/<key>-a<N>`, where no CI runs. A series that touches a
+  protected path waits for `patches/approve` of exactly the list shown. The diff, read from the git
+  objects, waits for `diff/approve` (the diff gate is on by default; the workspace policy
+  `push_before_diff_review: true` lifts it, and files outside the approved plan keep it). Then the
+  branch `celmis/<key>-a<N>` is pushed at that commit, the PR is opened on GitHub or GitLab with a
+  body Celmis writes, and the Celmis review of it is queued and recorded as advice from an LLM, not
+  a check. Every few minutes (`CELMIS_FACTORY_PR_POLL_MINUTES`, 5) the worker reads each open PR,
+  whatever the repository's review mode: merged makes the task `merged`, closed without a merge
+  `cancelled`, and a reopened PR brings a task it cancelled back to `pr_open`. A run that ends in
+  error or goes stale, and a series that does not apply, is a failed attempt: the task gets a new
+  run until two attempts failed (`max_attempts`), and no run is made that could take the task past
+  five run budgets ($5 a run by default); both are workspace policy. Every decision needs factory
+  access and the review or admin permission on the task's repositories, names the sha256 of what was shown, and is
+  audited; a runner's token is not a person, and the agent's own text approves nothing. New task
+  states `awaiting_patch_approval` and `awaiting_diff_review`; a cancelled task follows its PR to
+  `merged` or `pr_open`. Not yet: the verify stage (the plan's commands and hidden checks over the
+  applied commit), local implementations, and tasks from tracker triggers.
+- **A factory task is never left working forever, and its gates take the review permission and
+  show what they approve.** Without SafeGit in the process a new task fails at once, saying so; a
+  fetch that breaks, a run that cannot be made and a series that cannot be read fail the task with
+  the reason, and a fetch left by a process that died fails it once the fetch's own timeouts have
+  passed. Creating a task and every gate decision take the `review` or `admin` permission on each
+  repository of the task (a reader gets 403). The diff lists every changed file and cuts each
+  file's diff on its own (100,000 characters a file, 400,000 in all); an approval of a diff, or of
+  protected paths, that does not show everything must name the files not shown
+  (`files_not_shown`), or it is refused with 422. The protected-paths artifact carries the diff of
+  those files from the series, so its sha256 covers it, and the diff gate then stays whatever the
+  policy says. `push_before_diff_review: true` lifts the diff gate only for a change whose
+  repositories pass the secrets check at that moment (GitHub: no repository or organisation
+  secret; GitLab: no unprotected CI variable on the project or its groups), recorded as evidence.
+  Celmis's own step (applying, pushing, opening the PR) has one owner at a time, renewed before
+  each push and provider call and taken over only after an hour without it; opening the PR finds
+  an open PR of the branch first, and a step taken up again three times fails the task. PRs are
+  opened as drafts. The agent's summary in the PR body is a code block, so it mentions and links
+  nobody. A run's bundles are written by git straight to their file and removed once the run is
+  over, its series once applied. The plan's file boundary comes only from a heading `## Files`
+  and never takes a glob over the whole repository unless a person names it; reads show it with
+  the plan. A policy value a run's claim would refuse (over 50 verify commands, an engine and model
+  source a server runner cannot use) is ignored. A task started again has its attempts and budget
+  again, the failure names the run of the stage that failed, and the PR poll reads every open task.
+
+- **Software Factory: the runner side of the API (enterprise, licence `factory`).** Under
+  `/api/factory/runner/`: a signed-in person with factory access registers a local runner on the
+  repositories of the active workspace they may read (`register`; the runner token is shown once
+  and only its hash kept), a runner `claim`s at most one run, waiting up to 25 s, and reports on it
+  (`runs/{id}/heartbeat`, `events`, `result`); its owner, the workspace's owner or the superadmin
+  revokes it (`runners/{id}/revoke`, which cancels the run it holds). The runner token by itself
+  opens only the claim and the runner's own heartbeat; every report on a run needs that run's
+  lease from the runner it was handed to, and a finished run (complete, error, cancelled, stale)
+  takes no more. A claim hands out only a run of the runner's workspace, placement and
+  repositories, on an engine it has ready and a model source the terms allow (never a
+  subscription on the server); a local runner takes only its owner's tasks; and the run is taken
+  by one conditional UPDATE, so two runners cannot both get it. The claim carries an MCP token
+  made for the run: `read:code` and `read:graph` on the run's repositories only, for at most the
+  run's deadline, revoked when the run ends. Events are stored in `agent_session_events`, a
+  resent batch is harmless and a gap is answered with where to resend from; a question from the
+  agent puts the run into `awaiting_input`, a `resolved` event takes it back to `active`, and a
+  waiting run may still end with its result. A result is checked against its claim and its usage
+  stored. The claim pages through the pending runs oldest first with the rules that do not
+  depend on the runner in the query, so runs one runner may not take never hide one it may; a
+  run no runner may ever take (nobody accountable, the accountable person without factory access,
+  not a member or unable to read one of its repositories, an engine and model source the terms
+  refuse) is cancelled with the reason, and only on such a definite "no": a rule that cannot be
+  read just now, or an engine this build does not know, leaves the run pending, and every run
+  the factory cancels on its own is audited as `factory.run_cancelled`. The people a run works for are asked again on every
+  report and on a redelivery: when the accountable person or a local runner's owner loses access
+  or their account, the run is cancelled and its MCP token revoked. A runner holds at most one
+  active or awaiting-input run (a partial unique index), a claim whose runner disconnected stops
+  waiting, and a claim whose answer was lost (no report since) is handed to the same runner again
+  under a new lease when the retry carries the claim's `nonce`; another process with the same
+  runner token gets nothing. Taking a person's factory access away (`DELETE /api/factory/access/{id}`)
+  now cancels every unfinished run of the tasks they are accountable for as well as the runs on
+  their runners, and revokes those runs' MCP tokens. Server runners are never registered over HTTP: `analyzer factory add-server-runner`
+  creates one for one workspace. Migration `e5c1a9d47b23` adds two partial unique indexes (at most one
+  pending, active or awaiting-input run per task; at most one active or awaiting-input run per
+  runner) and `factory_runs.repo_slugs`, `claim_spec` and `result`. Every status change goes through `src/factory/transitions.py` (`transition`, one
+  conditional UPDATE), and a lease sweeper started with the API marks a held run stale after 120 s
+  without a heartbeat (`CELMIS_FACTORY_LEASE_SECONDS`; `CELMIS_DISABLE_FACTORY_SWEEPER=1` turns it
+  off). A 422 no longer echoes a field named `lease`.
+
+- **A `factory-runner` process works server runs with no database (enterprise).** `analyzer
+  factory runner` claims SERVER runs over the runner protocol and works them holding no database
+  URL, no credential key and no git token: it refuses to start with any of them, or another of
+  the instance's secrets, in its environment. Its token comes from a file only its user may
+  read; `analyzer factory add-server-runner --token-file PATH` writes one (0600, never over an
+  existing file). One task claims at a time, and the claim nonce stays in a 0600 file of the
+  runner's own state directory until a 200 or a 204, so a claim whose answer was lost, or that a
+  restart cut short, is handed the same run again. Each repository's `git bundle` is fetched from
+  the runner API's one route for it, unpacked through SafeGit into a git directory outside the
+  tree the engine works in, and checked for the base commit. The runner numbers the run's events
+  itself and one uploader sends them in order, resending from what the API holds, in batches
+  under the API's 1 MiB body limit (a batch refused as too large is halved, a single refused event
+  is replaced by an error event at its seq); a heartbeat that says the run is over stops it, and a
+  refused runner stops the engine and cleans up before the process stops; the deadline and the
+  budget stop the engine. Bundle downloads and series and transcript uploads are retried after a
+  lost or transient answer, and a series that still does not land ends the run as an error the
+  API is told about. Nobody answers an agent on the server: every permission request outside
+  reading and writing inside the tree is refused at once, and a person's message is never taken
+  as an answer. The runner's request class lets a series of up to 20 MiB through the API's
+  middleware. The process refuses any variable named like a secret, a URL with a password in it,
+  and a readable project `.env`; it holds an flock on its state directory; told to stop, it
+  reports within 15 seconds. A plan run answers
+  with the plan; an implement run with one `git format-patch` series per repository the agent
+  changed, which `src/factory/patches.py` reads and turns into bot commits; a verify claim is
+  refused with the reason (the verify commands run in the sandbox on the applied commit). The
+  runner API serves a server run's bundles and keeps its patch series and transcript only for
+  the runner holding the run's lease (`Celmis-Run-Lease`), with `no-store` and size limits; a
+  series goes up only for an implement run. A
+  `factory-runner` compose service (profile `factory`) runs it under its own uid on internal
+  networks that reach only the api and engine-host (no internet, no host). It needs the product SafeGit
+  (`src.repos.safe_git.install_factory_git`), which `analyzer factory runner` installs; a build
+  without it refuses to start and says so.
+
+- **Switch the Software Factory off for one workspace.** The workspace's owner, or the
+  superadmin, can switch the factory off from the Factory page. Every run in the workspace stops
+  at once, with what the agent had written so far kept, and no new task or run starts there until
+  it is switched on again; the page says who switched it off and when. Both changes are in the
+  audit log. The operator's instance-wide switch is unchanged.
+
+- **A run on a local model carries a quality note.** When an engine ran on a model you host
+  yourself, reached through the proxy, the run's page and its task's page say plainly that such
+  models are noticeably weaker on multi-step tasks over several files and suit small tasks best.
+
+- **Tracker issues start factory tasks.** An issue in GitHub, GitLab, Jira Cloud, Jira Data
+  Center or Linear becomes a factory task when the bot is assigned to it, the trigger label is
+  added, or the bot is mentioned, by a person whose tracker account is linked to a member of the
+  workspace who has factory access. People are matched by an explicit link, never by e-mail. The
+  issue is read again before anything is decided, so a trigger that was already undone starts
+  nothing; each webhook delivery is decided once, also after a restart; and an issue has one
+  task, which a new trigger starts again only after it has finished. Only the linked members'
+  text goes to the agent; an issue whose description came from somebody else waits for a member.
+  GitHub and GitLab issue events arrive through the webhook the review already installs, which
+  now also subscribes to issue events (an installed hook shows as outdated until it is
+  repaired); Jira and Linear deliver to the factory's own webhook address, signed with the
+  connection's secret.
+
+- **Connect trackers and link people from the Factory page.** The workspace's owner, or the
+  superadmin, opens "Trackers" to connect Jira Cloud, Jira Data Center, Linear, GitHub issues or
+  GitLab issues: the bot's account, the trigger label, the repositories Jira and Linear tasks are
+  built in, how often to read the tracker, and the bot's token and webhook secret. The token and
+  the secret are stored encrypted with the workspace's other credentials, are never shown again,
+  and are kept when the field is left empty; another site needs the token again. In the same
+  place they link each person's tracker account to a member of the workspace. Every change is in
+  the audit log.
+
+- **Trackers without a webhook are read on a schedule.** A Linear, Jira Cloud or Jira Data Center
+  connection with a polling interval is read that often for the issues handed to the bot, so a
+  tracker Celmis cannot receive webhooks from still starts tasks. A tracker does not say who
+  handed an issue over when it is only read, so such a task waits on the Factory page until a
+  member with factory access takes it. Reading an issue again never makes a second task and
+  never starts a finished one again; a webhook and the schedule seeing the same issue make one
+  task.
+
+- **The bot writes the task's progress back to the issue.** Once a member has taken a tracker
+  task, the bot links the issue to the task in Celmis and comments when the plan is ready for
+  review, when a pull request is opened (and links it), and when the task is merged, failed or
+  cancelled, each once. It writes with the connection's token, which stays in Celmis. If the
+  tracker refuses the token, the task's page says so, the workspace is notified once and the
+  refusal is in the audit log; the work goes on, and nothing more is written to that task until
+  the connection is saved with a new token.
+
+- **A task follows its issue, or stops with it.** A task is tied to the issue's permanent id,
+  so an issue moved to another Jira project or Linear team keeps its task, which shows the new
+  key. An issue that is deleted, transferred or moved where the connection cannot read it, or
+  closed before its pull request was opened, stops its task: work nobody had started is
+  cancelled, an agent that is working hands back what it did first, and the task says what
+  happened in the tracker. After the pull request is open, closing the issue changes nothing.
+  Trackers that are read on a schedule are checked for this too.
+
+- **Take a tracker task that waits for a member.** A task whose tracker did not say who handed
+  it over, or whose description is by somebody who is not a linked member, shows on its page
+  the text no agent has read yet, as plain text, with a "Take the task" button. A member with
+  factory access and review rights on its repositories takes it: that text is approved exactly
+  as shown, added to the task's brief, the member answers for the task, and the plan comes
+  next. If the text changed in the tracker in the meantime, the page asks them to read it
+  again. Taking a task is in the audit log.
+
+- **Software Factory: the task list and the task and run pages (`/factory`, `/factory/[id]`,
+  `/factory/runs/[runId]`).** Wherever the server has the factory, the new
+  navigation's Factory gains a Tasks tab after Sessions (Factory still opens on Sessions), and the classic Agent section a
+  "Software Factory" tab beside Sessions; the classic sidebar keeps its eleven sections. The
+  navigation's Factory grant (`useFactoryAccess`, for the grant-only tabs still to come) is now
+  the status document's `has_access`, asked only once such a tab exists, in the new navigation,
+  on a server that reports the factory available. The list filters by
+  status and repository; a task page has Plan (the newest plan and the brief, read-only), Evidence
+  (the newest run's checks, with what the agent only claims kept apart and never shown as passed),
+  and honest "arrives with the pipeline" states for Changes and Log, beside a panel with tracker,
+  accountable person, repositories, runner, branch, pull request, budget and the run timeline. What
+  is drawn follows `GET /api/factory/status` alone: no licence explains the factory and shows the
+  installation id for a trial key, no access names who can grant it, a lapsed licence or a used-up
+  trial keeps the history readable under a banner. "New task" (enterprise, `web/ee/factory/`) is
+  offered only with a licence, access and tasks left. All strings are in the sixteen languages, and a message can carry ICU plural forms
+  (`{n, plural, one {…} other {…}}`), chosen by each language's CLDR rules.
+  While a trial is in force the list shows a strip with tasks used, repositories used and the end
+  date, and the form counts tasks as well as repositories. The form picks repositories by the
+  server's own rule (every repository the installation's tasks name plus the new ones, at most the
+  limit), so while the installation is over the limit it offers none and says why. A new task reads
+  "queued" until a runner holds its run. A missing task and a missing run share one page with a way
+  back to the list. Below 768 px the list stacks repositories, accountable person and update time
+  under the title. Closing "New task" returns focus to the button that opened it.
+
+- **A factory task is clarified before it is planned.** With the workspace policy
+  `clarify: auto` (the default) a started task first gets one read-only clarify run. When the
+  agent asks nothing, the task goes straight on to its plan. When it asks, the task waits
+  without holding a runner until a person answers on the task's page
+  (`POST /api/factory/tasks/{id}/answers`), and the plan run reads the answers as part of the
+  task. The agent's own text is never taken as an answer. `clarify: off` skips the stage.
+- **Comments on a plan go back in one batch.** On the task's page a person clicks plan lines,
+  writes a comment on each and sends them all at once. Each comment is
+  `{quote, line, text}` on `POST /api/factory/tasks/{id}/plan/reject`. One new plan run follows,
+  and its prompt holds the previous plan and every comment. A reason given on its own counts as
+  one comment on the whole plan, and it no longer joins the task's text as an "answer".
+- **A manual task can be edited.** The Edit button on the task's page
+  (`POST /api/factory/tasks/{id}/edit`) writes a new version of the brief, and the edit is
+  audited (`factory.task_edited`). While a plan waits for approval, or after it was approved
+  and before Celmis applies the change, saving sends the plan back. A live implementation run
+  is cancelled, and nothing it wrote is pushed. A new plan for the new text then waits for
+  approval, so the old approval builds nothing. An implementation that finished before the
+  edit but was not applied yet is never applied; a new one is made from the new plan. A plan
+  or clarify run that was made from the old text is not used, and another run is made.
+- **An issue edited in its tracker after the plan was approved sends the plan back.** A
+  description edit or a new comment from a linked member changes the task's text, and the task
+  goes back to plan approval the same way as a manual edit (`factory.task_text_changed`). A
+  comment by someone who is not linked is not part of the task's text, so it changes nothing.
+- **Checks run by the system on the applied commit.** Once an implementation's series is bot
+  commits on `refs/celmis/<key>-a<N>`, Celmis runs the plan's `## Verify` commands, the
+  workspace policy's `verify_commands` and its new `hidden_checks` on that commit. The plan
+  format asks for the `## Verify` section, and the task read shows its commands with the plan
+  (`verify_commands`), so approving the plan approves them. A VERIFY run carries a bundle of the
+  applied commit, not anything from the runner's tree. The server runner works it in a checks
+  container behind engine-host, which runs the sandbox image as uid 30001 (not the engine's
+  30000) and gets no model key. Each command is an evidence row with its outcome, exit code and
+  the end of its output. A hidden check's output is shown only to people. When every check
+  passes, the diff gate (or the PR) follows as before, and the PR body lists the checks that
+  passed. Hidden checks are only counted there. A red check, or checks that could not run, is
+  a failed attempt. The task goes back to implementing within `max_attempts`, and the next
+  prompt says what failed. For a hidden check it says only "a hidden check failed".
+- **The sandbox network: install through an allowlist, then offline.** A new `egress-proxy`
+  compose service (profile `factory`, `deploy/egress-proxy/`) is Squid with the D9 allowlist:
+  pypi.org, files.pythonhosted.org, registry.npmjs.org, registry.yarnpkg.com, proxy.golang.org,
+  static.crates.io, rubygems.org and repo.maven.apache.org. It denies private addresses, other
+  ports and every other domain, and keeps no cache. Its access log is the container's log. It
+  stands on `factory_egress_net` alone. When the checked tree has a `requirements.txt` or a
+  `package-lock.json`, engine-host joins the proxy to that checks run's own network for the
+  install step (`PUT /v1/runs/{run}/egress`), and the install commands get `HTTP(S)_PROXY`. It
+  then takes the proxy out again, and the checks run offline. The network cannot be opened a
+  second time. An implementation run still has only the forwarder in its network and is
+  refused the proxy. engine-host has new settings for the checks image, the checks uid and the
+  proxy's container (listed in `src/engine_host/config.py`).
+
+- **A factory PR comes with its evidence.** When an implementation becomes bot commits, it
+  gets evidence rows read from the commits, not from the agent. One row lists the files that
+  run in CI that it changed (`.github/workflows/*`, `.gitlab-ci.yml` and the like). Another
+  flags the existing tests it deleted or changed; a new test is not flagged. The agent's summary
+  is a row of its own, labelled as the agent's claim. The draft PR's body carries the same lines
+  beside the checks that passed.
+- **The Celmis review of a factory PR shows on its task as advice.** The task read
+  (`GET /api/factory/tasks/{id}`) and the run read read the review run back: whether it
+  finished, its findings count, its cost and a link to `/reviews/<id>`. The Evidence tab shows
+  "Findings of the Celmis review (advice)" with an "Advice" pill, never a passed or failed one.
+- **The task page keeps each run's evidence.** Each run in the task read comes with its
+  evidence, and the Evidence tab has a section per run, newest first. The implementation's
+  rows stay in sight once its checks have run.
+- **A run's spend is what LiteLLM counted.** At a server run's result, Celmis reads its model
+  key's spend from LiteLLM (`/key/list` by the key's alias) before the key is deleted, and
+  stores the larger of that and the engine's own figure. So an engine that reports no cost
+  still counts against the task's limit.
+- **A run that hits its budget says so.** A run that ends in error with its budget spent, or
+  on LiteLLM's `budget_exceeded` refusal, ends with "the run reached its budget of X USD". The
+  task page's Budget row is the task's spending since its latest start against the limit the
+  pipeline holds it to (`budget` in the task read).
+
+- **Software Factory: the gates are decided on the task page.** The Plan tab, while the plan waits
+  for approval, shows the files the implementation may change (the plan's own list, editable) with
+  Approve (offered while the list names at least one file) and Reject (with a reason; the agent
+  writes another plan). The Changes tab shows the
+  protected paths a series holds back (the paths, why, and where a symlink points) with their diff
+  while nothing is pushed, and otherwise the newest diff in the diff viewer with its file list;
+  each waiting one has Approve and Reject (with a reason; the task is cancelled). Files whose diff
+  is not shown in full are ticked one by one before Approve is offered. Every decision names the
+  sha256 of the artifact shown; when the server answers 409 or 422 the page says to read the task
+  again and reads it. The buttons appear only with a licence in force and the review or admin
+  permission on every repository of the task: `GET /api/factory/tasks/{id}` now says
+  `can_review`.
+- **Software Factory access is given from the members lists.** On /admin/workspaces each member
+  of a workspace has a Software Factory switch, drawn for the workspace's owner and the
+  superadmin (never an admin), and on Instance › Users each of a person's workspaces has one for
+  the superadmin. Both ask first; giving and taking away are audited as before
+  (`factory.access_granted`, `factory.access_revoked`). A person with access by role shows a
+  switch that cannot be moved. Without a licence or with the factory off nothing is drawn.
+- **After the trial, the Factory page offers to buy the module.** The status document says
+  `trial_used` once the installation took its trial; with no factory key in force the page shows
+  "Buy the module" (the Celmis pricing page, `#factory`) instead of a second trial offer, and the
+  banner of a factory licence that ended carries the same link.
+- **`runner login` registers a device through the browser.** The companion starts a device flow
+  with no session (`POST /api/factory/runner/device/start`) and gets a device code, a user code
+  and the path of the confirm page, `/factory/device?code=…` (16 languages). There a signed-in
+  person with Software Factory access confirms the code in their active workspace, and the
+  repositories are cut to those they may read. The companion's next poll
+  (`POST /api/factory/runner/device/token`) registers the local runner and answers its token,
+  once. Both codes are kept only as hashes and expire after ten minutes. The contract for the
+  desktop repository is in `docs/factory-device-flow.md`; one new table, `factory_device_codes`.
+- **My runners.** `/factory/runners` (linked from the Factory page) lists the person's own live
+  runners in the workspace (`GET /api/factory/runner/runners`), each with Revoke.
+- **The workspace's owner picks the engine of its server runs.** The Factory page shows the
+  owner and the superadmin a choice (`GET`/`PUT /api/factory/engine`, audited as
+  `factory.engine_set`): Claude Code or OpenCode on the workspace's API key, or OpenCode on a
+  local model, with the quality note for local models beside that choice. The next run takes it.
+- **A server run reaches any OpenAI-compatible server.** An agent profile with a base URL is the
+  run's LiteLLM deployment `openai/<model>` at that address (a model name with a slash of its
+  own included), on the workspace's stored key or none. A public https server is taken as it is;
+  one on a private address or over plain http only when the operator lists its host in
+  `CELMIS_FACTORY_MODEL_HOSTS` (new, compose passes it to the api), and never a link-local one.
+  This is how OpenCode runs on a local model (Ollama, vLLM, LM Studio) on the server; such a run
+  gets a per-run key like every server run.
+- **DeepSeek and xAI keys** can be saved and checked on the LLM settings page and stand behind
+  every surface, a factory run included (`deepseek/…`, `xai/…`).
 
 - **A command palette on Cmd+K / Ctrl+K.** One field on every signed-in page that finds a page, a
   repository or a pull request and goes there. Pages come from the navigation's own lists
@@ -309,6 +1036,333 @@ derives it from there.
   refuses until one is injected, and a test fails the build on any factory module that imports
   `subprocess` or builds a git command line of its own.
 
+### Changed
+
+- **The personal Claude slot takes a subscription token only after a named warning.** Anthropic's
+  terms do not allow a third-party product to store a Claude subscription token (`claude
+  setup-token`, `sk-ant-oat…`) or to send requests on a subscription on its user's behalf, and
+  Anthropic may block such use without notice. The workspace slot already refused one. Saving one
+  in the personal slot now returns 422 (`detail.code` `subscription_terms_required`) unless the
+  request carries `acknowledge_subscription_terms: true`; the page asks for it with a checkbox, and
+  the audit log records who stored one after acknowledging, and when, never the token. While such
+  a token is stored, the connection card keeps saying so (`GET /api/claude/connection` reports
+  `personal_kind`). An Anthropic API key is unaffected.
+- **Help, README and the in-app assistant lead with an Anthropic API key.** They described the
+  subscription token as the way to connect, "the way Cursor does it". Celmis will stop using
+  stored subscription tokens on the server; a subscription belongs in your own `claude` on your
+  own computer.
+- **The interface takes the colours and typefaces of the Celmis design system, the same as the
+  site.** The action colour moves from teal to green (`#0e5537` in light, `#3dbe83` in dark), the
+  greys take a green-grey undertone, and the status colours (info, success, warning, attention,
+  danger) take the system's values (light `success` is a notch darker than the design value so
+  that it stays at 4.5:1 on a selected row). Only the values in `web/app/globals.css` changed: every
+  variable keeps its name, and the header of that file says which design token each one carries.
+  `--color-muted-foreground` and `--color-subtle-foreground` are now the same colour (the system
+  has three ranks of text, and both were its third); `--color-supporting-foreground` is new and
+  carries the middle rank for call sites that want it.
+- **`--color-muted` keeps its light value (a shade under the card) and, in dark, is a raised fill.**
+  The design token is a "sunken" ground, but every `bg-muted` in the app is a fill that has to be
+  seen on a card (a skeleton, a hover wash, an inline code chip, a progress track), and the token's
+  dark value was 1.04:1 on the card, so they vanished. In dark it is now `#1e2623`, 1.2:1 on the
+  card, with muted text still 5.3:1 on it. The skeleton is filled with `selected`, which shows on a
+  card in both themes. A recessed well in dark should use `--color-background`.
+- Buttons, inputs, selects and text areas have a 6px corner (was 8px) and cards and dialogs a
+  10px one (was 12px). This is set once, in the Tailwind radius scale (`rounded-lg` is 6px and
+  `rounded-xl` is 10px), so anything else that says `rounded-lg` is 6px too. Bare `rounded` (chips,
+  code boxes) is 4px: Tailwind 4 reads it from `--radius`, which is now 4px and no longer the card
+  radius; the tour popover and toasts read `--radius-xl`. Two bordered boxes in the review
+  settings still read `--radius` and are 4px until they say `rounded-xl`.
+- The typefaces are Archivo (text) and IBM Plex Mono (code and identifiers) in place of Geist and
+  Geist Mono. Headings use Archivo's wider cut. **Archivo has no Cyrillic, Greek or CJK glyphs**:
+  Ukrainian, Japanese, Korean and Chinese text is drawn in the system's interface font, as CJK
+  already was. IBM Plex Mono covers Latin and Cyrillic.
+- **Building the web image no longer downloads fonts from Google.** The fonts were loaded with
+  `next/font/google`, which fetches them from `fonts.googleapis.com` during `next build`, so a
+  build in a closed network had no way to get them. They are files in `web/app/fonts` now (SIL
+  Open Font License 1.1, licence texts beside them, origin in `PROVENANCE.md`) and are served
+  by the instance like any other asset.
+- The brand mark is the soft accent tile with the mono "Cl" of the design system, not a solid
+  accent square. The installed app (PWA) opens on the new dark canvas, `#080a09`.
+- **The interface takes every colour and every type size from the tokens in
+  `web/app/globals.css`.** Release 3.2.10 had 199 raw Tailwind palette classes (`text-red-600`,
+  `bg-amber-500/10`) and 252 arbitrary font sizes in `web/app`, `web/components` and `web/ee`;
+  21 are left, all in files other work has open (the Claude Code pages, the section tabs). A
+  class is mapped by what it means, not by its hue. On the jobs page a running job is now the
+  `status-running` blue and a pending one the queued grey (they were amber and blue), a failed
+  and a dead job share the failed red, and a deferred one is the attention copper. Log levels
+  use the severity scale, so ERROR is copper and CRITICAL red. Warnings, errors and confirmations
+  that carried a light and a `dark:` palette class carry one token, which has both values.
+- **Nothing is set smaller than 11px.** Two type sizes are added to the theme: `text-2xs` (11px
+  on a 16px line) and `text-dense` (13px on a 20px line). Text that was 9px or 10px is 11px, so
+  the small badges on the dependency, usage and jobs pages are wider and as tall as an ordinary
+  badge. `text-[12px]` is `text-xs`.
+- `--color-brand`, `--color-brand-foreground` and `--color-brand-muted` are no longer used in
+  `web/`; call sites say `--color-primary`, `--color-primary-foreground` and
+  `--color-primary-soft`. The three old names stay defined in `globals.css` for one release.
+  The indigo fallback `var(--color-brand,#4f46e5)` is gone.
+- The provider tiles (GH, GL, BB, Jira) take their colour from new `--color-provider-*` tokens
+  with the values they had. Menus and cards that used Tailwind's `shadow-md` / `shadow-lg` use
+  the theme's shadow token, which has a value for each theme. White text on the primary and on the
+  danger button is the matching `-foreground` token; on the dashboard's step counter that is
+  dark text on the light teal of the dark theme, where it was white.
+- **Seats come from the paid keys only, the most generous of them.** An unlimited key wins, and
+  with no paid key the community limits apply. Each key's seats and features lapse with that key,
+  so a key that runs out while the process runs takes only what it gave (`set_licence_grants` in
+  `src/users/seats.py`, `publish_grants` in `src/ee/sso/allowance.py`).
+- **A paid key without a `seats` claim is unlimited only if it was minted before this release.**
+  Such a key has no `kid` in its header and was issued before 2026-12-22
+  (`LEGACY_UNLIMITED_SEATS_BEFORE` in `src/ee/license.py`); every licence you hold today keeps
+  working unchanged. `scripts/ee_mint_license.py` now writes `kid: celmis-main-1` on every key,
+  and a key minted since that has no `seats` adds no seats, so buying one module (say `factory`)
+  does not lift the installation's limit of five people. Mint `--seats 1000000` for no practical
+  limit.
+- **A key taken out of `CELMIS_LICENSE_KEY` / `CELMIS_LICENSE_FILE` stays in force until the API
+  restarts**, as a single key always did; a key removed on `/admin/health` goes at once.
+
+- **Pull requests add changelog fragments instead of editing CHANGELOG.md.** Every pull request used to add its entry at the top of `[Unreleased]`, so each merge made every other open pull request conflict there. Each conflict forced a new push and a full re-run of the suite. Fragments live in `changelog.d/` (see its README). `scripts/changelog_collect.py` moves them into the changelog at release.
+
+- **The Software Factory runbook describes this release as it ships.**
+  docs/FACTORY.md no longer marks parts as waiting for a merge. It covers
+  local mode, run through the separate desktop companion (`celmis runner
+  login`). It says LiteLLM's own Postgres role needs only its password
+  (`./scripts/init-env.sh`), since `litellm-init` makes the role itself;
+  without it every server run is refused. It also covers
+  the egress proxy and its image, the Docker socket's group, the access
+  column on the Members page, and the workspace's kill switch. It gives the
+  full list of reasons a run is cancelled or a task fails. A server run
+  waiting while no server runner is up is shown as blocked.
+
+- **Trying a stopped step again posts once, where the server says it can
+  start.** The overview's and the stopped banner's "Try again" reads the
+  step's `retry_from` first. It no longer falls back to a fresh start
+  (which plans and pays again) when the server refuses. A refused retry
+  says so under the button, with the server's words, as well as in a toast.
+  While the task's money limit stops it, the banner asks to raise the limit
+  first instead of offering "Try again".
+- **A retry the money limit refuses says how to lift it.** When the server
+  answers that the complex task's limit stops the run, the words appear
+  under the button with a link to Factory settings, not as an error.
+
+- **The Software Factory is off unless the operator sets `CELMIS_FACTORY_ENABLED=true`.** Off
+  (the default), nothing under `/api/factory` is served, its reads included, and neither the
+  lease sweeper nor the pipeline's worker starts, whatever the licence grants; the
+  `software_factory` capability reads unavailable, so its pages are hidden, and the edition is
+  still complete. An install that showed the factory's pages before needs the variable set (and,
+  for server runs, a licence that grants `factory` and `COMPOSE_PROFILES=…,gateway,factory`).
+  The rows already in the database stay. Compose passes the variable to the api, with
+  `CELMIS_FACTORY_PR_POLL_MINUTES` and `CELMIS_DISABLE_FACTORY_PIPELINE`, and
+  `analyzer factory add-server-runner` warns while it is off. A run still held when the factory
+  was turned off is ended once when the api starts, with its run token and model key, since no
+  runner can finish it. Opening the factory's pages by address says that it is not turned on
+  on this server.
+- **A server runner stops when the instance serves no runner API.** A 404 on its claim (the
+  factory switched off, or not licensed) ends the process with exit status 3, which compose does
+  not restart in a loop.
+- **A server run whose engine no server runner offers is cancelled with the reason.** A runner
+  started with `CELMIS_FACTORY_RUNNER_ENGINES` that lacks the workspace policy's engine no longer
+  leaves the task pending: at the first claim of a live server runner, such a run is cancelled,
+  the task says why, and the reason names the variable. A runner busy on a long run still
+  offers the engines its last claim named while its heartbeats come in.
+- **Server runs need LiteLLM to sign in to Postgres as a role of its own, read from the URL the
+  proxy itself is given.** Compose hands the api the litellm service's own `DATABASE_URL` as
+  `LITELLM_DATABASE_URL`; while it names the main role, `postgres`, or a password that is the
+  main one, server runs are cancelled with that reason. The role itself is made where
+  `litellm-init` makes it.
+- **Each run's engine and the model forwarder share a network made for that run alone.** The
+  forwarder stands only on LiteLLM's internal network in compose, engine-host joins it to each
+  run's network, and engine-host starts after the forwarder.
+- **The factory's gates are decided through the API in this release.** A task waiting on a
+  plan, a patch series or a diff shows that it waits on a person, but its page has no approve
+  or reject buttons yet: `POST /api/factory/tasks/{id}/plan|patches|diff/approve` (or
+  `/reject`), with the review permission on every repository of the task.
+
+- **Factory git runs from one option table per process role.** The API's (the pipeline's own
+  clones and the commits it builds from a series) and the server runner's (unpacking a bundle,
+  checking out its base, taking what the agent wrote and printing it as a `git format-patch`
+  series) are separate lists, chosen when SafeGit is installed (`install_factory_git(role="api")`
+  in the API, `role="runner"` in `analyzer factory runner`). The runner's list has no `fetch`,
+  `ls-remote`, `push` or `bundle create`, and the runner refuses to start on a git installed for
+  another role.
+- **A server run's patch series has one upload route.** `PUT
+  /api/factory/runner/runs/{id}/patches/{slug}` answers 200 with the series' `sha256` and size,
+  and takes a series only for an implement run. A result that names a series that was not
+  uploaded, or not as named, ends the run, and the pipeline counts that attempt as failed and
+  makes the next one.
+- **A plan run's prompt asks for the `## Files` section** the pipeline reads the approved
+  change's file boundary from, so a plan written on the server names the files it may touch.
+- **Runs on a developer's own subscription spend none of a task's cost limit.** The task's page shows their CLI's estimate on its own line.
+- **A task offers only the placement it is not in.** On someone's machine it shows a "Your machine" badge and "Run on the server"; on the server, "Start on my machine".
+- **A pull request says the checks ran on the Celmis server**, on its commit, offline.
+- **A server run's plan and summary are the agent's last words.** What it wrote before a tool call ("I'll start by reading …") stays in the run's events and is no longer glued onto the plan, the evidence, the commit or the PR.
+- **No command runs in a server run, Claude Code's read-only ones included.** The shell tools (`Bash`, `BashOutput`, `KillShell`) are not offered on the server; Claude Code ran commands it judged read-only without asking. The checks still run apart, by the system.
+- **A task's brief is shown as the text the agent got**, not drawn as markdown (`Bash(pytest:*)` kept its stars).
+- **A test that only gained lines is named apart** in the evidence and the PR, and does not fail the row; a test with lines taken or changed still does.
+- **A plan waiting for approval no longer says "a person answered the agent's questions".**
+- **A pull request with no checks says why**: the plan named no `## Verify` commands and the policy has none, for a server and a local run alike.
+- **A task can be moved between the server and a machine only while no run of it is under way.**
+- **A task's page reads at laptop widths.** The details panel sits beside the tabs only from xl up; narrower, it comes under them, so the diff has the full width.
+- **The Runner field says where the agent worked**: "Your machine · claude-code, on your subscription", or the server with its engine and account; the checks' own server run no longer stands for it. Each stage in Stages says where it ran.
+- **Repositories are named as people know them** (`owner/name`) on a task's page and in the task list.
+- **A diff opens with a head per repository**: its name, base → head, the ref, the file count, and whether it was pushed from a developer's machine or touches files outside the plan. Celmis's record of the diff, which an approval covers, is folded under it.
+- **Approve and Reject show they are working** while the decision is sent, and cannot be pressed twice.
+- **"Approved by" reads without gendered brackets** in Ukrainian, Czech, Polish and Slovak, and the section tabs no longer sit between a task's title and its own tabs.
+- **`GET /api/factory/overview`** answers the factory's landing view: what waits for a person, what runs now (with where), what failed this week, and the week's spend with a subscription's estimate apart (web/lib/factory-complex.ts `FactoryOverview`; `complex` is null until complex tasks land).
+- **Complex tasks have steps, an order and kept artefacts.** `factory_tasks` gains `parent_id` and `depends_on`; the new `factory_artefacts` table keeps a complex task's ADRs, nuances, blockers and docs, one row per (task, kind, dedup key), with an owner and a resolved state (migration f3c8a1d5e207). The pipeline and clarify emit artefact events (`src/ee/factory/artefacts.py`); the policy gains `autonomy` (L0/L1/L2) and `language`; a runner claim carries `base_ref`, `rework` and `language`, and a run's result may carry `notes`. The contract is in docs/factory-complex-tasks.md.
+- **A run whose runner stopped answering no longer uses up the task's attempts**: it is made again, and the task fails only after three such runs. **A check whose program is not installed where Celmis runs the checks** (`uv: not found`) is reported as not run, not failed: no new attempt is made, and the diff waits for a person, told which checks did not run, whatever the policy's diff gate. A task whose second attempt succeeded after a stale first one is no longer failed.
+- **A person asks for changes on an open PR** (`POST /api/factory/tasks/{id}/request-changes {sha256, text, comments?}`): an implementation run reworks it, its base the PR's head and its branch the PR's own; the new commit goes on top, the diff shows only it, and once approved the branch moves forward without a force push and the same PR updates. The claim says `rework` and carries the person's words.
+- **A failed task can be tried again** (`POST /api/factory/tasks/{id}/retry {from}`): from its start, or from its implementation on the plan a person approved while the task's text is unchanged, its attempts and budget counted afresh. The task's page reads `retry_from` to offer the right one.
+- **A claim names each repository's base branch** (`base_ref`) and the workspace's language (policy `language`), and the prompt asks the agent to write in it.
+- **The checks run for uv projects**: the sandbox image (the checks' image) carries uv 0.14.0, pinned by digest, and the install step runs `uv sync --locked` for each uv.lock beside a pyproject.toml at the root or one level down; uv's cache stays in the tree's copy and it never downloads a Python. **Rebuild the sandbox image.**
+- **A runner that restarted reports the run it lost** (result `outcome: "lost"`, with the run's lease): the run ends stale at once instead of when the lease runs out, is made again, and is not one of the task's attempts.
+- **A runner's own heartbeat may name the runs it holds** (`POST /api/factory/runner/heartbeat {holding: [run ids]}`; the first after it starts is empty): a run it held that is not named, taken more than a minute ago, ends stale at once and is made again.
+- **Complex tasks run.** A task made with `size_class: "complex"` is specified first: a read-only spec run whose claim carries Celmis's own index of the repositories (their architecture summaries, where the names the task mentions are defined) answers with context, research and ADRs, each ADR an artefact. A person approves the spec (`POST …/spec/approve`) or sends it back with comments (`…/spec/reject`); the approved spec goes with a decomposition run whose steps, once approved, become tasks of their own with their order, plus a docs step after every other. A step starts once every step it depends on merged, is not clarified, and plans with the spec; when every step merged, the complex task is merged. At autonomy L1 the steps pass without a person, at L2 the spec too, and at L1/L2 a step's plan that names its files. `GET /api/factory/tasks/{id}/complex` answers the task's page and the overview lists complex tasks with the policy's autonomy; an item that is a step names its complex task.
+
+- The runner protocol is version 2. A companion that still speaks 1 keeps working: its claims leave out the fields version 2 added, and a run that needs one (a complex task's spec or steps, a rework) waits with the reason "your companion needs an update to take this run" instead of failing every claim.
+- A rework's claim says whether its base passed a person's diff review (`reviewed`), and the runner client can send the runs it holds with its heartbeat.
+- A plan artifact carries its steps (`decompose`, `steps`, `docs_step`) and a spec its ADRs (`adrs`); every item of the factory overview says whether the caller may review it (`can_review`).
+
+- A failed check is run again on the base of the change before the agent is told. One that fails there too waits for a person at the diff gate, with no new attempt and no money spent; one the change broke goes back to the agent, told which checks were red already. The runs on the base are not attempts.
+- The engine and checks containers mount `/tmp` executable: tests that write a program into a temporary directory and run it pass there, as they do on a developer's machine.
+
+- An existing test whose only taken lines are its top-level imports (one `from x import a, b` rewritten as a longer block) counts as extended, not changed.
+
+- At autonomy L2 an open PR merges on its own when CI is green, the Celmis review found no critical or error finding, no protected path or CI file changed and the money limit holds; otherwise the PR waits for a person and a blocker says why.
+- A merged task follows the deploy of its merge commit as the repository's CD reports it (GitHub Deployments, GitLab deployments): measuring, then measured, or failed; at L2 a failed deploy opens a draft revert PR. A complex task follows its steps' deploys.
+- At L1 and L2 a diff whose checks pass needs no person; a change to a file that runs in CI keeps the diff gate at every level.
+- Open blockers whose cause went away without an event are resolved on each PR poll.
+
+- The agent is always told the language to write its questions, spec, plan and commits in (the workspace's, else the task's own), whatever a CLAUDE.md says; a complex task's waiting questions count in its `needs_you`.
+
+- A spec's `Blocker:` lines become blockers settled at the spec gate and its `Nuance:` lines nuances; an ADR of a spec sent back that the approved one dropped is superseded; a sent-back spec or plan begins with `## Changes after review`.
+- A complex task's context brings the notes of Celmis's vault closest to the task, and its summary carries the task's money limit (`money.cap_usd`).
+- `GET /api/factory/runner/whoami`: the runner behind a token and the protocol range, changing nothing, for `celmis runner doctor` and the desktop app.
+
+- The runner protocol is version 3: a spec, a plan and a run's summary travel whole up to 100 000 characters, so a step is never built from a cut spec; an older companion is not handed a run whose spec or plan is longer.
+- A step's order is shown on the steps, not as blockers ("Waits for … to merge" only for a task outside the complex task); each step in the complex page carries its `task_id` and `index`.
+
+- A complex task's ETA is a range from the workspace's own history: p50 to p80 of each stage's run time over the runs the task and its steps still need, plus the usual wait for people at the gates left (none at L2); no number until every stage has three runs behind it, counted where the task runs or, with fewer there, everywhere, and from complex tasks' steps alone once there are three of a stage, since a step outweighs the workspace's usual task. Each gate ahead counts on its own: a step not merged waits for its plan, its diff and its merge at L0, for its merge at L1.
+
+- **One person holds at most one run on their own subscription at a time.** Choosing a second task for your machine is refused while a run of another task of yours is live. The database also allows only one such active run per person. A local runner now takes only the runs its owner started (`factory_runs.started_by_user_id`, migration `e2b7c4d9a153`), and no longer takes every run of a task its owner is accountable for.
+
+- **Stopped work is kept, not thrown away.** When a person's factory access is taken away, when
+  the workspace's factory is switched off, or when the licence that grants the factory ends (a
+  trial after its 14 days), a run in the server sandbox is asked to stop and hand back its work.
+  What the agent wrote so far is pushed to the task's `refs/celmis/…` ref, where no CI runs, and
+  the task ends cancelled with a reason that names the ref. No branch or pull request is made
+  from it, and changes to protected paths are kept on the task instead of being pushed. Runs
+  nobody had started are cancelled with the reason. History stays readable.
+- **The end of a factory licence is handled before it comes.** In the last fifteen minutes no new
+  task or run starts and running work is stopped with its work pushed; once the licence has
+  ended, the tasks an agent was still working on end cancelled with the reason.
+- **A Software Factory trial pauses while the server's clock is set back.** When the clock is
+  more than a day behind a time the installation has already seen, every factory action and the
+  factory's own background work stop, and the Factory page says the trial is paused and why.
+  History stays readable, nothing of the trial is used up, and the factory comes back on its own
+  once the clock is right again. A paid factory licence is not affected.
+
+- **A model provider that refuses the run's key says so.** When the engine reports an
+  authentication failure ("Authentication required", "Invalid API key · Please run /login", a 401),
+  the run ends with "the model provider refused the key behind this run …; a workspace admin checks
+  the agent model's key on the LLM settings page" instead of only the engine's own words, which
+  ask for a sign-in the server has none of.
+- **A local-model run on a provider's key is refused with what to change**: the agent profile is
+  not an OpenAI-compatible server. An OpenAI-compatible profile without its base URL is refused
+  with that reason rather than as "a self-hosted server".
+- **A trial key is a closed format.** A claim outside those a trial carries (`seats`, say) refuses
+  the key with the claim's name, and each trial issuer key id signs trials only up to its built-in
+  last day, that whole day included (`trial-2027-1`: 22 December 2027).
+
+- **The sign-in form no longer says "invalid email or password" when sign-in is paused.** After
+  too many failed attempts the API refuses even the right password for a while (429: an hour by
+  default, longer if the operator set it, and less for the per-address rate limit); the form now
+  says so under the password field, without promising a time, and tells the person to tell their
+  administrator if the attempts were not theirs. A deactivated account is still answered like a wrong password, on
+  purpose, so that the form does not reveal which addresses have an account.
+
+- **Sessions is a table with filters in the URL, and a session page shows a calm, readable activity
+  log.** Starting a session is a dialog, the session's facts sit in a side rail, and a dropped
+  background refresh no longer replaces a running session with an error screen. Activity times are
+  shown only for events seen live, and "Check a 1C file" is reachable from the Sessions menu.
+
+- **The assistant's full view is a chat with a plan you run yourself.** It has an Assistant header,
+  a history menu and a plan card with one Run this plan button; nothing runs until you press it.
+  While a plan runs each step stays on screen with its state, the composer keeps focus while a
+  request is sent, and history dates follow the interface language.
+
+- **Repositories are one table with a row menu, and each repository has its own page.** The list
+  shows name, branch, index status, auto-review switch and last check in one searchable, filterable
+  table; indexing, documentation, access, webhook and removal are in the row menu, and bulk actions
+  appear when you select rows. Each repository page has a side rail with its facts, and the
+  auto-review switch moved here from Review runs. Repositories shared with the workspace stay
+  reachable through the Owned/Shared switch even when the workspace has none of its own.
+
+- **Search covers code, documentation and packs in one place.** A scope switch, a preview and
+  recent searches sit on one page, and a note keeps its source link and workspace badge.
+  Documentation, Architecture, the pack list, the pack page and the join page are redrawn on the
+  shared frame, table, rail and states. Documentation stops polling once a run is over, and the
+  code viewer can wrap long lines.
+
+- **Ask now has a redesigned chat, and a long answer no longer pulls you to the end while you
+  read.** Projects is one table with a composer on top, and each project page has a rail. The chat
+  has its own thread, composer and source list, with a Jump to latest button. The status line stays
+  visible while a second question streams. Files named in an answer (Makefile, Dockerfile, .toml,
+  .proto, .tf and more) now appear in the sources rail.
+
+- **Review runs are a filterable table, and each run opens on its own page.** The list at /reviews
+  filters by repository, state and verdict, and keeps the filters in the URL. A run opens to
+  Summary, Findings and Changes tabs, with a side rail of details. The new diff viewer replaces the
+  hand-drawn panel: it has a file list, line numbers, marks coloured by severity on the lines with
+  findings, and loading, error and empty states. A finding's card shows only its own file's lines,
+  and a failed background refresh no longer replaces a loaded run with an error. Old
+  /reviews?run=<id> links still open the run. The webhook setup and the auto-review switch stay
+  where they are for now.
+
+- **Connections and Notification channels are now lists of rows with dialogs and side panels, not
+  permanent forms.** Each code host (GitHub, GitLab, Bitbucket) is a row that shows its status, with
+  a Connect or Replace token dialog, a Verify action and a collapsed list of the permissions the
+  token needs. The webhook setup for the code hosts has moved here from Review runs. Notification
+  channels is a table with a menu on each row, a dialog to add a channel and its routes, and the
+  Slack, Discord and Google Chat instructions moved here from Alerts. The empty state has one New
+  channel button. A host's 403 reply no longer shows as an expired token. If routes or webhook
+  status fail to load, the page says so and offers Retry.
+
+- **Review settings is one page with one Save, and it says what you changed from the default.** Pick
+  the workspace or a repository in the header, move between sections in the list beside the form,
+  and save everything from the bar that appears when something changes. Under a field you changed
+  you see the note "Changed from the built-in default: Off" with a Reset link; fields still at their
+  default show nothing. A save that is blocked by an invalid value tells you why. The Delivery data
+  sources are now a section here, and the hydration warning on this page is fixed.
+
+- **Models and providers is now one page with four tabs.** Providers are rows with a key dialog, and
+  saved keys show only 'Saved · ends in xxxx' with Replace and Remove. Prices are edited inline with
+  a single Save bar. The model Catalogue is a searchable table. Links from review runs to the review
+  agents and fallback settings still open Model choices. Every API call and every per-workspace key
+  rule is unchanged.
+
+- **The review models are set in Review settings, under Models.** The review engine, model,
+  fallback, base reasoning with Apply to all agents and the per-agent overrides moved there from
+  Models and providers and are saved with the page's one Save. Links from Models and providers and
+  the old anchors forward to the new place.
+
+- **Members and teams is one page with Members, Teams and Invitations tabs.** People are in a
+  table on arrival, and inviting, changing a role, removing someone and deleting the workspace
+  each have their own dialog or menu. Code access lists its rules as a table edited in one dialog
+  and says what a repository with no rule defaults to. Sharing dims an expired share and opens a
+  share's details in a side panel.
+
+- **Appearance and language and Notifications to me are in the Settings navigation.** Both
+  navigations list them under the personal pages, between Account and Editor access in the new
+  one and after Account in the classic tab row, and the breadcrumb and the command palette name
+  them. The two pages no longer carry their own back link to Account.
+- **The Celmis agent knows the two new personal pages.** Asked where to change the theme or the
+  language, or where to turn on browser notifications for your own work, it now links to
+  Appearance and language and to Notifications to me, instead of sending you to Account.
+
+- **The instance pages are redrawn on the new page frame.** Users, access requests and editor
+  tokens are lists; System status, server logs, data requests and OAuth clients share one look.
+  Server logs share a log viewer and a search box that keeps every letter you type, and the lists
+  no longer flash an empty state while the session loads.
+
 ### Fixed
 
 - **A section opens with its own tab in view.** On a phone the section tab strip is wider than the
@@ -333,6 +1387,320 @@ derives it from there.
   with no menu role and no Escape. It is now the same Radix menu as every other one: arrow keys,
   type-ahead, Escape, focus back on the button, the current language announced as checked.
 
+- **On a phone, Tab stays inside the side panel.** Below 768px the panel covers the whole screen,
+  so it is now a modal dialog there: the page under it is inert and Tab and Shift+Tab cycle
+  through the panel's own controls instead of reaching footer links and the agent button that
+  cannot be seen. The cycle takes every stop the browser does, a scrolling body with only text in
+  it included, and skips the tabs of a tab row that Tab passes over, so the footer actions stay
+  reachable with Tab. Toasts stay readable and dismissable. From 768px the panel is non-modal as
+  before, and the list beside it keeps working. Turning an iPad or zooming across 768px while the
+  panel is open keeps focus where it was, in a half-typed field too.
+- **Toasts no longer cover a side panel's header.** While a side panel is open they open at the
+  bottom-left, just above the panel's footer as it is measured, so footer buttons that wrap to a
+  second row stay clear too. At the top-right a "Rule saved" sat on the panel's title,
+  previous / next and Close buttons until it timed out. With no side panel open they stay at the
+  top-right, clear of the agent chat panel and its composer at the bottom.
+- **A key/value list keeps its gap to the next heading.** In a side panel the last row ("Added by")
+  touched the heading after it ("Instructions") and read like another key; the list's own `m-0`
+  overrode the spacing of the panel around it.
+- **A filter is read by its name and its value.** A screen reader heard a FilterBar filter as its
+  current value only ("auth.login, button"); every filter, folded or not, the sort and each row of
+  the phone sheet are now read as "Event auth.login". Select takes an `aria-label` or an
+  `aria-labelledby` and reads it before the value.
+- **A meter over its limit says so.** A screen reader heard a budget of 61.2 USD against 50 USD as
+  "61.2 of 50 USD"; it now hears "61.2 USD, over the 50 USD limit", in every language, and a page
+  can give Meter its own words with `format`. Under the limit it reads as before.
+- **A side panel's long title can be read.** The title took one line and was cut with no way to see
+  the rest; it now wraps to two lines, breaks a long name with no spaces, and shows the whole text
+  on hover. A title a page passes as an element (a mono row name, a file path) is held to the same
+  two lines and its text is shown on hover; only an element marked `data-panel-title`, which wraps
+  and carries its own hover text, is left unclamped.
+
+- **A page header with many actions keeps its title readable.** The actions
+  take at most 60% of the row and wrap, right-aligned, instead of squeezing
+  the title to a syllable a line.
+
+- **`analyzer factory add-server-runner` no longer fails after making the runner**: it read the
+  workspace's id from a row the commit had expired. With `--token-file` the token is written
+  (and synced) into the new file before the runner is committed, so a failed write leaves no
+  runner whose token nobody holds.
+
+- No checks run starts in a workspace whose factory is switched off, or while the licence
+  ends. The task ends cancelled with the reason, and its applied commits stay on
+  `refs/celmis/`.
+- A check whose output holds a NUL byte no longer stops its run's report from being stored:
+  NUL bytes are left out of the output.
+
+- **The navigation's note on the Factory grant says where it comes from** (the status document's
+  `has_access`), no longer that the shell always passes false.
+
+- `runner login` hands no token to a person disabled between confirming and the poll, and its
+  start and confirm draw from the strict sign-in rate limit (`CELMIS_RL_AUTH`), so the short
+  user code cannot be guessed at the runner protocol's rate and one address cannot fill the
+  instance's live codes.
+
+- **On a phone a section opens with its own tab in view.** The tab row
+  scrolled to the current tab only once, before the tabs that depend on your
+  role (Memories, Usage & cost) had arrived, so /memories and /admin/usage
+  opened with their tab cut off at the right edge. The row now scrolls again
+  when those tabs appear and once more when the fonts finish loading.
+- **An address that does not exist keeps the app around it.** /nope or a
+  mistyped repository link showed the bare "404 | This page could not be
+  found" with no sidebar and no way back. Signed in, you now see the "Not
+  found" state inside the app with a link to the Overview; signed out, a plain
+  card with a link to sign in. It fades in like any other page.
+- **A closed tooltip no longer widens the page.** An invisible tooltip near
+  the right edge still took up room, so /projects scrolled sideways by 78px at
+  768px. A tooltip now takes no space until you hover or focus what it
+  belongs to, and it still fades in and fades out.
+- **Operations offers Audit log only to the people it opens for.** A member or
+  an editor saw an Audit log tab that led to a locked page, while Usage and
+  cost, locked for them in the same way, was hidden. Both tabs now show only to
+  someone who can manage the workspace.
+
+- **A pull request found in the command palette opens that pull request.** The row used to open the whole list;
+  it now opens Pull requests showing only that pull request, its repository and its exact number, with the
+  other filters cleared and its side panel open. Other pull requests with the same digits in their title or
+  author no longer come with it. A "Pull request: #42" filter chip says what narrows the list, and removing
+  it lists the repository's other pull requests again. Picking it again after changing a filter or closing
+  the panel shows it again. Repository rows open the repository's own page.
+- **Enter in the command palette opens the row you highlighted.** The highlight stays on the same row when the
+  pull-request results arrive and the rows move. Enter pressed on results from the previous search, or before
+  any row is shown, waits for the answer and then opens that row, or the first row if you had not picked
+  one. If the answer no longer has the row you picked, Enter does nothing instead of opening another row.
+- **Every tab names its panel.** Each tab of a tab row points at its own panel, and each panel is labelled by
+  its tab; the tabs of Add repository now have panels at all.
+- **The list of repositories in the "visible to admins only" banner is readable in the light theme.** It is
+  drawn in the muted text colour (5.4:1) instead of a faded warning colour (3.7:1).
+
+- **Delivery's Data sources fit a phone.** The Sync now and Re-read history buttons of a
+  repository wrap onto a second line instead of running past a 375-390px screen and scrolling
+  the whole page sideways.
+- **Every Insights chart has a table view, and its toggle says Hide table while open.** Outcomes,
+  findings by severity, issues by category and size and cycle time gained the "Show as table" the
+  other charts had. Every such table has a header row of real column headings, so a screen reader
+  names the column of each figure.
+- **A chart's description on Insights is shown in full.** It was cut to one line with the rest in
+  a tooltip, which a touch screen never shows; it now wraps.
+- **On the new navigation, Delivery is part of Insights.** /productivity lights the Insights tab
+  and the breadcrumb reads Review › Insights; the More menu no longer lists it or takes its name.
+  Someone who cannot see the Insights tab still finds Productivity under More.
+- **With no repository switched on, Delivery does not also report an empty period.** The line
+  "No pull requests were opened or merged and nothing was deployed in the last 30 days" is gone
+  there, and each chart says it appears once a repository is switched on.
+- **The phone cards of Delivery's tables name every figure.** A developer card reads "Merged 12"
+  instead of a bare 12, and a pull request card says its repository and number once.
+- **The Reviews subtitle names the cost only to whoever is shown it.** An editor, for whom the
+  cost tile is hidden, reads "What your reviews found".
+- **The Reviews subtitle no longer changes its wording as the page loads.** It names the cost
+  once the figures arrive with one, at the same moment as the cost tile, instead of first reading
+  "What your reviews found" to an owner or admin and then gaining "and cost".
+- **Delivery's Data sources note no longer links to a page without them.** The "Review settings"
+  link opened that page on General, where there is no Data sources section yet. The note now says
+  the sources will move there later and are managed here until then.
+
+- **The Claude connect dialog opens on Personal again.** Closing it with Escape and opening it a second
+  time kept the Workspace scope picked last time; now the scope goes back to Personal with the token
+  and the checkbox.
+- **A subscription token pasted for the Workspace scope turns Save off and says why under the field.**
+  The shared slot takes an Anthropic API key only; before, Save stayed on and the refusal came back as
+  an error toast.
+
+- **Blocking checks and Deprecations show no button that would be refused.** Adding, editing,
+  switching off, deleting and scanning need a global administrator; anybody else now sees the
+  lists, a line saying who can change them, and no write control. A refusal that still happens is
+  said in that sentence instead of "Admin scope required".
+- **Approving or rejecting the open rule or memory in the Pending list opens the next one.** The
+  panel used to stay on the item that had just left the list and said it no longer existed.
+- **The Rules pages are titled by what is open.** The heading reads Rules, Memories, Blocking
+  checks or Deprecations, the same word as the current entry of the strip below it.
+- **The Scope picker of Rules and Memories sits on the row of the kind strip.** Beside the title it
+  left the title three letters wide at 768px.
+- **The Rules, Memories, Blocking checks and Deprecations strip moves with the arrow keys,** and on
+  a phone it, and the section tabs above it, scroll the current entry into view instead of
+  cutting it to "Mem".
+- **A long rule, check or symbol name wraps in the side panel's title** instead of being cut, so it
+  can be read in full on a phone.
+- **The room in the review prompt says what it counts.** On a repository's memories it notes that
+  the workspace memories are included, which is why it is not empty when the list is.
+- **The first-use text of Memories no longer points at a button above it**, and the locked page
+  says what Memories are instead of saying twice who may open them.
+- **An optional field says "Optional" once.** The labels of rule files and examples, a check's
+  description, a deprecation's replacement and a memory's directory no longer add "(optional)",
+  the replacement field gains the tag, and a check's severity reads Error or Warning, not "error"
+  or "warn".
+- **The ways to add a rule that need a repository can be reached from the keyboard.** They were
+  skipped by the arrow keys, so their note "Choose a repository in Scope first" was never heard.
+- **The rule library keeps "Add selected" on screen.** On a phone the dialog fills the screen and
+  only the list scrolls, instead of a shorter dialog whose buttons came after every rule.
+- **Tables of rules, memories, checks and deprecations fit between 768 and 1279px.** The secondary
+  columns (severity, source, effect, replacement, removal date) wait for a wider screen, so the
+  name and the state are visible without scrolling sideways.
+- **Ukrainian Memories say "робочий простір" like the rest of the page**, and the "Deprecate a
+  symbol" dialog has a description of its own instead of its title read twice.
+- **At 768px the tables of rules, memories, checks and deprecations show their state column.** The
+  name column was as wide as the name, up to 40rem; below 1280px it now takes the room the other
+  columns leave and cuts the name there.
+- **Closing the panel or searching while an approval is being saved is kept.** When the answer came
+  back, the panel reopened on the next rule or memory and the search was undone.
+- **An empty Blocking checks or Deprecations list no longer tells a non-administrator to add one.**
+  It says what the list is for; the line above it says who can change it.
+
+- **Inviting from your own personal workspace no longer logs a refused
+  request.** Opening Invite people there asked the server whether a seat was
+  free, which it answers only in a team workspace, and the browser console
+  showed a 403. The page no longer asks there.
+
+- **Settings › Editor access lists only editors and apps, not browser sign-ins.** Every sign-in to the web app was listed under "Connected editors" as an editor called "celmis-web" (one member had 123 rows), and a platform administrator saw everybody's browser sessions there. They are no longer listed, and "Revoke" on that page can no longer end a browser session: the connections route answers 404 for one. A platform administrator still sees every editor connection, so one can be cut off from that page.
+- **The assistant says in your language that the model has no API key, and links to Models and providers.** With no key for the workspace's model it showed the server's English sentence with the workspace's UUID and sent people to the Connections page, which holds no model keys. The failed reading now carries the `no_api_key` code, the reply shows a translated sentence with a link to Settings › Models and providers, and the server's own message (in the API and in logs) names Models and providers and no workspace id.
+- **Only people who can save a model key are told to add one.** The assistant's "no API key" note told everybody to add the key in Models and providers and linked there, but only a workspace owner or admin (or a platform administrator) can save keys on that page. Members, viewers and editors are now told to ask a workspace administrator and get no link to a page where every key control is disabled; the same goes for the "no model provider" note.
+- **A saved key that cannot be read is no longer reported as a missing key.** When the key stored for the workspace's model cannot be decrypted, the assistant now says the saved key cannot be read and has to be saved again, instead of "the model has no API key yet". This holds both when reading the request and when answering a question.
+
+- **Notification channels are read-only for anyone who may not change them.**
+  A member or an editor was offered New channel and the whole dialog, and
+  Save channel answered with the server's English "Requires owner/admin on
+  this workspace" under Webhook URL, which turned red as if the URL were
+  wrong. They now see the channels and their routes, a line saying that
+  adding, testing and changing them is for an owner or admin, and no New
+  channel, route, test or delete controls. With no channels yet, they are told
+  what channels do instead of being asked to add one. If a save is refused for
+  the role anyway, that is said above the buttons in your language and no
+  field is marked.
+- **A reset link with a short token says the link no longer works.** A token
+  shorter than 16 characters showed "Could not load. Try again"; it now shows
+  the same "This link no longer works" and Request a new link as any other
+  dead link.
+- **Forgot password names an address the server does not accept.** An address
+  the browser lets through but the server refuses (someone@company,
+  x@example.invalid) showed a generic "try again". It is now said under the
+  email field: "Enter a full email address, such as name@company.com".
+- **Blocking checks is called Blocking checks everywhere.** The breadcrumb and
+  the Review tab for /admin/compliance said "Compliance" while the page
+  and its own tab said "Blocking checks". They now use the page's name, in
+  every language.
+
+- **"Show me" and the guided tour find the review model controls in their new place.** Asking the
+  agent where the base reasoning level, its Test button, Apply to all agents, the review model or
+  the per-agent list are now opens Review settings › Models and highlights them there, instead of
+  opening Models and providers, where they no longer are. The Chat, Agent and embeddings cards open
+  on the Model choices tab, and the agent can also open the Models and Delivery sections of Review
+  settings.
+- **The agent's answers say where the review models are now.** Asked about the review model, its
+  fallback, the base reasoning or one agent's model, the agent answers Review settings › Models,
+  not Models and providers, and it knows the Models and Delivery sections of Review settings. A
+  repository setting that tries to give the compliance agent a model of its own is refused with a
+  link to Review settings › Models instead of to Models and providers.
+
+- **Code access tells a member or editor whom to ask.** The page was the administrator's page
+  with an empty list and a New rule button that could only fail, and it asked the server for the
+  repositories without a rule, which it refuses them. It now says that code access is for owners
+  and admins of the workspace and asks an owner or admin for the change, and it asks the server
+  nothing until it knows the role.
+- **Code access names a repository the same way in its table and in the rule dialog**, by its full
+  name (`upload/demo-shop`), not by its slug in one and its full name in the other.
+- **Deleting a team no longer asks the server for that team again.** The team leaves the list at
+  once and its own requests are dropped, so there is no 404 and no console error per deleted team.
+- **The installation administrator is told where to add the sharing licence.** In a build without
+  it, a global administrator was told to ask an administrator; Sharing now says to add a licence
+  key that grants sharing on System status, with a button that goes there.
+- **Closing the invitation link puts focus back on Invite people.** The link replaced the form in
+  a second dialog, so focus fell to the page when it closed. It now shows in the same dialog.
+- **An email address the server refuses is said under the field.** A test or reserved domain
+  (such as `example.test`) used to give a toast with the server's validation text; the dialog now
+  says the address cannot receive an invitation and suggests creating a link instead.
+- **The Invitations tab counts the invitations still waiting.** Accepted and expired ones stay in
+  the list but no longer make the count, so two accepted invitations no longer read as two open.
+- **Revoking an invitation says Revoke.** The confirmation is titled "Revoke this invitation?" and
+  its button says "Revoke invitation", as the menu does, instead of "Remove".
+- **On a phone an invitation card shows its state, its uses and when it ends**, so an expired
+  invitation no longer looks like a pending one.
+- **"Joined … as …" is shown after accepting an invitation.** The toast fired just before the full
+  page load that opens the dashboard and was thrown away with it. It is now kept for the tab and
+  shown once by the dashboard, with the workspace's name rather than its slug.
+- **Code access and Sharing say so when your role cannot be read.** If the request for your
+  workspace membership failed, an owner or admin who is not a global administrator saw a loading
+  block that never ended. The pages now show the error with a Retry button.
+- **A member or editor is told whom to ask once.** Under "Ask an owner or admin of this workspace"
+  Code access and Sharing also printed "Ask a workspace administrator for access."; the second
+  line is gone.
+- **Sharing sends the installation administrator to System status only where a key can be added
+  there.** In a build without the licence module the generic line stays, and when the licence is
+  set by `CELMIS_LICENSE_KEY` or `CELMIS_LICENSE_FILE` the page says to put the key there and
+  restart the API, with no button to a page that has no form.
+- **The Teams tab asks the server nothing it refuses a member or editor.** It asked every visitor
+  for the repositories without a code access rule, which only owners and admins are answered, so a
+  member or editor got a 403 in the console on each visit. The request is now sent only once the
+  role is known to be owner or admin, wherever the notice is used.
+
+- **Ctrl+K and Teams stop knocking on doors that are locked for you.** The
+  command palette no longer offers a member or an editor the Audit log, now
+  that the tab row does not either, and Teams and Code access no longer ask a
+  member or an editor for the count of repositories without a rule, which
+  only workspace administrators may read and which answered them with a 403.
+- **The workspace switcher works from the keyboard.** Opening it puts focus on
+  the active workspace; the arrow keys, Home and End move between workspaces,
+  and Escape or Tab closes it and puts focus back on the button. Screen
+  readers hear a menu with the current workspace checked. Before, its first
+  workspace was some thirty Tab presses away and Escape did nothing.
+- **So does the account menu.** Focus moves into it when it opens, the arrow
+  keys, Home and End move between language, theme, the navigation switch and
+  Sign out, and Escape or Tab returns to the account button. Its first row
+  was some twenty Tab presses away.
+- **Search on a phone in the classic navigation.** The drawer now starts with
+  a Search row that opens the command palette, as the new navigation's
+  sidebar does. Before, a phone had no way into search at all.
+- **Controls are named by what they show.** The logo link is "Celmis" without
+  a label over the "Cl" mark and the account row is named by the name and
+  email written on it, so voice control and screen readers hear the words on
+  screen.
+- **Escape in a menu on a phone closes the menu, not the drawer under it.**
+  With the drawer open, Escape in the workspace switcher or the account menu
+  closed the drawer and left the menu on the page with focus nowhere. It now
+  closes the menu and puts focus back on its button; the next Escape closes
+  the drawer.
+- **The workspace switcher is a menu even before its list arrives.** Opened
+  before the workspaces loaded, it held only the "no workspaces" text, which a
+  screen reader hears as a broken menu, and focus stayed on the button. That
+  text is now a row that cannot be chosen, the menu takes focus meanwhile, and
+  focus moves to the active workspace when the list comes in.
+
+- **A field you tab to is no longer hidden under the Save bar.** While the bar is shown, the page reserves its
+  height at the bottom and scrolls a covered field into view; Models and providers does the same for its own bar.
+- **Screen readers hear what changed, once.** Answers in Ask announce "Answering" and "Answer ready" instead of
+  nothing or every token; the first unsaved change, copy results, test and verify results, a review's running
+  stage and run state, filtered counts and loading states are spoken; error details can be reached and read.
+- **The diff viewer works from the keyboard and without colour.** Arrow keys move between files, `n` and `p`
+  between changes, and added and removed lines are named in words; line numbers are no longer read as content.
+- **Buttons and fields say what they are for.** Icon buttons, Connect and Replace token per host, provider
+  buttons, Remove route, selects on Repositories and Pull requests, and the fields of Models and providers have
+  names that match their labels; errors are tied to their fields.
+- **Focus stays where you were after an action.** Closing a finding, cancelling a price edit, deleting a route
+  or channel, clearing a selection, saving or discarding settings, and the Send/Stop button in Ask no longer drop
+  focus to the page.
+- **Small targets are at least 24px.** Checkboxes in the repository table, finding marks in the diff, tag remove
+  buttons, the header's back link and small link buttons.
+- **The GitLab mark is readable.** Its letters are dark on orange (4.9:1) instead of white (3.6:1).
+
+- **The knowledge graph works from the keyboard and without colour.** Each note in the Links view is a link
+  you can tab to and open with Enter; statuses have a shape as well as a colour; a list beside the graph names
+  every note, its status and its links.
+- **Focus stays where you were after an action.** Sending a reset link or an access request, signing in inside
+  an invitation, opening a note in Docs, running or cancelling an assistant plan, opening a version comparison
+  and a pending button (it no longer turns natively disabled) no longer drop focus to the page. A chat answer
+  that finishes streaming keeps focus inside it.
+- **Screen readers hear what changed, once.** The assistant says when an answer is ready, failed, stopped or
+  started; background jobs in Review rules, process runs, upload phases, chart and page loading are announced;
+  a chat error and a refused sign-in are announced once instead of twice.
+- **Fields and buttons say what they are for.** Selects on Docs, Architecture, packs, sharing, versions, Review
+  rules and MCP tokens have labels; copy, revoke, sync and remove buttons name their target; the theme toggle
+  keeps its visible word in its name.
+- **Nothing hides under the top bar.** A focused control or a jump to an anchor stops below the sticky top bar.
+- **Insights views are links.** Reviews and Delivery are two links, so an arrow key no longer leaves the page.
+- **The assistant button stays off chat pages**, where it covered the send button.
+- **Review settings keep focus and name their fields.** Removing a keyword or label chip moves focus to the next
+  one; Pick in Jira fields focuses the field list it opens; errors are tied to their fields; the fallback model
+  says when it equals the primary; remove buttons and placeholder chips are at least 24px.
+
 ### Removed
 
 - `tailwindcss-animate`, `@radix-ui/react-avatar` and `@radix-ui/react-slot` from
@@ -344,6 +1712,129 @@ derives it from there.
   arbitrary font size, a raw shadow, `--color-brand` or a colour token with a literal fallback
   in `web/app`, `web/components` and `web/ee`. It strips comments with a scanner that tracks
   strings, needs no Node, and reports 574 places on the tree of 3.2.10.
+
+- **The Software Factory end to end, against a fake engine and a fake git host.** A harness
+  (`tests/ee/factory_e2e_support.py`) drives the real runner API over ASGI: the real ACP engine
+  runs a stdlib fake agent (`tests/fixtures/acp/fake_e2e_agent.py`), bare repositories play the
+  git host, and a fake runner claims, streams events, heartbeats and reports. The scenarios are
+  section 4 of the release test plan: licence and trial, access, server mode (plan, implement,
+  bot commits on `refs/celmis`, protected paths held until approved), local runners and the
+  engine matrix. The same harness runs on the factory's integration branch, detecting what it
+  has: there the pipeline moves the tasks, the runner fetches its bundle and uploads its series
+  through the runner API, engines are set up from the run's own model key, and stopped work is
+  pushed. Items one branch lacks are strict xfails there that name what is missing; items
+  neither has stay strict xfails on both. The harness runs with `CELMIS_FACTORY_ENABLED=1`;
+  the off case holds on the integration branch and is a strict xfail on `main`.
+
+- A PR held at L2 by CI that cannot be read, a moved head, a conflict of a step or of a plain
+  task, the Actions-runs fallback and a raised money limit are tested
+  (`tests/ee/test_a_pr_at_l2_merges_its_current_head_or_says_why_not.py`,
+  `tests/ee/test_the_factory_pipeline_s_parts.py`).
+
+- **A factory task reaches a merged PR through the real runner and engine-host.** The API over
+  ASGI, the pipeline's ticks, `serve(once)` of the runner, engine-host in the process on a fake
+  Docker and a fake ACP agent behind Claude Code's server set-up go from a plan written in the
+  plan format, through both gates and bot commits on the Celmis ref, to a draft PR that merges;
+  each run's key reaches only the agent's exec environment, never the container's
+  configuration, an event, a result, a transcript or a log line. With the switch off the same
+  runner is refused at its claim and nothing is minted.
+
+- A local task reaches a draft pull request from the branch its owner pushed. A reported head that the remote does not have is a failed attempt. A pushed protected path waits at the diff gate. A run cancelled on the laptop cancels the task. The checks run on the pushed head on the server. A second subscription run of the same person is refused, both by the route and on claim. The migration arrives and leaves.
+
+- A clock set back more than a day pauses the factory trial on every factory route and in the
+  pipeline's own check; a corrected clock turns it back on; a paid key is never asked.
+- Revoking access, switching a workspace off and the licence's end each stop an implementation
+  with its work pushed to its `refs/celmis/…` ref and the task cancelled with the reason; only
+  the owner or the superadmin switches the factory; a run not handed back in time is cancelled;
+  a runner told to stop by the instance hands back its series, and one that stops itself does not.
+- The local-model quality note is drawn for the server's local-model source on the run and the
+  task page, in every language.
+- A GitHub or GitLab label and a Jira Cloud or Data Center assignment to the bot start one task
+  for the linked member; a label by somebody not linked, or by a linked person without access,
+  the bot's own comment, an assignment already undone, a redelivered or replayed delivery, a
+  second trigger on a running task, a switched-off workspace and a used-up trial start nothing;
+  comments from people who are not linked never reach the agent; the pipeline plans a tracker
+  task; the account links' table arrives and leaves with its migration.
+- GitHub and GitLab issue events reach the factory through the review receiver, verified as
+  before and only on a workspace's own address; Jira deliveries to the factory's route make one
+  task, a forged one is refused, and one the tracker could not answer for is answered for retry.
+- Only the owner or the superadmin reads or changes tracker connections and links; no secret
+  comes back in a response or an audit row; a stored token is not moved to another site; a link
+  names a member of the workspace.
+- A polled Linear issue handed to the bot becomes one task that waits for a member; reading it
+  again, a finished task, an issue no longer handed over and an unlicensed factory start nothing;
+  a connection is read only when its interval has passed.
+- A tracker task is linked and told about its plan and its pull request once each; a task
+  nobody has taken is not written to; a refused token marks the task, which its page shows,
+  notifies the workspace once, is audited and leaves the work alone, and writing starts again
+  after the connection is saved.
+- A Jira issue moved to another project keeps its task under the new key; a deleted Jira
+  issue, a GitHub issue transferred away and a trashed Linear issue seen by a poll stop their
+  task, a held run being asked to hand its work back first; a closed issue stops its task only
+  before the pull request; a tracker that cannot be asked leaves the delivery for its retry.
+- A member with access takes a waiting task with the text they were shown, which is pinned and
+  added to the brief; changed text, a task that is not waiting, a person without access and a
+  switched-off workspace take nothing; the task page's text is in every language.
+
+- `tests/ee/test_the_plan_loop.py` covers each step of that loop over the real routes, with a
+  server runner played by the test. It also checks that a member's comment on a Jira issue
+  after the approval sends the plan back and that an unlinked person's comment changes nothing.
+  The batch composer has its own vitest. Another test checks that an implementation which
+  finished but was not applied before an edit is not applied or pushed after the new plan's
+  approval.
+- `tests/ee/test_the_checks_run_by_the_system.py` covers the Verify section at approval. It
+  shows that checks run on the applied commit and not on a tampered runner tree, that the PR
+  body lists the passed checks, that red checks make a second attempt and then fail the task,
+  and that a hidden check's output never reaches the next prompt. The real-runner test now also
+  takes a task's checks through the runner and engine-host (fake Docker).
+  `tests/factory/test_the_checks_run_offline_after_the_install_step.py` covers the runner's
+  side: the proxy stays in for the install step only, a timeout fails a command, and a stop
+  leaves the remaining commands not run. `tests/engine_host/test_the_sandbox_network.py` holds
+  the network specs and the proxy's allowlist. It also has a stand test
+  (`CELMIS_STAND=1 -m integration`): from the install network, the registries answer and the
+  api, Postgres, Qdrant, LiteLLM and example.com do not.
+  `test_no_checks_run_starts_once_the_factory_is_switched_off` and
+  `test_an_output_with_nul_bytes_comes_back_without_them` cover the two fixes.
+- `tests/ee/test_the_evidence_review_and_budget.py` covers the new behaviour. It checks the CI
+  file row and the flag on deleted or changed tests, and the evidence lines in the PR body. It
+  checks that a finished review is read back as advice and that a review run from another
+  workspace is never read. It checks that each run keeps its own evidence on the task read.
+  It checks that a run whose engine reports no cost gets LiteLLM's spend (read before the key
+  is deleted), that a budget refusal or a spent budget ends the run with the budget reason, and
+  that another error keeps its own words. The LiteLLM fake answers `/key/list` with spend.
+  `tests/web/test_the_factory_task_shows_each_run_s_evidence.py` pins the per-run Evidence tab,
+  the advice pill and the task budget. `test_a_task_comes_with_its_versions_decisions_and_runs`
+  now expects the plan's `verify_commands`.
+
+- The gate client posts each decision to its route with the artifact's sha256, and 409 and 422,
+  and nothing else, read as "read the task again"; the protected-paths document keeps its paths and
+  symlink targets apart from its diff; a reader without the review permission is told
+  `can_review: false` and the owner `true`; a page pin holds the buttons behind `can_review`.
+- One matrix: a member, an editor and an admin without the grant get 403 from creating a task,
+  taking a tracker task, approving a plan, registering a runner, and a claim by their runner.
+- A trial with `seats`, `sso_seats` or another unknown claim is refused; a trial kid past its last
+  day, or without one, signs nothing; a paid key without factory beside a trial that ran out (and
+  with it removed) reads `trial_used` with the paid seats unchanged; `factoryMode` is
+  `buy_module`; the access switch is the owner's and the superadmin's only, and its calls name the
+  workspace.
+- The list of AGPL web files that import `web/ee` names the gate buttons too.
+- The device flow: before confirmation a poll is pending; a member, an editor or an admin without
+  the grant cannot confirm; a code confirms once, expires, and gives its token to one poll only;
+  access lost before the poll spends the code and registers nothing; the runner takes the
+  repositories the person may read; the runner it registers takes its owner's run and leaves
+  another person's; only hashes are stored. My runners lists only the caller's and Revoke takes
+  one off. The migration matches the model and reverses.
+- A person disabled before the poll gets 403 and no runner; start and confirm are in the
+  strict rate-limit class and the poll is not.
+- OpenCode on a local model gets a key to a listed private endpoint only; an unlisted private
+  endpoint, plain http to a public host and a listed host on a link-local address are each a
+  reason; a public OpenAI-compatible server takes the workspace's own key for both engines;
+  Claude Code is refused on a local model; DeepSeek, xAI and OpenRouter keys stand behind a run;
+  the engine choice is the owner's and the superadmin's only (403 for an admin and an editor
+  with the grant), refuses a pair the server does not run, and the pipeline's policy takes it; a
+  refused key from the fake ACP agent ends the turn with the honest sentence.
+
+- **The egress tests no longer fail on a CI runner whose DNS maps api.github.com to a private address.** "The private-network switch opens the LAN, not the internet" was tested with real DNS lookups of api.github.com, api.openai.com and generativelanguage.googleapis.com. Some GitHub runners resolve api.github.com to a private address that answers, so the guard correctly let the request through and the test failed with "DID NOT RAISE EgressBlockedError" on whichever shard landed on such a runner. It was never test order: the same files failed in shards 1, 2, 3 and 8 across runs and passed on rerun. The fixture `internet_names_resolve_publicly` in `tests/conftest.py` now gives those names fixed public literal addresses for these tests. The egress rule is unchanged.
 
 ## [3.2.10] — 2026-12-21
 

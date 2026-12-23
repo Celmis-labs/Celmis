@@ -83,6 +83,41 @@ fi
 log "pulling images"
 $COMPOSE pull api web sandbox
 
+# ─── 2a. what was pulled is what the release workflow built from a tag ──
+#
+# A registry tag, `latest` included, is a pointer anyone with write access to
+# the packages can move, and this script runs every ten minutes as root. With
+# CELMIS_VERIFY_IMAGES=1 in .env, each pulled image's DIGEST must carry the
+# signed build attestation that release.yml makes, from a run on a v* tag of
+# the repository named below; otherwise nothing is started. Off unless set:
+# it needs `gh` on this machine, logged in (`gh auth login`, any account), and
+# a server without it would stop deploying.
+VERIFY_IMAGES="$(grep -E '^CELMIS_VERIFY_IMAGES=' .env 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"'"'"' ')"
+SOURCE_REPO="${CELMIS_SOURCE_REPO:-celmis-labs/celmis}"
+verify_pulled_images() {
+  command -v gh >/dev/null 2>&1 \
+    || fail "CELMIS_VERIFY_IMAGES=1 but gh is not installed — nothing was started"
+  local svc image digest
+  for svc in api web sandbox; do
+    image="$($COMPOSE config --images 2>/dev/null | grep -m1 "/celmis-$svc:")" \
+      || fail "cannot tell which image $svc runs — nothing was started"
+    digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" \
+              | grep -m1 "^${image%:*}@sha256:")" \
+      || fail "$image has no registry digest — nothing was started"
+    gh attestation verify "oci://$digest" \
+        --repo "$SOURCE_REPO" \
+        --cert-identity-regex "^https://github\.com/$SOURCE_REPO/\.github/workflows/release\.yml@refs/tags/v" \
+        --deny-self-hosted-runners >/dev/null \
+      || fail "$digest is not an image release.yml built from a v* tag of $SOURCE_REPO — nothing was started"
+    log "verified $svc: $digest"
+  done
+}
+if [ "$VERIFY_IMAGES" = "1" ] || [ "$VERIFY_IMAGES" = "true" ]; then
+  verify_pulled_images
+else
+  log "images not verified (CELMIS_VERIFY_IMAGES is not set in .env)"
+fi
+
 # `set -e` would stop here on a failed `up -d`, on the SYMPTOM, and the alias
 # repair below — the thing that fixes the usual cause — would never run.
 UP_FAILED=""
@@ -231,16 +266,140 @@ _block_published_ports() {
   return 1
 }
 
+# Addresses that are not the internet. A cloud VM answers 169.254.169.254
+# with its own credentials or its cloud-init user-data, and the private
+# ranges are the operator's LAN or VPC: an on-prem GitLab, an admin panel, the
+# next server on a private network. The two rules above leave all of them
+# routed, because forwarded, masqueraded traffic matches neither. The api's
+# own egress policy refuses these addresses (src/security/egress.py); this is
+# the same refusal for the container that runs a repository's code.
+#
+# The metadata range is dropped always. The private ranges are dropped unless
+# the operator says the sandbox needs them (a package mirror on the LAN) with
+# CELMIS_SANDBOX_REACHES_PRIVATE_NETWORK=1 in .env.
+SANDBOX_LINK_LOCAL="169.254.0.0/16"
+SANDBOX_PRIVATE_RANGES="10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10"
+SANDBOX_PRIVATE_OK="$(grep -E '^CELMIS_SANDBOX_REACHES_PRIVATE_NETWORK=' .env 2>/dev/null \
+                        | cut -d= -f2- | tr -d '[:space:]' || true)"
+: "${SANDBOX_PRIVATE_OK:=${CELMIS_SANDBOX_REACHES_PRIVATE_NETWORK:-}}"
+
+# DNS is the one thing the sandbox may still send to a private or link-local
+# address, and only to the resolver itself: an exemption for port 53 to ANY
+# destination opened every internal resolver to name enumeration and
+# tunnelling, and every service on tcp/53 in the VPC. Inside the container
+# `127.0.0.11` answers (docker's embedded DNS); what leaves it through the
+# bridge is dockerd forwarding to the resolvers it was given — `dns` in
+# daemon.json, else the host's own resolv.conf (systemd-resolved's upstream
+# list when that is a 127.0.0.53 stub). Loopback never crosses the bridge, so
+# it is left out; a public resolver is reachable anyway. Set
+# CELMIS_SANDBOX_DNS_RESOLVERS=10.0.0.2,169.254.169.253 in .env to name them
+# instead. Only dotted IPv4 is taken: the values end up in a systemd unit.
+SANDBOX_DNS_SET="$(grep -E '^CELMIS_SANDBOX_DNS_RESOLVERS=' .env 2>/dev/null \
+                     | cut -d= -f2- | tr -d '[:space:]' || true)"
+: "${SANDBOX_DNS_SET:=${CELMIS_SANDBOX_DNS_RESOLVERS:-}}"
+: "${SANDBOX_DOCKER_DAEMON_JSON:=/etc/docker/daemon.json}"
+: "${SANDBOX_RESOLV_FILES:=/etc/resolv.conf /run/systemd/resolve/resolv.conf}"
+
+_sandbox_resolvers() {
+  local found="" file
+  if [ -n "$SANDBOX_DNS_SET" ]; then
+    found="$(printf '%s\n' "$SANDBOX_DNS_SET" | tr ',' '\n')"
+  elif [ -r "$SANDBOX_DOCKER_DAEMON_JSON" ] \
+       && grep -q '"dns"[[:space:]]*:' "$SANDBOX_DOCKER_DAEMON_JSON" 2>/dev/null; then
+    found="$(tr -d '\n' < "$SANDBOX_DOCKER_DAEMON_JSON" \
+               | grep -oE '"dns"[[:space:]]*:[[:space:]]*\[[^]]*\]' \
+               | grep -oE '[0-9]+(\.[0-9]+){3}' || true)"
+  else
+    for file in $SANDBOX_RESOLV_FILES; do
+      [ -r "$file" ] || continue
+      found="$found
+$(awk '$1 == "nameserver" { print $2 }' "$file" 2>/dev/null || true)"
+    done
+  fi
+  printf '%s\n' "$found" \
+    | grep -E '^([0-9]{1,3}\.){3}[0-9]{1,3}$' | grep -v '^127\.' \
+    | sort -u | tr '\n' ' ' || true
+}
+
+_inward_ranges() {
+  if [ "$SANDBOX_PRIVATE_OK" = "1" ]; then
+    echo "$SANDBOX_LINK_LOCAL"
+  else
+    echo "$SANDBOX_LINK_LOCAL $SANDBOX_PRIVATE_RANGES"
+  fi
+}
+
+# One chain, rebuilt whole on every deploy so a narrowed range or resolver
+# list takes effect. Its own subnet comes first (api ↔ sandbox is the same
+# bridge and is forwarded too), then DNS to the resolvers and nowhere else
+# (a VPC resolver lives at a private or link-local address), then the drops.
+# Everything else, the internet, falls through untouched.
+_block_inward_destinations() {
+  local subnet="$1" range listed="" resolver proto resolvers
+  resolvers="$(_sandbox_resolvers)"
+  if command -v iptables >/dev/null 2>&1; then
+    iptables -N DOCKER-USER 2>/dev/null || true
+    if { iptables -N CELMIS-SANDBOX-OUT 2>/dev/null \
+           || iptables -F CELMIS-SANDBOX-OUT 2>/dev/null; } \
+       && iptables -A CELMIS-SANDBOX-OUT -d "$subnet" -j RETURN 2>/dev/null; then
+      local ok=1
+      for resolver in $resolvers; do
+        for proto in udp tcp; do
+          iptables -A CELMIS-SANDBOX-OUT -d "$resolver" -p "$proto" --dport 53 -j RETURN \
+            2>/dev/null || ok=""
+        done
+      done
+      for range in $(_inward_ranges); do
+        iptables -A CELMIS-SANDBOX-OUT -d "$range" -j DROP 2>/dev/null || ok=""
+      done
+      if [ -n "$ok" ] && { iptables -C DOCKER-USER -s "$subnet" -j CELMIS-SANDBOX-OUT \
+                             2>/dev/null \
+                           || iptables -I DOCKER-USER 1 -s "$subnet" -j CELMIS-SANDBOX-OUT \
+                             2>/dev/null; }; then
+        return 0
+      fi
+    fi
+  fi
+  if command -v nft >/dev/null 2>&1 && _nft_celmis_table; then
+    nft list chain inet celmis inward >/dev/null 2>&1 || \
+      nft "add chain inet celmis inward { type filter hook forward priority -150; }" \
+        2>/dev/null || true
+    for range in $(_inward_ranges); do
+      listed="${listed:+$listed, }$range"
+    done
+    local dns_ok=1
+    if nft flush chain inet celmis inward 2>/dev/null \
+       && nft add rule inet celmis inward ip saddr "$subnet" ip daddr "$subnet" return \
+            2>/dev/null; then
+      for resolver in $resolvers; do
+        for proto in udp tcp; do
+          nft add rule inet celmis inward ip saddr "$subnet" ip daddr "$resolver" \
+            "$proto" dport 53 return 2>/dev/null || dns_ok=""
+        done
+      done
+      if [ -n "$dns_ok" ] \
+         && nft "add rule inet celmis inward ip saddr $subnet ip daddr { $listed } drop" \
+              2>/dev/null; then
+        return 0
+      fi
+    fi
+  fi
+  return 1
+}
+
 block_sandbox_to_host() {
   local subnet="$1" missing=""
   _block_host_sockets "$subnet"   || missing="$missing host-sockets"
   _block_published_ports "$subnet" || missing="$missing published-ports"
+  _block_inward_destinations "$subnet" || missing="$missing metadata-and-private-network"
   if [ -n "$missing" ]; then
     log "could not block:$missing"
     return 1
   fi
-  log "sandbox→host blocked ($subnet): host sockets and published container \
-ports; internet egress and the api on the sandbox network untouched"
+  log "sandbox→host blocked ($subnet): host sockets, published container \
+ports, cloud metadata and $( [ "$SANDBOX_PRIVATE_OK" = "1" ] && echo "NOT the" || echo "the") \
+private network; internet egress and the api on the sandbox network untouched; \
+DNS to private addresses only via: $(_sandbox_resolvers | grep . || echo "none (public resolvers only)")"
   return 0
 }
 
@@ -265,6 +424,20 @@ fi
 # that subnet. DOCKER-USER does not exist before docker does, so the unit
 # creates it — docker adds the FORWARD jump on start and leaves the chain's
 # contents alone, which is what that chain is for.
+# The metadata and private-network chain, spelled out with the ranges this
+# deploy chose, so a reboot reinstates the same list rather than a default.
+INWARD_UNIT="iptables -N CELMIS-SANDBOX-OUT 2>/dev/null || iptables -F CELMIS-SANDBOX-OUT; \
+iptables -A CELMIS-SANDBOX-OUT -d ${SANDBOX_SUBNET} -j RETURN;"
+for resolver in $(_sandbox_resolvers); do
+  for proto in udp tcp; do
+    INWARD_UNIT="$INWARD_UNIT iptables -A CELMIS-SANDBOX-OUT -d $resolver -p $proto --dport 53 -j RETURN;"
+  done
+done
+for range in $(_inward_ranges); do
+  INWARD_UNIT="$INWARD_UNIT iptables -A CELMIS-SANDBOX-OUT -d $range -j DROP;"
+done
+INWARD_UNIT="$INWARD_UNIT iptables -C DOCKER-USER -s ${SANDBOX_SUBNET} -j CELMIS-SANDBOX-OUT \
+2>/dev/null || iptables -I DOCKER-USER 1 -s ${SANDBOX_SUBNET} -j CELMIS-SANDBOX-OUT"
 if command -v systemctl >/dev/null 2>&1; then
   cat > /etc/systemd/system/celmis-sandbox-firewall.service <<UNIT
 [Unit]
@@ -278,6 +451,7 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=/bin/sh -c 'iptables -C INPUT -s ${SANDBOX_SUBNET} -j DROP 2>/dev/null || iptables -I INPUT 1 -s ${SANDBOX_SUBNET} -j DROP'
 ExecStart=/bin/sh -c 'iptables -N DOCKER-USER 2>/dev/null; iptables -C DOCKER-USER -s ${SANDBOX_SUBNET} -m conntrack --ctstate DNAT -j DROP 2>/dev/null || iptables -I DOCKER-USER 1 -s ${SANDBOX_SUBNET} -m conntrack --ctstate DNAT -j DROP'
+ExecStart=/bin/sh -c 'iptables -N DOCKER-USER 2>/dev/null; ${INWARD_UNIT}'
 
 [Install]
 WantedBy=multi-user.target

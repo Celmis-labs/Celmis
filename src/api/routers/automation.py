@@ -296,7 +296,14 @@ async def execute_plan(
 ) -> dict:
     """Run an approved plan, through the same actions every surface uses."""
     from src.automation.actions import ActionError, Actor
-    from src.automation.chat import CATALOGUE, Plan, Step, execute, resolve_scope
+    from src.automation.chat import (
+        CATALOGUE,
+        Plan,
+        Step,
+        execute,
+        plan_readable_slugs,
+        resolve_scope,
+    )
 
     row = await session.get(AutomationRun, payload.plan_id)
     if row is None or row.workspace_id != workspace_id:
@@ -339,7 +346,8 @@ async def execute_plan(
     # something wider than the person approved, and this is where that is
     # caught.
     plan = resolve_scope(Plan(steps=steps, note=row.note or ""),
-                         workspace_id=workspace_id)
+                         workspace_id=workspace_id,
+                         readable=await plan_readable_slugs(user.id, workspace_id))
     if plan.blocked:
         await _record_outcome(session, row.id, workspace_id,
                               status="failed", error=plan.blocked)

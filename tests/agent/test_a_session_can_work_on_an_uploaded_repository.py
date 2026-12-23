@@ -82,12 +82,20 @@ def test_a_missing_or_oversized_upload_gives_a_clear_error(uploaded, monkeypatch
         prepare_workspace("sess0003-aaaa", "upload:big", "w1")
 
 
-def test_a_multi_session_mixes_git_and_upload(uploaded, remote_and_clone, monkeypatch):  # noqa: F811
+@pytest.fixture
+def svc_remote(remote_and_clone, monkeypatch):  # noqa: F811
+    """`acme/svc` clones from the fixture's local bare repository, which a session
+    never would on its own (`_clone_address` is the provider's https URL)."""
     remote, _clone = remote_and_clone
+    monkeypatch.setattr(ws_mod, "_clone_address", lambda parsed: str(remote))
+    return "acme/svc"
+
+
+def test_a_multi_session_mixes_git_and_upload(uploaded, svc_remote):
     uploaded("erp", {"a.txt": "one\n"})
 
     ws = prepare_multi_workspace(
-        "sess0004-aaaa", [("erp", "upload:erp", None), ("svc", str(remote), None)], "w1")
+        "sess0004-aaaa", [("erp", "upload:erp", None), ("svc", svc_remote, None)], "w1")
 
     by_slug = {r.slug: r for r in ws.repos}
     assert by_slug["erp"].read_only and not by_slug["svc"].read_only
@@ -96,11 +104,10 @@ def test_a_multi_session_mixes_git_and_upload(uploaded, remote_and_clone, monkey
     assert ws.read_only  # the first repo is the upload
 
 
-def test_push_skips_the_upload_and_still_pushes_the_rest(uploaded, remote_and_clone):  # noqa: F811
-    remote, _clone = remote_and_clone
+def test_push_skips_the_upload_and_still_pushes_the_rest(uploaded, svc_remote):
     uploaded("erp", {"a.txt": "one\n"})
     ws = prepare_multi_workspace(
-        "sess0005-aaaa", [("erp", "upload:erp", None), ("svc", str(remote), None)], "w1")
+        "sess0005-aaaa", [("erp", "upload:erp", None), ("svc", svc_remote, None)], "w1")
     (ws.repos[0].path / "a.txt").write_text("edited\n")
     (ws.repos[1].path / "new.txt").write_text("new\n")
 

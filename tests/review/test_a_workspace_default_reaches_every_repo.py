@@ -136,7 +136,7 @@ def run(monkeypatch):
             agents=[_Canned("defect"), _Canned("security")],
             verifier=VerifierAgent(),
         )
-        monkeypatch.setattr(orch, "_load_policy", lambda slug: policy)
+        monkeypatch.setattr(orch, "_load_policy", lambda slug, _ws: policy)
 
         def _defaults(ws_id):
             if asked is not None:
@@ -179,7 +179,10 @@ def test_a_repo_that_inherits_runs_the_workspace_roster(run):
     batch, _ = run(policy=_repo(), workspace={"disabled_agents": ["security"]},
                    asked=asked)
     assert _agents_that_spoke(batch) == {"defect"}
-    assert asked == ["ws-owner"], "the workspace that owns the policy row answers"
+    # The review's own workspace answers, whatever the row says it belongs to:
+    # a row is only ever this workspace's (tests/security/
+    # test_a_review_policy_belongs_to_one_workspace.py).
+    assert asked == ["ws-1"], "the reviewing workspace answers"
 
 
 def test_a_repo_that_decided_keeps_its_own_roster(run):
@@ -199,7 +202,7 @@ def test_the_workspace_can_switch_the_veto_on_and_a_repo_back_off(
 ):
     orch = ReviewOrchestrator(settings=ReviewSettings(), agents=[], verifier=VerifierAgent())
     monkeypatch.setattr(orch, "_load_policy",
-                        lambda slug: None if repo is None else _repo(**repo))
+                        lambda slug, _ws: None if repo is None else _repo(**repo))
     monkeypatch.setattr(orch, "_load_workspace_defaults", lambda ws: workspace)
     policy = orch._resolved_policy("acme/api", "ws-1")
     assert orch._verifier_enabled(policy, set()) == expected

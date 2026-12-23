@@ -586,6 +586,34 @@ async def test_removing_the_factory_key_is_not_an_ended_licence(paid):
     assert (body["licensed"], body["ended"], body["expires_at"]) == (False, False, None)
 
 
+async def test_a_paid_key_without_factory_after_the_trial_ran_out_offers_the_module(trial):
+    """Release test plan §4: the page offers to buy the module (``trial_used``), not a
+    second trial; the paid key's seats are its own."""
+    from src.ee import license as lic
+    from src.ee import mount_enterprise
+    from src.users import seats
+    from tests.ee.licensing import mint_test_license, mint_test_trial
+
+    h = trial.h("owner_a", "ws-a")
+    assert (await trial.client.get(f"{API}/status", headers=h)).json()["trial_used"] is True
+    paid = mint_test_license(["sso"], seats=12)
+    ran_out = mint_test_trial(installation.installation_id(), days=14,
+                              now=int((datetime.now(UTC) - timedelta(days=15)).timestamp()))
+    mount_enterprise(trial.app, env={lic.ENV_KEY: paid + " " + ran_out})
+    body = (await trial.client.get(f"{API}/status", headers=h)).json()
+    assert (body["licensed"], body["ended"], body["trial_used"]) == (False, True, True)
+    assert seats.current_limits().seats == 12
+    mount_enterprise(trial.app, env={lic.ENV_KEY: paid})
+    body = (await trial.client.get(f"{API}/status", headers=h)).json()
+    assert (body["licensed"], body["ended"], body["trial_used"]) == (False, False, True)
+    assert seats.current_limits().seats == 12
+
+
+async def test_an_installation_that_never_took_a_trial_is_offered_one(none):
+    body = (await none.client.get(f"{API}/status", headers=none.h("owner_a", "ws-a"))).json()
+    assert body["trial_used"] is False
+
+
 # ─── the trial's repository cap, as the form needs it ────────────────
 
 

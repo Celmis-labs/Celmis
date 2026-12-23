@@ -55,6 +55,22 @@ OFFICIAL_WEBHOOK_HOSTS: dict[str, tuple[str, ...]] = {
     "google_chat": ("chat.googleapis.com",),
 }
 
+#: Hosts whose webhook URLs carry their secret in the path or query, so the
+#: whole URL is the credential. That is every host above, plus Microsoft's:
+#: Teams incoming webhooks and the Power Automate / Logic Apps workflows that
+#: replace them. Those have no channel kind of their own and arrive as a
+#: ``webhook`` channel. A name here covers its subdomains. The log redaction
+#: (:mod:`src.security.log_filter`) is built from this list, so a host added to
+#: ``OFFICIAL_WEBHOOK_HOSTS`` is masked in the log without anyone remembering to.
+SECRET_URL_HOSTS: tuple[str, ...] = (
+    *dict.fromkeys(h for hosts in OFFICIAL_WEBHOOK_HOSTS.values() for h in hosts),
+    "webhook.office.com",  # <tenant>.webhook.office.com/webhookb2/...
+    "outlook.office.com",  # the older outlook.office.com/webhook/...
+    "outlook.office365.com",
+    "logic.azure.com",  # prod-NN.<region>.logic.azure.com/workflows/...?sig=
+    "api.powerplatform.com",  # <env>.environment.api.powerplatform.com/powerautomate/...
+)
+
 _MAX_URL = 2048
 
 #: Names that only make sense inside somebody's network. Resolution would

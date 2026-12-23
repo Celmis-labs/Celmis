@@ -66,6 +66,8 @@ const LLM_PROVIDERS = [
   { value: "mistral", label: "Mistral AI" },
   { value: "deepseek", label: "DeepSeek" },
   { value: "together_ai", label: "Together AI" },
+  { value: "dashscope", label: "Qwen (Alibaba Cloud Model Studio)" },
+  { value: "moonshot", label: "Kimi (Moonshot AI)" },
 ];
 const GIT_PROVIDERS = [
   { value: "github", label: "GitHub" },

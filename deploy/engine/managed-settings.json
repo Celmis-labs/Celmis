@@ -1,0 +1,16 @@
+{
+  "disableAllHooks": true,
+  "enableAllProjectMcpServers": false,
+  "permissions": {
+    "defaultMode": "default",
+    "deny": [
+      "WebFetch",
+      "WebSearch",
+      "Bash",
+      "BashOutput",
+      "KillShell"
+    ],
+    "disableAutoMode": "disable",
+    "disableBypassPermissionsMode": "disable"
+  }
+}

@@ -163,7 +163,7 @@ def test_creates_the_hook_when_absent(env, monkeypatch, provider, full):
                                   "secret": secret, "insecure_ssl": "0"}
         assert body["events"] == ["pull_request", "push", "issue_comment",
                                   "pull_request_review_comment",
-                                  "pull_request_review_thread"]
+                                  "pull_request_review_thread", "issues"]
         assert body["active"] is True
     elif provider == "gitlab":
         assert path == "/api/v4/projects/acme%2Fgroup%2Fbilling/hooks"
@@ -171,6 +171,7 @@ def test_creates_the_hook_when_absent(env, monkeypatch, provider, full):
         assert body["token"] == secret
         assert body["merge_requests_events"] is True
         assert body["note_events"] is True
+        assert body["issues_events"] is True
         assert body["push_events"] is False
     else:
         assert path == "/2.0/repositories/acme/billing/hooks"
@@ -364,6 +365,13 @@ def api(env, monkeypatch):
                         lambda user, ws: (user.id, ws) in admins)
     monkeypatch.setattr(repos_router, "is_workspace_admin",
                         lambda user, ws: (user.id, ws) in admins)
+
+    # The by-slug grant gate, read the way the stubbed roles above say: an
+    # admin of the workspace holds its repositories, nobody else holds any.
+    async def _perm(_slug, user, ws=None):
+        return ("admin", True) if (user.id, ws) in admins else (None, True)
+
+    monkeypatch.setattr(deps_module, "_effective_repo_permission", _perm)
     monkeypatch.setattr("src.sync.queue.enqueue", lambda **kw: "job-1")
     app = FastAPI()
     app.include_router(repos_router.router)

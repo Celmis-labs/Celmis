@@ -22,6 +22,8 @@
 # Idempotent: a variable that already has a value is never touched. Run it
 # again after pulling new variables and it fills only the new blanks.
 set -euo pipefail
+# Every file this script creates holds or will hold every platform secret.
+umask 077
 
 cd "$(dirname "$0")/.."
 ENV_FILE="${CELMIS_ENV_FILE:-.env}"
@@ -38,6 +40,10 @@ if [[ ! -f "$ENV_FILE" && $CHECK_ONLY -eq 0 ]]; then
   echo "created $ENV_FILE from $EXAMPLE"
 fi
 [[ -f "$ENV_FILE" ]] || { echo "$ENV_FILE not found; run without --check first" >&2; exit 1; }
+# Before anything is written into it, and whether or not anything will be: a
+# .env made by hand or by an older version of this script may be 0644, and
+# the closing line below says it is 600.
+[[ $CHECK_ONLY -eq 1 ]] || chmod 600 "$ENV_FILE"
 
 CHECK_ONLY=$CHECK_ONLY ENV_FILE=$ENV_FILE python3 - <<'PY'
 import os
@@ -75,6 +81,7 @@ GENERATORS = {
     # The gateway refuses a master key without this prefix.
     "LITELLM_MASTER_KEY":      lambda: "sk-" + secrets.token_hex(24),
     "LITELLM_SALT_KEY":        lambda: secrets.token_hex(24),
+    "LITELLM_DB_PASSWORD":     lambda: secrets.token_hex(24),
     "REVIEW_WEBHOOK_SECRET":   lambda: secrets.token_hex(24),
     "REVIEW_GITLAB_TOKEN":     lambda: secrets.token_hex(24),
     "REVIEW_BITBUCKET_SECRET": lambda: secrets.token_hex(24),
@@ -104,6 +111,8 @@ NOT_OURS = {
     "GITLAB_TOKEN": "as above",
     "BITBUCKET_TOKEN": "as above",
     "SMTP_PASSWORD": "your mail server's — optional, only for digests/invites",
+    "LITELLM_DB_PASSWORD": "the gateway's own Postgres role's — optional, only for "
+                           "Software Factory server runs, `openssl rand -hex 24`",
     "CELMIS_LICENSE_KEY": "a Celmis Enterprise licence — optional; without it "
                           "the community edition runs (no SSO, no analytics)",
     # Empty except while a signing secret is being rotated (docs/KEY_ROTATION.md).
@@ -116,6 +125,10 @@ NOT_OURS = {
     # on every fresh install.
     "AUTH_PASSWORD_LOGIN": "a switch, not a secret — empty keeps password "
                            "sign-in; `false` for SSO only",
+    # A path whose NAME contains a secret word: the token itself is written
+    # by `analyzer factory add-server-runner --token-file`, not by this script.
+    "CELMIS_FACTORY_RUNNER_TOKEN_FILE": "a path, not a secret — empty means "
+                                        "./secrets/factory-runner.token",
 }
 
 ASSIGN = re.compile(r"^([A-Z][A-Z0-9_]*)=(.*)$")

@@ -25,7 +25,7 @@ def _pr(title="PROJ-6066 cut profiles") -> PullRequest:
     return PullRequest(
         provider="github", repo="acme/api", number=1, title=title, description="",
         author="a", base_ref="main", base_sha="x", head_ref="feat", head_sha="y",
-        state="open", hunks=[],
+        state="open", hunks=[], repo_private=True,
     )
 
 

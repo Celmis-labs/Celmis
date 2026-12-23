@@ -21,6 +21,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { FilterBar, type FilterDef } from "@/components/ui/filter-bar";
 import { Select } from "@/components/ui/select";
+import { FactoryAccessToggle, canGrantFactory, useFactoryPeople } from "@/ee/factory/access-toggle";
 import { filterMembers, memberTitle } from "./members-model";
 import { useActiveWorkspace } from "./use-active-workspace";
 
@@ -128,6 +129,11 @@ export function MembersTab({ active }: { active: Active }) {
     }] : []),
   ];
 
+  // The factory column only where the factory answers for this workspace and
+  // the viewer gives its access (nothing at all on a community build).
+  const grantsFactory = !!ws && canGrantFactory(isSuperadmin, ws.role);
+  const factoryPeople = useFactoryPeople(ws?.slug, grantsFactory);
+
   const columns: DataTableColumn<WorkspaceMember>[] = [
     {
       id: "person", header: t("admin.workspaces.colPerson"), priority: 1,
@@ -171,6 +177,15 @@ export function MembersTab({ active }: { active: Active }) {
           : <span className="text-[var(--color-subtle-foreground)]">—</span>;
       },
     },
+    // The Software Factory grant: the owner here, the superadmin anywhere (never
+    // an admin); the switch draws itself only once the factory answers for this
+    // workspace.
+    ...(ws && grantsFactory && factoryPeople.data ? [{
+      id: "factory", header: t("factory.title"), priority: 4, className: "w-40",
+      cell: (m: WorkspaceMember) => (
+        <FactoryAccessToggle workspace={ws.slug} userId={m.user_id} email={emailOf(m)} />
+      ),
+    }] : []),
   ];
 
   const menu = (m: WorkspaceMember): RowMenuItem[] => {

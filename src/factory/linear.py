@@ -98,8 +98,8 @@ _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4
 _ISSUE_QUERY = """
 query FactoryIssue($id: String!) {
   issue(id: $id) {
-    id identifier title description url updatedAt
-    state { name }
+    id identifier title description url updatedAt archivedAt trashed
+    state { name type }
     team { key }
     labels(first: 100) { nodes { id name } }
     assignee { id }
@@ -409,7 +409,11 @@ class LinearAdapter:
             fragments=tuple(fragments),
             updated_at=parse_time(issue.get("updatedAt")),
             extra={"delegate_id": delegate, "assignee_id": assignee,
-                   "team": str(as_dict(issue.get("team")).get("key") or "")},
+                   "team": str(as_dict(issue.get("team")).get("key") or ""),
+                   # "completed" or "canceled" when the issue is closed.
+                   "state_type": str(as_dict(issue.get("state")).get("type") or ""),
+                   "removed": "true" if (issue.get("trashed") is True
+                                         or issue.get("archivedAt")) else ""},
         )
 
     def _description(self, issue: dict, history: list[dict], *, history_cut: bool) -> Fragment:

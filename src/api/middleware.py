@@ -10,10 +10,14 @@ Rate limiting:
     Redis INCR+EXPIRE so multiple API replicas share state.
 
     Path classes + default limits (per minute, override via env):
-        auth      (/oauth/token, /api/auth/login)      CELMIS_RL_AUTH=10
+        auth      (/oauth/token, /api/auth/login, and `runner login`'s
+                  /api/factory/runner/device/start and /confirm: a user
+                  code is guessed, and live codes are capped)  CELMIS_RL_AUTH=10
         review    (/api/reviews/trigger)               CELMIS_RL_REVIEW=30
         llm_test  (/api/llm/test-agent: a real, paid call) CELMIS_RL_LLM_TEST=12
         mcp       (/mcp/*)                             CELMIS_RL_MCP=120
+        factory_runner (/api/factory/runner/*: a runner's heartbeats, events,
+                  bundles and uploads, one runner per address) CELMIS_RL_FACTORY_RUNNER=1200
         default   (everything else under /api, /oauth) CELMIS_RL_DEFAULT=240
 
     Exempt: /healthz, /readyz, /metrics, /docs, /openapi.json,
@@ -41,6 +45,13 @@ Request size:
 
         auth/default   1 MB     CELMIS_MAX_BODY_BYTES=1048576
         review/mcp     5 MB     CELMIS_MAX_BODY_BYTES_LARGE=5242880
+        factory_runner 1 MB     the runner protocol's JSON (an event batch is kept
+                                under it by the runner, src/factory/runner_client.py)
+        factory_runner_upload   the largest patch series (src/factory/patches.py
+                                MAX_SERIES_BYTES, 20 MiB) plus 1 MB: PUT of a server
+                                run's series or transcript, which the route holds to
+                                its own, smaller or equal, limit after the runner's
+                                token and lease are checked
         upload         250 MB   CELMIS_MAX_UPLOAD_BYTES=262144000
                                 (POST /api/repos/upload only: one-request archive upload)
         upload_part    chunk + 1 MB  CELMIS_UPLOAD_CHUNK_BYTES (default 32 MiB, under 100 MB)
@@ -110,6 +121,8 @@ def _limits() -> dict[str, int]:
         "upload": int(os.environ.get("CELMIS_RL_UPLOAD", "10")),
         "pack_upload": int(os.environ.get("CELMIS_RL_UPLOAD", "10")),
         "upload_part": int(os.environ.get("CELMIS_RL_UPLOAD_PART", "600")),
+        "factory_runner": int(os.environ.get("CELMIS_RL_FACTORY_RUNNER", "1200")),
+        "factory_runner_upload": int(os.environ.get("CELMIS_RL_FACTORY_RUNNER", "1200")),
     }
 
 
@@ -119,7 +132,16 @@ def _body_caps() -> dict[str, int]:
     return {"auth": small, "default": small, "llm_test": small,
             "review": large, "mcp": large,
             "upload": _upload_cap(), "upload_part": _part_cap(),
-            "pack_upload": _pack_cap()}
+            "pack_upload": _pack_cap(),
+            "factory_runner": small, "factory_runner_upload": _factory_upload_cap()}
+
+
+def _factory_upload_cap() -> int:
+    """The largest patch series a server run takes, plus a megabyte: the
+    transcript's limit is below it, and the route holds each to its own."""
+    from src.factory.patches import MAX_SERIES_BYTES
+
+    return MAX_SERIES_BYTES + 1024 * 1024
 
 
 def _pack_cap() -> int:
@@ -154,6 +176,15 @@ _PACK_UPLOAD = re.compile(r"^/api/codebase/packs/[^/]+/versions$")
 #: draw from the default bucket, so a pipeline that checks status before and
 #: after a push is not locked out by its own pushes.
 _PACK_PUBLISH = re.compile(r"^/api/codebase/publish$")
+#: A server run's data plane uploads (src/ee/factory/runner_api.py): only
+#: their PUT carries a file.
+_FACTORY_UPLOAD = re.compile(r"^/api/factory/runner/runs/[^/]+/(?:patches/[^/]+|transcript)$")
+#: `runner login` (src/ee/factory/device_flow.py): a start needs no session
+#: and the instance holds a bounded number of live codes, and a confirmation
+#: names a short user code, so both draw from the strict bucket; the
+#: companion's token poll stays in the runner's.
+_DEVICE_LOGIN = frozenset({"/api/factory/runner/device/start",
+                           "/api/factory/runner/device/confirm"})
 
 
 def _classify(path: str, method: str = "") -> str:
@@ -173,6 +204,12 @@ def _classify(path: str, method: str = "") -> str:
         return "llm_test"
     if path.startswith("/mcp"):
         return "mcp"
+    if path in _DEVICE_LOGIN:
+        return "auth"
+    if path.startswith("/api/factory/runner/"):
+        if method == "PUT" and _FACTORY_UPLOAD.match(path):
+            return "factory_runner_upload"
+        return "factory_runner"
     return "default"
 
 

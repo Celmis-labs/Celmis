@@ -41,7 +41,11 @@ def compute_ownership(
 
     settings = get_settings()
     repo_path = settings.repo_path(repo_slug)
-    if not repo_path.exists() or not (repo_path / ".git").exists():
+    from src.repos.safe_git import git_allowed
+
+    # A clone's own .git only: an uploaded tree has no history to blame, and
+    # whatever .git it carries is the uploader's (src/repos/safe_git.py).
+    if not repo_path.exists() or not git_allowed(repo_path):
         logger.warning("ownership_no_clone repo=%s path=%s", repo_slug, repo_path)
         return None
 
@@ -166,14 +170,9 @@ def _iso_since(days: int) -> str:
 
 
 def _list_tracked_files(repo_path: Path) -> list[str]:
-    try:
-        r = subprocess.run(
-            ["git", "-C", str(repo_path), "ls-files"],
-            capture_output=True, text=True, timeout=30, check=True,
-        )
-    except (subprocess.SubprocessError, FileNotFoundError):
-        return []
-    files = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
+    from src.repos.safe_git import tracked_files
+
+    files = tracked_files(repo_path, timeout=30) or []
     # Skip common noise so we blame code, not lockfiles.
     keep = []
     skip_suffixes = (".lock", ".png", ".jpg", ".svg", ".pdf", ".map", ".min.js", ".min.css")
@@ -190,13 +189,12 @@ def _list_tracked_files(repo_path: Path) -> list[str]:
 def _top_authors_for_file(
     repo_path: Path, path: str, since: str, *, limit: int = 3,
 ) -> list[dict[str, Any]]:
+    from src.repos.safe_git import run_git
+
     try:
-        r = subprocess.run(
-            ["git", "-C", str(repo_path), "log", f"--since={since}",
-             "--format=%an\t%ae", "--", path],
-            capture_output=True, text=True, timeout=5,
-        )
-    except (subprocess.SubprocessError, FileNotFoundError):
+        r = run_git(repo_path, ["log", f"--since={since}", "--format=%an\t%ae", "--", path],
+                    timeout=5)
+    except (subprocess.SubprocessError, OSError, PermissionError):
         return []
     counter: Counter[tuple[str, str]] = Counter()
     for ln in r.stdout.splitlines():

@@ -18,11 +18,16 @@ What is pinned:
 * a clock set back more than a day behind the latest time seen turns trials
   off (I4); two processes cannot both take the installation's trial (I2); a
   failed save does not use it up;
-* it never grants seats, whatever it claims;
+* its claims are a closed set: one it does not name (``seats``) refuses it,
+  and each trial kid signs trials only up to its built-in last day;
+* it never grants seats;
 * its limits are kept and shown, its token never.
 """
 
 from __future__ import annotations
+
+import time
+from datetime import UTC, datetime
 
 import pytest
 from fastapi import FastAPI
@@ -113,8 +118,38 @@ def test_an_unreadable_database_is_an_unknown_id_not_an_error(monkeypatch):
 # ─── which key it is checked against ─────────────────────────────────
 
 
-def test_with_no_trial_key_configured_every_trial_is_refused(here):
-    assert lic.TRIAL_PUBLIC_KEYS == {}, "the repository ships no trial key"
+def test_the_repository_ships_only_the_trial_issuer_s_production_key(here):
+    assert set(lic.TRIAL_PUBLIC_KEYS) == {"trial-2027-1"}
+    assert all(kid.startswith(lic.TRIAL_KID_PREFIX) for kid in lic.TRIAL_PUBLIC_KEYS)
+    assert lic.TRIAL_PUBLIC_KEYS["trial-2027-1"] != lic.PUBLIC_KEY_PEM
+    # A trial signed by the tests' throwaway pair is no trial here.
+    with pytest.raises(lic.LicenseError, match="unknown issuer key"):
+        _verify(mint_test_trial(here), here)
+    with pytest.raises(lic.LicenseError, match="signature"):
+        _verify(mint_test_trial(here, kid="trial-2027-1"), here)
+
+
+def test_each_trial_kid_signs_trials_for_twelve_months(trusted_trials, here, monkeypatch):
+    """Design §17.6 item 3: a kid's last day is built in, a year after the key was
+    made, and a kid without one signs nothing."""
+    assert set(lic.TRIAL_KEY_LAST_DAY) >= set(lic.TRIAL_PUBLIC_KEYS)
+    assert lic.TRIAL_KEY_LAST_DAY["trial-2027-1"] == datetime(2027, 12, 22, tzinfo=UTC)
+    # The whole of the last day still signs, not only its first instant.
+    today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    monkeypatch.setitem(lic.TRIAL_KEY_LAST_DAY, TRIAL_KID, today)
+    assert _verify(mint_test_trial(here), here).trial
+    last = int(time.time()) - 86_400
+    monkeypatch.setitem(lic.TRIAL_KEY_LAST_DAY, TRIAL_KID, datetime.fromtimestamp(last, UTC))
+    assert _verify(mint_test_trial(here, now=last - 3_600), here).trial
+    with pytest.raises(lic.LicenseError, match="signs no trial issued after"):
+        _verify(mint_test_trial(here), here)
+    monkeypatch.delitem(lic.TRIAL_KEY_LAST_DAY, TRIAL_KID)
+    with pytest.raises(lic.LicenseError, match="signs no trial issued after its last day"):
+        _verify(mint_test_trial(here, now=last - 3_600), here)
+
+
+def test_with_no_trial_key_configured_every_trial_is_refused(monkeypatch, here):
+    monkeypatch.setattr(lic, "TRIAL_PUBLIC_KEYS", {})
     with pytest.raises(lic.LicenseError, match=lic.TRIAL_KEYS_NOT_CONFIGURED):
         _verify(mint_test_trial(here), here)
 
@@ -504,8 +539,16 @@ def test_a_paid_licence_without_factory_after_a_used_trial_leaves_factory_off(
 # ─── seats ───────────────────────────────────────────────────────────
 
 
-def test_a_trial_never_grants_seats_whatever_it_claims(trusted_trials, here):
-    token = mint_test_trial(here, seats=500, sso_seats=500)
+@pytest.mark.parametrize("extra", [{"seats": 500}, {"sso_seats": 500}, {"customer": "x"}])
+def test_a_trial_with_a_claim_outside_its_format_is_refused(trusted_trials, here, extra):
+    """The trial format is closed (design §17.6 item 10): a claim it does not
+    name, a seat count above all, refuses the key instead of being ignored."""
+    with pytest.raises(lic.LicenseError, match="may not carry " + next(iter(extra))):
+        _verify(mint_test_trial(here, **extra), here)
+
+
+def test_a_trial_never_grants_seats(trusted_trials, here):
+    token = mint_test_trial(here)
     got = _verify(token, here)
     assert (got.seats, got.sso_seats) == (seats.FREE_SEATS, allowance.FREE_SSO_SEATS)
 
@@ -518,7 +561,7 @@ def test_a_trial_never_grants_seats_whatever_it_claims(trusted_trials, here):
 
 def test_a_trial_beside_a_paid_key_adds_features_and_no_seats(trusted_trials, here):
     paid = mint_test_license(["sso"], seats=12)
-    trial = mint_test_trial(here, seats=900)
+    trial = mint_test_trial(here)
     loaded = lic.load({lic.ENV_KEY: paid + "\n" + trial}, installation_id=lambda: here,
                       trial_gate=installation.admit_trial)
     assert loaded.license.features == frozenset({"sso", "factory"})
@@ -553,7 +596,8 @@ def test_the_page_shows_the_trial_its_limits_and_the_installation_id(trusted_tri
     assert key["removable"] is True
 
 
-def test_with_no_trial_key_configured_the_ui_says_so(here):
+def test_with_no_trial_key_configured_the_ui_says_so(monkeypatch, here):
+    monkeypatch.setattr(lic, "TRIAL_PUBLIC_KEYS", {})
     r = TestClient(_app()).put("/api/license", json={"token": mint_test_trial(here)})
     assert r.status_code == 422
     assert "does not accept trial keys" in r.json()["detail"]

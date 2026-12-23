@@ -116,7 +116,7 @@ def test_a_row_that_predates_the_column_inherits_rather_than_hides_nothing(engin
 
     assert COLUMN in _columns(engine)
     with Session(engine) as session:
-        row = session.get(RepoReviewPolicy, "acme/api")
+        row = session.get(RepoReviewPolicy, RepoReviewPolicy.key("default", "acme/api"))
         assert row is not None
         assert row.suppressed_rules is None, (
             "an existing policy came out of the migration with [] — every "
@@ -129,18 +129,18 @@ def test_an_empty_list_and_null_survive_as_different_answers(engine):
     _run(engine, "upgrade")
 
     with Session(engine) as session:
-        row = session.get(RepoReviewPolicy, "acme/api")
+        row = session.get(RepoReviewPolicy, RepoReviewPolicy.key("default", "acme/api"))
         row.suppressed_rules = []
         session.commit()
     with Session(engine) as session:
-        assert session.get(RepoReviewPolicy, "acme/api").suppressed_rules == []
+        assert session.get(RepoReviewPolicy, RepoReviewPolicy.key("default", "acme/api")).suppressed_rules == []
 
     with Session(engine) as session:
-        row = session.get(RepoReviewPolicy, "acme/api")
+        row = session.get(RepoReviewPolicy, RepoReviewPolicy.key("default", "acme/api"))
         row.suppressed_rules = ["quality.todo", "sec.cwe-862"]
         session.commit()
     with Session(engine) as session:
-        assert session.get(RepoReviewPolicy, "acme/api").suppressed_rules == [
+        assert session.get(RepoReviewPolicy, RepoReviewPolicy.key("default", "acme/api")).suppressed_rules == [
             "quality.todo", "sec.cwe-862",
         ]
 
