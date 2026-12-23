@@ -70,6 +70,7 @@ from src.factory.protocol import (
     Heartbeat,
     RegisterIn,
     Result,
+    RunnerHeartbeat,
 )
 from src.users import User
 
@@ -270,10 +271,13 @@ async def claim_run(
 
 
 @router.post("/heartbeat", status_code=204)
-def runner_heartbeat(runner: svc.RunnerRef = Depends(current_runner)) -> Response:
+def runner_heartbeat(payload: RunnerHeartbeat | None = None,
+                     runner: svc.RunnerRef = Depends(current_runner)) -> Response:
     with _session() as s:
         svc.runner_seen(s, runner)
         s.commit()
+        if payload is not None and payload.holding is not None:
+            svc.release_unheld(s, runner, list(payload.holding))
     return Response(status_code=204)
 
 

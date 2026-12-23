@@ -425,16 +425,12 @@ async def test_a_run_s_files_go_when_nothing_needs_them(tmp_path, monkeypatch):
 
 async def test_a_task_started_again_has_its_attempts_again(tmp_path, monkeypatch):
     from src.db.models import FactoryTask
-    from src.factory.sweeper import sweep_stale_runs
 
     async with pipeline_world(tmp_path, monkeypatch) as w:
         task_id = await new_task(w)
         tick(w)
         for _ in (1, 2):
-            await take(w)
-            with Session(w.engine) as s:
-                sweep_stale_runs(s, now=datetime.now(UTC) + timedelta(hours=1))
-            tick(w)
+            await report(w, await take(w), outcome="error", summary="the engine crashed")
         assert task(w, task_id).status == "failed"
         with Session(w.engine) as s:
             assert transition(s, FactoryTask, task_id, expected="failed", target="new")
@@ -442,7 +438,7 @@ async def test_a_task_started_again_has_its_attempts_again(tmp_path, monkeypatch
         tick(w)
         assert task(w, task_id).status == "planning"
         assert [(r.attempt, r.status) for r in runs(w, task_id)] == [
-            (1, "stale"), (2, "stale"), (3, "pending")]
+            (1, "error"), (2, "error"), (3, "pending")]
 
 
 async def test_the_failure_names_the_run_of_the_stage_that_failed(tmp_path, monkeypatch):

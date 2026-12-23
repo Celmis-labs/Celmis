@@ -109,6 +109,20 @@ async def test_no_install_step_and_no_proxy_without_a_lockfile(tree: Path):
     assert [r.outcome for r in results] == ["passed"]
 
 
+def test_a_uv_project_at_the_root_or_one_level_down_is_synced_from_its_lock(tree: Path):
+    for where in (tree, tree / "companion", tree / "web", tree / ".hidden", tree / "bad name"):
+        where.mkdir(exist_ok=True)
+        (where / "uv.lock").write_text("version = 1\n")
+        (where / "pyproject.toml").write_text("[project]\nname = 'x'\n")
+    (tree / "web" / "pyproject.toml").unlink()          # a lock without its project
+    (tree / "deep").mkdir()
+    (tree / "deep" / "inner").mkdir()
+    (tree / "deep" / "inner" / "uv.lock").write_text("version = 1\n")
+    assert install_steps(tree) == ["uv sync --locked", "uv sync --locked --directory companion"]
+    assert "UV_CACHE_DIR=" in checks.PATH_PREFIX and "UV_PYTHON_DOWNLOADS=never" in (
+        checks.PATH_PREFIX)
+
+
 async def test_a_lockfile_that_is_a_symlink_asks_for_nothing(tree: Path):
     (tree / "elsewhere.txt").write_text("requests\n")
     (tree / "requirements.txt").symlink_to(tree / "elsewhere.txt")

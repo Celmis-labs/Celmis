@@ -589,6 +589,26 @@ def get_overview(
         return overview_out(tasks, runs, datetime.now(UTC))
 
 
+def retry_from(task: Any, artifacts: list[Any], approvals: list[Any]) -> str | None:
+    """Where a failed task can be tried again (POST …/retry): "implement"
+    when its latest plan was approved since its latest start, else "start";
+    None for a task that has not failed. The server checks again on retry."""
+    if task.status != "failed":
+        return None
+    plans = [a for a in artifacts if a.kind == "plan"]
+    bases = [a for a in artifacts if a.kind == "base"]
+    plan = max(plans, key=lambda a: a.version, default=None)
+    base = max(bases, key=lambda a: a.version, default=None)
+    if plan is None or base is None or (base.structured or {}).get("fetching"):
+        return "start"
+    approved = any(a.gate == "plan" and a.decision == "approved" and a.artifact_id == plan.id
+                   for a in approvals)
+    # A start, or a retry from the implementation, which keeps the plan.
+    this_start = (_utc(plan.created_at) >= _utc(base.created_at)
+                  or (base.structured or {}).get("plan_id") == plan.id)
+    return "implement" if approved and this_start else "start"
+
+
 @router.get("/tasks/{task_id}")
 def get_task(
     task_id: str,
@@ -631,6 +651,7 @@ def get_task(
         body["runs"] = [{**run_out(r), "evidence": evidence.get(r.id, [])} for r in runs]
         bases = [a for a in artifacts if a.kind == "base"]
         body["budget"] = task_budget(runs, max(bases, key=lambda a: a.version, default=None))
+        body["retry_from"] = retry_from(task, artifacts, approvals)
     body["can_review"] = may_review(caller, task.repo_slugs)
     return body
 

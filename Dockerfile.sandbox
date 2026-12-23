@@ -51,6 +51,11 @@ RUN for i in $(seq 0 63); do \
                 --password '!' "sbx$i"; \
     done
 
+# uv, for the checks of a uv project (src/factory/checks.py: `uv sync --locked`
+# for each uv.lock at the root or one level down, then the plan's `uv run`).
+# Pinned: uv 0.14.0, the image index by digest (checked 2026-12-23).
+COPY --from=ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f /uv /uvx /usr/local/bin/
+
 WORKDIR /app
 COPY src/sandbox/server.py /app/server.py
 

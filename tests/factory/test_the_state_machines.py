@@ -59,9 +59,11 @@ def test_unfinished_work_can_always_be_cancelled(status) -> None:
 
 
 def test_nothing_is_built_without_an_approved_plan() -> None:
+    # FAILED: a retry from the implementation, which the pipeline makes only
+    # on a plan a person approved (src/ee/factory/pipeline.py ``retry``).
     builders = {s for s in TaskStatus if can_move_task(s, TaskStatus.IMPLEMENTING)}
     assert builders == {TaskStatus.AWAITING_PLAN_APPROVAL, TaskStatus.VERIFYING,
-                        TaskStatus.CHANGES_REQUESTED}
+                        TaskStatus.CHANGES_REQUESTED, TaskStatus.FAILED}
 
 
 def test_a_plan_can_be_redone_from_every_stage_after_it() -> None:
@@ -119,7 +121,7 @@ def test_the_whole_transition_table_is_a_decision() -> None:
         "merged": ["measuring", "new"],
         "measuring": ["cancelled", "failed", "measured", "new"],
         "measured": ["new"],
-        "failed": ["new"],
+        "failed": ["implementing", "new"],
         "cancelled": ["merged", "new", "pr_open"],
     }
     runs = {s.value: sorted(t.value for t in RunStatus if can_move_run(s, t)) for s in RunStatus}
@@ -150,8 +152,11 @@ def test_the_gates_after_the_implementation_lead_only_back_to_celmis_own_step() 
 def test_only_a_new_trigger_leaves_a_finished_task() -> None:
     """And the PR of a cancelled task: git is the authority once it is open, so
     a cancelled task follows its PR when it is merged or reopened (§17.7 item 1)."""
-    for status in TASK_FINISHED - {TaskStatus.MERGED, TaskStatus.CANCELLED}:
+    for status in TASK_FINISHED - {TaskStatus.MERGED, TaskStatus.CANCELLED, TaskStatus.FAILED}:
         assert {t for t in TaskStatus if can_move_task(status, t)} == {TaskStatus.NEW}
+    # A person tries a failed task again, from its start or its implementation.
+    assert {t for t in TaskStatus if can_move_task(TaskStatus.FAILED, t)} == {
+        TaskStatus.NEW, TaskStatus.IMPLEMENTING}
     assert {t for t in TaskStatus if can_move_task(TaskStatus.CANCELLED, t)} == {
         TaskStatus.NEW, TaskStatus.MERGED, TaskStatus.PR_OPEN}
 

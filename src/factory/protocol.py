@@ -86,6 +86,26 @@ CLARIFY_FORMAT = ("Read the task and the code. If something about the task is un
                   "to change the plan, ask a person: write each question on its own line, "
                   "starting with `Q:`. Ask nothing you can find out from the code. If nothing "
                   "is unclear, write `No questions.`")
+#: What a complex task's SPEC stage answers with: context, research and one
+#: ADR per decision (src/ee/factory/complex.py ``adrs``).
+SPEC_FORMAT = ("Write the specification of this task, and only it, in three sections. "
+               "`## Context`: what the code does today where the task lands; start from "
+               "Celmis's index of the repositories above, and read the files it names. "
+               "`## Research`: the ways to do it, each with its trade-offs, built up from "
+               "what the task needs rather than from habit, and the one you recommend. "
+               "`## Decisions`: one architecture decision record per decision the task "
+               "needs, each headed `### ADR-<n>: <title>`, its first line "
+               "`Decision: <the decision in one line>`, then its context, the options "
+               "considered and the consequences.")
+#: What a complex task's decomposition (a PLAN run with ``decompose``) answers
+#: with (src/ee/factory/complex.py ``steps``).
+STEPS_FORMAT = ("Split the approved specification into steps, each one pull request that "
+                "can be reviewed and merged on its own, in the order they can merge. End "
+                "with a section headed `## Steps`, each step headed `### <n>. <title>`, then "
+                "a line `Repos: <slug>, ...` (left out: every repository of the task), a line "
+                "`Depends on: <n>, ...` naming the earlier steps that must merge first (or "
+                "`none`), then what the step changes, in which files, and how it is checked. "
+                "Write no documentation step: Celmis adds one after every other step.")
 #: Comments a person sends on one plan, at most.
 MAX_PLAN_COMMENTS = 50
 MAX_SHORT = 500
@@ -310,6 +330,16 @@ class Claim(_Strict):
     #: of them in one batch: the new plan answers them together.
     previous_plan: Text | None = None
     plan_comments: list[PlanComment] = Field(default_factory=list, max_length=MAX_PLAN_COMMENTS)
+    #: SPEC (and a complex task's PLAN): what Celmis's own index says about
+    #: the repositories (their architecture, the symbols the task names),
+    #: written by the API from the index, not by an agent.
+    context: Text | None = None
+    #: PLAN of a complex task or of one of its steps: the approved
+    #: specification (its research and ADRs).
+    spec: Text | None = None
+    #: PLAN of a complex task: split it into steps (STEPS_FORMAT) instead of
+    #: planning one change.
+    decompose: bool = False
     #: The files the approved plan may touch (globs); required with a plan.
     allowed_paths: list[Short] = Field(default_factory=list, max_length=500)
     #: Commands the runner itself runs after the agent (design §4.3). A VERIFY
@@ -325,6 +355,9 @@ class Claim(_Strict):
     #: earlier commit on ``branch``, so anything built from it before the agent
     #: runs (a companion's prepare step) runs code an agent wrote.
     rework: bool = False
+    #: IMPLEMENT of a rework: what a person asked to change on the open PR
+    #: (their text, then each comment on a file), written by the API.
+    changes_requested: Text | None = None
     #: The language the plan, the commits and the PR are written in (BCP 47,
     #: "en"); None = the task's own. The workspace chooses it, not a
     #: developer's personal settings.
@@ -471,6 +504,15 @@ class Heartbeat(_Strict):
     lease: Lease = Field(repr=False)
 
 
+class RunnerHeartbeat(_Strict):
+    """The runner's own heartbeat (``POST /runner/heartbeat``). ``holding``,
+    when sent, is every run the runner works now: a run it held that is not
+    among them (it restarted, its engine died with it) ends stale at once. A
+    runner's first heartbeat after it starts sends an empty list."""
+
+    holding: list[Short] | None = Field(default=None, max_length=100)
+
+
 class Control(_Strict):
     action: Literal["continue", "stop", "steer"] = "continue"
     #: For "steer": a message from a person to pass to the agent.
@@ -488,7 +530,10 @@ class Usage(_Strict):
 
 class _Result(_Strict):
     lease: Lease = Field(repr=False)
-    outcome: Literal["complete", "error", "cancelled"]
+    #: ``lost``: the runner restarted and no longer has the run (its engine
+    #: died with it); the run ends stale at once, as the lease sweeper would
+    #: end it later, and is not one of the task's attempts.
+    outcome: Literal["complete", "error", "cancelled", "lost"]
     summary: Text = ""
     usage: Usage = Field(default_factory=Usage)
     #: Gotchas the agent ran into, one short line each ("a fresh worktree has

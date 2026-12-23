@@ -46,7 +46,7 @@ from tests.ee.factory_pipeline_support import (
     to_plan_gate,
     work_on,
 )
-from tests.ee.factory_runner_support import bearer
+from tests.ee.factory_runner_support import BASE, bearer
 
 
 async def test_a_task_goes_from_its_plan_to_a_merged_pr(tmp_path, monkeypatch):
@@ -64,7 +64,7 @@ async def test_a_task_goes_from_its_plan_to_a_merged_pr(tmp_path, monkeypatch):
         claimed = await take(w)
         [repo] = claimed["repos"]
         assert repo == {"slug": A_REPO, "base_sha": w.base_sha, "remote_url": None,
-                        "base_ref": None, "bundle_url": run_files.bundle_route(plan_run.id, A_REPO)}
+                        "base_ref": "main", "bundle_url": run_files.bundle_route(plan_run.id, A_REPO)}
         assert claimed["stage"] == "plan" and claimed["setting_sources"] is None
         assert [f["kind"] for f in claimed["fragments"]] == ["description"]
         bundle = run_files.path(plan_run.id, f"bundle/{A_REPO}")
@@ -228,6 +228,49 @@ async def test_a_stale_run_and_one_error_leave_the_task_its_last_attempt(tmp_pat
         assert [r.status for r in runs(w, task_id)] == ["stale", "error", "pending"]
         await report(w, await take(w), summary=PLAN)
         assert task(w, task_id).status == "awaiting_plan_approval"
+
+
+async def test_a_runner_that_lost_its_run_ends_it_stale_at_once_and_it_is_made_again(
+        tmp_path, monkeypatch):
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        task_id = await new_task(w)
+        tick(w)
+        await report(w, await take(w), outcome="lost", summary="")
+        first, second = runs(w, task_id)
+        assert (first.status, first.status_reason) == (
+            "stale", "the runner restarted and lost the run")
+        assert (second.attempt, second.status) == (2, "pending")
+        assert task(w, task_id).status == "planning"
+
+
+async def test_a_runner_s_heartbeat_that_does_not_name_its_run_ends_it_stale(tmp_path,
+                                                                            monkeypatch):
+    from src.ee.factory import runner_service
+
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        task_id = await new_task(w)
+        tick(w)
+        claimed = await take(w)
+        # Just taken: a heartbeat that left before the claim came back.
+        r = await w.client.post(f"{BASE}/heartbeat", json={"holding": []},
+                                headers=bearer(w.runner_token))
+        assert r.status_code == 204
+        assert runs(w, task_id)[0].status == "active"
+        # A heartbeat naming it keeps it; one without a body asks nothing.
+        assert (await w.client.post(f"{BASE}/heartbeat", json={"holding": [claimed["run_id"]]},
+                                    headers=bearer(w.runner_token))).status_code == 204
+        assert (await w.client.post(f"{BASE}/heartbeat",
+                                    headers=bearer(w.runner_token))).status_code == 204
+        [run] = runs(w, task_id)
+        with Session(w.engine) as s:
+            ref = runner_service.RunnerRef(id=run.runner_id, placement="server",
+                                           workspace_id="", owner_user_id=None, repo_slugs=())
+            later = datetime.now(UTC) + timedelta(minutes=2)
+            assert runner_service.release_unheld(s, ref, [claimed["run_id"]], now=later) == []
+            assert runner_service.release_unheld(s, ref, [], now=later) == [claimed["run_id"]]
+        first, second = runs(w, task_id)
+        assert (first.status, first.status_reason) == ("stale", runner_service.LOST_REASON)
+        assert (second.attempt, second.status) == (2, "pending")
 
 
 async def test_a_run_that_ends_in_error_is_tried_again_at_once(tmp_path, monkeypatch):

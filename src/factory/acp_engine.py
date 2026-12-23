@@ -82,6 +82,8 @@ from src.factory.protocol import (
     MAX_SHORT,
     MAX_TEXT,
     PLAN_FORMAT,
+    SPEC_FORMAT,
+    STEPS_FORMAT,
     Claim,
     Event,
     EventType,
@@ -219,26 +221,43 @@ def default_prompt(claim: Claim) -> str:
     if left_out:
         lines += ["", f"({left_out} fragment(s) of tracker text are left out until a person "
                   "approves them.)"]
+    if claim.context:
+        lines += ["", "Celmis's index of the task's repositories:", "", "<celmis_index>",
+                  claim.context, "</celmis_index>"]
+    if claim.spec:
+        lines += ["", "The approved specification:", "", "<spec>", claim.spec, "</spec>"]
     if claim.plan:
         lines += ["", "The approved plan:", "", claim.plan]
     if claim.allowed_paths:
         lines += ["", "Change only files matching: " + ", ".join(claim.allowed_paths)]
+    if claim.rework and claim.changes_requested:
+        lines += ["", "Your earlier commit is the pull request a person reviewed; the tree is "
+                  "at it. Make the changes they asked for on top of it:", "",
+                  "<changes_requested>", claim.changes_requested, "</changes_requested>"]
     if claim.previous_checks:
         lines += ["", "Celmis ran the checks on your previous attempt, and they did not pass:",
                   "", "<checks>", claim.previous_checks, "</checks>"]
     if claim.previous_plan:
-        lines += ["", "Your previous plan, which a person sent back:", "", "<previous_plan>",
+        what = "specification" if claim.stage is Stage.SPEC else "plan"
+        lines += ["", f"Your previous {what}, which a person sent back:", "", "<previous_plan>",
                   claim.previous_plan, "</previous_plan>"]
     if claim.plan_comments:
-        lines += ["", "Their comments on it, all to be answered by the new plan:"]
+        lines += ["", "Their comments on it, all to be answered by the new one:"]
         for c in claim.plan_comments:
             where = f"line {c.line}" if c.line else "the plan"
             quoted = f" (`{c.quote.strip()}`)" if c.quote.strip() else ""
             lines += ["", f"<comment on {where}{quoted}>", c.text, "</comment>"]
     if claim.stage is Stage.CLARIFY:
         lines += ["", CLARIFY_FORMAT]
-    if claim.stage is Stage.PLAN:
+    if claim.stage is Stage.SPEC:
+        lines += ["", SPEC_FORMAT]
+    if claim.stage is Stage.PLAN and claim.decompose:
+        lines += ["", STEPS_FORMAT]
+    elif claim.stage is Stage.PLAN:
         lines += ["", "Write a plan for the change, and only the plan. " + PLAN_FORMAT]
+    if claim.language:
+        lines += ["", f"Write what you report, and any commit message, in the language "
+                  f"{claim.language}."]
     return "\n".join(lines)
 
 

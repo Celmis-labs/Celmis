@@ -570,7 +570,8 @@ def _base(session, task) -> dict[str, dict[str, str]]:  # noqa: ANN001
 
 
 def _bundle_spec(task, run_id: str, base: dict[str, dict[str, str]],  # noqa: ANN001
-                 heads: dict[str, str] | None = None) -> list[dict]:
+                 heads: dict[str, str] | None = None,
+                 refs: dict[str, str] | None = None) -> list[dict]:
     """Bundle each repository's base for ``run_id`` and say where the runner
     gets it; with ``heads``, the commit the factory applied instead (a VERIFY
     run's), for each repository it names."""
@@ -590,11 +591,14 @@ def _bundle_spec(task, run_id: str, base: dict[str, dict[str, str]],  # noqa: AN
         run_files.put_with(run_id, f"bundle/{slug}",
                            lambda dest, path=path, ref=ref: clones.bundle(path, ref, dest))
         repos.append({"slug": slug, "base_sha": sha,
+                      "base_ref": (refs or {}).get(slug) or info.get("branch") or None,
                       "bundle_url": run_files.bundle_route(run_id, slug)})
     return repos
 
 
-def _remote_spec(task, base: dict[str, dict[str, str]]) -> list[dict]:  # noqa: ANN001
+def _remote_spec(task, base: dict[str, dict[str, str]],  # noqa: ANN001
+                 heads: dict[str, str] | None = None,
+                 refs: dict[str, str] | None = None) -> list[dict]:
     """Each repository's base for a LOCAL run: the remote the developer's own
     git reaches, with no credential in it (the claim's contract refuses one
     that has), never a bundle and never a token."""
@@ -608,7 +612,9 @@ def _remote_spec(task, base: dict[str, dict[str, str]]) -> list[dict]:  # noqa: 
             url = hosting.remote(task.workspace_id, slug).companion_url
         except HostingError as exc:
             raise ValueError(f"{slug}: {exc}") from None
-        repos.append({"slug": slug, "base_sha": info["base_sha"], "remote_url": url})
+        repos.append({"slug": slug, "base_sha": (heads or {}).get(slug) or info["base_sha"],
+                      "base_ref": (refs or {}).get(slug) or info.get("branch") or None,
+                      "remote_url": url})
     return repos
 
 
@@ -631,23 +637,32 @@ def _make_run(session, task, stage: Stage, pol: policies.Policy, extra: dict[str
     attempt = max((r.attempt for r in _runs(session, task.id, stage.value)), default=0) + 1
     run_id = run_id or str(uuid.uuid4())
     local = placement_of(session, task) if stage in LOCAL_STAGES else None
+    extra = dict(extra)
+    # A rework (:func:`request_changes`) builds on the PR's head, on its branch.
+    rework_branch = str(extra.pop("rework_branch", "") or "")
+    heads = heads or extra.pop("rework_heads", None)
+    extra.pop("rework_heads", None)
+    refs = {slug: rework_branch for slug in heads or {}} if rework_branch else None
+    if pol.language and "language" not in extra:
+        extra["language"] = pol.language
     try:
         base = _base(session, task)
         fragments = _fragments(session, task)
         if local is not None:
             # The checks run by the system are the server's (VERIFY), never
             # the companion's: a local claim carries no verify commands.
-            spec: dict[str, Any] = {"repos": _remote_spec(task, base), "fragments": fragments,
+            spec: dict[str, Any] = {"repos": _remote_spec(task, base, heads, refs),
+                                    "fragments": fragments,
                                     "deadline_seconds": pol.deadline_seconds,
                                     "setting_sources": ["user"], **extra}
         else:
-            spec = {"repos": _bundle_spec(task, run_id, base, heads), "fragments": fragments,
-                    "deadline_seconds": pol.deadline_seconds, **extra}
+            spec = {"repos": _bundle_spec(task, run_id, base, heads, refs),
+                    "fragments": fragments, "deadline_seconds": pol.deadline_seconds, **extra}
             if pol.verify_commands:
                 spec.setdefault("verify_commands", list(pol.verify_commands))
         branch = ""
         if stage is Stage.IMPLEMENT:
-            branch = patches.attempt_ref(task_key(task), attempt, as_branch=True)
+            branch = rework_branch or patches.attempt_ref(task_key(task), attempt, as_branch=True)
         run = FactoryRun(id=run_id, workspace_id=task.workspace_id, task_id=task.id,
                          stage=stage.value, attempt=attempt,
                          placement=(Placement.LOCAL if local else Placement.SERVER).value,
@@ -742,7 +757,118 @@ def _implement_extra(session, task) -> dict[str, Any]:  # noqa: ANN001
     note = _previous_checks(session, task)
     if note:
         extra["previous_checks"] = note
+    asked = _rework(session, task)
+    if asked is not None:
+        pr, request = asked
+        repos = (pr.structured or {}).get("repos") or {}
+        extra.update(rework=True, changes_requested=request.content[:MAX_TEXT],
+                     rework_branch=next(iter(repos.values()))["branch"],
+                     rework_heads={slug: info["head_sha"] for slug, info in repos.items()})
     return extra
+
+
+REWORK_ASKED = "a person asked for changes on the pull request"
+
+
+def _rework(session, task):  # noqa: ANN001,ANN202
+    """``(the PR artifact, the request)`` while a person's request for
+    changes on the open PR waits for a new commit, else None: the request is
+    newer than the latest PR (a rework that published made a newer one)."""
+    pr = _latest_artifact(session, task.id, "pr")
+    request = _latest_artifact(session, task.id, "changes_requested")
+    if pr is None or request is None or (request.structured or {}).get("pr_id") != pr.id:
+        return None
+    return pr, request
+
+
+def _utc(at: datetime) -> datetime:
+    return at if at.tzinfo is not None else at.replace(tzinfo=UTC)
+
+
+def _answers_rework(session, task, run) -> bool:  # noqa: ANN001
+    """``run`` is an implementation made for the request for changes that
+    waits, or none waits."""
+    asked = _rework(session, task)
+    if asked is None:
+        return True
+    made = run.created_at
+    return bool((run.claim_spec or {}).get("rework")) and made is not None and (
+        asked[1].created_at is None or _utc(made) >= _utc(asked[1].created_at))
+
+
+RETRIED = "a person tried the task again"
+
+
+def retry(session, task, *, user, from_: str = "start", ip: str | None = None) -> None:  # noqa: ANN001
+    """A failed task again, its attempts and its budget counted afresh: from
+    its start (the code fetched again, clarify and plan as for a new task), or
+    from its implementation, on the base and the plan a person approved, while
+    the task's text is still what that approval was made on."""
+    if task.status != T.FAILED.value:
+        raise GateRefused(409, f"the task is {task.status}, not failed")
+    if from_ == "implement":
+        plan = _latest_artifact(session, task.id, "plan")
+        approval = _approval(session, task.id, "plan", plan.id) if plan is not None else None
+        base = _base_row(session, task)
+        if approval is None or base is None or (base.structured or {}).get("fetching"):
+            raise GateRefused(409, "the task has no approved plan to implement; try it again "
+                                   "from its start")
+        if approval.snapshot_hash and approval.snapshot_hash != _snapshot(
+                task, _fragments(session, task)):
+            raise GateRefused(409, "the task's text changed since its plan was approved; try "
+                                   "it again from its start")
+        first = {st.value: max((r.attempt for r in _runs(session, task.id, st.value)),
+                               default=0) + 1
+                 for st in (Stage.CLARIFY, Stage.PLAN, Stage.IMPLEMENT, Stage.VERIFY)}
+        repos = dict((base.structured or {}).get("repos") or {})
+        _add_artifact(session, task, "base", json.dumps({"repos": repos}, sort_keys=True),
+                      {"repos": repos, "first_attempt": first, "plan_id": plan.id},
+                      author="celmis")
+        target = T.IMPLEMENTING
+    elif from_ == "start":
+        target = T.NEW
+    else:
+        raise GateRefused(422, "try it again from its start or from its implementation")
+    if not _move(session, task, T.FAILED, target, RETRIED):
+        session.rollback()
+        raise GateRefused(409, "the task moved on while it was tried again")
+    session.commit()
+    _audit("factory.task_retried", task, actor=user.email, actor_id=user.id, ip=ip,
+           detail={"from": from_})
+    if target is T.IMPLEMENTING:
+        advance(session, task, heavy=False)
+    else:
+        kick()
+
+
+def request_changes(session, task, *, user, sha256: str, text: str,  # noqa: ANN001
+                    comments: list[dict] | None = None, ip: str | None = None) -> None:
+    """On an open PR: a person asks for changes, and an implementation run
+    builds a new commit on the PR's head, on the same branch, never forced;
+    its diff, checks and gate are an implementation's, and the same PR
+    updates when it is published."""
+    pr = _awaiting(session, task, T.PR_OPEN, "pr", sha256)
+    if (pr.structured or {}).get("partial") or not (pr.structured or {}).get("repos"):
+        raise GateRefused(409, "the pull request was not opened in full; it cannot be reworked")
+    lines = [text.strip()]
+    for c in comments or []:
+        where = str(c.get("path") or "").strip()
+        if c.get("line"):
+            where += f":{int(c['line'])}"
+        lines += ["", f"On {where}:" if where else "On the change:", str(c.get("text") or "")]
+    body = "\n".join(lines).strip()[:MAX_TEXT]
+    _record(session, task, gate="pr", decision="changes_requested", artifact=pr,
+            user_id=user.id, comments=[{"text": text.strip()}, *list(comments or [])])
+    _add_artifact(session, task, "changes_requested", body, {"pr_id": pr.id},
+                  author=f"user:{user.id}")
+    if not (_move(session, task, T.PR_OPEN, T.CHANGES_REQUESTED, REWORK_ASKED)
+            and _move(session, task, T.CHANGES_REQUESTED, T.IMPLEMENTING, REWORK_ASKED)):
+        session.rollback()
+        raise GateRefused(409, "the task moved on while the changes were asked for")
+    session.commit()
+    _audit("factory.changes_requested", task, actor=user.email, actor_id=user.id, ip=ip,
+           detail={"sha256": sha256, "comments": len(comments or [])})
+    advance(session, task, heavy=False)
 
 
 def _plan_extra(session, task) -> dict[str, Any]:  # noqa: ANN001
@@ -1098,6 +1224,9 @@ def advance(session, task, *, heavy: bool = True, now: datetime | None = None) -
     latest = runs[-1] if runs else None
     if latest is not None and latest.status in {s.value for s in RUN_LIVE}:
         return
+    if stage is Stage.IMPLEMENT and latest is not None and not _answers_rework(session, task,
+                                                                                latest):
+        latest = None       # a person asked for changes since: the rework run is made
     if latest is not None and latest.status == R.COMPLETE.value:
         evidence = _patch_evidence(session, latest.id) if stage is Stage.IMPLEMENT else None
         if stage is Stage.CLARIFY:
@@ -1856,7 +1985,8 @@ def _publish(session, task, diff_row, step: _Step) -> None:  # noqa: ANN001
         return
     gated = _approval(session, task.id, "diff", diff_row.id) is not None
     hosting = get_hosting()
-    branch = patches.attempt_ref(task_key(task), run.attempt, as_branch=True)
+    # A rework's run carries the open PR's branch; a branch is never forced.
+    branch = run.branch or patches.attempt_ref(task_key(task), run.attempt, as_branch=True)
     opened: dict[str, dict[str, Any]] = {}
     title = f"{task_key(task)}: {task.title}"[:250]
     body = _pr_body(task, run, diff_row, gated)

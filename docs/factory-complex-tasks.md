@@ -102,8 +102,22 @@ paths, CI/workflow files, secrets, the budget cap, a policy denial.
 - Result `notes: list[str]` (≤ 20, one short line each): gotchas the agent
   ran into, kept as nuances.
 
-All four are optional with defaults: an older companion's result still
-parses; a companion must accept claims that carry them.
+- `Claim.changes_requested`: with `rework`, the person's request on the
+  open PR (their text, then "On path:line:" and each comment on a file). A
+  rework's `branch` is the PR's branch, `repos[].base_sha` its head and
+  `base_ref` its branch: one new commit on top, pushed without force.
+- `Claim.context` (Celmis's index of the repositories, written by the API),
+  `Claim.spec` (the approved specification) and `Claim.decompose` (a complex
+  task's PLAN splits it into steps): the prompt's `<celmis_index>` and
+  `<spec>` blocks, `SPEC_FORMAT` for SPEC and `STEPS_FORMAT` for a
+  decomposition.
+- Result `outcome: "lost"`: a runner that restarted reports a run it no
+  longer has; the run ends stale at once and is made again.
+- The runner's own heartbeat `{holding: [run ids]}` (empty on its first after
+  a start): a run it held that is not named ends stale.
+
+All are optional with defaults: an older companion's result still parses; a
+companion must accept claims that carry them.
 
 ## 6. Routes
 
@@ -111,6 +125,11 @@ parses; a companion must accept claims that carry them.
   until complex tasks run).
 - `GET /api/factory/tasks/{id}/complex` → `ComplexTaskDetail`; 404 for a task
   that is not complex.
-- `POST /api/factory/tasks/{id}/request-changes {"text"}` → on `pr_open`: a
-  rework run on the same branch, a new commit on top, no force push; the
-  same PR updates.
+- `POST /api/factory/tasks/{id}/request-changes {sha256, text, comments?}`
+  (served) → on `pr_open`: a rework run on the same branch, a new commit on
+  top, no force push; the same PR updates. `comments`: `[{path, line?,
+  text}]`, at most 50; `sha256` names the latest `pr` artifact.
+- `POST /api/factory/tasks/{id}/retry {from: "start" | "implement"}`
+  (served) → a failed task again, its attempts counted afresh; the task's
+  `retry_from` says which the page offers. Both take the review permission
+  on every repository of the task, as the gates do.

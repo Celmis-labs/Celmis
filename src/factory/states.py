@@ -106,7 +106,9 @@ _TASK_MOVES: dict[TaskStatus, frozenset[TaskStatus]] = {
     T.MEASURED: frozenset({T.NEW}),
     # A new trigger on a finished task starts it again: one task per tracker
     # issue, as many attempts as people ask for (design §15.3).
-    T.FAILED: frozenset({T.NEW}),
+    # A person tries a failed task again (POST /api/factory/tasks/{id}/retry):
+    # from its start, or from its implementation when its plan stays approved.
+    T.FAILED: frozenset({T.NEW, T.IMPLEMENTING}),
     # After the PR is open its state in git is the authority (design §17.7
     # item 1): a task cancelled while its PR lived on follows the PR when it
     # is merged after all, or reopened.

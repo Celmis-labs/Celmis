@@ -110,7 +110,8 @@ RETIRE_EVERY_SECONDS = 30.0
 SPEC_FIELDS = frozenset({
     "repos", "fragments", "snapshot_hash", "plan", "plan_sha256", "allowed_paths",
     "verify_commands", "deadline_seconds", "setting_sources", "previous_plan", "plan_comments",
-    "previous_checks",
+    "previous_checks", "rework", "changes_requested", "language", "context", "spec",
+    "decompose",
 })
 INVALID_SPEC_REASON = "the run's work does not satisfy the runner contract"
 
@@ -1094,6 +1095,40 @@ def _refuse_after_a_lost_race(session, runner: RunnerRef, run_id: str, lease: st
     return Refused(409, "the run changed while this report was written; send it again")
 
 
+#: A run a runner took this recently is not called lost when its heartbeat
+#: does not name it: the heartbeat may have left before the claim came back.
+LOST_GRACE_SECONDS = 60
+
+
+def release_unheld(session, runner: RunnerRef, holding: list[str],
+                   now: datetime | None = None) -> list[str]:
+    """The runner says it holds only ``holding``: every other run it holds,
+    taken more than :data:`LOST_GRACE_SECONDS` ago, ends stale with
+    :data:`LOST_REASON` (its tokens revoked, its keys deleted), and the
+    pipeline makes it again. Commits. Returns the runs it ended."""
+    from src.db.models import FactoryRun
+
+    now = now or datetime.now(UTC)
+    since = now - timedelta(seconds=LOST_GRACE_SECONDS)
+    taken = sa.func.coalesce(FactoryRun.started_at, FactoryRun.created_at)
+    candidates = session.execute(sa.select(FactoryRun.id, FactoryRun.status).where(
+        FactoryRun.runner_id == runner.id,
+        FactoryRun.status.in_([st.value for st in RUN_HELD]),
+        FactoryRun.id.not_in(list(holding) or [""]), taken < since)).all()
+    ended = [run_id for run_id, status in candidates
+             if transition(session, FactoryRun, run_id, expected=status, target=RunStatus.STALE,
+                           where=[FactoryRun.runner_id == runner.id],
+                           values={"status_reason": LOST_REASON}, now=now)]
+    tokens = run_token.revoke_run_tokens(session, ended, by=f"runner:{runner.id}", now=now)
+    session.commit()
+    run_token.forget(tokens)
+    model_key.forget_run_keys(ended)
+    for run_id in ended:
+        logger.info("factory_run_lost run=%s runner=%s", run_id, runner.id)
+        _after_result(run_id, RunStatus.STALE)
+    return ended
+
+
 def heartbeat(session, runner: RunnerRef, run_id: str, lease: str,
               now: datetime | None = None) -> Control:
     """Keep the lease. TODO(factory pipeline): a person's answer to a question
@@ -1256,7 +1291,8 @@ def read_transcript(session, runner: RunnerRef, run_id: str, lease: str | None) 
 
 
 _OUTCOME = {"complete": RunStatus.COMPLETE, "error": RunStatus.ERROR,
-            "cancelled": RunStatus.CANCELLED}
+            "cancelled": RunStatus.CANCELLED, "lost": RunStatus.STALE}
+LOST_REASON = "the runner restarted and lost the run"
 
 #: Called after a result is committed, with the run's id and the status it
 #: finished in: how the pipeline (src/ee/factory/pipeline.py) hears of it. A
@@ -1314,6 +1350,8 @@ def store_result(session, runner: RunnerRef, run_id: str,
     target = _OUTCOME[result.outcome]
     stored = result.model_dump(mode="json", exclude={"lease"})
     reason = "" if target is RunStatus.COMPLETE else result.summary[:MAX_SHORT]
+    if target is RunStatus.STALE:
+        reason = (f"{LOST_REASON}: {result.summary}" if result.summary else LOST_REASON)[:MAX_SHORT]
     stop = stops.requested(run)
     if stop is not None:
         # Asked to stop (src/factory/stops.py): whatever the runner says, the

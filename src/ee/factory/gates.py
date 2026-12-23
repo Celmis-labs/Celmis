@@ -14,6 +14,12 @@
     POST /api/factory/tasks/{id}/patches/reject    {sha256, reason}   the task is cancelled
     POST /api/factory/tasks/{id}/diff/approve      {sha256, files_not_shown?}  the branch and the PR
     POST /api/factory/tasks/{id}/diff/reject       {sha256, reason}   the task is cancelled
+    POST /api/factory/tasks/{id}/request-changes   {sha256, text, comments?}  on an open PR: a
+                                                   new commit on its head, on its branch
+                                                   (comments: [{path, line?, text}])
+    POST /api/factory/tasks/{id}/retry             {from?: "start" | "implement"}  a failed
+                                                   task again, attempts counted afresh;
+                                                   "implement" keeps the approved plan
     POST /api/factory/tasks/{id}/placement         {placement: "local" | "server"}  where the
                                                    task's next runs work: "local" is the
                                                    caller's own machine, through their own
@@ -112,6 +118,30 @@ class TaskEdit(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: StorableText | None = Field(default=None, max_length=300)
     description: StorableText | None = Field(default=None, max_length=20000)
+
+
+class FileCommentIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    path: StorableText = Field(default="", max_length=500)
+    line: int | None = Field(default=None, ge=1, le=10_000_000)
+    text: StorableText = Field(min_length=1, max_length=4000)
+
+
+class ChangesRequest(Decision):
+    text: StorableText = Field(min_length=1, max_length=4000)
+    comments: list[FileCommentIn] = Field(default_factory=list, max_length=MAX_PLAN_COMMENTS)
+
+    @field_validator("text")
+    @classmethod
+    def _said(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("say what to change")
+        return v
+
+
+class RetryIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    from_: Literal["start", "implement"] = Field(default="start", alias="from")
 
 
 class PlacementIn(BaseModel):
@@ -230,6 +260,24 @@ def reject_diff(task_id: str, payload: Rejection, request: Request,
     return _decide(task_id, caller, users, lambda s, t: pipeline.reject(
         s, t, user=caller.user, gate="diff", sha256=payload.sha256, reason=payload.reason,
         ip=client_ip(request)))
+
+
+@router.post("/tasks/{task_id}/request-changes")
+def request_changes(task_id: str, payload: ChangesRequest, request: Request,
+                    caller: Caller = Depends(require_factory_access),
+                    users: UserStore = Depends(get_users)) -> dict[str, Any]:
+    return _decide(task_id, caller, users, lambda s, t: pipeline.request_changes(
+        s, t, user=caller.user, sha256=payload.sha256, text=payload.text,
+        comments=[c.model_dump() for c in payload.comments], ip=client_ip(request)))
+
+
+@router.post("/tasks/{task_id}/retry")
+def retry_task(task_id: str, request: Request, payload: RetryIn | None = None,
+               caller: Caller = Depends(require_factory_access),
+               users: UserStore = Depends(get_users)) -> dict[str, Any]:
+    chosen = payload.from_ if payload is not None else "start"
+    return _decide(task_id, caller, users, lambda s, t: pipeline.retry(
+        s, t, user=caller.user, from_=chosen, ip=client_ip(request)))
 
 
 @router.post("/tasks/{task_id}/placement")

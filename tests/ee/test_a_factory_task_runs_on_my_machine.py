@@ -120,7 +120,7 @@ async def test_a_task_started_on_my_machine_reaches_a_draft_pr_from_the_branch_i
     planned = await _take(fw, laptop)
     assert planned["placement"] == "local" and planned["model_source"] == "subscription"
     assert planned["engine"] == "claude-code"
-    assert planned["repos"] == [{"slug": A_REPO, "base_sha": fw.base_sha, "base_ref": None, "bundle_url": None,
+    assert planned["repos"] == [{"slug": A_REPO, "base_sha": fw.base_sha, "base_ref": "main", "bundle_url": None,
                                  "remote_url": "https://git.example.test/aco/app.git"}]
     assert planned["setting_sources"] == ["user"] and planned["mcp_token"]
     assert planned["model_key"] is None and planned["model_base_url"] is None

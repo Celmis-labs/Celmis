@@ -25,6 +25,7 @@ the commands not started yet are ``not_run``.
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path, PurePath
 from typing import Any, Protocol
@@ -40,7 +41,13 @@ INSTALL_SECONDS = 900
 CHECK_SECONDS = 900
 #: Bytes of a command's output kept, from its end.
 OUTPUT_TAIL = 8000
-PATH_PREFIX = 'PATH="$PWD/.celmis-venv/bin:$PWD/node_modules/.bin:$PATH"; export PATH; '
+#: uv keeps its cache in the tree's copy, the same for the install step and
+#: the checks, and never downloads a Python (the image's is the one there is).
+PATH_PREFIX = ('PATH="$PWD/.celmis-venv/bin:$PWD/node_modules/.bin:$PATH"; '
+               'UV_CACHE_DIR="$PWD/.celmis-uv-cache"; UV_PYTHON_DOWNLOADS=never; '
+               'export PATH UV_CACHE_DIR UV_PYTHON_DOWNLOADS; ')
+#: A directory whose uv.lock asks for ``uv sync``: a plain name, nothing to quote.
+_DIR_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 
 
 class ChecksLauncher(Protocol):
@@ -53,14 +60,38 @@ class ChecksLauncher(Protocol):
 
 
 def install_steps(tree: Path) -> list[str]:
-    """The install commands the files at the tree's root ask for."""
+    """The install commands the files at the tree's root ask for, and a
+    ``uv sync --locked`` for each uv project at the root or one level down
+    (a uv.lock beside its pyproject.toml), as the companion's prepare step
+    looks for them."""
     steps = []
+    for project in _uv_projects(tree):
+        steps.append("uv sync --locked" + ("" if project == "." else f" --directory {project}"))
     if _plain_file(tree / "requirements.txt"):
         steps.append("python3 -m venv .celmis-venv && .celmis-venv/bin/pip install "
                      "--no-input --disable-pip-version-check -r requirements.txt")
     if _plain_file(tree / "package-lock.json"):
         steps.append("npm ci --no-audit --no-fund")
     return steps
+
+
+def _uv_projects(tree: Path) -> list[str]:
+    found = []
+    if _uv_project(tree):
+        found.append(".")
+    try:
+        children = sorted(tree.iterdir())
+    except OSError:
+        return found
+    for child in children:
+        if (_DIR_NAME.fullmatch(child.name) and child.name != "node_modules"
+                and child.is_dir() and not child.is_symlink() and _uv_project(child)):
+            found.append(child.name)
+    return found
+
+
+def _uv_project(path: Path) -> bool:
+    return _plain_file(path / "uv.lock") and _plain_file(path / "pyproject.toml")
 
 
 def _plain_file(path: Path) -> bool:
