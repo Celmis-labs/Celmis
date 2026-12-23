@@ -84,6 +84,11 @@
   …/diff/send-back`): the implementation starts again on the approved plan
   from the sent-back series, told why. A cancelled task (or step) can be
   tried again like a failed one.
+- An implementation's `Unverified:` summary line (what its change rests on and
+  it could not check) holds its diff for a person at any autonomy, as
+  `Incomplete:` does.
+- A run on a person's own subscription is not refused for a run budget it
+  never spends.
 
 ### Changed
 

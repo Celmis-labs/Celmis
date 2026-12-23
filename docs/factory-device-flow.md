@@ -116,7 +116,9 @@ these.
 "placement", "spent_usd", "url"}]}`, the tasks of the repositories the runner
 serves that need a person (`attention` `needs_you`: a gate, a failure, a PR
 held with why) or that this runner ran (`running`, `waiting`, `done`), newest
-first, at most 50 (`celmis runner tasks`). `url` is the task's page;
+first, at most 50 (`celmis runner tasks`). `placement` is where the task
+works as chosen (`local` after "Start on my machine"), not its last run's
+(the server's checks of a local run). `url` is the task's page;
 `spent_usd` leaves out runs on a person's own subscription. Nothing else of a
 task (no spec, diff or transcript), and it changes nothing. An instance
 without it answers 404.

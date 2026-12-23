@@ -163,7 +163,10 @@ holds the diff with the programs it could not find (`tsc`, `node` …).
 An implementation that could not finish ends its summary with a line
 `Incomplete: <what is missing, and why>` (it is asked to); its diff then
 waits for a person whatever the autonomy, its reason starting "the agent
-says the work is not finished: " (`hard_stop` `policy`). A server
+says the work is not finished: " (`hard_stop` `policy`). One whose change
+rests on something it could not check ends it with `Unverified: <what, and
+how a person checks it>`, and its diff waits the same way, the reason
+starting "the agent says part of the change is unverified: ". A server
 implementation stopped at its run budget hands back what it wrote, and the
 next attempt's claim carries it (`previous_work`, runner protocol 4) to
 finish rather than start again; a step's implementation gets its complex

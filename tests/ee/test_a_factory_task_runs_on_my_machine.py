@@ -312,3 +312,26 @@ async def test_a_run_on_my_subscription_spends_none_of_the_task_s_limit(fw, tmp_
     r = await fw.client.get(f"{API}/tasks/{task_id}", headers=fw.h("owner_a", "ws-a"))
     assert r.status_code == 200, r.text
     assert r.json()["budget"] == {"spent_usd": 0.0, "limit_usd": 1.0, "subscription_usd": 0.4}
+
+
+async def test_a_run_on_my_subscription_is_not_refused_for_a_run_budget_it_never_spends(
+        fw, tmp_path):
+    # The server's plan spent half the limit; a server run's budget would pass
+    # it, a run on the person's own subscription spends none of it.
+    from tests.ee.factory_pipeline_support import report, take
+
+    set_policy(fw, run_budget_usd=1.0, task_cost_multiple=1)
+    laptop = await _laptop(fw)
+    task_id = await new_task(fw)
+    tick(fw)
+    await report(fw, await take(fw), summary=PLAN,
+                 usage={"tokens_in": 1, "tokens_out": 1, "cost_usd": 0.5})
+    assert task(fw, task_id).status == "awaiting_plan_approval"
+    assert (await _on_my_machine(fw, task_id)).status_code == 200
+
+    r = await decide(fw, task_id, "plan", "approve", sha256=artifact(fw, task_id, "plan").sha256)
+
+    assert r.status_code == 200, r.text
+    assert task(fw, task_id).status == "implementing", task(fw, task_id).status_reason
+    claimed = await _take(fw, laptop)
+    assert claimed["stage"] == "implement" and claimed["placement"] == "local"

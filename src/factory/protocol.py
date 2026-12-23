@@ -123,9 +123,13 @@ STEPS_FORMAT = ("Split the approved specification into steps, each one pull requ
 #: What an implementation says when it could not finish (src/ee/factory/pipeline.py
 #: ``unfinished``): its diff then waits for a person, said why.
 UNFINISHED_PREFIX = "Incomplete:"
+UNVERIFIED_PREFIX = "Unverified:"
 UNFINISHED_FORMAT = ("If you could not finish the work the plan asks for (a file you could not "
                      "make, a tool you could not run, a part left out), end your summary with a "
-                     f"line `{UNFINISHED_PREFIX} <what is missing, and why>`.")
+                     f"line `{UNFINISHED_PREFIX} <what is missing, and why>`. If the change "
+                     "relies on something you could not check (the shape of another service's "
+                     "answer, a behaviour you could not run), end it with a line "
+                     f"`{UNVERIFIED_PREFIX} <what, and how a person checks it>`.")
 #: Comments a person sends on one plan, at most.
 MAX_PLAN_COMMENTS = 50
 MAX_SHORT = 500
@@ -704,6 +708,7 @@ __all__ = [
     "PLAN_FORMAT",
     "UNFINISHED_FORMAT",
     "UNFINISHED_PREFIX",
+    "UNVERIFIED_PREFIX",
     "READ_ONLY_STAGES",
     "CheckResult",
     "Claim",

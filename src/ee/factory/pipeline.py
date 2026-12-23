@@ -758,7 +758,12 @@ def _next_run(session, task, stage: Stage, extra: dict[str, Any]) -> None:  # no
         base_row.structured = {**(base_row.structured or {}),
                                "task_cost_limit_usd": pol.task_cost_limit_usd}
     spent = _spent(session, task)
-    if spent + pol.run_budget_usd > pol.task_cost_limit_usd + 1e-9:
+    # A run on a person's own subscription spends nothing of the task's money
+    # (its estimate is reported apart): it is held to no run budget here.
+    local = placement_of(session, task) if stage in LOCAL_STAGES else None
+    budget = (0.0 if local is not None and local.get("model_source") == "subscription"
+              else pol.run_budget_usd)
+    if spent + budget > pol.task_cost_limit_usd + 1e-9:
         _emit(session, "budget_exhausted", task, scope="task", spent=spent,
               limit=pol.task_cost_limit_usd)
         _fail(session, task, f"the task has spent ${spent:.2f} of its ${pol.task_cost_limit_usd:.2f}"
@@ -767,7 +772,7 @@ def _next_run(session, task, stage: Stage, extra: dict[str, Any]) -> None:  # no
     parent = _parent(session, task)
     if parent is not None:
         together = tree_spent(session, parent)
-        if together + pol.run_budget_usd > pol.task_cost_limit_usd + 1e-9:
+        if together + budget > pol.task_cost_limit_usd + 1e-9:
             # A complex task's limit holds it and its steps together; its
             # blocker holds while a step it stopped is failed.
             _emit(session, "budget_exhausted", parent, scope="complex task", spent=together,
@@ -2150,6 +2155,7 @@ def _checks_line(diff_row) -> list[str]:  # noqa: ANN001
 
 #: How a diff's reason starts when its agent said the work is not finished.
 UNFINISHED = "the agent says the work is not finished: "
+UNVERIFIED = "the agent says part of the change is unverified: "
 
 
 #: What holds a diff the policy would let through, by the start of its
@@ -2162,6 +2168,7 @@ STOPS: tuple[tuple[str, str], ...] = (
     ("files that run in CI changed", "ci_file"),
     ("protected paths changed", "protected_path"),
     (UNFINISHED, "policy"),
+    (UNVERIFIED, "policy"),
     ("the secrets check did not pass", "secret"),
 )
 #: How a reason ends when the money limit refused the next run.
@@ -2195,16 +2202,28 @@ def _held_by_a_stop(session, task, run, pol: policies.Policy, reason: str) -> No
               action=action)
 
 
+def _said(run, prefix: str) -> str:  # noqa: ANN001
+    for line in str((run.result or {}).get("summary") or "").splitlines():
+        text = line.strip().strip("*_`> ").strip()
+        if text.lower().startswith(prefix.lower()):
+            return text[len(prefix):].strip() or "no reason given"
+    return ""
+
+
 def unfinished(run) -> str:  # noqa: ANN001
     """What the implementation's agent said it could not finish (its summary's
     ``Incomplete:`` line, :data:`~src.factory.protocol.UNFINISHED_PREFIX`), or ""."""
     from src.factory.protocol import UNFINISHED_PREFIX
 
-    for line in str((run.result or {}).get("summary") or "").splitlines():
-        text = line.strip().strip("*_`> ").strip()
-        if text.lower().startswith(UNFINISHED_PREFIX.lower()):
-            return text[len(UNFINISHED_PREFIX):].strip() or "no reason given"
-    return ""
+    return _said(run, UNFINISHED_PREFIX)
+
+
+def unverified(run) -> str:  # noqa: ANN001
+    """What the agent said its change relies on and it could not check (its
+    summary's ``Unverified:`` line), or ""."""
+    from src.factory.protocol import UNVERIFIED_PREFIX
+
+    return _said(run, UNVERIFIED_PREFIX)
 
 
 def _gate_reason(session, task, run, pol: policies.Policy, outside_any: dict,  # noqa: ANN001
@@ -2219,6 +2238,9 @@ def _gate_reason(session, task, run, pol: policies.Policy, outside_any: dict,  #
     said = unfinished(run)
     if said:
         return f"{UNFINISHED}{said}"[:500]
+    said = unverified(run)
+    if said:
+        return f"{UNVERIFIED}{said}"[:500]
     if pol.diff_gate:
         return ""
     if ci:

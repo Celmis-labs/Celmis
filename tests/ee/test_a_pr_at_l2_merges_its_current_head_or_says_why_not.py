@@ -439,6 +439,29 @@ async def test_a_diff_its_agent_did_not_finish_waits_for_a_person(tmp_path, monk
         assert _hard_stop(w, task_id) == "policy"
 
 
+async def test_a_diff_that_rests_on_something_unchecked_waits_for_a_person(tmp_path,
+                                                                           monkeypatch):
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        task_id = await _planned(w, PLAN.replace("## Files", "## Verify\n\n- uv run pytest\n\n"
+                                                 "## Files"))
+        await work_on(w, await take(w), tmp_path, {"app.py": "def fetch():\n    return 2\n"},
+                      summary="Changed the fetch.\n\n**Unverified:** the shape of the tasks "
+                              "answer is the plan's assumption; check it against Celmis.")
+        tick(w)
+        await pass_checks(w, task_id)
+        current = task(w, task_id)
+        assert current.status == "awaiting_diff_review", current.status_reason
+        assert current.status_reason.startswith(pipeline.UNVERIFIED)
+        assert "check it against Celmis" in current.status_reason
+        assert _hard_stop(w, task_id) == "policy"
+
+
+def test_the_implementation_is_asked_to_say_what_it_could_not_check() -> None:
+    from src.factory.protocol import UNFINISHED_FORMAT, UNVERIFIED_PREFIX
+
+    assert f"`{UNVERIFIED_PREFIX} " in UNFINISHED_FORMAT
+
+
 def test_a_check_the_place_could_not_run_names_the_missing_program() -> None:
     assert pipeline._missing_programs([
         {"kind": "check", "outcome": "not_run", "output": "sh: 1: tsc: not found"},

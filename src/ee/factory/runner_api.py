@@ -272,6 +272,7 @@ def runner_tasks(request: Request, runner: svc.RunnerRef = Depends(current_runne
     from src.api.routers.factory import attention_word
     from src.config import get_settings
     from src.db.models import FactoryRun, FactoryTask
+    from src.ee.factory.pipeline import placement_of
 
     serves = set(runner.repo_slugs)
     base = ((get_settings().public_base_url or "").strip().rstrip("/")
@@ -298,7 +299,9 @@ def runner_tasks(request: Request, runner: svc.RunnerRef = Depends(current_runne
             out.append({
                 "id": t.id, "title": t.title, "status": t.status, "attention": word,
                 "status_reason": t.status_reason or "",
-                "placement": newest.placement if newest is not None else None,
+                # Where the task works, as chosen ("Start on my machine"); not
+                # its last run's, which is the server's checks of a local one.
+                "placement": "local" if placement_of(s, t) is not None else "server",
                 "spent_usd": round(sum(float(r.spent_usd or 0) for r in own
                                        if r.model_source != "subscription"), 4),
                 "url": f"{base}/factory/{t.id}"})

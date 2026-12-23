@@ -659,10 +659,15 @@ async def test_a_runner_lists_the_tasks_that_need_a_person_or_run_on_its_machine
     """`celmis runner tasks`: of the repositories the runner serves, the tasks
     that need a person and those it ran, newest first, nothing else of them."""
     from src.db.models import FactoryTask
+    from src.ee.factory import pipeline
 
     _rid, token = await _local(fw)
     mine = run_row(fw, add_run(fw)).task_id
     await _claimed(fw, token)                       # this machine runs it
+    with Session(fw.engine) as s:                   # chosen: on the person's own machine
+        pipeline._add_artifact(s, s.get(FactoryTask, mine), "placement", "local",
+                               {"placement": "local", "user_id": "owner_a"}, author="user:x")
+        s.commit()
 
     def task(status: str, reason: str = "", repos=(A_REPO,)) -> str:
         run_id = add_run(fw, repos=repos, status="complete")
@@ -685,7 +690,7 @@ async def test_a_runner_lists_the_tasks_that_need_a_person_or_run_on_its_machine
     assert listed[held]["attention"] == "needs_you"
     assert listed[held]["status_reason"].startswith("Celmis did not merge the PR")
     assert listed[plan]["attention"] == "needs_you" and listed[mine]["attention"] == "running"
-    assert listed[mine]["placement"] == "local"
+    assert listed[mine]["placement"] == "local" and listed[plan]["placement"] == "server"
     assert listed[plan]["url"].endswith(f"/factory/{plan}")
     assert set(listed[plan]) == {"id", "title", "status", "attention", "status_reason",
                                  "placement", "spent_usd", "url"}
