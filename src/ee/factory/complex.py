@@ -762,8 +762,9 @@ def summary(session, task, *, people, runs: list | None = None) -> dict[str, Any
         "accountable_user": people.get(task.accountable_user_id),
         "repo_slugs": list(task.repo_slugs or []),
         "steps_total": len(made), "steps_done": len(own),
-        # Stopped, it reaches production at no time a person did not set.
-        "eta": None if held is not None else eta.estimate(
+        # Stopped, it reaches production at no time a person did not set;
+        # done, it is there.
+        "eta": None if held is not None or task.status in DONE else eta.estimate(
             session, task, made, placement=_placement(runs),
             gates_left=_gates_left(task, made, pol.autonomy, diff_gate=pol.diff_gate),
             level=pol.autonomy),

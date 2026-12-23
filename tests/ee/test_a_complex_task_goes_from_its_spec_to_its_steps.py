@@ -185,6 +185,7 @@ async def test_a_complex_task_is_specified_decided_split_and_built_step_by_step(
         assert spec_out["adrs"][0]["decision"] == "wrap the fetch in a retrying helper."
         page = await _get(w, f"/tasks/{task_id}/complex")
         assert page["stage"] == "done" and page["steps_total"] == 3 and page["steps_done"] == 3
+        assert page["eta"] is None      # done: in production, no time left to guess
         assert [s["id"] for s in page["steps"]] == [first.id, second.id, docs.id]
         assert page["steps"][1]["depends_on"] == [first.id]
         [adr] = [a for a in page["artefacts"] if a["kind"] == "adr"]

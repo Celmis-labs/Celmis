@@ -6,3 +6,5 @@
   now handed on. A step that adds nothing to the work so far, or whose work is too long to hand
   on, stops the task with what to do (split it, or raise the run budget), instead of spending
   run after run.
+- **A finished complex task shows no time to production.** Its summary's `eta` is null once it
+  is done, instead of an estimate of about a minute.
