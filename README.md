@@ -100,7 +100,9 @@ Most installations update as they always did. Check this list first; the
 - **Reviews on the Claude Code engine never use a subscription token.** Add an Anthropic
   API key to keep them on Claude Code; otherwise they run on the standard pipeline.
 - **Software Factory is off unless `CELMIS_FACTORY_ENABLED=true`.** Server runs need a
-  server runner (`analyzer factory add-server-runner`); an optional second token in
+  server runner (`analyzer factory add-server-runner`) and LiteLLM's own password
+  (`LITELLM_DB_PASSWORD`, above): while it is empty, server runs are refused. An optional
+  second token in
   `CELMIS_RUNNER_CHECKS_TOKEN_FILE` gives verify runs their own slot. See
   [docs/FACTORY.md](docs/FACTORY.md).
 - **Review webhooks also subscribe to issue events.** Installed hooks show as outdated
