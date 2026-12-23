@@ -753,7 +753,7 @@ def summary(session, task, *, people, runs: list | None = None) -> dict[str, Any
     last = max(moments, key=p._utc) if moments else None
     own = [s for s in made if s.status in DONE]
     spent = round(p.tree_spent(session, task), 4)
-    cap = _cap(session, task, pol)
+    cap = _cap(session, task, pol, made, runs)
     held = stopped(task, made, spent=spent, cap=cap, run_budget=pol.run_budget_usd)
     return {
         "id": task.id, "title": task.title,
@@ -762,8 +762,9 @@ def summary(session, task, *, people, runs: list | None = None) -> dict[str, Any
         "accountable_user": people.get(task.accountable_user_id),
         "repo_slugs": list(task.repo_slugs or []),
         "steps_total": len(made), "steps_done": len(own),
-        # Stopped, it reaches production at no time a person did not set.
-        "eta": None if held is not None else eta.estimate(
+        # Stopped, it reaches production at no time a person did not set;
+        # done, it is there.
+        "eta": None if held is not None or task.status in DONE else eta.estimate(
             session, task, made, placement=_placement(runs),
             gates_left=_gates_left(task, made, pol.autonomy, diff_gate=pol.diff_gate),
             level=pol.autonomy),
@@ -838,17 +839,25 @@ def _step_number(step) -> int | None:  # noqa: ANN001
     return int(n) if n.isdigit() else None
 
 
-def _cap(session, task, pol) -> float:  # noqa: ANN001
-    """The task's money limit: while it runs, the policy's now (what its next
-    run is held to, raised or lowered); once it ended, the one its last run
-    was held to."""
+def _cap(session, task, pol, made: list | None = None,  # noqa: ANN001
+         runs: list | None = None) -> float:
+    """The money limit of the task and its steps together: while it runs, the
+    policy's now (what its next run is held to, raised or lowered); once it
+    ended, the one its last run was held to, which may be a step's: the
+    task's own record stays as it was when it decomposed."""
     from src.ee.factory import pipeline as p
 
     if task.status not in DONE | {T.FAILED.value, T.CANCELLED.value}:
         return float(pol.task_cost_limit_usd)
-    base = p._base_row(session, task)
-    recorded = (base.structured or {}).get("task_cost_limit_usd") if base is not None else None
-    return float(recorded if recorded is not None else pol.task_cost_limit_usd)
+    tree = {t.id: t for t in [task, *(made or [])]}
+    last = max((r for r in runs or [] if r.task_id in tree and r.created_at is not None),
+               key=lambda r: p._utc(r.created_at), default=None)
+    for one in ([tree[last.task_id]] if last is not None else []) + [task]:
+        base = p._base_row(session, one)
+        recorded = (base.structured or {}).get("task_cost_limit_usd") if base is not None else None
+        if recorded is not None:
+            return float(recorded)
+    return float(pol.task_cost_limit_usd)
 
 
 def _asks(session, task) -> bool:  # noqa: ANN001

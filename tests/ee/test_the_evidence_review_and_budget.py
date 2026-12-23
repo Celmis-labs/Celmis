@@ -288,6 +288,73 @@ async def test_the_next_attempt_finishes_the_work_an_attempt_left_at_its_budget(
         assert not third.get("previous_work")
 
 
+async def test_work_longer_than_a_text_field_is_still_handed_on(tmp_path, monkeypatch):
+    """An attempt that went on from earlier work hands back that work and its
+    own, so the series outgrows an ordinary long text (100 KB): the next
+    attempt is still handed all of it, not a fresh start."""
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        set_policy(w, max_attempts=3)
+        task_id = await new_task(w)
+        sha = await to_plan_gate(w, task_id)
+        assert (await decide(w, task_id, "plan", "approve", sha256=sha)).status_code == 200
+        big = "".join(f"line_{n} = {n}\n" for n in range(12_000))
+        assert len(big) > 150_000
+        await work_on(w, await take(w), tmp_path, {"app.py": big}, outcome="error",
+                      summary="the run reached its budget of 1 USD")
+        tick(w)
+        second = await take(w)
+        assert len(second["previous_work"]) > 150_000
+        assert "+line_11999 = 11999" in second["previous_work"]
+
+
+async def test_an_attempt_that_adds_nothing_to_the_work_so_far_stops_the_task(tmp_path,
+                                                                              monkeypatch):
+    """An attempt handed the work so far that reaches its budget with the
+    same change, commit ids and dates aside, would be followed by another
+    that does the same: the task stops and says so."""
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        set_policy(w, max_attempts=5, task_cost_multiple=20)
+        task_id = await new_task(w)
+        sha = await to_plan_gate(w, task_id)
+        assert (await decide(w, task_id, "plan", "approve", sha256=sha)).status_code == 200
+        files = {"app.py": "def fetch():\n    return 'half'\n"}
+        await work_on(w, await take(w), tmp_path, files, outcome="error",
+                      summary="the run reached its budget of 1 USD")
+        tick(w)
+        second = await take(w)
+        assert second["previous_work"]
+        (tmp_path / "b").mkdir()
+        await work_on(w, second, tmp_path / "b", files, outcome="error",
+                      summary="the run reached its budget of 1 USD")
+        tick(w)
+        row = task(w, task_id)
+        assert row.status == "failed"
+        assert "attempt 2 went on from the work so far" in row.status_reason
+        assert "without adding to it" in row.status_reason
+        assert len(runs(w, task_id)) == 3     # plan and two implementations, no third
+
+
+async def test_work_too_long_to_hand_on_stops_the_task_instead_of_starting_again(
+        tmp_path, monkeypatch):
+    """Work past what a claim carries cannot be handed on, and a fresh start
+    would lose it: the task stops with what to do."""
+    from src.ee.factory import pipeline
+
+    monkeypatch.setattr(pipeline, "MAX_PREVIOUS_WORK", 2_000)
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        set_policy(w, max_attempts=3)
+        task_id = await new_task(w)
+        sha = await to_plan_gate(w, task_id)
+        assert (await decide(w, task_id, "plan", "approve", sha256=sha)).status_code == 200
+        big = "".join(f"line_{n} = {n}\n" for n in range(400))
+        await work_on(w, await take(w), tmp_path, {"app.py": big}, outcome="error",
+                      summary="the run reached its budget of 1 USD")
+        tick(w)
+        row = task(w, task_id)
+        assert row.status == "failed"
+        assert "more than the next attempt can be handed (2 KB)" in row.status_reason
+
+
 async def test_work_that_goes_on_past_its_run_budget_is_not_a_failed_attempt(tmp_path,
                                                                             monkeypatch):
     """Two implementations that stopped at their budget with new work are two

@@ -189,7 +189,9 @@ implementation stopped at its run budget hands back what it wrote, and the
 next attempt's claim carries it (`previous_work`, runner protocol 4) to
 finish rather than start again. Such a stop is a budget step, not a failed
 attempt: it spends none of `max_attempts`, and the task's cost limit bounds
-the steps (one that wrote nothing new is a failure); a step's implementation gets its complex
+the steps (one that wrote nothing new is a failure). Each step is handed the
+work of every step before it; one that adds nothing to it, or work too long
+to hand on (400 KB), stops the task with what to do. A step's implementation gets its complex
 task's approved spec, as its plan did.
 
 At L1 and L2 the diff gate is lifted where the repository's secrets check
