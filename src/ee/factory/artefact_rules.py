@@ -298,6 +298,13 @@ def _dep_holds(session, root, row) -> bool:  # noqa: ANN001
     return dep is not None and dep.status not in MERGED
 
 
+@artefacts.checks("deploy")
+def _deploy_holds(session, root, row) -> bool:  # noqa: ANN001
+    """A failed deploy waits for a deploy that succeeds; cancelling the task drops it."""
+    task = _origin(session, root, row)
+    return task is not None and task.status != "cancelled"
+
+
 @artefacts.checks("question")
 def _question_holds(session, root, row) -> bool:  # noqa: ANN001
     from src.ee.factory import pipeline

@@ -259,3 +259,16 @@ async def test_without_an_accountable_person_the_owner_is_whoever_started_the_ru
         artefacts.emit(s, "questions_asked", root, run=run, questions=["Which format?"])
         [blocker] = _open(s, root_id).values()
         assert (blocker.owner_kind, blocker.owner_user_id) == ("person", "u-starter")
+
+
+
+async def test_a_failed_deploy_holds_until_the_task_is_cancelled(w):
+    root_id, _ = await _root_and_step(w)
+    with Session(w.engine) as s:
+        root = _get(s, root_id)
+        artefacts.emit(s, "deploy_seen", root, deploy={"environment": "staging",
+                                                       "state": "error", "sha": "b" * 40})
+        assert artefacts.reconcile(s, root) == 0
+        assert "deploy:staging" in _open(s, root_id)
+        root.status = "cancelled"
+        assert artefacts.reconcile(s, root) == 1 and _open(s, root_id) == {}
