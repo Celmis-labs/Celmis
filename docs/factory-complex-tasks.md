@@ -99,6 +99,17 @@ task's ADRs and merges; a diff whose checks pass needs nobody) | `L2`
 (autonomous to a verified deploy). Hard stops at every level: protected
 paths, CI/workflow files, secrets, the budget cap, a policy denial.
 
+The workspace's owner (or the superadmin) reads the policy with
+`GET /api/factory/policy` (the values the pipeline uses, the defaults, the
+keys it changes, the autonomy levels) and changes some of it with
+`PUT /api/factory/policy`, e.g. `{"autonomy": "L1", "language": "uk",
+"run_budget_usd": 2}`; `null` puts a key back at its default. Each value is
+checked as the pipeline reads it (`policy.valid`): one unknown key or value
+out of range refuses the whole change with 422. The engine and its model
+source have their own route (`PUT /api/factory/engine`). The next step the
+pipeline takes uses the new policy, and the change is in the audit log as
+`factory.policy_set` with what changed.
+
 At L1 and L2 the diff gate is lifted where the repository's secrets check
 passes; files outside the plan, protected paths and files that run in CI
 keep it, and the artefact rules keep the stop as a blocker

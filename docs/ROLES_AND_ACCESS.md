@@ -68,6 +68,9 @@ audit work: [MCP access](mcp-access.md).
   or run starts until it is switched on again, and both are in the audit log.
   The operator's `CELMIS_FACTORY_ENABLED` switch is separate and covers the
   whole instance.
+- Only they set the workspace's factory policy (`PUT /api/factory/policy`:
+  autonomy L0/L1/L2, language, budgets, gates and checks) and its engine
+  (`PUT /api/factory/engine`); each change is in the audit log.
 
 - Codebase packs have two layers. The role decides who may read the section at
   all (any role) and who may create a pack (editor and above). What a person

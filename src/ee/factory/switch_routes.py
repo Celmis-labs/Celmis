@@ -13,6 +13,17 @@ stops every run at once").
     PUT /api/factory/engine   server runs: one of :data:`SERVER_ENGINES`
                               ({"engine", "model_source"}); the next run takes it
 
+    GET /api/factory/policy   the workspace's policy as the pipeline reads it
+                              (src/ee/factory/policy.py: autonomy, language,
+                              budgets, gates, checks), its defaults and the
+                              autonomy levels
+    PUT /api/factory/policy   change some of it: {"autonomy": "L1",
+                              "language": "uk", ...}; a key set to null goes
+                              back to its default. Every key is checked as
+                              the policy reads it, and one that is unknown or
+                              out of range refuses the whole change (422). The
+                              engine has its own route above
+
 Only the workspace's owner or the superadmin (the people who give access,
 ``src.factory.access.can_grant``). Each real change is in the audit log with
 who made it and what it stopped. The instance-wide operator switch
@@ -29,6 +40,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from src.api.deps import client_ip
 from src.api.routers.factory import Caller, _session
+from src.ee.factory import policy
 from src.ee.factory.router import require_grantor
 
 router = APIRouter(prefix="/api/factory", tags=["factory"])
@@ -84,7 +96,6 @@ class EngineIn(BaseModel):
 
 @router.get("/engine")
 def get_engine(caller: Caller = Depends(require_grantor)) -> dict[str, Any]:
-    from src.ee.factory import policy
     from src.factory.engines import ENGINES
 
     with _session() as s:
@@ -124,4 +135,64 @@ def set_engine(payload: EngineIn, request: Request,
     return {"engine": payload.engine, "model_source": payload.model_source}
 
 
-__all__ = ["SERVER_ENGINES", "router"]
+#: The policy's keys ``PUT /api/factory/policy`` changes: all but the engine
+#: and its model source, which are checked as a pair by ``PUT /engine``.
+EDITABLE: tuple[str, ...] = tuple(k for k in policy.DEFAULTS if k not in ("engine", "model_source"))
+
+
+def _policy_out(pol: policy.Policy) -> dict[str, Any]:
+    from dataclasses import asdict
+
+    return {"policy": {k: list(v) if isinstance(v, tuple) else v for k, v in asdict(pol).items()},
+            "defaults": dict(policy.DEFAULTS), "editable": list(EDITABLE),
+            "autonomy_levels": list(policy.AUTONOMY_LEVELS)}
+
+
+@router.get("/policy")
+def get_policy(caller: Caller = Depends(require_grantor)) -> dict[str, Any]:
+    with _session() as s:
+        return _policy_out(policy.for_workspace(s, caller.workspace_id))
+
+
+@router.put("/policy")
+def set_policy(payload: dict[str, Any], request: Request,
+               caller: Caller = Depends(require_grantor)) -> dict[str, Any]:
+    from datetime import UTC, datetime
+
+    from src.db.models import FactoryPolicy
+    from src.security.audit import record_action
+
+    if not payload:
+        raise HTTPException(422, "name at least one policy key to change")
+    for key, value in payload.items():
+        if key not in EDITABLE:
+            raise HTTPException(422, f"{key!r} is not a policy key this route changes"
+                                + (" (PUT /api/factory/engine does)"
+                                   if key in ("engine", "model_source") else ""))
+        if value is not None and not policy.valid(key, value):
+            raise HTTPException(422, f"{key!r} is not a value the policy takes for it")
+    with _session() as s:
+        row = s.get(FactoryPolicy, caller.workspace_id, with_for_update=True)
+        if row is None:
+            row = FactoryPolicy(workspace_id=caller.workspace_id, policy={})
+            s.add(row)
+        doc = dict(row.policy or {})
+        changed: dict[str, Any] = {}
+        for key, value in payload.items():
+            if value is None and key in doc:
+                doc.pop(key)
+                changed[key] = None
+            elif value is not None and doc.get(key) != value:
+                doc[key] = changed[key] = value
+        row.policy, row.updated_by, row.updated_at = doc, caller.user.id, datetime.now(UTC)
+        s.commit()
+        out = _policy_out(policy.from_document(doc))
+    if changed:
+        record_action(
+            action="factory.policy_set", actor=caller.user.email, actor_id=caller.user.id,
+            workspace_id=caller.workspace_id, target=f"workspace:{caller.workspace_id}",
+            ip=client_ip(request), detail={"changed": changed})
+    return out
+
+
+__all__ = ["EDITABLE", "SERVER_ENGINES", "router"]

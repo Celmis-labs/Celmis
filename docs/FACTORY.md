@@ -407,7 +407,7 @@ page. It is not left waiting.
 | **(integration)** the instance has no LiteLLM gateway (LITELLM_PROXY_URL, LITELLM_MASTER_KEY) … | turn the gateway on |
 | **(integration)** the instance has no model forwarder for server runs (CELMIS_FACTORY_FORWARDER_URL …) | set the forwarder's URL; a URL with a path, credentials or a query is refused as well |
 | **(integration)** the workspace has no … key of its own … | add the workspace's provider key on the Connections page |
-| **(integration)** the run has no budget, so its model key could spend nothing | the workspace's policy has a run budget of 0. The default is 5 USD, and there is no UI to change it yet |
+| **(integration)** the run has no budget, so its model key could spend nothing | the workspace's policy has a run budget of 0. The default is 5 USD; the owner sets it with `PUT /api/factory/policy` `{"run_budget_usd": 5}` |
 | **(integration)** … on the server needs an API the model forwarder does not pass … | use claude-code, opencode or grok-build on the server |
 | **(integration)** LiteLLM does not sign in to Postgres with a password of its own (LITELLM_DB_PASSWORD …) | set `LITELLM_DB_PASSWORD` |
 

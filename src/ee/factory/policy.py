@@ -120,7 +120,8 @@ class Policy:
         return self.run_budget_usd * self.task_cost_multiple
 
 
-def _ok(key: str, value: Any) -> bool:
+def valid(key: str, value: Any) -> bool:
+    """Whether `value` is one the policy takes for `key`."""
     if key == "push_before_diff_review":
         return isinstance(value, bool)
     if key == "max_attempts":
@@ -164,7 +165,7 @@ def from_document(doc: dict[str, Any] | None) -> Policy:
     values: dict[str, Any] = {}
     for key, default in DEFAULTS.items():
         value = (doc or {}).get(key, default)
-        if not _ok(key, value):
+        if not valid(key, value):
             logger.warning("factory_policy_value_ignored key=%s", key)
             value = default
         values[key] = tuple(value) if isinstance(value, list) else value
@@ -183,4 +184,4 @@ def for_workspace(session, workspace_id: str) -> Policy:
     return from_document(dict(row.policy or {}) if row is not None else None)
 
 
-__all__ = ["AUTONOMY_LEVELS", "DEFAULTS", "Policy", "for_workspace", "from_document"]
+__all__ = ["AUTONOMY_LEVELS", "DEFAULTS", "Policy", "for_workspace", "from_document", "valid"]

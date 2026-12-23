@@ -35,6 +35,8 @@
   Qwen (Alibaba Cloud Model Studio, `dashscope`) and Kimi (Moonshot AI, `moonshot`), and the
   connection test checks such a key against the provider's model list.
 
+- **The owner sets the factory policy without psql.** `GET`/`PUT /api/factory/policy` reads and changes the workspace's autonomy (L0, L1, L2), language, budgets, gates and checks, each value checked as the pipeline reads it; one bad key refuses the whole change, `null` restores a default, and every change is audited as `factory.policy_set`. Only the workspace's owner or the superadmin.
+
 ### Changed
 
 - **The Software Factory is off unless the operator sets `CELMIS_FACTORY_ENABLED=true`.** Off
