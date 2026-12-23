@@ -265,10 +265,11 @@ export function SpecGate({ task }: { task: FactoryTaskDetail }) {
 
 /** A decision under a long document (a spec, a plan's steps): it stays at
  *  the bottom of the window while the document is in view, so Approve is
- *  never thousands of pixels away. It bleeds to the card's edges. */
+ *  never thousands of pixels away. It bleeds to the card's edges, and its
+ *  right side stays clear of the agent's round button floating over it. */
 function StickyDecision({ children }: { children: React.ReactNode }) {
   return (
-    <div className="sticky bottom-0 z-10 -mx-5 border-t border-[var(--color-border)] bg-[var(--color-card)] px-5 py-3 sm:-mx-6 sm:px-6">
+    <div className="sticky bottom-0 z-10 -mx-5 border-t border-[var(--color-border)] bg-[var(--color-card)] py-3 pl-5 sm:-mx-6 sm:pl-6 clear-agent-launcher">
       {children}
     </div>
   );
