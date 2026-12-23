@@ -78,6 +78,35 @@ licence is an offline key.
 [how it compares](https://celmis.app/compare/) ·
 [what is licensed](LICENSING.md)
 
+## Before updating to 3.3
+
+Most installations update as they always did. Check this list first; the
+[changelog](CHANGELOG.md) has the detail of each item.
+
+- **A model server on your own network** (Ollama, vLLM, LM Studio) is used only if its
+  host is in `LOCAL_LLM_ALLOWED_HOSTS`, or on a single-tenant install with
+  `EGRESS_ALLOW_PRIVATE_NETWORK=1`.
+- **Multi-tenant installs that pay every workspace's model calls from the keys in `.env`**
+  set `LLM_HOUSE_ACCOUNT_FOR_EVERY_WORKSPACE=true`.
+- **The LiteLLM gateway gets its own Postgres role.** Run `./scripts/init-env.sh` to give
+  it a password (`LITELLM_DB_PASSWORD`); until then it uses `POSTGRES_PASSWORD`.
+- **The sandbox no longer reaches your private network.** Tests that need a LAN host:
+  `CELMIS_SANDBOX_REACHES_PRIVATE_NETWORK=1`. A resolver on a private address goes in
+  `CELMIS_SANDBOX_DNS_RESOLVERS` before `scripts/deploy-on-server.sh`.
+- **Releases come only from a `v*` tag** through a GitHub environment named `release`;
+  `CELMIS_VERIFY_IMAGES=1` makes the deploy script start only attested images.
+- **Backups leave out `jwt.key`**, and `.master.key` when `CREDENTIAL_MASTER_KEY` is set:
+  keep that variable outside the backups.
+- **Reviews on the Claude Code engine never use a subscription token.** Add an Anthropic
+  API key to keep them on Claude Code; otherwise they run on the standard pipeline.
+- **Software Factory is off unless `CELMIS_FACTORY_ENABLED=true`.** Server runs need a
+  server runner (`analyzer factory add-server-runner`); an optional second token in
+  `CELMIS_RUNNER_CHECKS_TOKEN_FILE` gives verify runs their own slot. See
+  [docs/FACTORY.md](docs/FACTORY.md).
+- **Review webhooks also subscribe to issue events.** Installed hooks show as outdated
+  until an admin repairs them from the repository's webhook settings; reviews keep working
+  meanwhile.
+
 ## What's new in v3
 
 - **Review that earns its comments.** Findings below your comment level never reach the pull request; a review with nothing to say stays quiet, and approves the pull request only when the repository turns on `approve_when_clean`. Comments are the problem, the reason and the fix, in the repository's language (3.1).
@@ -152,6 +181,7 @@ of every finding it scored false, and the command that reproduces both are in
 ## Table of contents
 
 - [What it does](#what-it-does)
+- [Before updating to 3.3](#before-updating-to-33)
 - [What's new in v3](#whats-new-in-v3)
 - [What that buys you that a diff-only tool cannot](#what-that-buys-you-that-a-diff-only-tool-cannot)
 - [Nine things people do with it](#nine-things-people-do-with-it)
