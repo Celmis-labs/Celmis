@@ -7360,5 +7360,6 @@
   "factory.gates.sendBackNote": "Агент знову реалізує задачу за затвердженим планом, отримавши ваш текст і зміну, яку він зробив. Нічого не скасовується.",
   "factory.gates.sendBackConfirm": "Повернути з цим текстом",
   "factory.gates.sentBack": "Повернуто. Агент реалізує задачу знову.",
-  "factory.gates.rejectCancel": "Відхилити й скасувати задачу"
+  "factory.gates.rejectCancel": "Відхилити й скасувати задачу",
+  "factory.blocker.cancelled_step": "Крок скасовано: наступні кроки чекають"
 }

@@ -7360,5 +7360,6 @@
   "factory.gates.sendBackNote": "O agente implementa a tarefa de novo segundo o plano aprovado, com o que escreveu e a alteração que fez. Nada é cancelado.",
   "factory.gates.sendBackConfirm": "Devolver com isto",
   "factory.gates.sentBack": "Devolvida. O agente está a implementar a tarefa de novo.",
-  "factory.gates.rejectCancel": "Rejeitar e cancelar a tarefa"
+  "factory.gates.rejectCancel": "Rejeitar e cancelar a tarefa",
+  "factory.blocker.cancelled_step": "Passo cancelado: os passos seguintes aguardam"
 }

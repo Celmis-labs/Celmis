@@ -7360,5 +7360,6 @@
   "factory.gates.sendBackNote": "에이전트가 작성하신 내용과 이전 변경을 바탕으로 승인된 계획에 따라 작업을 다시 구현합니다. 취소되는 것은 없습니다.",
   "factory.gates.sendBackConfirm": "이 내용으로 되돌려 보내기",
   "factory.gates.sentBack": "되돌려 보냈습니다. 에이전트가 작업을 다시 구현하고 있습니다.",
-  "factory.gates.rejectCancel": "거부하고 작업 취소"
+  "factory.gates.rejectCancel": "거부하고 작업 취소",
+  "factory.blocker.cancelled_step": "단계가 취소됨: 이후 단계가 대기 중입니다"
 }

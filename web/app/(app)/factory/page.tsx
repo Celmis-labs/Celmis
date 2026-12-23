@@ -136,8 +136,15 @@ function Overview({ status }: { status: FactoryStatusDoc }) {
       {overview.data && (
         <NowPanel
           overview={overview.data}
-          blockedAction={(item) => item.what === "failed_run"
-            ? <RetryButton taskId={item.task_id} canReview={item.can_review} status={status} />
+          blockedAction={(item) => item.what === "failed_run" || item.what === "cancelled_step"
+            ? (
+              <RetryButton
+                taskId={item.task_id}
+                canReview={item.can_review}
+                status={status}
+                from={item.what === "cancelled_step" ? "implement-or-start" : "start"}
+              />
+            )
             : null}
         />
       )}

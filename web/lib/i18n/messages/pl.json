@@ -7360,5 +7360,6 @@
   "factory.gates.sendBackNote": "Agent ponownie realizuje zadanie według zatwierdzonego planu, z Twoim tekstem i zmianą, którą zrobił. Nic nie zostaje anulowane.",
   "factory.gates.sendBackConfirm": "Odeślij z tym tekstem",
   "factory.gates.sentBack": "Odesłano. Agent ponownie realizuje zadanie.",
-  "factory.gates.rejectCancel": "Odrzuć i anuluj zadanie"
+  "factory.gates.rejectCancel": "Odrzuć i anuluj zadanie",
+  "factory.blocker.cancelled_step": "Krok anulowany: kolejne kroki czekają"
 }

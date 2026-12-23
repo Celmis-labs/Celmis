@@ -7360,5 +7360,6 @@
   "factory.gates.sendBackNote": "代理会根据您写的内容和它之前的修改，按已批准的计划重新实现任务。不会取消任何内容。",
   "factory.gates.sendBackConfirm": "按此退回",
   "factory.gates.sentBack": "已退回。代理正在重新实现任务。",
-  "factory.gates.rejectCancel": "拒绝并取消任务"
+  "factory.gates.rejectCancel": "拒绝并取消任务",
+  "factory.blocker.cancelled_step": "步骤已取消：后续步骤正在等待"
 }

@@ -7360,5 +7360,6 @@
   "factory.gates.sendBackNote": "エージェントは、あなたが書いた内容と前回の変更をもとに、承認済みの計画でタスクを実装し直します。何も取り消されません。",
   "factory.gates.sendBackConfirm": "この内容で差し戻す",
   "factory.gates.sentBack": "差し戻しました。エージェントがタスクを実装し直しています。",
-  "factory.gates.rejectCancel": "却下してタスクを取り消す"
+  "factory.gates.rejectCancel": "却下してタスクを取り消す",
+  "factory.blocker.cancelled_step": "ステップが取り消されました。後続のステップは待機中です"
 }

@@ -29,12 +29,27 @@ import { useToken } from "@/lib/use-token";
 
 type From = "start" | "implement";
 
+/** `implement` while the approved plan still holds, else `start`: the server
+ *  answers 409 to an implementation it cannot take, and `start` is tried
+ *  then. For a line of the overview, which does not carry `retry_from`. */
+type Retry = From | "implement-or-start";
+
+export async function retryAs(token: string, taskId: string, from: Retry) {
+  if (from !== "implement-or-start") return factoryWriteApi.retry(token, taskId, from);
+  try {
+    return await factoryWriteApi.retry(token, taskId, "implement");
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 409) return factoryWriteApi.retry(token, taskId, "start");
+    throw err;
+  }
+}
+
 function useRetry(taskId: string) {
   const t = useT();
   const token = useToken();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (from: From) => factoryWriteApi.retry(token!, taskId, from),
+    mutationFn: (from: Retry) => retryAs(token!, taskId, from),
     onSuccess: () => toast.success(t("factory.retryTask.done")),
     onError: (err) => {
       const code = err instanceof ApiError ? err.status : 0;
@@ -87,19 +102,21 @@ export function RetryTask({ task, status }: { task: FactoryTaskDetail; status: F
   );
 }
 
-/** A failed task's line in the overview's "Blocked": run it again from the
- *  start. The choice of step is on the task's page. */
-export function RetryButton({ taskId, canReview, status }: {
+/** A line of the overview's "Blocked" run again: a failed task from the
+ *  start; a cancelled step from implementation while its plan still holds,
+ *  else from the start. The choice of step is on the task's page. */
+export function RetryButton({ taskId, canReview, status, from = "start" }: {
   taskId: string;
   /** The line's `can_review`: absent is no. */
   canReview?: boolean;
   status: FactoryStatusDoc;
+  from?: "start" | "implement-or-start";
 }) {
   const t = useT();
   const retry = useRetry(taskId);
   if (!status.licensed || canReview !== true) return null;
   return (
-    <Button size="sm" variant="outline" loading={retry.isPending} onClick={() => retry.mutate("start")}>
+    <Button size="sm" variant="outline" loading={retry.isPending} onClick={() => retry.mutate(from)}>
       <RotateCcwIcon aria-hidden className="size-4" />
       {t("factory.retryTask.start")}
     </Button>
