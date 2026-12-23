@@ -32,8 +32,10 @@ import {
   type Gate, type GateBody,
 } from "@/ee/factory/factory-api";
 import {
-  latestArtifact, useFactoryStatus, useRepoNames, type FactoryArtifact, type FactoryTaskDetail,
+  latestArtifact, planSteps, useFactoryStatus, useRepoNames,
+  type FactoryArtifact, type FactoryTaskDetail, type PlanStep,
 } from "@/lib/factory";
+import { Markdown } from "@/components/markdown";
 import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
 
@@ -133,13 +135,30 @@ function Decide({ task, gate, artifact, approval, rejectNote }: {
 }
 
 /** Under the plan, while it waits for approval: the files the implementation
- *  may change (the plan's own list, editable) and the decision. */
+ *  may change (the plan's own list, editable) and the decision. A complex
+ *  task's plan is its steps instead: approving it makes each step a task. */
 export function PlanGate({ task }: { task: FactoryTaskDetail }) {
   const t = useT();
   const open = openGate(task);
   const plan = open?.gate === "plan" ? open.artifact : undefined;
   const [paths, setPaths] = useState<{ sha: string; text: string } | null>(null);
   if (!plan) return null;
+  const split = planSteps(plan);
+  if (split) {
+    return (
+      <div className="space-y-3 border-t border-[var(--color-border)] pt-3">
+        <StepsList steps={split.steps} docs={split.docs} />
+        <Decide
+          task={task}
+          gate="plan"
+          artifact={plan}
+          // The server refuses a plan of no steps (422): nothing to approve.
+          approval={split.steps.length > 0 ? { sha256: plan.sha256 } : null}
+          rejectNote={t("factory.gates.steps.rejectNote")}
+        />
+      </div>
+    );
+  }
   // A new plan version starts from its own list again.
   const text = paths?.sha === plan.sha256 ? paths.text : (plan.allowed_paths ?? []).join("\n");
   return (
@@ -161,6 +180,75 @@ export function PlanGate({ task }: { task: FactoryTaskDetail }) {
         approval={planApproval(plan, text)}
         rejectNote={t("factory.gates.plan.rejectNote")}
       />
+    </div>
+  );
+}
+
+/** A complex task's steps as the plan proposes them, in order, each with the
+ *  steps it waits for and the repositories it touches; the docs step last. */
+export function StepsList({ steps, docs }: { steps: PlanStep[]; docs: PlanStep | null }) {
+  const t = useT();
+  const repoName = useRepoNames();
+  const all = docs ? [...steps, docs] : steps;
+  if (all.length === 0) {
+    return <Callout tone="warning">{t("factory.gates.steps.none")}</Callout>;
+  }
+  return (
+    <div className="space-y-2">
+      <p className="text-sm font-medium">{t("factory.gates.steps.title", { count: steps.length })}</p>
+      <ol className="divide-y divide-[var(--color-border)] rounded-lg border border-[var(--color-border)]">
+        {all.map((s) => (
+          <li key={s.n} className="space-y-1 p-3">
+            <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+              <span className="font-mono text-xs tabular-nums text-[var(--color-muted-foreground)]">#{s.n}</span>
+              <span className="font-medium">{s.title}</span>
+              {s === docs && (
+                <span className="text-xs text-[var(--color-muted-foreground)]">{t("factory.gates.steps.docs")}</span>
+              )}
+            </p>
+            <p className="flex flex-wrap gap-x-3 text-xs text-[var(--color-muted-foreground)]">
+              {s.repos.length > 0 && <span>{s.repos.map(repoName).join(", ")}</span>}
+              {s.depends_on.length > 0 && (
+                <span>{t("factory.complex.after", { steps: s.depends_on.map((n) => `#${n}`).join(", ") })}</span>
+              )}
+            </p>
+            {s.body && (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-xs text-[var(--color-primary)]">
+                  {t("factory.gates.steps.details")}
+                </summary>
+                <Markdown text={s.body} images="alt" baseLevel={4} className="mt-2 max-w-prose" />
+              </details>
+            )}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+/** A complex task's decision while it waits for a person: the spec (context,
+ *  research and the ADRs) and Approve or Reject. Approving it lets the agent
+ *  split the task into steps. */
+export function SpecGate({ task }: { task: FactoryTaskDetail }) {
+  const t = useT();
+  const open = openGate(task);
+  const spec = open?.gate === "spec" ? open.artifact : latestArtifact(task.artifacts, "spec");
+  if (!spec) return null;
+  return (
+    <div className="space-y-4">
+      <Markdown text={spec.content} images="alt" baseLevel={3} className="max-w-prose" />
+      {open?.gate === "spec" && (
+        <div className="border-t border-[var(--color-border)] pt-3">
+          <Decide
+            task={task}
+            gate="spec"
+            artifact={spec}
+            approval={{ sha256: spec.sha256 }}
+            rejectNote={t("factory.gates.spec.rejectNote")}
+          />
+        </div>
+      )}
     </div>
   );
 }

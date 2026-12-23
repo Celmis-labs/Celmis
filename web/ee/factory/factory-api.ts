@@ -27,6 +27,9 @@ export type NewFactoryTask = {
   title: string;
   description: string;
   repo_slugs: string[];
+  /** "complex": researched, decided (ADRs), split into steps and taken to a
+   *  verified deploy. "small" (the default) is one change. */
+  size_class?: "small" | "complex";
 };
 
 export type FactorySwitchOut = {
@@ -217,8 +220,9 @@ export const REQUEST_TEXT_MAX = 4000;
 
 // ─── the gates ───────────────────────────────────────────────────────
 
-/** The gates' paths: the plan, the protected paths ("patches"), the diff. */
-export type Gate = "plan" | "patches" | "diff";
+/** The gates' paths: a complex task's decision ("spec"), the plan, the
+ *  protected paths ("patches"), the diff. */
+export type Gate = "spec" | "plan" | "patches" | "diff";
 
 export type GateBody = {
   sha256: string;
@@ -228,6 +232,7 @@ export type GateBody = {
 };
 
 const WAITS: Record<string, [Gate, string]> = {
+  awaiting_spec_approval: ["spec", "spec"],
   awaiting_plan_approval: ["plan", "plan"],
   awaiting_patch_approval: ["patches", "protected"],
   awaiting_diff_review: ["diff", "diff"],

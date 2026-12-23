@@ -38,10 +38,13 @@ import { cn } from "@/lib/utils";
 /** Lines of each rail list shown before "Show all". */
 const RAIL_LIMIT = 3;
 
-export function ComplexView({ task, log }: {
+export function ComplexView({ task, log, ownGate }: {
   task: ComplexTaskDetail;
   /** The task's own run history, drawn in the Log tab. */
   log?: React.ReactNode;
+  /** The task's own decision while it waits for a person (its spec or its
+   *  steps), first on the Overview tab. */
+  ownGate?: React.ReactNode;
 }) {
   const t = useT();
   const adrs = task.artefacts.filter((a) => a.kind === "adr");
@@ -115,6 +118,7 @@ export function ComplexView({ task, log }: {
             <TabsTrigger value="log">{t("factory.complex.tabLog")}</TabsTrigger>
           </TabsList>
           <TabsContent value="overview" className="space-y-4">
+            {ownGate}
             <NextForYou task={task} />
             <NowCard task={task} />
             <Steps task={task} />
@@ -235,7 +239,7 @@ function MarkdownCard({ title, text }: { title: string; text?: string | null }) 
       <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
       <CardContent>
         {text
-          ? <Markdown text={text} baseLevel={3} className="max-w-prose" />
+          ? <Markdown text={text} images="alt" baseLevel={3} className="max-w-prose" />
           : <p className="text-sm text-[var(--color-muted-foreground)]">{t("factory.complex.notWrittenYet")}</p>}
       </CardContent>
     </Card>
@@ -258,7 +262,7 @@ function AdrCard({ adr }: { adr: ComplexArtefact }) {
       </CardHeader>
       <CardContent>
         {adr.body
-          ? <Markdown text={adr.body} baseLevel={4} className="max-w-prose" />
+          ? <Markdown text={adr.body} images="alt" baseLevel={4} className="max-w-prose" />
           : <p className="text-sm text-[var(--color-muted-foreground)]">{t("factory.complex.notWrittenYet")}</p>}
       </CardContent>
     </Card>

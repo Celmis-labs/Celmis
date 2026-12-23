@@ -17,7 +17,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeftIcon, ExternalLinkIcon, ScrollTextIcon } from "lucide-react";
 
 import { ComplexView } from "@/app/(app)/factory/_components/complex-view";
-import { ChangesTab, PlanGate } from "@/app/(app)/factory/_components/gates";
+import { ChangesTab, PlanGate, SpecGate } from "@/app/(app)/factory/_components/gates";
 import { FactoryGate, LicenceBanner, NotFound } from "@/app/(app)/factory/_components/states";
 import {
   EvidenceList, LocalModelNote, Row, RunPill, TaskStatusPill, WritebackNote, stageLabelKey,
@@ -39,7 +39,7 @@ import { RetryTask } from "@/ee/factory/retry-task";
 import { StartOnMyMachine } from "@/ee/factory/start-on-my-machine";
 import { ApiError } from "@/lib/api";
 import {
-  agentRun, authorKind, factoryApi, latestArtifact, safeHref, usd, useRepoNames,
+  agentRun, authorKind, factoryApi, latestArtifact, planSteps, safeHref, usd, useRepoNames,
   type FactoryStatusDoc, type FactoryTaskDetail,
 } from "@/lib/factory";
 import { isMockComplexId, useComplexTask } from "@/lib/factory-complex";
@@ -61,7 +61,12 @@ export default function FactoryTaskPage({ params }: { params: Promise<{ id: stri
 /** A complex task's own page, with `log` (the task's own gates and runs) as
  *  its Log tab; `plain`, the page any task has, while the complex view cannot
  *  be read. */
-function ComplexLoader({ id, plain, log }: { id: string; plain?: React.ReactNode; log?: React.ReactNode }) {
+function ComplexLoader({ id, plain, log, ownGate }: {
+  id: string;
+  plain?: React.ReactNode;
+  log?: React.ReactNode;
+  ownGate?: React.ReactNode;
+}) {
   const t = useT();
   const complex = useComplexTask(id);
   if (complex.isPending) {
@@ -74,24 +79,57 @@ function ComplexLoader({ id, plain, log }: { id: string; plain?: React.ReactNode
   if (!complex.data) {
     return plain ?? <NotFound title={t("factory.task.missingTitle")} body={t("factory.task.missingBody")} />;
   }
-  return <ComplexView task={complex.data} log={log} />;
+  return <ComplexView task={complex.data} log={log} ownGate={ownGate} />;
 }
 
-function Frame({ children, title, badge, description }: {
+/** A complex task's own decision while it waits for a person: its spec, or
+ *  the steps its plan splits it into. `plan` false leaves the steps to the
+ *  Plan tab, where a plain page already decides them. */
+function OwnGate({ task, plan = true }: { task: FactoryTaskDetail; plan?: boolean }) {
+  const t = useT();
+  if (task.status === "awaiting_spec_approval") {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("factory.gates.spec.title")}</CardTitle>
+          <p className="text-sm text-[var(--color-muted-foreground)]">{t("factory.gates.spec.intro")}</p>
+        </CardHeader>
+        <CardContent><SpecGate task={task} /></CardContent>
+      </Card>
+    );
+  }
+  const steps = plan && task.status === "awaiting_plan_approval"
+    ? planSteps(latestArtifact(task.artifacts, "plan"))
+    : null;
+  if (!steps) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("factory.gates.steps.cardTitle")}</CardTitle>
+        <p className="text-sm text-[var(--color-muted-foreground)]">{t("factory.gates.steps.intro")}</p>
+      </CardHeader>
+      <CardContent><PlanGate task={task} /></CardContent>
+    </Card>
+  );
+}
+
+function Frame({ children, title, badge, description, parentId }: {
   children: React.ReactNode;
   title: React.ReactNode;
   badge?: React.ReactNode;
   description?: React.ReactNode;
+  /** A step's complex task: the way back leads there, not to the list. */
+  parentId?: string | null;
 }) {
   const t = useT();
   return (
     <PageShell width="wide">
       <Link
-        href="/factory"
+        href={parentId ? `/factory/${encodeURIComponent(parentId)}` : "/factory"}
         className="inline-flex items-center gap-1 text-sm text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]"
       >
         <ArrowLeftIcon aria-hidden className="size-4" />
-        {t("factory.back")}
+        {parentId ? t("factory.complex.backToParent") : t("factory.back")}
       </Link>
       <PageHeader
         title={title}
@@ -143,6 +181,7 @@ function TaskView({ id, status }: { id: string; status: FactoryStatusDoc }) {
         id={id}
         plain={<PlainTask task={d} status={status} />}
         log={<div className="space-y-4"><TaskBody task={d} status={status} /></div>}
+        ownGate={<OwnGate task={d} />}
       />
     );
   }
@@ -155,7 +194,9 @@ function PlainTask({ task: d, status }: { task: FactoryTaskDetail; status: Facto
       title={d.title}
       badge={<TaskStatusPill task={d} />}
       description={d.external_key || undefined}
+      parentId={d.parent_id}
     >
+      {d.size_class === "complex" && <OwnGate task={d} plan={false} />}
       <TaskBody task={d} status={status} />
     </Frame>
   );

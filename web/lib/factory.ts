@@ -105,6 +105,10 @@ export type FactoryTask = {
   size_class: string;
   repo_slugs: string[];
   accountable_user: { id: string; name: string } | null;
+  /** The complex task this is a step of. */
+  parent_id?: string | null;
+  /** Ids of the steps of the same complex task that merge first. */
+  depends_on?: string[];
   created_at: string;
   updated_at: string;
   latest_run: FactoryRun | null;
@@ -133,7 +137,37 @@ export type FactoryArtifact = {
   }[];
   /** The questions a clarify run asked (kind "clarification"). */
   questions?: string[];
+  /** A complex task's plan (kind "plan"): its steps rather than a file
+   *  boundary, and the docs step Celmis adds last. Read with `planSteps`. */
+  decompose?: boolean;
+  steps?: PlanStep[];
+  docs_step?: PlanStep | null;
+  structured?: { decompose?: boolean; steps?: PlanStep[]; docs_step?: PlanStep | null } | null;
 };
+
+/** One step of a complex task's plan: it becomes a task of its own. */
+export type PlanStep = {
+  n: number;
+  title: string;
+  repos: string[];
+  /** Numbers of the steps that merge first. */
+  depends_on: number[];
+  /** Markdown. */
+  body?: string;
+};
+
+/** A plan's steps, from the artifact's own fields or its `structured` part;
+ *  null for a plan that is a file boundary, not steps. */
+export function planSteps(a: Pick<FactoryArtifact, "decompose" | "steps" | "docs_step" | "structured"> | undefined):
+  { steps: PlanStep[]; docs: PlanStep | null } | null {
+  if (!a) return null;
+  const decompose = a.decompose ?? a.structured?.decompose ?? false;
+  if (!decompose) return null;
+  return {
+    steps: a.steps ?? a.structured?.steps ?? [],
+    docs: a.docs_step ?? a.structured?.docs_step ?? null,
+  };
+}
 
 export type FactoryApproval = {
   id: string;

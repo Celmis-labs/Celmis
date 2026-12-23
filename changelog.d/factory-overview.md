@@ -18,6 +18,14 @@
   research and the decisions (ADRs) are a tab away, and the task's own gates
   and runs are under Log. A rail keeps decisions, blockers (with who takes
   the next step), nuances and docs, a few lines each.
+- **A complex task starts from the New task form and is decided in two
+  places.** A box on the form makes the task complex: it runs through a
+  spec and steps to a verified deploy. The spec (context, research,
+  decisions) waits for your approval first on its page; then the steps the
+  plan splits it into, each with what it waits for and its repositories,
+  the docs step last. Approving them makes each step a task, and a step's
+  page leads back to its complex task. A plan of no steps cannot be
+  approved.
 - **Request changes on an open pull request.** A reviewer of the task's
   repositories says in words what to change; the agent reworks the same
   branch and the same pull request gets a new commit on top, with no force
