@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from src.ee.factory import artefacts
+from src.ee.factory import artefacts, deploy
 from src.ee.factory.hosting import Deploy
 from tests.ee.factory_pipeline_support import (
     PLAN,
@@ -123,8 +123,9 @@ async def test_at_l2_a_failed_deploy_opens_a_revert_pr_and_fails_the_task(tmp_pa
 
 
 async def test_a_hard_stop_keeps_the_pr_for_a_person_at_l2(tmp_path, monkeypatch):
-    """A red CI, a review with an error finding, or no review at all: no merge,
-    and a blocker says why."""
+    """A review with an error finding, or no review at all: no merge, and a
+    blocker says why. A red CI is no merge either: the agent reworks the PR
+    (tests/ee/test_a_pr_whose_ci_fails_is_reworked_by_the_agent.py)."""
     async with pipeline_world(tmp_path, monkeypatch) as w:
         set_policy(w, autonomy="L2", verify_commands=[TESTS])
         _reviews(monkeypatch, **{"review-1": _Review(error_count=1)})
@@ -138,7 +139,9 @@ async def test_a_hard_stop_keeps_the_pr_for_a_person_at_l2(tmp_path, monkeypatch
         _reviews(monkeypatch, **{"review-1": _Review()})
         w.hosting.ci = "failure"
         poll(w)
-        assert task(w, task_id).status == "pr_open" and w.hosting.merged == []
+        current = task(w, task_id)
+        assert current.status == "implementing" and w.hosting.merged == []
+        assert current.status_reason == deploy.CI_REWORK
 
 
 async def test_below_l2_nothing_merges_but_the_deploy_is_still_followed(tmp_path,

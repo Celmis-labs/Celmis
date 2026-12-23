@@ -183,7 +183,7 @@ no protected path or CI file changed, a check that runs the code's tests
 ran on it (unless it changes only documentation) and the money limit holds. CI running or
 a review not finished is waited for; anything else leaves the PR for a
 person: the task's `status_reason` starts "Celmis did not merge the PR: " and
-says why, its `hard_stop` is `policy` (or the stop the reason names), and a
+says every reason that holds, `; ` between them, its `hard_stop` is `policy` (or the stop the reason names), and a
 `policy:<task>:auto_merge` blocker holds while that reason stands. An open PR
 whose task gives a reason is `needs_you` in the task list and on the
 overview, not `waiting`. CI the git
@@ -195,6 +195,24 @@ commit's statuses ("Commit statuses: Read-only"); a combined status of
 `pending` with no status in it is no CI. `PUT /api/factory/policy` that moves
 the workspace to L2 answers `warnings`, one per repository whose CI the
 connection may not read.
+
+At L1 and L2 an open PR whose CI failed on its head (no job of it still
+running) is reworked without a person: the poll asks the agent for changes on
+the PR as a person's request for changes would (`changes_requested` by `ci`,
+a `ci_rework` artifact with the heads and the failed jobs), naming each
+failed job (a matrix job names its platform, `test (windows-latest)`) and
+the lines of its log that say why (`not ok`, errors, tracebacks; GitHub's job
+logs are followed only to its own storage; a log not read says the steps
+that failed). The task's reason is "the PR's CI failed: Celmis asked the agent
+to fix it", audited `factory.ci_rework`. The rework goes through the
+implementation's checks and gates as any other and updates the same PR. A
+head is reworked once; after the policy's `max_attempts` reworks the PR
+waits for a person: at L1 its reason starts "the PR's CI fails and Celmis's
+reworks did not fix it: " and names the failing jobs (a
+`policy:<task>:ci_failed` blocker holds while it stands); at L2 the merge's
+hold names them. At L0 a failing CI waits for a person. Every implementation
+is told that the CI runs its change on each platform the CI configuration
+names.
 
 Every poll reads each PR's head first. A head that moved since the PR was
 recorded (someone pushed to the branch) is recorded in a new `pr` artifact

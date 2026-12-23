@@ -463,3 +463,58 @@ def test_the_factory_asks_for_a_review_of_the_whole_pr(monkeypatch):
                                                    user_id="u") == "r-1"
     [request] = asked
     assert request.scope == "full"
+
+
+def test_failed_ci_jobs_are_named_with_their_logs_read_only_from_github_s_storage(monkeypatch):
+    """A failed commit's jobs: the latest run of each workflow, its failed
+    jobs (a matrix job names its platform) with the lines of the log that say
+    why. The log is followed to GitHub's own storage only, and a job whose
+    log cannot be read says the steps it failed at; a job still running is
+    waited for (None)."""
+    import httpx
+
+    runs = [{"id": 1, "workflow_id": 7, "name": "CI", "status": "completed",
+             "conclusion": "failure"}]
+    jobs = [{"id": 11, "name": "test (windows-latest)", "conclusion": "failure",
+             "html_url": "https://github.com/aco/app/actions/runs/1/job/11",
+             "steps": [{"name": "npm test", "conclusion": "failure"}]},
+            {"id": 12, "name": "test (ubuntu-latest)", "conclusion": "success"},
+            {"id": 13, "name": "test (macos-latest)", "conclusion": "failure",
+             "steps": [{"name": "npm ci", "conclusion": "failure"}]}]
+    log = "2026-12-23T12:00:00.0Z ok 12\n2026-12-23T12:00:00.0Z not ok 13 - dispose\n"
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(str(request.url))
+        path = request.url.path
+        if path.endswith("/actions/runs"):
+            return httpx.Response(200, json={"workflow_runs": runs})
+        if path.endswith("/actions/runs/1/jobs"):
+            return httpx.Response(200, json={"jobs": jobs})
+        if path.endswith("/jobs/11/logs"):
+            return httpx.Response(302, headers={
+                "location": "https://results.blob.core.windows.net/logs/11?sig=x"})
+        if path.endswith("/jobs/13/logs"):
+            return httpx.Response(302, headers={"location": "https://evil.example/logs/13"})
+        if request.url.host == "results.blob.core.windows.net":
+            assert "authorization" not in request.headers     # a signed URL, no token
+            return httpx.Response(200, text=log)
+        if path.endswith("/status"):
+            return httpx.Response(200, json={"statuses": [
+                {"state": "error", "context": "netlify", "description": "build failed",
+                 "target_url": "https://app.netlify.test/1"}]})
+        raise AssertionError(f"unexpected {request.url}")
+
+    product = _product(monkeypatch, handler)
+    failed = product.failed_checks(_repo("github"), "a" * 40)
+    assert [(f.name, f.excerpt) for f in failed] == [
+        ("CI / test (windows-latest)", "not ok 13 - dispose"),
+        ("CI / test (macos-latest)", "failed at: npm ci"),
+        ("netlify", "build failed")]
+    assert not any("evil.example" in url for url in asked)
+    assert failed[0].url.endswith("/job/11")
+    assert [f.excerpt for f in product.failed_checks(_repo("github"), "a" * 40,
+                                                     logs=False)][:2] == [
+        "failed at: npm test", "failed at: npm ci"]
+    runs[0].update(status="in_progress", conclusion=None)
+    assert product.failed_checks(_repo("github"), "a" * 40) is None

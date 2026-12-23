@@ -157,6 +157,11 @@ SANDBOX_TERMINAL = (
     "command changes comes back: write files with your edit tools. What an install put in "
     "node_modules or .venv stays for the next commands, so you can run the tests and the "
     "type checks there (`npm test`, `npx tsc --noEmit`, `uv run pytest`).")
+#: What an implementation is told of the repository's CI.
+CI_PLATFORMS = ("The repository's CI (.github/workflows, .gitlab-ci.yml) runs your change on "
+                "every platform it names, Windows and macOS as well as Linux: read it, and "
+                "write code and tests that hold on each (paths, line endings, file locks, the "
+                "shell).")
 #: How long ``stop()`` waits for the agent to end its turn after ``session/cancel``.
 CANCEL_GRACE = 3.0
 
@@ -282,9 +287,11 @@ def default_prompt(claim: Claim) -> str:
         lines += ["", "The approved plan:", "", claim.plan]
     if claim.allowed_paths:
         lines += ["", "Change only files matching: " + ", ".join(claim.allowed_paths)]
+    if claim.stage is Stage.IMPLEMENT:
+        lines += ["", CI_PLATFORMS]
     if claim.rework and claim.changes_requested:
-        lines += ["", "Your earlier commit is the pull request a person reviewed; the tree is "
-                  "at it. Make the changes they asked for on top of it:", "",
+        lines += ["", "Your earlier commit is the open pull request; the tree is at it. Make "
+                  "the changes asked for below on top of it:", "",
                   "<changes_requested>", claim.changes_requested, "</changes_requested>"]
     sent_back = bool(claim.changes_requested) and not claim.rework
     if sent_back:

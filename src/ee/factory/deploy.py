@@ -21,6 +21,11 @@ the merge waits for that review and that head's CI. The draft is marked
 ready and merged with the head it was checked at, so a commit pushed
 meanwhile is never merged unread.
 
+**A PR whose CI fails.** At L1 and L2 the agent reworks it (:func:`ci_rework`),
+told which jobs failed and what their logs say, at most the policy's
+``max_attempts`` times a task; then it waits for a person. A held PR's reason
+says every hold at once.
+
 **A PR that no longer merges.** At L1 and L2 a step of a complex task whose
 PR conflicts with its base (a sibling merged first) is rebuilt: Celmis
 closes the PR and the step starts again from the new base, at most
@@ -76,6 +81,10 @@ REBUILT = (f"{CONFLICTS} (a change merged there first): Celmis closed it and sta
 MAX_REBUILDS = 2
 #: How often Celmis asks for a review of one head that came back skipped.
 MAX_REVIEW_ASKS = 3
+#: How a task's reason starts while its PR's CI fails and Celmis's own
+#: reworks of it (at L1 and L2, at most the policy's max_attempts) are spent.
+CI_HELD = "the PR's CI fails and Celmis's reworks did not fix it: "
+CI_REWORK = "the PR's CI failed: Celmis asked the agent to fix it"
 
 
 # ─── auto-merge ──────────────────────────────────────────────────────
@@ -122,21 +131,22 @@ def _change_holds(session, task, row, pol: policies.Policy) -> str:  # noqa: ANN
         repos = dict((diff.structured or {}).get("repos") or {}) if diff is not None else {}
     if not repos:
         return "the PR's diff is not recorded"
+    holds: list[str] = []
     ci = run_evidence.ci_files(repos)
     if ci:
-        return "files that run in CI changed: " + ", ".join(ci)
+        holds.append("files that run in CI changed: " + ", ".join(ci))
     held = [f"{slug}: {path}" for slug, info in sorted(repos.items())
             for _status, path in info.get("files") or []
             if any(p._matches(str(path), g) for g in pol.protected_paths)]
     if held:
-        return "protected paths changed: " + ", ".join(held)
+        holds.append("protected paths changed: " + ", ".join(held))
     paths = [str(path) for info in repos.values() for _status, path in info.get("files") or []]
     if not run_evidence.docs_only(paths) and not _tested(session, task, row, pol):
-        return NO_TEST
+        holds.append(NO_TEST)
     spent = p._spent(session, task)
     if spent > pol.task_cost_limit_usd + 1e-9:
-        return f"the task spent ${spent:.2f} of its ${pol.task_cost_limit_usd:.2f}"
-    return ""
+        holds.append(f"the task spent ${spent:.2f} of its ${pol.task_cost_limit_usd:.2f}")
+    return "; ".join(holds)
 
 
 NO_TEST = ("no check that runs the code's tests ran on it (only a compile, a lint or "
@@ -169,13 +179,22 @@ def _ci_holds(hosting, task, pulls: dict[str, dict[str, Any]]) -> str:  # noqa: 
         if state == "none":
             return f"{slug}: no CI ran on the PR's commit"
         if state != "success":
-            return f"{slug}: CI failed on the PR's commit"
+            return f"{slug}: CI failed on the PR's commit" + _failed_names(
+                hosting, hosting.remote(task.workspace_id, slug), str(pull["head_sha"]))
     return ""
+
+
+def _failed_names(hosting, remote, sha: str) -> str:  # noqa: ANN001
+    try:
+        failed = hosting.failed_checks(remote, sha, logs=False) or []
+    except Exception:  # noqa: BLE001 — the reason stands without the names
+        return ""
+    return f" ({', '.join(f.name for f in failed)})" if failed else ""
 
 
 #: The blockers a held PR raises, by the start of the task's reason; each
 #: holds while the task is PR_OPEN and its reason still starts so.
-HELD_RULES = {"auto_merge": MERGE_HELD, "conflict": CONFLICTS}
+HELD_RULES = {"auto_merge": MERGE_HELD, "conflict": CONFLICTS, "ci_failed": CI_HELD}
 
 
 def _held(session, task, reason: str, *, rule: str = "auto_merge", action: str = "") -> None:  # noqa: ANN001
@@ -283,13 +302,16 @@ def auto_merge(session, hosting, task, row, heads: dict[str, str] | None = None)
                 session, hosting, task, row):
             _unheld(session, task, "auto_merge")
             return False
-        why = (_change_holds(session, task, row, pol) or _review_holds(row)
-               or _ci_holds(hosting, task, pulls))
+        found = [_change_holds(session, task, row, pol), _review_holds(row),
+                 _ci_holds(hosting, task, pulls)]
     except Exception as exc:  # noqa: BLE001 — the next poll asks again
         session.rollback()
         logger.warning("factory_auto_merge_unread task=%s err=%s", task.id, type(exc).__name__)
         return False
-    if why == WAIT:
+    # Every hold is said at once; only with none is a running CI or review
+    # waited for.
+    why = "; ".join(h for h in found if h and h != WAIT)
+    if not why and WAIT in found:
         _unheld(session, task, "auto_merge")
         return False
     if why:
@@ -308,6 +330,75 @@ def auto_merge(session, hosting, task, row, heads: dict[str, str] | None = None)
         return False
     p._audit("factory.auto_merged", task, actor="celmis", detail={"merges": merged})
     logger.info("factory_auto_merged task=%s repos=%s", task.id, sorted(merged))
+    return True
+
+
+def ci_rework(session, hosting, task, row, now_heads: dict[str, str] | None = None) -> bool:  # noqa: ANN001
+    """At L1 and L2, an open PR whose CI failed on its head is reworked by the
+    agent, told which jobs failed and what their logs say, at most the
+    policy's ``max_attempts`` times a task; past that the PR waits for a
+    person (:data:`CI_HELD`). True when the rework started (the task is
+    implementing)."""
+    from src.ee.factory import pipeline as p
+
+    pol = policies.for_workspace(session, task.workspace_id)
+    pulls = (row.structured or {}).get("repos") or {}
+    if pol.autonomy == "L0" or task.status != T.PR_OPEN.value or not pulls:
+        return False
+    if (row.structured or {}).get("partial"):
+        return False
+    heads = {slug: str(pull.get("head_sha") or "") for slug, pull in sorted(pulls.items())}
+    if now_heads and any(sha and sha != heads.get(slug) for slug, sha in now_heads.items()):
+        return False        # pushed to outside Celmis: recorded first (auto_merge), then read
+    done = p._artifacts(session, task.id, "ci_rework")
+    if done and (done[-1].structured or {}).get("heads") == heads:
+        return False        # this head was reworked already
+    failed: dict[str, list] = {}
+    for slug, sha in heads.items():
+        remote = hosting.remote(task.workspace_id, slug)
+        if hosting.checks_state(remote, sha) != "failure":
+            continue
+        found = hosting.failed_checks(remote, sha)
+        if found is None:
+            return False    # a job still runs: its failure is waited for too
+        failed[slug] = found or []
+    if not failed:
+        _unheld(session, task, "ci_failed")
+        return False
+    names = ", ".join(f"{slug}: {f.name}" for slug, found in failed.items() for f in found) or (
+        ", ".join(failed))
+    if len(done) >= pol.max_attempts:
+        if pol.autonomy != "L2":    # at L2 the merge's own hold names the failing jobs
+            _held(session, task, f"{CI_HELD}{len(done)} rework(s); failing: {names}",
+                  rule="ci_failed")
+        return False
+    lines = ["The repository's CI failed on the pull request's commit. Fix the change so "
+             "every CI job passes. The jobs run on each platform the CI configuration names "
+             "(.github/workflows, .gitlab-ci.yml): Windows, macOS and Linux alike, so mind "
+             "paths, line endings, file locks and the shell.", ""]
+    for slug, found in failed.items():
+        for f in found or []:
+            lines += [f"Failed: {slug}: {f.name}" + (f" ({f.url})" if f.url else "")]
+            if f.excerpt:
+                lines += ["```", f.excerpt, "```"]
+        if not found:
+            lines += [f"Failed: {slug}: a CI check (its name and log could not be read)"]
+    body = "\n".join(lines)[:p.MAX_TEXT]
+    p._add_artifact(session, task, "changes_requested", body, {"pr_id": row.id, "by": "ci"},
+                    author="celmis")
+    p._add_artifact(session, task, "ci_rework", names[:2000],
+                    {"heads": heads, "failed": {slug: [f.name for f in found or []]
+                                                for slug, found in failed.items()}},
+                    author="celmis")
+    if not (p._move(session, task, T.PR_OPEN, T.CHANGES_REQUESTED, CI_REWORK)
+            and p._move(session, task, T.CHANGES_REQUESTED, T.IMPLEMENTING, CI_REWORK)):
+        session.rollback()
+        return False
+    session.commit()
+    p._audit("factory.ci_rework", task, actor="celmis",
+             detail={"attempt": len(done) + 1, "failed": names[:500]})
+    logger.info("factory_ci_rework task=%s attempt=%d", task.id, len(done) + 1)
+    p.advance(session, task, heavy=False)
     return True
 
 

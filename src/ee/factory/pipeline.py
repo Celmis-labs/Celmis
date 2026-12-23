@@ -2774,6 +2774,14 @@ def _follow_pr(session, hosting, task) -> bool:  # noqa: ANN001
         if conflicted:
             return deploy.rebuild(session, hosting, task, row, conflicted)
         deploy.no_conflict(session, task)
+        try:
+            if deploy.ci_rework(session, hosting, task, row,
+                                {slug: st.head_sha for slug, st in read.items()}):
+                return True
+        except Exception as exc:  # noqa: BLE001 — the next poll asks again
+            session.rollback()
+            logger.warning("factory_ci_rework_unread task=%s err=%s", task.id,
+                           type(exc).__name__)
         if deploy.auto_merge(session, hosting, task, row,
                              {slug: st.head_sha for slug, st in read.items()}):
             session.refresh(task)

@@ -78,6 +78,8 @@ class FakeHosting:
     conflicts: set[int] = field(default_factory=set)
     closed: list[int] = field(default_factory=list)
     checks_unreadable: str = ""
+    #: The jobs that failed (failed_checks), or None while one still runs.
+    failed: list | None = field(default_factory=list)
 
     def remote(self, workspace_id: str, slug: str) -> RemoteRepo:
         return RemoteRepo(workspace_id=workspace_id, slug=slug, provider="github",
@@ -126,6 +128,11 @@ class FakeHosting:
 
     def checks_readable(self, repo: RemoteRepo) -> str:
         return self.checks_unreadable
+
+    def failed_checks(self, repo: RemoteRepo, sha: str, *, logs: bool = True) -> list | None:
+        if self.failed is None:
+            return None
+        return [f if logs else type(f)(f.name, f.url) for f in self.failed]
 
     def pull_files(self, repo: RemoteRepo, number: int) -> list[str]:
         return list(self.files.get(number, []))

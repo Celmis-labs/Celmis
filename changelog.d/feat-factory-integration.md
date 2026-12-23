@@ -101,6 +101,12 @@
 - The overview lists a server run that has waited over two minutes while no
   server runner of the workspace has been heard from for five as blocked
   (`what: "no_server_runner"`); it runs once a runner is up.
+- At L1 and L2 an open PR whose CI fails is reworked by the agent, told the
+  failed jobs (with their platform) and the lines of their logs that say
+  why, at most the policy's `max_attempts` times; then it waits for a
+  person, its reason naming the failing jobs. A held PR's reason names
+  every hold, not the first; an implementation is told the CI runs its
+  change on every platform it names.
 
 ### Changed
 

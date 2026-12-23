@@ -35,6 +35,7 @@ Tests install a fake with :func:`set_hosting`.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import urllib.parse
 from dataclasses import dataclass, field
@@ -121,6 +122,17 @@ class Deploy:
 
 
 @dataclass(frozen=True)
+class FailedCheck:
+    """One CI job that failed on a commit: its name (a matrix job's says its
+    platform, ``test (windows-latest)``), where to see it, and the lines of
+    its log that say why (:func:`log_excerpt`), or what the host says."""
+
+    name: str
+    url: str = ""
+    excerpt: str = ""
+
+
+@dataclass(frozen=True)
 class SecretsCheck:
     passed: bool
     #: What was found, or why it could not be read. No secret's name or value.
@@ -146,6 +158,9 @@ class Hosting(Protocol):
 
     def checks_readable(self, repo: RemoteRepo) -> str: ...
 
+    def failed_checks(self, repo: RemoteRepo, sha: str, *,
+                      logs: bool = True) -> list[FailedCheck] | None: ...
+
     def pull_files(self, repo: RemoteRepo, number: int) -> list[str]: ...
 
     def close_pull(self, repo: RemoteRepo, number: int) -> None: ...
@@ -160,6 +175,34 @@ class Hosting(Protocol):
 
 #: GitHub check-run conclusions that are not a failure.
 _CHECK_OK = frozenset({"success", "neutral", "skipped"})
+
+
+#: How many failed jobs a commit's failure names, and how much of each log.
+MAX_FAILED_CHECKS = 6
+EXCERPT_CHARS = 2500
+#: How much of a job's log is read (its end, where a failure is said).
+MAX_LOG_BYTES = 4 * 1024 * 1024
+#: Where GitHub sends a job's log (a signed URL its API redirects to).
+_GITHUB_LOG_HOSTS = (".blob.core.windows.net", ".actions.githubusercontent.com")
+_STAMP = re.compile(r"^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ")
+_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_SAYS_WHY = re.compile(r"(?i)(\bnot ok\b|\berror\b|\bfail(ed|ure|s)?\b|exception|traceback|"
+                       r"assert|\bE[A-Z]{3,}\b:|panic|##\[error\])")
+
+
+def log_excerpt(text: str, limit: int = EXCERPT_CHARS) -> str:
+    """The lines of a CI log that say why it failed (``not ok``, errors,
+    failures, tracebacks, each with the two lines after it), of its end:
+    at most ``limit`` characters; the log's last lines when none say."""
+    lines = [_ANSI.sub("", _STAMP.sub("", raw)).rstrip() for raw in text.splitlines()]
+    lines = [line for line in lines if line.strip()]
+    keep: list[int] = []
+    for i, line in enumerate(lines):
+        if _SAYS_WHY.search(line):
+            keep += [j for j in range(i, min(i + 3, len(lines))) if j not in keep[-3:]]
+    picked = [lines[i] for i in dict.fromkeys(keep)] if keep else lines[-30:]
+    out = "\n".join(picked[-40:])
+    return out[-limit:]
 
 
 def _latest_per_workflow(runs: list[dict]) -> list[dict]:
@@ -437,6 +480,104 @@ class ProductHosting:
         if "failure" in states:
             return "failure"
         return "pending" if "pending" in states else "success"
+
+    def failed_checks(self, repo: RemoteRepo, sha: str, *,
+                      logs: bool = True) -> list[FailedCheck] | None:
+        """The CI jobs that failed on ``sha``, with what their logs say
+        (``logs``), at most :data:`MAX_FAILED_CHECKS`; None while a job still
+        runs. On GitHub the commit's Actions runs (the latest of each
+        workflow) and its commit statuses; on GitLab its latest pipeline."""
+        failed: list[FailedCheck] = []
+        with self._client(repo) as client:
+            if repo.provider == "github":
+                api = f"{repo.api_base}/repos/{repo.full_name}"
+                r = client.get(f"{api}/actions/runs", headers=self._headers(repo),
+                               params={"head_sha": sha, "per_page": 100})
+                runs = (_latest_per_workflow((r.json() or {}).get("workflow_runs") or [])
+                        if r.status_code == 200 else [])
+                if any(run.get("status") != "completed" for run in runs):
+                    return None
+                for run in runs:
+                    if run.get("conclusion") in _CHECK_OK:
+                        continue
+                    jobs = client.get(f"{api}/actions/runs/{run['id']}/jobs",
+                                      headers=self._headers(repo),
+                                      params={"per_page": 100, "filter": "latest"})
+                    for job in (jobs.json() or {}).get("jobs") or [] if (
+                            jobs.status_code == 200) else []:
+                        if job.get("conclusion") in _CHECK_OK or len(failed) >= MAX_FAILED_CHECKS:
+                            continue
+                        steps = [str(st.get("name")) for st in job.get("steps") or []
+                                 if st.get("conclusion") == "failure"]
+                        text = self._github_job_log(client, repo, int(job["id"])) if logs else ""
+                        failed.append(FailedCheck(
+                            f"{run.get('name') or 'CI'} / {job.get('name') or job['id']}",
+                            str(job.get("html_url") or ""),
+                            log_excerpt(text) if text else
+                            ("failed at: " + ", ".join(steps) if steps else "")))
+                status = client.get(f"{api}/commits/{sha}/status", headers=self._headers(repo))
+                for st in (status.json() or {}).get("statuses") or [] if (
+                        status.status_code == 200) else []:
+                    if st.get("state") == "pending":
+                        return None
+                    if st.get("state") != "success" and len(failed) < MAX_FAILED_CHECKS:
+                        failed.append(FailedCheck(str(st.get("context") or "status"),
+                                                  str(st.get("target_url") or ""),
+                                                  str(st.get("description") or "")))
+                return failed
+            project = f"{repo.api_base}/projects/{self._project(repo)}"
+            r = client.get(f"{project}/pipelines", headers=self._headers(repo),
+                           params={"sha": sha, "per_page": 1})
+            pipes = (r.json() or [])[:1] if r.status_code == 200 else []
+            if not pipes:
+                return failed
+            if pipes[0].get("status") in ("created", "pending", "running", "preparing",
+                                          "waiting_for_resource", "scheduled"):
+                return None
+            jobs = client.get(f"{project}/pipelines/{pipes[0]['id']}/jobs",
+                              headers=self._headers(repo),
+                              params={"scope[]": "failed", "per_page": 100})
+            for job in (jobs.json() or []) if jobs.status_code == 200 else []:
+                if len(failed) >= MAX_FAILED_CHECKS or job.get("allow_failure"):
+                    continue
+                text = ""
+                if logs:
+                    trace = client.get(f"{project}/jobs/{job['id']}/trace",
+                                       headers=self._headers(repo))
+                    text = trace.text[-MAX_LOG_BYTES:] if trace.status_code == 200 else ""
+                failed.append(FailedCheck(str(job.get("name") or job["id"]),
+                                          str(job.get("web_url") or ""),
+                                          log_excerpt(text) if text else
+                                          str(job.get("failure_reason") or "")))
+        return failed
+
+    def _github_job_log(self, client, repo: RemoteRepo, job_id: int) -> str:  # noqa: ANN001
+        """A job's log, its last :data:`MAX_LOG_BYTES`, or "" when it cannot be
+        read. GitHub answers with a redirect to a signed URL on its own
+        storage, followed only to there, with no credential."""
+        from src.http import build_client
+
+        try:
+            r = client.get(f"{repo.api_base}/repos/{repo.full_name}/actions/jobs/{job_id}/logs",
+                           headers=self._headers(repo))
+            if r.status_code == 200:
+                return r.text[-MAX_LOG_BYTES:]
+            where = urllib.parse.urlsplit(str(r.headers.get("location") or ""))
+            host = where.hostname or ""
+            if r.status_code not in (301, 302, 307) or where.scheme != "https" or not any(
+                    host.endswith(suffix) for suffix in _GITHUB_LOG_HOSTS):
+                return ""
+            with build_client(timeout=HTTP_TIMEOUT, extra_allowed_hosts=[host]) as storage, \
+                    storage.stream("GET", where.geturl()) as body:
+                if body.status_code != 200:
+                    return ""
+                tail = b""
+                for chunk in body.iter_bytes():
+                    tail = (tail + chunk)[-MAX_LOG_BYTES:]
+                return tail.decode("utf-8", "replace")
+        except Exception as exc:  # noqa: BLE001 — without its log a failure says its steps
+            logger.info("factory_ci_log_unread job=%s err=%s", job_id, type(exc).__name__)
+            return ""
 
     def checks_readable(self, repo: RemoteRepo) -> str:
         """"" when the git connection may read the CI checks of the default
