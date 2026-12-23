@@ -56,7 +56,7 @@ async def test_the_container_spec_is_exactly_the_configured_one(http, docker: Fa
             "Mounts": [{"Type": "volume", "Source": name, "Target": "/work",
                         "ReadOnly": False}],
             "Binds": [],
-            "Tmpfs": {"/tmp": "rw,nosuid,nodev,size=512m,mode=1777",
+            "Tmpfs": {"/tmp": "rw,exec,nosuid,nodev,size=512m,mode=1777",
                       "/home/engine": "rw,nosuid,nodev,size=256m,mode=0700,uid=30000,gid=30000"},
             "NetworkMode": name,
             "Memory": 2048 * 1024 * 1024,

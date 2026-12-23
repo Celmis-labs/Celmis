@@ -168,7 +168,10 @@ def container_spec(cfg: EngineHostConfig, run_id: str, *, checks: bool = False) 
             }],
             "Binds": [],
             "Tmpfs": {
-                "/tmp": f"rw,nosuid,nodev,size={cfg.tmp_mb}m,mode=1777",
+                # exec: Docker mounts a tmpfs noexec unless told, and tests
+                # write programs into a temporary directory and run them. The
+                # run volume (/work) is exec already, so this widens nothing.
+                "/tmp": f"rw,exec,nosuid,nodev,size={cfg.tmp_mb}m,mode=1777",
                 ENGINE_HOME: (f"rw,nosuid,nodev,size={cfg.home_mb}m,mode=0700,"
                               f"uid={uid},gid={gid}"),
             },

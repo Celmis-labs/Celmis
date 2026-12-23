@@ -83,6 +83,18 @@ async def _answer(w, verify: dict, failing: dict[str, str] | None = None) -> Non
     tick(w)
 
 
+async def _on_base(w, implement: dict, verify: dict,
+                   failing: dict[str, str] | None = None) -> dict:
+    """The failed checks run again on the base of the change: answer them,
+    ``failing`` failing there too. Returns the baseline run's claim."""
+    baseline = await take(w)
+    assert baseline["stage"] == "verify" and baseline["run_id"] != verify["run_id"]
+    assert [r["base_sha"] for r in baseline["repos"]] == [
+        r["base_sha"] for r in implement["repos"]]
+    await _answer(w, baseline, failing)
+    return baseline
+
+
 def _evidence(w, run_id: str) -> list:
     from src.db.models import FactoryEvidence
 
@@ -177,8 +189,11 @@ async def test_a_red_check_makes_a_new_attempt_and_the_third_fails_the_task(tmp_
     async with pipeline_world(tmp_path, monkeypatch) as w:
         _policy(w)
         task_id = await new_task(w)
-        _implement, verify = await _to_checks(w, task_id, tmp_path)
+        implement, verify = await _to_checks(w, task_id, tmp_path)
         await _answer(w, verify, {"make lint": "app.py:2: E501 line too long"})
+        assert task(w, task_id).status == "verifying"
+        baseline = await _on_base(w, implement, verify)
+        assert baseline["verify_commands"] == ["make lint"]
         current = task(w, task_id)
         assert current.status == "implementing"
         assert "did not pass" in current.status_reason
@@ -190,8 +205,10 @@ async def test_a_red_check_makes_a_new_attempt_and_the_third_fails_the_task(tmp_
         assert second["branch"].endswith("-a2")
         assert "- The check `make lint` failed (exit 1):" in second["previous_checks"]
         assert "E501 line too long" in default_prompt(Claim.model_validate(second))
-        # Red again: max_attempts (2) attempts failed, so no third is made.
+        # Red again: max_attempts (2) attempts failed, so no third is made;
+        # the runs on the base are not attempts.
         await _answer(w, verify2, {"python -m pytest -q": "1 failed"})
+        await _on_base(w, second, verify2)
         current = task(w, task_id)
         assert current.status == "failed"
         assert "2 of 2 attempts failed" in current.status_reason
@@ -204,8 +221,9 @@ async def test_a_hidden_check_s_output_never_reaches_the_next_prompt(tmp_path, m
     async with pipeline_world(tmp_path, monkeypatch) as w:
         _policy(w)
         task_id = await new_task(w)
-        _implement, verify = await _to_checks(w, task_id, tmp_path)
+        implement, verify = await _to_checks(w, task_id, tmp_path)
         await _answer(w, verify, {HIDDEN: f"{SECRET}: expected 3 retries"})
+        await _on_base(w, implement, verify)
         assert task(w, task_id).status == "implementing"
         # People see the hidden check's output on its evidence row.
         hidden = _evidence(w, verify["run_id"])[-1]
@@ -267,3 +285,48 @@ async def test_a_check_this_place_cannot_run_sends_the_diff_to_a_person_not_the_
         assert len([r for r in runs(w, task_id) if r.stage == "implement"]) == 1
         assert artifact(w, task_id, "diff").structured["checks_passed"] is False
         assert w.hosting.pulls == []
+
+
+async def test_a_check_that_fails_on_the_base_too_sends_the_diff_to_a_person(
+        tmp_path, monkeypatch):
+    """A failed check is run again on the base the change was made on before
+    the agent is told: failing there too (the place lacks something, the
+    repository was red already), it says nothing of the change. No new
+    attempt, no money spent on one: the diff waits for a person, told which."""
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        set_policy(w, push_before_diff_review=True)
+        task_id = await new_task(w)
+        implement, verify = await _to_checks(w, task_id, tmp_path)
+        denied = "PermissionError: [Errno 13] /tmp/pytest-of-x/bin/claude"
+        await _answer(w, verify, {"python -m pytest -q": denied})
+        baseline = await _on_base(w, implement, verify, {"python -m pytest -q": denied})
+        current = task(w, task_id)
+        assert current.status == "awaiting_diff_review", current.status_reason
+        assert current.status_reason.startswith(
+            "These checks fail on the base too, before this change: python -m pytest -q.")
+        assert len([r for r in runs(w, task_id) if r.stage == "implement"]) == 1
+        diff = artifact(w, task_id, "diff").structured
+        assert diff["failing_on_base"] == ["python -m pytest -q"]
+        assert diff["checks_passed"] is False
+        [on_base] = _evidence(w, baseline["run_id"])
+        assert (on_base.title, on_base.outcome) == ("On the base: python -m pytest -q", "failed")
+        assert len(_evidence(w, verify["run_id"])) == 2      # kept once, not again
+        r = await decide(w, task_id, "diff", "approve", sha256=artifact(w, task_id, "diff").sha256)
+        assert r.status_code == 200, r.text
+        [pull] = w.hosting.pulls
+        assert "some fail on the base too" in pull["body"]
+
+
+async def test_a_check_the_change_broke_goes_back_to_the_agent_beside_one_that_was_red(
+        tmp_path, monkeypatch):
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        task_id = await new_task(w)
+        implement, verify = await _to_checks(w, task_id, tmp_path)
+        await _answer(w, verify, {"python -m pytest -q": "1 failed", "make lint": "E501"})
+        await _on_base(w, implement, verify, {"make lint": "E501"})
+        current = task(w, task_id)
+        assert current.status == "implementing", current.status_reason
+        assert artifact(w, task_id, "diff").structured["failing_on_base"] == ["make lint"]
+        second = await take(w)
+        assert "- The check `python -m pytest -q` failed (exit 1):" in second["previous_checks"]
+        assert "`make lint` fails on the base too" in second["previous_checks"]

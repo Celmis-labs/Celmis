@@ -390,12 +390,21 @@ def _stale_runs(session, task) -> list:  # noqa: ANN001
     return [r for r in _this_start(session, task) if r.status == R.STALE.value]
 
 
+def _baseline_runs(session, task) -> set[str]:  # noqa: ANN001
+    """The VERIFY runs that ran failed checks again on the base of a change."""
+    return {str(d.structured["baseline_run_id"]) for d in _artifacts(session, task.id, "diff")
+            if (d.structured or {}).get("baseline_run_id")}
+
+
 def _failed_runs(session, task) -> list:  # noqa: ANN001
     """The attempts of this start that failed: a run that errored, an
     implementation that did not apply, checks that failed. A stale run is
     not one (:data:`MAX_STALE`), nor checks that could not run."""
     failed = []
+    baselines = _baseline_runs(session, task)
     for run in _this_start(session, task):
+        if run.id in baselines:
+            continue        # the checks on the base: what they find is not the agent's
         if run.status == R.ERROR.value:
             failed.append(run)
         elif run.status == R.COMPLETE.value and run.stage == Stage.IMPLEMENT.value:
@@ -1710,10 +1719,15 @@ def _checks_waiting(session, task):  # noqa: ANN001,ANN202
 
 def _after_checks(session, task, run, diff, verify, now: datetime) -> None:  # noqa: ANN001
     """The VERIFY run ended: whoever takes the step (one conditional UPDATE
-    of the task's time) records the checks and moves the task on."""
-    from src.db.models import FactoryTask
+    of the task's time) records the checks and moves the task on, once the
+    run that tries the failed ones on the base (when there is one) ended too."""
+    from src.db.models import FactoryRun, FactoryTask
 
     if verify is not None and verify.status in {s.value for s in RUN_LIVE}:
+        return
+    base_id = (diff.structured or {}).get("baseline_run_id")
+    baseline = session.get(FactoryRun, base_id) if base_id else None
+    if baseline is not None and baseline.status in {s.value for s in RUN_LIVE}:
         return
     claimed = session.execute(
         sa.update(FactoryTask)
@@ -1730,17 +1744,76 @@ def _after_checks(session, task, run, diff, verify, now: datetime) -> None:  # n
         session.rollback()
 
 
+#: Why a change whose failing checks fail on its base too waits for a person.
+FAILS_ON_BASE = ("These checks fail on the base too, before this change: {}. They say "
+                 "nothing of the change. Read the diff and the checks' output before "
+                 "approving.")
+
+
+def _failed_checks(verify) -> list[str]:  # noqa: ANN001
+    """The commands of ``verify`` (a VERIFY run) that ran and failed."""
+    if verify is None or verify.status != R.COMPLETE.value:
+        return []
+    return [str(c.get("command")) for c in (verify.result or {}).get("checks") or []
+            if c.get("kind") == "check" and c.get("outcome") == "failed"]
+
+
+def _start_baseline(session, task, run, diff, structured: dict, failed: list[str]) -> bool:  # noqa: ANN001
+    """Run the checks that failed again, on the base the change was made on,
+    before the agent is told it broke them: one that fails there too is the
+    place's or the repository's, not the change's. True when the task now
+    waits for that run (or moved on meanwhile); False when it cannot start,
+    and the checks are taken as they are."""
+    pol = policies.for_workspace(session, task.workspace_id)
+    spec = run.claim_spec or {}
+    extra = {key: spec.get(key) for key in ("plan", "plan_sha256", "allowed_paths",
+                                            "snapshot_hash")}
+    extra["verify_commands"] = failed
+    base = {slug: info["base_sha"] for slug, info in structured["repos"].items()}
+    structured["baseline_run_id"] = str(uuid.uuid4())
+    diff.structured = structured
+    try:
+        _make_run(session, task, Stage.VERIFY, pol, extra, T.VERIFYING,
+                  run_id=structured["baseline_run_id"], heads=base)
+    except Exception:  # noqa: BLE001 — without a baseline the checks stand as they are
+        session.rollback()
+        logger.warning("factory_checks_baseline_not_started task=%s", task.id, exc_info=True)
+        return False
+    return True
+
+
 def _record_checks(session, task, run, diff, verify, step: _Step) -> None:  # noqa: ANN001
+    from src.db.models import FactoryRun
+
     structured = dict(diff.structured)
     sources = [c["source"] for c in structured["checks"]]
     done = verify is not None and verify.status == R.COMPLETE.value
     results = list((verify.result or {}).get("checks") or []) if done else []
+    failed = _failed_checks(verify)
+    base_id = structured.get("baseline_run_id")
+    if base_id:
+        baseline = session.get(FactoryRun, base_id)
+        on_base = set(_failed_checks(baseline))
+        for check in (baseline.result or {}).get("checks") or [] if baseline is not None else []:
+            if check.get("kind") != "check" or check.get("command") not in failed:
+                continue
+            hidden = any(c["source"] == "hidden" and c["command"] == check.get("command")
+                         for c in structured["checks"])
+            title = ("Hidden check, on the base" if hidden
+                     else f"On the base: {check.get('command')}")
+            _evidence(session, baseline, "check", title, str(check.get("outcome") or "not_run"),
+                      "harness", {"command": check.get("command"), "source": "baseline",
+                                  "exit_code": check.get("exit_code"),
+                                  "output": "" if hidden else str(check.get("output") or "")})
+        structured["failing_on_base"] = [c for c in failed if c in on_base]
     ran = 0
     for check in results:
         source = "install"
         if check.get("kind") == "check":
             source = sources[ran] if ran < len(sources) else "plan"
             ran += 1
+        if base_id:
+            continue    # its evidence was kept before the run on the base
         title = ("Hidden check (only people see it)" if source == "hidden"
                  else f"{'Install' if source == 'install' else 'Check'}: {check.get('command')}")
         _evidence(session, verify, "check", title, str(check.get("outcome") or "not_run"),
@@ -1751,13 +1824,23 @@ def _record_checks(session, task, run, diff, verify, step: _Step) -> None:  # no
         _evidence(session, verify, "check", "The checks could not run", "not_run", "harness",
                   {"output": verify.status_reason or verify.status})
     passed = done and ran == len(sources) and all(c.get("outcome") == "passed" for c in results)
+    if failed and not base_id and _start_baseline(session, task, run, diff, structured, failed):
+        return
     structured["checks_passed"] = passed
     # Checks that ran to the end, none of them failing, but not all of them
     # run (a program this place lacks): nothing the agent can fix, so the
     # diff goes to a person, said so, whatever the policy's diff gate.
-    unrun = done and not passed and ran == len(sources) and not any(
-        c.get("outcome") == "failed" for c in results)
-    if unrun:
+    on_base = structured.get("failing_on_base") or []
+    unrun = done and not passed and ran == len(sources) and all(
+        c.get("command") in on_base for c in results if c.get("outcome") == "failed")
+    if unrun and on_base:
+        named = [c for c in on_base if not any(
+            x["source"] == "hidden" and x["command"] == c for x in structured["checks"])]
+        hidden = len(on_base) - len(named)
+        listed = "; ".join(named + ([f"{hidden} hidden check(s)"] if hidden else []))
+        structured["gated"] = True
+        structured["gate_reason"] = FAILS_ON_BASE.format(listed)[:500]
+    elif unrun:
         named = [str(c.get("command")) for c, src in zip(
             [c for c in results if c.get("kind") == "check"], sources, strict=False)
             if c.get("outcome") != "passed" and src != "hidden"]
@@ -1805,13 +1888,14 @@ def _previous_checks(session, task) -> str | None:  # noqa: ANN001
     if diff is None or diff.structured.get("checks_passed") is not False:
         return None
     return _checks_note(session.get(FactoryRun, diff.structured["checks_run_id"]),
-                        diff.structured["checks"])
+                        diff.structured["checks"], diff.structured.get("failing_on_base") or [])
 
 
-def _checks_note(verify, checks: list[dict]) -> str:  # noqa: ANN001
+def _checks_note(verify, checks: list[dict], on_base: list[str] = ()) -> str:  # noqa: ANN001
     """Each check that did not pass, for the agent: the command, its exit
     code and the end of its output; a hidden check only as "a hidden check
-    failed", nothing of its command or its output."""
+    failed", nothing of its command or its output. One that fails on the base
+    too is said to: the agent need not make it pass."""
     if verify is None or verify.status != R.COMPLETE.value:
         return ("The checks could not run: "
                 f"{(verify.status_reason if verify is not None else '') or 'no reason given'}")
@@ -1829,6 +1913,10 @@ def _checks_note(verify, checks: list[dict]) -> str:  # noqa: ANN001
                 lines.append("- a hidden check failed")
             continue
         what = "Installing the dependencies with" if source == "install" else "The check"
+        if source != "install" and check.get("command") in on_base:
+            lines.append(f"- The check `{check.get('command')}` fails on the base too, before "
+                         "your change: leave it, unless the task is to fix it.")
+            continue
         tail = str(check.get("output") or "")[-3000:]
         lines.append(f"- {what} `{check.get('command')}` "
                      f"{'was not run' if check.get('outcome') == 'not_run' else 'failed'} "
@@ -1845,6 +1933,17 @@ def _checks_line(diff_row) -> list[str]:  # noqa: ANN001
         # `## Verify` commands and the policy's, and here there were none.
         return ["- Checks: none ran. The plan named no `## Verify` commands and the "
                 "workspace's policy has no verify commands or hidden checks."]
+    on_base = structured.get("failing_on_base") or []
+    if on_base and structured.get("checks_passed") is False:
+        shown = [c["command"] for c in checks
+                 if c["source"] != "hidden" and c["command"] in on_base]
+        lines = ["- Checks: some fail on the base too, before this change, so they say nothing "
+                 "of it; a person read the diff. Failing on the base:"]
+        if shown:
+            lines += ["", _fenced("\n".join(shown))]
+        if len(shown) < len(on_base):
+            lines.append(f"  and {len(on_base) - len(shown)} hidden check(s)")
+        return lines
     if structured.get("checks_passed") is not True:
         return ["- Checks: the plan's verify commands and hidden checks have not run on this "
                 "change."]

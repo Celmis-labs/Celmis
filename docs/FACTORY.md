@@ -45,6 +45,16 @@ against it, and holds it at the diff gate as for a server run. Runs on the
 developer's subscription do not count against the task's cost limit: the
 task's page shows the CLI's estimate for them apart.
 
+**A check that fails on the base too.** When a check fails, Celmis runs the
+failed checks again on the base the change was made on (a VERIFY run of its
+own, offline, no model, not one of the task's attempts). A check that fails
+there too says nothing of the change (the repository was red already, or the
+server lacks something), so no new attempt is made: the diff waits for a
+person, told which checks, and the PR body says so. A check that passes on
+the base and fails on the change goes back to the agent, told which ones were
+red already. The checks container's `/tmp` is executable, so a test that
+writes a program into a temporary directory and runs it works there.
+
 **What reaches the git host, and when.** `refs/celmis/<task-key>-a<N>` is
 pushed as soon as an attempt's commits are built, before the diff gate (after
 the protected-path gate, when there is one). It is not a branch: no CI runs

@@ -115,6 +115,9 @@
 - A rework's claim says whether its base passed a person's diff review (`reviewed`), and the runner client can send the runs it holds with its heartbeat.
 - A plan artifact carries its steps (`decompose`, `steps`, `docs_step`) and a spec its ADRs (`adrs`); every item of the factory overview says whether the caller may review it (`can_review`).
 
+- A failed check is run again on the base of the change before the agent is told. One that fails there too waits for a person at the diff gate, with no new attempt and no money spent; one the change broke goes back to the agent, told which checks were red already. The runs on the base are not attempts.
+- The engine and checks containers mount `/tmp` executable: tests that write a program into a temporary directory and run it pass there, as they do on a developer's machine.
+
 ### Tests
 
 - **A factory task reaches a merged PR through the real runner and engine-host.** The API over
