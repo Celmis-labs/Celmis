@@ -10,12 +10,12 @@
  * the research, the decisions in full and the log are a tab away.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeftIcon, ArrowRightIcon, HandIcon } from "lucide-react";
 
 import {
-  AutonomyChip, ComplexStatusPill, Fact, HardStopMark, NowLine, etaText, moneyText,
+  AutonomyChip, Fact, HardStopMark, NowLine, StageBadge, StageTrack, etaText, moneyText,
   stageLabel,
 } from "@/app/(app)/factory/_components/overview";
 import { TaskStatusPill } from "@/app/(app)/factory/_components/parts";
@@ -26,9 +26,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DetailRail, DetailRailSection } from "@/components/ui/detail-rail";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { usd, useRepoNames } from "@/lib/factory";
+import { safeHref, usd, useRepoNames } from "@/lib/factory";
 import {
-  AUTONOMY_KEY, PROGRESS_STAGES, stageIndex, whatKey,
+  AUTONOMY_KEY, SOURCE_KEY, whatKey,
   type ComplexArtefact, type ComplexTaskDetail,
 } from "@/lib/factory-complex";
 import { formatDateTime } from "@/lib/format";
@@ -45,8 +45,23 @@ export function ComplexView({ task, log }: {
 }) {
   const t = useT();
   const adrs = task.artefacts.filter((a) => a.kind === "adr");
+  const [tab, setTab] = useState("overview");
+  // An ADR chosen in the rail: the Decisions tab opens on it.
+  const [adr, setAdr] = useState<string | null>(null);
+  useEffect(() => {
+    if (tab !== "decisions" || !adr) return;
+    const el = document.getElementById(adrAnchor(adr));
+    el?.scrollIntoView({ block: "start", behavior: "smooth" });
+    el?.focus({ preventScroll: true });
+  }, [tab, adr]);
+  const openAdr = (id: string) => {
+    setAdr(id);
+    setTab("decisions");
+  };
   return (
-    <PageShell width="wide">
+    // Room at the bottom for the assistant's round button, which floats over
+    // the page's lower right corner.
+    <PageShell width="wide" className="pb-24 sm:pb-24">
       <Link
         href="/factory"
         className="inline-flex items-center gap-1 text-sm text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]"
@@ -56,14 +71,18 @@ export function ComplexView({ task, log }: {
       </Link>
       <PageHeader
         title={task.title}
-        badge={<ComplexStatusPill task={task} />}
+        badge={
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <StageBadge stage={task.stage} />
+            <AutonomyChip level={task.autonomy} />
+          </span>
+        }
         description={task.goal}
-        actions={<AutonomyChip level={task.autonomy} />}
       />
 
       <Card>
-        <CardContent className="space-y-4 pt-4">
-          <Stages task={task} />
+        <CardContent className="space-y-4 pt-4 sm:pt-5">
+          <StageTrack task={task} labels />
           {task.hard_stop && <p className="text-xs"><HardStopMark stop={task.hard_stop} /></p>}
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-4">
             <Fact label={t("factory.complex.eta")} value={etaText(t, task.eta)} />
@@ -86,8 +105,10 @@ export function ComplexView({ task, log }: {
       </Card>
 
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-        <Tabs defaultValue="overview" className="min-w-0 flex-1">
-          <TabsList aria-label={t("factory.complex.tabs")}>
+        <Tabs value={tab} onValueChange={setTab} className="min-w-0 flex-1">
+          {/* Left like every tab row; on a phone it scrolls sideways
+              rather than cutting the last tab off. */}
+          <TabsList aria-label={t("factory.complex.tabs")} className="max-w-full self-start justify-start overflow-x-auto">
             <TabsTrigger value="overview">{t("factory.complex.tabOverview")}</TabsTrigger>
             <TabsTrigger value="research">{t("factory.complex.tabResearch")}</TabsTrigger>
             <TabsTrigger value="decisions">{t("factory.complex.tabDecisions", { count: adrs.length })}</TabsTrigger>
@@ -111,51 +132,9 @@ export function ComplexView({ task, log }: {
             {log ?? <EmptyCard text={t("factory.complex.noLog")} />}
           </TabsContent>
         </Tabs>
-        <Rail artefacts={task.artefacts} />
+        <Rail artefacts={task.artefacts} onOpenAdr={openAdr} />
       </div>
     </PageShell>
-  );
-}
-
-/** Every stage by name, the passed ones ticked, the current one marked; on a
- *  phone only the current one is named under the bar. */
-function Stages({ task }: { task: ComplexTaskDetail }) {
-  const t = useT();
-  const at = stageIndex(task.stage);
-  const done = task.stage === "done";
-  const failed = task.stage === "rolled_back";
-  const waiting = !!task.hard_stop || task.needs_you > 0;
-  return (
-    <ol className="grid grid-cols-8 gap-1" aria-label={t("factory.complex.stages")}>
-      {PROGRESS_STAGES.map((s, i) => {
-        const past = done || i < at;
-        const current = !done && i === at;
-        return (
-          <li key={s} aria-current={current ? "step" : undefined} className="min-w-0">
-            <span
-              aria-hidden
-              className={cn(
-                "block h-1.5 rounded-full",
-                past && "bg-[var(--color-status-success)]",
-                current && (failed
-                  ? "bg-[var(--color-status-failed)]"
-                  : waiting ? "bg-[var(--color-attention)]" : "bg-[var(--color-primary)]"),
-                !past && !current && "bg-[var(--color-muted)] ring-1 ring-inset ring-[var(--color-border)]",
-              )}
-            />
-            <span
-              className={cn(
-                "mt-1.5 block truncate text-2xs",
-                current ? "font-semibold text-[var(--color-foreground)]" : "text-[var(--color-muted-foreground)] max-sm:sr-only",
-              )}
-            >
-              {current && failed ? stageLabel(t, "rolled_back") : stageLabel(t, s)}
-              {past && <span className="sr-only"> ({t("factory.complex.stagePassed")})</span>}
-            </span>
-          </li>
-        );
-      })}
-    </ol>
   );
 }
 
@@ -263,27 +242,25 @@ function MarkdownCard({ title, text }: { title: string; text?: string | null }) 
   );
 }
 
+const adrAnchor = (id: string) => `adr-${id}`;
+
+/** A decision in full: context, options, the decision and its consequences. */
 function AdrCard({ adr }: { adr: ComplexArtefact }) {
   const t = useT();
   return (
-    <Card>
-      <details className="group">
-        <summary className="flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-xl p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]">
-          <span className="min-w-0 flex-1 basis-56">
-            <span className="block text-sm font-medium">{adr.title}</span>
-            {adr.summary && <span className="mt-0.5 block text-xs text-[var(--color-muted-foreground)]">{adr.summary}</span>}
-          </span>
+    <Card id={adrAnchor(adr.id)} tabIndex={-1} className="scroll-mt-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]">
+      <CardHeader>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <CardTitle className="min-w-0 flex-1 basis-56 text-base">{adr.title}</CardTitle>
           <ArtefactMeta a={adr} />
-        </summary>
-        {adr.body && (
-          <div className="border-t border-[var(--color-border)] px-4 pb-4 pt-3">
-            <Markdown text={adr.body} baseLevel={3} className="max-w-prose" />
-          </div>
-        )}
-        {!adr.body && (
-          <p className="px-4 pb-4 text-xs text-[var(--color-muted-foreground)]">{t("factory.complex.notWrittenYet")}</p>
-        )}
-      </details>
+        </div>
+        {adr.summary && <p className="text-sm text-[var(--color-muted-foreground)]">{adr.summary}</p>}
+      </CardHeader>
+      <CardContent>
+        {adr.body
+          ? <Markdown text={adr.body} baseLevel={4} className="max-w-prose" />
+          : <p className="text-sm text-[var(--color-muted-foreground)]">{t("factory.complex.notWrittenYet")}</p>}
+      </CardContent>
     </Card>
   );
 }
@@ -304,12 +281,22 @@ function ArtefactMeta({ a }: { a: ComplexArtefact }) {
   return (
     <span className="flex shrink-0 flex-wrap gap-x-2 text-xs text-[var(--color-muted-foreground)]">
       {state && <span className="font-medium text-[var(--color-foreground)]">{state}</span>}
-      {a.source && (a.source.href
-        ? <a href={a.source.href} className="underline-offset-4 hover:underline">{a.source.label}</a>
-        : <span>{a.source.label}</span>)}
+      {a.source && <SourceLabel source={a.source} />}
       <span>{formatDateTime(a.updated_at)}</span>
     </span>
   );
+}
+
+/** Where an artefact came from, in the reader's language when its kind is
+ *  known ("Review of PR #8"), a link when it has an http(s) one. */
+function SourceLabel({ source }: { source: NonNullable<ComplexArtefact["source"]> }) {
+  const t = useT();
+  const key = source.kind ? SOURCE_KEY[source.kind] : undefined;
+  const text = key ? t(key, { name: source.label }).trim() : source.label;
+  const href = safeHref(source.href);
+  return href
+    ? <a href={href} target="_blank" rel="noreferrer" className="text-[var(--color-primary)] underline-offset-4 hover:underline">{text}</a>
+    : <span>{text}</span>;
 }
 
 const RAIL: { kind: ComplexArtefact["kind"]; title: string; empty: string }[] = [
@@ -319,7 +306,7 @@ const RAIL: { kind: ComplexArtefact["kind"]; title: string; empty: string }[] = 
   { kind: "doc", title: "factory.complex.railDocs", empty: "factory.complex.railNoDocs" },
 ];
 
-function Rail({ artefacts }: { artefacts: ComplexArtefact[] }) {
+function Rail({ artefacts, onOpenAdr }: { artefacts: ComplexArtefact[]; onOpenAdr: (id: string) => void }) {
   const t = useT();
   return (
     <DetailRail title={t("factory.complex.rail")}>
@@ -329,6 +316,7 @@ function Rail({ artefacts }: { artefacts: ComplexArtefact[] }) {
           title={t(r.title)}
           empty={t(r.empty)}
           // Open blockers first: a resolved one is history.
+          onOpen={r.kind === "adr" ? onOpenAdr : undefined}
           items={artefacts
             .filter((a) => a.kind === r.kind)
             .sort((a, b) => Number(a.state === "resolved") - Number(b.state === "resolved"))}
@@ -338,7 +326,13 @@ function Rail({ artefacts }: { artefacts: ComplexArtefact[] }) {
   );
 }
 
-function RailList({ title, empty, items }: { title: string; empty: string; items: ComplexArtefact[] }) {
+function RailList({ title, empty, items, onOpen }: {
+  title: string;
+  empty: string;
+  items: ComplexArtefact[];
+  /** A line that opens in full elsewhere (an ADR in the Decisions tab). */
+  onOpen?: (id: string) => void;
+}) {
   const t = useT();
   const [all, setAll] = useState(false);
   const shown = all ? items : items.slice(0, RAIL_LIMIT);
@@ -350,12 +344,22 @@ function RailList({ title, empty, items }: { title: string; empty: string; items
         <ul className="space-y-2.5">
           {shown.map((a) => (
             <li key={a.id} className="text-sm">
-              <p className={cn("font-medium leading-snug", a.state === "resolved" && "text-[var(--color-muted-foreground)] line-through")}>
-                {a.title}
-              </p>
+              {onOpen ? (
+                <button
+                  type="button"
+                  onClick={() => onOpen(a.id)}
+                  className="rounded-sm text-left font-medium leading-snug hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
+                >
+                  {a.title}
+                </button>
+              ) : (
+                <p className={cn("font-medium leading-snug", a.state === "resolved" && "text-[var(--color-muted-foreground)] line-through")}>
+                  {a.title}
+                </p>
+              )}
               {a.summary && <p className="mt-0.5 text-xs text-[var(--color-muted-foreground)]">{a.summary}</p>}
               {a.owner && <OwnerLine owner={a.owner} />}
-              {a.source && <p className="mt-0.5 text-2xs text-[var(--color-muted-foreground)]">{a.source.label}</p>}
+              {a.source && <p className="mt-0.5 text-2xs text-[var(--color-muted-foreground)]"><SourceLabel source={a.source} /></p>}
             </li>
           ))}
         </ul>

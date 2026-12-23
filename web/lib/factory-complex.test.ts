@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { FactoryTask } from "@/lib/factory";
 import {
-  PROGRESS_STAGES, STAGE_KEY, complexRunStatus, hoursText, overviewFromTasks, stageIndex, whatKey,
+  PROGRESS_STAGES, STAGE_KEY, endStatus, hoursRange, hoursText, overviewFromTasks, stageIndex, whatKey,
 } from "@/lib/factory-complex";
 import { MOCK_OVERVIEW, mockComplex } from "@/lib/factory-complex-mock";
 
@@ -48,11 +48,11 @@ describe("stages", () => {
     expect(stageIndex("rolled_back")).toBe(PROGRESS_STAGES.indexOf("verifying"));
     expect(stageIndex("unheard_of")).toBe(0);
   });
-  it("draws a person's turn as waiting, a hard stop included", () => {
-    expect(complexRunStatus({ stage: "building", needs_you: 0 })).toBe("running");
-    expect(complexRunStatus({ stage: "review", needs_you: 0, hard_stop: "secret" })).toBe("waiting");
-    expect(complexRunStatus({ stage: "rolled_back", needs_you: 0 })).toBe("failed");
-    expect(complexRunStatus({ stage: "done", needs_you: 2 })).toBe("success");
+  it("draws only an ended stage as a state", () => {
+    expect(endStatus("building")).toBeNull();
+    expect(endStatus("review")).toBeNull();
+    expect(endStatus("rolled_back")).toBe("failed");
+    expect(endStatus("done")).toBe("success");
   });
 });
 
@@ -62,6 +62,11 @@ describe("hoursText", () => {
     expect(hoursText(0.3, unit)).toBe("18 min");
     expect(hoursText(5.4, unit)).toBe("5 h");
     expect(hoursText(72, unit)).toBe("3 d");
+  });
+  it("says the unit of a range once", () => {
+    expect(hoursRange(3, 6, unit)).toBe("3–6 h");
+    expect(hoursRange(0.6, 2, unit)).toBe("36 min–2 h");
+    expect(hoursRange(4, 4.2, unit)).toBe("4 h");
   });
 });
 

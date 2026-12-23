@@ -139,8 +139,20 @@ export type ComplexArtefact = {
   owner?: ArtefactOwner | null;
   /** Markdown, for an ADR or a doc opened in full. */
   body?: string | null;
-  source?: { label: string; href?: string } | null;
+  /** Where it came from. With a `kind` this build knows, the page says it in
+   *  the reader's language and `label` is only the name ("PR #8"). */
+  source?: { kind?: SourceKind | null; label: string; href?: string | null } | null;
   updated_at: string;
+};
+
+export type SourceKind = "decision" | "dependency" | "review" | "task" | "run";
+
+export const SOURCE_KEY: Record<SourceKind, string> = {
+  decision: "factory.source.decision",
+  dependency: "factory.source.dependency",
+  review: "factory.source.review",
+  task: "factory.source.task",
+  run: "factory.source.run",
 };
 
 export type ComplexStep = Pick<
@@ -202,22 +214,37 @@ export function overviewFromTasks(tasks: readonly FactoryTask[]): FactoryOvervie
   };
 }
 
-/** Hours as a person reads them: minutes under an hour, whole hours under two
+type Units = { min: string; h: string; d: string };
+
+/** Hours as a number and a unit: minutes under an hour, whole hours under two
  *  days, days after that. */
-export function hoursText(h: number, unit: { min: string; h: string; d: string }): string {
-  if (h < 1) return `${Math.max(1, Math.round(h * 60))} ${unit.min}`;
-  if (h < 48) return `${Math.round(h)} ${unit.h}`;
-  return `${Math.round(h / 24)} ${unit.d}`;
+function hoursParts(h: number, unit: Units): [number, string] {
+  if (h < 1) return [Math.max(1, Math.round(h * 60)), unit.min];
+  if (h < 48) return [Math.round(h), unit.h];
+  return [Math.round(h / 24), unit.d];
 }
 
-/** A stage on the shared status scale: a person's turn first, then what
- *  went wrong, then what is moving. */
-export function complexRunStatus(c: Pick<ComplexTaskSummary, "stage" | "needs_you" | "hard_stop">): RunStatus {
-  if (c.stage === "done") return "success";
-  if (c.stage === "rolled_back") return "failed";
-  if (c.stage === "cancelled") return "skipped";
-  if (c.hard_stop || c.needs_you > 0) return "waiting";
-  return "running";
+export function hoursText(h: number, unit: Units): string {
+  const [n, u] = hoursParts(h, unit);
+  return `${n} ${u}`;
+}
+
+/** "3–6 h", the unit said once; "40 min–2 h" when the ends differ in unit. */
+export function hoursRange(low: number, high: number, unit: Units): string {
+  const [a, ua] = hoursParts(low, unit);
+  const [b, ub] = hoursParts(high, unit);
+  if (ua === ub) return a === b ? `${a} ${ua}` : `${a}–${b} ${ua}`;
+  return `${a} ${ua}–${b} ${ub}`;
+}
+
+/** A stage that ended, on the shared status scale; null while it is on its
+ *  way, which is drawn as a plain stage, not as a state that wants a person
+ *  (that is the "decisions for you" count). */
+export function endStatus(stage: string): RunStatus | null {
+  if (stage === "done") return "success";
+  if (stage === "rolled_back") return "failed";
+  if (stage === "cancelled") return "skipped";
+  return null;
 }
 
 /** Where the stepper stands: the index of the stage in PROGRESS_STAGES. A

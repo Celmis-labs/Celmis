@@ -31,6 +31,7 @@ import {
 import {
   AutonomyChip, ComplexList, NowPanel, OverviewStrip,
 } from "@/app/(app)/factory/_components/overview";
+import { SettingsDialog } from "@/app/(app)/factory/_components/settings-dialog";
 import { TaskList } from "@/app/(app)/factory/_components/task-list";
 import { EngineChoice } from "@/ee/factory/engine-choice";
 import { NewTaskDialog } from "@/ee/factory/new-task-dialog";
@@ -83,6 +84,9 @@ function Overview({ status }: { status: FactoryStatusDoc }) {
         <div className="flex flex-wrap items-center gap-2">
           {overview.data?.autonomy && <AutonomyChip level={overview.data.autonomy} />}
           <TrackerSettings status={status} />
+          {status.can_grant && status.licensed && (
+            <SettingsDialog><EngineChoice status={status} /></SettingsDialog>
+          )}
           <WorkspaceSwitch status={status} />
           <Link href="/factory/runners" className={buttonVariants({ variant: "outline" })}>
             {t("factory.runner.list.title")}
@@ -98,7 +102,6 @@ function Overview({ status }: { status: FactoryStatusDoc }) {
     >
       <LicenceBanner status={status} />
       <TrialStrip status={status} />
-      <EngineChoice status={status} />
 
       <OverviewStrip overview={overview.data} loading={overview.isPending} />
       {overview.isError && (
@@ -110,7 +113,7 @@ function Overview({ status }: { status: FactoryStatusDoc }) {
         <TaskList canCreate={canCreate} openNew={openNew} />
       ) : (
         <Tabs value={tab} onValueChange={setTab}>
-          <TabsList aria-label={t("factory.overview.tabs")}>
+          <TabsList aria-label={t("factory.overview.tabs")} className="max-w-full self-start justify-start overflow-x-auto">
             <TabsTrigger value="complex">
               {t("factory.overview.tabComplex", { count: complex.length })}
             </TabsTrigger>
@@ -126,6 +129,9 @@ function Overview({ status }: { status: FactoryStatusDoc }) {
           </TabsContent>
         </Tabs>
       )}
+
+      {/* Room for the assistant's round button over the lower right corner. */}
+      <div aria-hidden className="h-12" />
 
       {canCreate && <NewTaskDialog
         open={creating}

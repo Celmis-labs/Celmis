@@ -16,8 +16,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatTile, StatTileGrid } from "@/components/ui/stat-tile";
 import { StatusPill } from "@/components/ui/status";
+import { Tooltip } from "@/components/ui/tooltip";
 import {
-  AUTONOMY_KEY, HARD_STOP_KEY, PROGRESS_STAGES, STAGE_KEY, complexRunStatus, hoursText,
+  AUTONOMY_KEY, HARD_STOP_KEY, PROGRESS_STAGES, STAGE_KEY, endStatus, hoursRange,
   stageIndex, whatKey,
   type AutonomyLevel, type ComplexTaskSummary, type FactoryEta, type FactoryMoney,
   type FactoryOverview, type HardStop, type OverviewItem,
@@ -103,10 +104,10 @@ export function NowPanel({ overview }: { overview: Pick<FactoryOverview, "needs_
   ] as const).filter(([, , items]) => items.length > 0);
   if (lists.length === 0) return null;
   return (
-    <div className={cn("grid gap-4", lists.length > 1 && "md:grid-cols-2", lists.length > 2 && "xl:grid-cols-3")}>
+    <div className={cn("grid gap-4", lists.length > 1 && "md:grid-cols-2", lists.length > 2 && "lg:grid-cols-3")}>
       {lists.map(([id, title, items]) => (
         <Card key={id}>
-          <CardContent className="pt-4">
+          <CardContent className="pt-4 sm:pt-5">
             <h2 className="mb-2 text-sm font-semibold">{title}</h2>
             <ul className="divide-y divide-[var(--color-border)]">
               {items.slice(0, LIST_LIMIT).map((item) => (
@@ -170,16 +171,18 @@ export function HardStopMark({ stop }: { stop: HardStop }) {
   );
 }
 
+/** "Autonomy L1", with what the level means on hover and on focus. */
 export function AutonomyChip({ level }: { level: AutonomyLevel }) {
   const t = useT();
   return (
-    <span
-      className="inline-flex items-center rounded-full border border-[var(--color-border)] px-2 py-0.5 font-mono text-2xs font-semibold"
-      title={t(AUTONOMY_KEY[level])}
-    >
-      {level}
-      <span className="sr-only">: {t(AUTONOMY_KEY[level])}</span>
-    </span>
+    <Tooltip label={t(AUTONOMY_KEY[level])} side="bottom">
+      <span
+        tabIndex={0}
+        className="inline-flex items-center whitespace-nowrap rounded-full border border-[var(--color-border)] px-2 py-0.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
+      >
+        {t("factory.autonomy.chip", { level })}
+      </span>
+    </Tooltip>
   );
 }
 
@@ -191,11 +194,9 @@ export function etaText(t: T, eta: FactoryEta | null): string {
       : t("factory.eta.unknown");
   }
   const unit = { min: t("factory.eta.min"), h: t("factory.eta.h"), d: t("factory.eta.d") };
-  const low = hoursText(eta.low_hours, unit);
-  const high = hoursText(eta.high_hours, unit);
-  const range = low === high ? low : `${low}–${high}`;
+  const range = hoursRange(eta.low_hours, eta.high_hours, unit);
   return eta.people_hours
-    ? t("factory.eta.rangePeople", { range, people: hoursText(eta.people_hours, unit) })
+    ? t("factory.eta.rangePeople", { range, people: hoursRange(eta.people_hours, eta.people_hours, unit) })
     : t("factory.eta.range", { range });
 }
 
@@ -210,56 +211,82 @@ export function stageLabel(t: T, stage: string): string {
   return key ? t(key) : stage;
 }
 
-/** "Building · 2 of 6 steps" for the building stage, the stage's word else. */
-export function stageSentence(t: T, c: Pick<ComplexTaskSummary, "stage" | "steps_done" | "steps_total">): string {
-  const word = stageLabel(t, c.stage);
-  return c.stage === "building" && c.steps_total > 0
-    ? t("factory.progress.buildingSteps", { stage: word, done: c.steps_done, total: c.steps_total })
-    : word;
+/** "Stage 3 of 8: Building". */
+export function stageSentence(t: T, stage: string): string {
+  return t("factory.progress.stageOf", {
+    n: stageIndex(stage) + 1, total: PROGRESS_STAGES.length, stage: stageLabel(t, stage),
+  });
 }
 
 /**
- * The way to production as a row of segments, one per stage: the stages
- * passed filled, the current one marked, a rolled-back task's last segment
- * in the failure colour. One image with the sentence as its name, so a
- * screen reader hears "Building · 2 of 6 steps", not eight shapes.
+ * The way to production: the stage in words over a row of segments, one per
+ * stage, the passed ones filled, the current one marked (a rolled-back
+ * task's in the failure colour). The steps of the building stage are a
+ * count of their own on the right, so the two scales are not mixed.
  */
-export function StageTrack({ task, className }: {
-  task: Pick<ComplexTaskSummary, "stage" | "steps_done" | "steps_total" | "needs_you" | "hard_stop">;
+export function StageTrack({ task, labels = false, className }: {
+  task: Pick<ComplexTaskSummary, "stage" | "steps_done" | "steps_total">;
+  /** Name every stage under its segment (from sm up). */
+  labels?: boolean;
   className?: string;
 }) {
   const t = useT();
   const at = stageIndex(task.stage);
   const done = task.stage === "done";
   const failed = task.stage === "rolled_back";
-  const waiting = !!task.hard_stop || task.needs_you > 0;
   return (
-    <div role="img" aria-label={stageSentence(t, task)} className={cn("flex gap-1", className)}>
-      {PROGRESS_STAGES.map((s, i) => {
-        const past = done || i < at;
-        const current = !done && i === at;
-        return (
-          <span
-            key={s}
-            title={stageLabel(t, s)}
-            className={cn(
-              "h-1.5 flex-1 rounded-full",
-              past && "bg-[var(--color-status-success)]",
-              current && (failed
-                ? "bg-[var(--color-status-failed)]"
-                : waiting ? "bg-[var(--color-attention)]" : "bg-[var(--color-primary)]"),
-              !past && !current && "bg-[var(--color-muted)] ring-1 ring-inset ring-[var(--color-border)]",
-            )}
-          />
-        );
-      })}
+    <div className={cn("space-y-1.5", className)}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 text-xs">
+        <span className="font-medium">{stageSentence(t, task.stage)}</span>
+        {task.steps_total > 0 && (
+          <span className="tabular-nums text-[var(--color-muted-foreground)]">
+            {t("factory.complex.stepsMerged", { done: task.steps_done, total: task.steps_total })}
+          </span>
+        )}
+      </div>
+      <ol aria-hidden className="grid grid-cols-8 gap-1">
+        {PROGRESS_STAGES.map((s, i) => {
+          const past = done || i < at;
+          const current = !done && i === at;
+          return (
+            <li key={s} className="min-w-0">
+              <span
+                className={cn(
+                  "block h-1.5 rounded-full",
+                  past && "bg-[var(--color-status-success)]",
+                  current && (failed ? "bg-[var(--color-status-failed)]" : "bg-[var(--color-primary)]"),
+                  !past && !current && "bg-[var(--color-muted)] ring-1 ring-inset ring-[var(--color-border)]",
+                )}
+              />
+              {labels && (
+                <span
+                  className={cn(
+                    "mt-1.5 hidden truncate text-2xs sm:block",
+                    current ? "font-semibold text-[var(--color-foreground)]" : "text-[var(--color-muted-foreground)]",
+                  )}
+                >
+                  {stageLabel(t, s)}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }
 
-export function ComplexStatusPill({ task }: { task: Pick<ComplexTaskSummary, "stage" | "needs_you" | "hard_stop" | "steps_done" | "steps_total"> }) {
+/** The stage as a plain word; a stage that ended as its state (done, rolled
+ *  back, cancelled). Whether a person is wanted is said apart. */
+export function StageBadge({ stage }: { stage: string }) {
   const t = useT();
-  return <StatusPill status={complexRunStatus(task)} label={stageSentence(t, task)} icon />;
+  const ended = endStatus(stage);
+  if (ended) return <StatusPill status={ended} label={stageLabel(t, stage)} icon />;
+  return (
+    <span className="inline-flex items-center whitespace-nowrap rounded-full border border-[var(--color-border)] bg-[var(--color-muted)] px-2 py-0.5 text-xs font-medium text-[var(--color-muted-foreground)]">
+      {stageLabel(t, stage)}
+    </span>
+  );
 }
 
 export function ComplexList({ tasks }: { tasks: ComplexTaskSummary[] }) {
@@ -285,7 +312,7 @@ function ComplexRow({ task }: { task: ComplexTaskSummary }) {
   return (
     <li>
       <Card className="transition-colors hover:border-[var(--color-border-strong)]">
-        <CardContent className="space-y-3 pt-4">
+        <CardContent className="space-y-3 pt-4 sm:pt-5">
           <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
             <div className="min-w-0 flex-1 basis-64">
               <Link
@@ -296,12 +323,12 @@ function ComplexRow({ task }: { task: ComplexTaskSummary }) {
               </Link>
               <p className="mt-0.5 line-clamp-1 text-sm text-[var(--color-muted-foreground)]">{task.goal}</p>
             </div>
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <AutonomyChip level={task.autonomy} />
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               {task.needs_you > 0 && (
                 <StatusPill status="waiting" label={t("factory.complex.needsYou", { count: task.needs_you })} icon />
               )}
-              <ComplexStatusPill task={task} />
+              {endStatus(task.stage) && <StageBadge stage={task.stage} />}
+              <AutonomyChip level={task.autonomy} />
             </div>
           </div>
           <StageTrack task={task} />
