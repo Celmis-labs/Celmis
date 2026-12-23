@@ -217,8 +217,10 @@ function TaskBody({ task: d, status }: { task: FactoryTaskDetail; status: Factor
       {status.licensed && <ClarifyAnswers task={d} status={status} />}
       <RequestChanges task={d} status={status} />
       {/* Side by side only where the diff keeps room to be read (its file list
-          takes 15rem of the main column); narrower, the details come under it. */}
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
+          takes 15rem of the main column); narrower, the details come under it.
+          The column may shrink below its content: a long code line of a plan
+          scrolls in its own box instead of widening the page on a phone. */}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <TaskTabs task={d} status={status} />
         <SidePanel task={d} />
       </div>
@@ -247,7 +249,7 @@ function EndReason({ task, action }: { task: FactoryTaskDetail; action?: React.R
 function TaskTabs({ task, status }: { task: FactoryTaskDetail; status: FactoryStatusDoc }) {
   const t = useT();
   return (
-    <Tabs defaultValue={CHANGES_GATES.includes(task.status) ? "changes" : "plan"}>
+    <Tabs defaultValue={CHANGES_GATES.includes(task.status) ? "changes" : "plan"} className="min-w-0">
       <TabsList className="self-start">
         <TabsTrigger value="plan">{t("factory.tab.plan")}</TabsTrigger>
         <TabsTrigger value="changes">{t("factory.tab.changes")}</TabsTrigger>
@@ -331,7 +333,7 @@ function PlanTab({ task, status }: { task: FactoryTaskDetail; status: FactorySta
               ) : (
                 /* A plan is written by an agent from text others wrote: images
                    are shown as their alt text, never fetched. */
-                <Markdown text={plan.content} images="alt" className="text-sm" />
+                <Markdown text={plan.content} images="alt" className="text-sm [overflow-wrap:anywhere]" />
               )}
               <PlanGate task={task} />
             </>
@@ -424,7 +426,7 @@ function SidePanel({ task }: { task: FactoryTaskDetail }) {
   const tracker = safeHref(task.external_url);
 
   return (
-    <aside aria-label={t("factory.side.title")}>
+    <aside aria-label={t("factory.side.title")} className="min-w-0">
       <Card>
         <CardContent className="space-y-4 pt-5 text-sm sm:pt-6">
           <dl className="space-y-3">

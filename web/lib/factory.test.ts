@@ -79,14 +79,11 @@ describe("planSteps", () => {
   it("is null for a plan of files and for no plan", () => {
     expect(planSteps(undefined)).toBeNull();
     expect(planSteps({})).toBeNull();
-    expect(planSteps({ decompose: false, steps: [step] })).toBeNull();
+    expect(planSteps({ decompose: false, steps: [], docs_step: null })).toBeNull();
   });
   it("reads the steps the artifact carries itself", () => {
     const docs = { ...step, n: 2, title: "Docs", depends_on: [1] };
     expect(planSteps({ decompose: true, steps: [step], docs_step: docs })).toEqual({ steps: [step], docs });
-  });
-  it("falls back to the structured plan", () => {
-    expect(planSteps({ structured: { decompose: true, steps: [step] } })).toEqual({ steps: [step], docs: null });
   });
   it("gives an empty list for a split with no steps, so approval stays off", () => {
     expect(planSteps({ decompose: true })).toEqual({ steps: [], docs: null });

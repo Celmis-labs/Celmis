@@ -142,7 +142,6 @@ export type FactoryArtifact = {
   decompose?: boolean;
   steps?: PlanStep[];
   docs_step?: PlanStep | null;
-  structured?: { decompose?: boolean; steps?: PlanStep[]; docs_step?: PlanStep | null } | null;
 };
 
 /** One step of a complex task's plan: it becomes a task of its own. */
@@ -156,17 +155,13 @@ export type PlanStep = {
   body?: string;
 };
 
-/** A plan's steps, from the artifact's own fields or its `structured` part;
+/** A complex task's plan as its steps and docs step (empty when it has none);
  *  null for a plan that is a file boundary, not steps. */
-export function planSteps(a: Pick<FactoryArtifact, "decompose" | "steps" | "docs_step" | "structured"> | undefined):
+export function planSteps(a: Pick<FactoryArtifact, "decompose" | "steps" | "docs_step"> | undefined):
   { steps: PlanStep[]; docs: PlanStep | null } | null {
   if (!a) return null;
-  const decompose = a.decompose ?? a.structured?.decompose ?? false;
-  if (!decompose) return null;
-  return {
-    steps: a.steps ?? a.structured?.steps ?? [],
-    docs: a.docs_step ?? a.structured?.docs_step ?? null,
-  };
+  if (!a.decompose) return null;
+  return { steps: a.steps ?? [], docs: a.docs_step ?? null };
 }
 
 export type FactoryApproval = {
