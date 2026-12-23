@@ -118,10 +118,10 @@ export function ComplexView({ task, log, ownGate, ownWait, retryStep }: {
             <StageTrack task={task} labels />
             {task.hard_stop && <p className="text-xs"><HardStopMark stop={task.hard_stop} /></p>}
             <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-4">
-              <Fact label={t("factory.complex.eta")} value={etaText(t, task.eta, task.stopped)} />
+              <Fact label={t("factory.complex.eta")} value={etaText(t, task)} />
               <Fact
                 label={t("factory.complex.spent")}
-                value={moneyText(t, task.money)}
+                value={moneyText(t, task.money, task.stage)}
                 sub={task.money.subscription_usd
                   ? t("factory.overview.subscription", { amount: usd(task.money.subscription_usd) })
                   : undefined}
