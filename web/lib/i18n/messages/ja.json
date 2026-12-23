@@ -7373,5 +7373,6 @@
   "factory.stopped.overCap": "タスクの費用上限を超えています: {spent} / {cap}。",
   "factory.stopped.overCapWhy": "1 回の実行に最大 {budget} かかるため、次の実行は始まりません。",
   "factory.stopped.raiseCap": "ワークスペースのオーナーが上限 (実行予算 × タスク費用倍率) を次の場所で引き上げます:",
-  "factory.stopped.openSettings": "ファクトリーの設定"
+  "factory.stopped.openSettings": "ファクトリーの設定",
+  "factory.stopped.raiseFirst": "先に費用上限を引き上げてください。今ステップを再試行しても、最初の実行で止まります。"
 }

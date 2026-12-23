@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { factoryWriteApi } from "@/ee/factory/factory-api";
 import { retryable, retryAs } from "@/ee/factory/retry-task";
 import { ApiError } from "@/lib/api";
+import { factoryApi } from "@/lib/factory";
 
 describe("retryable", () => {
   it("offers a failed task always", () => {
@@ -28,30 +29,31 @@ describe("retryable", () => {
 describe("retryAs", () => {
   afterEach(() => vi.restoreAllMocks());
   const done = { id: "t" } as Awaited<ReturnType<typeof factoryWriteApi.retry>>;
+  const detail = (retry_from: "start" | "implement" | null) =>
+    ({ retry_from }) as Awaited<ReturnType<typeof factoryApi.task>>;
 
-  it("tries implementation first and the start on a 409", async () => {
-    const retry = vi.spyOn(factoryWriteApi, "retry")
-      .mockRejectedValueOnce(new ApiError(409, {}, "plan changed"))
-      .mockResolvedValueOnce(done);
-    await expect(retryAs("tok", "t", "implement-or-start")).resolves.toBe(done);
-    expect(retry.mock.calls.map((c) => c[2])).toEqual(["implement", "start"]);
+  it("asks where the task can start, then posts that once", async () => {
+    for (const from of ["implement", "start"] as const) {
+      vi.spyOn(factoryApi, "task").mockResolvedValue(detail(from));
+      const retry = vi.spyOn(factoryWriteApi, "retry").mockResolvedValue(done);
+      await expect(retryAs("tok", "t", "where-it-can")).resolves.toBe(done);
+      expect(retry.mock.calls.map((c) => c[2])).toEqual([from]);
+      vi.restoreAllMocks();
+    }
   });
 
-  it("stops at implementation when the server takes it", async () => {
-    const retry = vi.spyOn(factoryWriteApi, "retry").mockResolvedValue(done);
-    await retryAs("tok", "t", "implement-or-start");
-    expect(retry.mock.calls.map((c) => c[2])).toEqual(["implement"]);
-  });
-
-  it("does not try the start on another refusal", async () => {
-    const retry = vi.spyOn(factoryWriteApi, "retry").mockRejectedValue(new ApiError(403, {}, "no"));
-    await expect(retryAs("tok", "t", "implement-or-start")).rejects.toBeInstanceOf(ApiError);
+  it("does not start over when the server refuses", async () => {
+    vi.spyOn(factoryApi, "task").mockResolvedValue(detail("implement"));
+    const retry = vi.spyOn(factoryWriteApi, "retry").mockRejectedValue(new ApiError(409, {}, "the task moved on"));
+    await expect(retryAs("tok", "t", "where-it-can")).rejects.toBeInstanceOf(ApiError);
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
-  it("asks for the step it is given", async () => {
+  it("asks for the step it is given without reading the task", async () => {
+    const read = vi.spyOn(factoryApi, "task");
     const retry = vi.spyOn(factoryWriteApi, "retry").mockResolvedValue(done);
     await retryAs("tok", "t", "start");
     expect(retry.mock.calls.map((c) => c[2])).toEqual(["start"]);
+    expect(read).not.toHaveBeenCalled();
   });
 });

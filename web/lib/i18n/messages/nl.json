@@ -7373,5 +7373,6 @@
   "factory.stopped.overCap": "Boven de geldlimiet van de taak: {spent} van {cap}.",
   "factory.stopped.overCapWhy": "Een run kan tot {budget} kosten, dus de volgende start niet.",
   "factory.stopped.raiseCap": "De eigenaar van de werkruimte verhoogt de limiet (runbudget × kostenveelvoud van de taak) in de",
-  "factory.stopped.openSettings": "fabrieksinstellingen"
+  "factory.stopped.openSettings": "fabrieksinstellingen",
+  "factory.stopped.raiseFirst": "Verhoog eerst de geldlimiet: een stap die nu opnieuw wordt geprobeerd, stopt bij zijn eerste run."
 }

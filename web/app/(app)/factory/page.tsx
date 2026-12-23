@@ -142,7 +142,7 @@ function Overview({ status }: { status: FactoryStatusDoc }) {
                 taskId={item.task_id}
                 canReview={item.can_review}
                 status={status}
-                from={item.what === "cancelled_step" ? "implement-or-start" : "start"}
+                from={item.what === "cancelled_step" ? "where-it-can" : "start"}
               />
             )
             // Nothing to press: the run starts once a server runner is up.

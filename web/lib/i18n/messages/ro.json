@@ -7373,5 +7373,6 @@
   "factory.stopped.overCap": "Peste limita de cost a sarcinii: {spent} din {cap}.",
   "factory.stopped.overCapWhy": "O rulare poate costa până la {budget}, așa că următoarea nu pornește.",
   "factory.stopped.raiseCap": "Proprietarul spațiului de lucru mărește limita (bugetul rulării × multiplul de cost al sarcinii) în",
-  "factory.stopped.openSettings": "setările fabricii"
+  "factory.stopped.openSettings": "setările fabricii",
+  "factory.stopped.raiseFirst": "Măriți mai întâi limita de cost: un pas reîncercat acum s-ar opri la prima rulare."
 }

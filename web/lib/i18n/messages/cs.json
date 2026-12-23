@@ -7373,5 +7373,6 @@
   "factory.stopped.overCap": "Nad finančním limitem úlohy: {spent} z {cap}.",
   "factory.stopped.overCapWhy": "Běh může stát až {budget}, proto další nezačne.",
   "factory.stopped.raiseCap": "Vlastník pracovního prostoru zvýší limit (rozpočet běhu × násobek nákladů úlohy) v",
-  "factory.stopped.openSettings": "nastavení továrny"
+  "factory.stopped.openSettings": "nastavení továrny",
+  "factory.stopped.raiseFirst": "Nejdřív zvyšte finanční limit: krok spuštěný znovu teď by se zastavil hned při prvním běhu."
 }

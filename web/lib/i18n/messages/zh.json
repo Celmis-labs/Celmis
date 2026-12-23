@@ -7373,5 +7373,6 @@
   "factory.stopped.overCap": "超出任务的费用上限：{spent} / {cap}。",
   "factory.stopped.overCapWhy": "一次运行最多可能花费 {budget}，因此下一次运行不会开始。",
   "factory.stopped.raiseCap": "工作区所有者可在以下位置提高上限（运行预算 × 任务费用倍数）：",
-  "factory.stopped.openSettings": "工厂设置"
+  "factory.stopped.openSettings": "工厂设置",
+  "factory.stopped.raiseFirst": "请先提高费用上限：现在重试该步骤，会在第一次运行时就停止。"
 }
