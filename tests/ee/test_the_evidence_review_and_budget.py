@@ -24,6 +24,7 @@ from src.factory import model_key
 from tests.api.rbac_world import A_REPO
 from tests.ee.factory_pipeline_support import (
     API,
+    decide,
     new_task,
     pipeline_world,
     report,
@@ -33,6 +34,8 @@ from tests.ee.factory_pipeline_support import (
     task,
     tick,
     to_diff_gate,
+    to_plan_gate,
+    work_on,
 )
 
 BUDGET_REFUSAL = ('API Error: 429 {"error":{"message":"Budget has been exceeded! Current cost: '
@@ -235,3 +238,30 @@ async def test_an_error_that_is_not_the_budget_keeps_its_own_words(tmp_path, mon
         await report(w, await take(w), outcome="error", summary="the engine crashed",
                      usage={"tokens_in": 1, "tokens_out": 1, "cost_usd": 0.1})
         assert runs(w, task_id)[0].status_reason == "the engine crashed"
+
+
+async def test_the_next_attempt_finishes_the_work_an_attempt_left_at_its_budget(tmp_path,
+                                                                               monkeypatch):
+    """A server implementation that reached its budget handed back what it
+    wrote: the next attempt's claim carries it, to apply and finish."""
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        set_policy(w, max_attempts=3)
+        task_id = await new_task(w)
+        sha = await to_plan_gate(w, task_id)
+        r = await decide(w, task_id, "plan", "approve", sha256=sha)
+        assert r.status_code == 200, r.text
+        first = await take(w)
+        await work_on(w, first, tmp_path, {"app.py": "def fetch():\n    return 'half'\n"},
+                      outcome="error", summary="the run reached its budget of 1 USD")
+        tick(w)
+        second = await take(w)
+        assert second["stage"] == "implement" and second["run_id"] != first["run_id"]
+        assert "return 'half'" in second["previous_work"]
+        assert second["previous_work"].startswith(f"# {A_REPO}\n")
+        # An attempt that ended otherwise hands nothing on.
+        (tmp_path / "b").mkdir()
+        await work_on(w, second, tmp_path / "b", {"app.py": "x = 1\n"}, outcome="error",
+                      summary="the engine stopped")
+        tick(w)
+        third = await take(w)
+        assert not third.get("previous_work")

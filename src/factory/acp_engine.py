@@ -85,6 +85,7 @@ from src.factory.protocol import (
     PLAN_FORMAT,
     SPEC_FORMAT,
     STEPS_FORMAT,
+    UNFINISHED_FORMAT,
     Claim,
     Event,
     EventType,
@@ -235,6 +236,14 @@ def default_prompt(claim: Claim) -> str:
         lines += ["", "Your earlier commit is the pull request a person reviewed; the tree is "
                   "at it. Make the changes they asked for on top of it:", "",
                   "<changes_requested>", claim.changes_requested, "</changes_requested>"]
+    if claim.previous_work:
+        lines += ["", "Your previous attempt reached its money budget before it finished. What "
+                  "it wrote so far is below, as patches against the files of this checkout "
+                  "(`git format-patch` output): make those same changes to the files first, "
+                  "then finish the work from there rather than starting again:", "",
+                  "<previous_work>", claim.previous_work, "</previous_work>"]
+    if claim.stage is Stage.IMPLEMENT:
+        lines += ["", UNFINISHED_FORMAT]
     if claim.previous_checks:
         lines += ["", "Celmis ran the checks on your previous attempt, and they did not pass:",
                   "", "<checks>", claim.previous_checks, "</checks>"]

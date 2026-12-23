@@ -155,8 +155,19 @@ lint`, `echo` …). A plan that touches only documentation needs none.
 Otherwise the plan waits for a person, and the task's `status_reason` starts
 "Celmis did not approve the plan on its own: " and says why. The planner is
 told what the checks' sandbox installs (`uv sync --locked` for each uv
-project at the root or one directory down, the root's requirements.txt,
-`npm ci`), so it can name `uv run … pytest` or `npm test`.
+project and `npm ci` for each package-lock.json, at the root or up to two
+directories down, the root's requirements.txt), so it can name
+`uv run … pytest` or `npm --prefix … test`. A check that could not run there
+holds the diff with the programs it could not find (`tsc`, `node` …).
+
+An implementation that could not finish ends its summary with a line
+`Incomplete: <what is missing, and why>` (it is asked to); its diff then
+waits for a person whatever the autonomy, its reason starting "the agent
+says the work is not finished: " (`hard_stop` `policy`). A server
+implementation stopped at its run budget hands back what it wrote, and the
+next attempt's claim carries it (`previous_work`, runner protocol 4) to
+finish rather than start again; a step's implementation gets its complex
+task's approved spec, as its plan did.
 
 At L1 and L2 the diff gate is lifted where the repository's secrets check
 passes; files outside the plan, protected paths and files that run in CI

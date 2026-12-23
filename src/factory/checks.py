@@ -59,34 +59,49 @@ class ChecksLauncher(Protocol):
                              cwd: PurePath) -> Any: ...
 
 
+#: How deep below the tree's root a project's lock file is looked for.
+PROJECT_DEPTH = 2
+
+
 def install_steps(tree: Path) -> list[str]:
-    """The install commands the files at the tree's root ask for, and a
-    ``uv sync --locked`` for each uv project at the root or one level down
-    (a uv.lock beside its pyproject.toml), as the companion's prepare step
-    looks for them."""
+    """The install commands the tree's lock files ask for: a ``uv sync
+    --locked`` for each uv project (a uv.lock beside its pyproject.toml) and
+    an ``npm ci`` for each package-lock.json, at the root or up to
+    :data:`PROJECT_DEPTH` directories down (``editors/vscode``), and the
+    root's requirements.txt, as the companion's prepare step looks for them."""
     steps = []
-    for project in _uv_projects(tree):
+    for project in _projects(tree, _uv_project):
         steps.append("uv sync --locked" + ("" if project == "." else f" --directory {project}"))
     if _plain_file(tree / "requirements.txt"):
         steps.append("python3 -m venv .celmis-venv && .celmis-venv/bin/pip install "
                      "--no-input --disable-pip-version-check -r requirements.txt")
-    if _plain_file(tree / "package-lock.json"):
-        steps.append("npm ci --no-audit --no-fund")
+    for project in _projects(tree, lambda p: _plain_file(p / "package-lock.json")):
+        steps.append("npm ci --no-audit --no-fund"
+                     + ("" if project == "." else f" --prefix {project}"))
     return steps
 
 
-def _uv_projects(tree: Path) -> list[str]:
-    found = []
-    if _uv_project(tree):
-        found.append(".")
-    try:
-        children = sorted(tree.iterdir())
-    except OSError:
-        return found
-    for child in children:
-        if (_DIR_NAME.fullmatch(child.name) and child.name != "node_modules"
-                and child.is_dir() and not child.is_symlink() and _uv_project(child)):
-            found.append(child.name)
+def _projects(tree: Path, is_project: Callable[[Path], bool]) -> list[str]:
+    """The tree's root (``.``) and its directories up to
+    :data:`PROJECT_DEPTH` down that ``is_project``, as relative paths of
+    plain names only (no dot directory, no node_modules, no link)."""
+    found = ["."] if is_project(tree) else []
+    level = [(tree, "")]
+    for _ in range(PROJECT_DEPTH):
+        below = []
+        for path, rel in level:
+            try:
+                children = sorted(path.iterdir())
+            except OSError:
+                continue
+            for child in children:
+                if (_DIR_NAME.fullmatch(child.name) and child.name != "node_modules"
+                        and child.is_dir() and not child.is_symlink()):
+                    name = f"{rel}/{child.name}" if rel else child.name
+                    below.append((child, name))
+                    if is_project(child):
+                        found.append(name)
+        level = below
     return found
 
 

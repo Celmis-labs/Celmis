@@ -273,7 +273,7 @@ async def report(w, claimed: dict, **body) -> dict:
 
 async def work_on(w, claimed: dict, tmp: Path, files: dict[str, str], *,
                   message: str = "Retry the fetch\n\nFixes #3", upload: bool = True,
-                  symlinks: dict[str, str] | None = None) -> dict:
+                  symlinks: dict[str, str] | None = None, **result) -> dict:
     """Play the server runner: fetch the bundle, commit ``files``, upload the
     series and report it. Returns the result body."""
     repo = claimed["repos"][0]
@@ -297,9 +297,10 @@ async def work_on(w, claimed: dict, tmp: Path, files: dict[str, str], *,
             headers={**bearer(w.runner_token), LEASE_HEADER: claimed["lease"]})
         assert r.status_code == 200, r.text
         assert r.json()["sha256"] == hashlib.sha256(series).hexdigest()
-    return await report(w, claimed, summary="Made the fetch retry twice. Closes #3",
-                        patches=[{"repo_slug": repo["slug"],
-                                  "sha256": hashlib.sha256(series).hexdigest(), "commits": 1}])
+    return await report(w, claimed, **{
+        "summary": "Made the fetch retry twice. Closes #3",
+        "patches": [{"repo_slug": repo["slug"], "sha256": hashlib.sha256(series).hexdigest(),
+                     "commits": 1}], **result})
 
 
 async def decide(w, task_id: str, gate: str, verb: str, who: str = "owner_a", **body):  # noqa: ANN201

@@ -421,3 +421,28 @@ async def test_a_skipped_review_is_asked_for_again_and_never_passes(tmp_path, mo
         _reviews(monkeypatch, **{"review-1": _Review()})
         poll(w)
         assert task(w, task_id).status == "merged"
+
+
+async def test_a_diff_its_agent_did_not_finish_waits_for_a_person(tmp_path, monkeypatch):
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        task_id = await _planned(w, PLAN.replace("## Files", "## Verify\n\n- uv run pytest\n\n"
+                                                 "## Files"))
+        await work_on(w, await take(w), tmp_path, {"app.py": "def fetch():\n    return 2\n"},
+                      summary="Changed the fetch.\n\nIncomplete: package-lock.json could not "
+                              "be made without npm.")
+        tick(w)
+        await pass_checks(w, task_id)
+        current = task(w, task_id)
+        assert current.status == "awaiting_diff_review", current.status_reason
+        assert current.status_reason.startswith(pipeline.UNFINISHED)
+        assert "package-lock.json" in current.status_reason
+        assert _hard_stop(w, task_id) == "policy"
+
+
+def test_a_check_the_place_could_not_run_names_the_missing_program() -> None:
+    assert pipeline._missing_programs([
+        {"kind": "check", "outcome": "not_run", "output": "sh: 1: tsc: not found"},
+        {"kind": "check", "outcome": "not_run", "output": "bash: npx: command not found"},
+        {"kind": "check", "outcome": "passed", "output": "sh: 1: ok: not found"},
+        {"kind": "install", "outcome": "failed", "output": "sh: 1: uv: not found"}]) == [
+        "tsc", "npx"]

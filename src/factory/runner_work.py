@@ -474,7 +474,11 @@ class _Run:
             # UnsafeArchive: the tree is too large to cross into the container.
             return self.result("error", f"{type(exc).__name__}: {exc}")
         if out.errors:
-            return self.result("error", "\n".join(out.errors))
+            # An implementation stopped at its budget hands back what it wrote:
+            # the next attempt starts from it, not from nothing.
+            kept = (await self.work_so_far()
+                    if claim.stage is Stage.IMPLEMENT and out.stopped == "budget" else None)
+            return self.result("error", "\n".join(out.errors), kept)
         if out.stopped is not None:
             if claim.stage is Stage.IMPLEMENT and out.stopped not in OWN_STOPS:
                 # The instance asked the run to stop (a person's access ended,

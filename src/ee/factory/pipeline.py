@@ -675,6 +675,10 @@ def _make_run(session, task, stage: Stage, pol: policies.Policy, extra: dict[str
     heads = heads or extra.pop("rework_heads", None)
     extra.pop("rework_heads", None)
     refs = {slug: rework_branch for slug in heads or {}} if rework_branch else None
+    if local is not None:
+        # A companion may speak an older protocol; the developer's own
+        # machine starts again, as before.
+        extra.pop("previous_work", None)
     if pol.language and "language" not in extra:
         extra["language"] = pol.language
     try:
@@ -801,6 +805,17 @@ def _implement_extra(session, task) -> dict[str, Any]:  # noqa: ANN001
     note = _previous_checks(session, task)
     if note:
         extra["previous_checks"] = note
+    work = _previous_work(session, task)
+    if work:
+        extra["previous_work"] = work
+    from src.ee.factory import complex as cx
+
+    if cx.is_step(task):
+        # A step is built to its complex task's approved spec (its ADRs), as
+        # it was planned to it.
+        spec = cx.approved_spec(session, task)
+        if spec is not None:
+            extra["spec"] = cx._whole(spec.content, "specification")
     asked = _rework(session, task)
     if asked is not None:
         pr, request = asked
@@ -810,6 +825,30 @@ def _implement_extra(session, task) -> dict[str, Any]:  # noqa: ANN001
                      rework_branch=next(iter(repos.values()))["branch"],
                      rework_heads={slug: info["head_sha"] for slug, info in repos.items()})
     return extra
+
+
+def _previous_work(session, task) -> str | None:  # noqa: ANN001
+    """The series the task's latest implementation wrote before it reached
+    its budget (a server runner hands it back), for the next attempt to
+    finish: None when that attempt ended otherwise, handed back nothing, or
+    wrote more than a claim carries."""
+    from src.factory.model_key import budget_refused
+
+    impl = [r for r in _this_start(session, task) if r.stage == Stage.IMPLEMENT.value]
+    last = impl[-1] if impl else None
+    if (last is None or last.status != R.ERROR.value
+            or not budget_refused(last.status_reason or "")):
+        return None
+    parts = []
+    for item in (last.result or {}).get("patches") or []:
+        slug = str((item or {}).get("repo_slug") or "")
+        try:
+            data = run_files.read(last.id, f"patch/{slug}")
+        except run_files.RunFileError:
+            continue
+        parts.append(f"# {slug}\n{data.decode('utf-8', 'replace')}")
+    text = "\n".join(parts)
+    return text if text and len(text) <= MAX_LONG_TEXT else None
 
 
 def _diff_read_by_a_person(session, task) -> bool:  # noqa: ANN001
@@ -1904,9 +1943,11 @@ def _record_checks(session, task, run, diff, verify, step: _Step) -> None:  # no
         named = [str(c.get("command")) for c, src in zip(
             [c for c in results if c.get("kind") == "check"], sources, strict=False)
             if c.get("outcome") != "passed" and src != "hidden"]
+        missing = _missing_programs(results)
         structured["gated"] = True
         structured["gate_reason"] = (
             "Celmis could not run every check here" + (f": {'; '.join(named)}" if named else "")
+            + (f" ({', '.join(missing)} not installed there)" if missing else "")
             + ". Read the diff and the checks' output before approving.")[:500]
     diff.structured = structured
     if verify is not None and verify.status == R.CANCELLED.value:
@@ -1951,6 +1992,25 @@ def _previous_checks(session, task) -> str | None:  # noqa: ANN001
         return None
     return _checks_note(session.get(FactoryRun, diff.structured["checks_run_id"]),
                         diff.structured["checks"], diff.structured.get("failing_on_base") or [])
+
+
+#: What a shell says of a program it cannot find: ``sh: 1: tsc: not found``,
+#: ``bash: tsc: command not found``, ``env: 'node': No such file or directory``.
+_NOT_FOUND = re.compile(r"([A-Za-z0-9_.+-]{1,64})'?: (?:command )?not found|"
+                        r"env: '?([A-Za-z0-9_.+-]{1,64})'?: No such file or directory")
+
+
+def _missing_programs(results: list[dict]) -> list[str]:
+    """The programs the checks that were not run could not find, each once."""
+    out: list[str] = []
+    for c in results:
+        if c.get("kind") != "check" or c.get("outcome") == "passed":
+            continue
+        for m in _NOT_FOUND.finditer(str(c.get("output") or "")):
+            name = m.group(1) or m.group(2)
+            if name and name not in out and not name.isdigit():
+                out.append(name)
+    return out[:5]
 
 
 def _checks_note(verify, checks: list[dict], on_base: list[str] = ()) -> str:  # noqa: ANN001
@@ -2019,6 +2079,10 @@ def _checks_line(diff_row) -> list[str]:  # noqa: ANN001
     return lines
 
 
+#: How a diff's reason starts when its agent said the work is not finished.
+UNFINISHED = "the agent says the work is not finished: "
+
+
 #: What holds a diff the policy would let through, by the start of its
 #: reason (:func:`_gate_reason`), as the pages name it (web/lib/factory-complex.ts
 #: ``HardStop``).
@@ -2028,6 +2092,7 @@ STOPS: tuple[tuple[str, str], ...] = (
     ("the pushed branch changes protected paths", "protected_path"),
     ("files that run in CI changed", "ci_file"),
     ("protected paths changed", "protected_path"),
+    (UNFINISHED, "policy"),
     ("the secrets check did not pass", "secret"),
 )
 #: How a reason ends when the money limit refused the next run.
@@ -2061,6 +2126,18 @@ def _held_by_a_stop(session, task, run, pol: policies.Policy, reason: str) -> No
               action=action)
 
 
+def unfinished(run) -> str:  # noqa: ANN001
+    """What the implementation's agent said it could not finish (its summary's
+    ``Incomplete:`` line, :data:`~src.factory.protocol.UNFINISHED_PREFIX`), or ""."""
+    from src.factory.protocol import UNFINISHED_PREFIX
+
+    for line in str((run.result or {}).get("summary") or "").splitlines():
+        text = line.strip().strip("*_`> ").strip()
+        if text.lower().startswith(UNFINISHED_PREFIX.lower()):
+            return text[len(UNFINISHED_PREFIX):].strip() or "no reason given"
+    return ""
+
+
 def _gate_reason(session, task, run, pol: policies.Policy, outside_any: dict,  # noqa: ANN001
                  *, protected_seen: bool, step: _Step, ci: list[str] = ()) -> str:
     """Why this diff waits for a person although the policy may lift the
@@ -2070,6 +2147,9 @@ def _gate_reason(session, task, run, pol: policies.Policy, outside_any: dict,  #
             p for ps in outside_any.values() for p in ps)
     if protected_seen:
         return "the series changed protected paths"
+    said = unfinished(run)
+    if said:
+        return f"{UNFINISHED}{said}"[:500]
     if pol.diff_gate:
         return ""
     if ci:

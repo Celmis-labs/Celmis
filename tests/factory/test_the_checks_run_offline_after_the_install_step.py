@@ -180,3 +180,20 @@ async def test_an_output_with_nul_bytes_comes_back_without_them(tree: Path):
 
     [result] = await run_checks(NulLauncher(), tree, ["cat blob"])
     assert result.outcome == "failed" and result.output == "binaryoutput"
+
+
+def test_a_package_lock_up_to_two_levels_down_is_installed_with_npm_ci(tree: Path):
+    """`editors/vscode` gets its own `npm ci`, as a uv project gets its sync;
+    node_modules, dot directories and anything deeper are not looked in."""
+    for where in ("", "web", "editors/vscode", "node_modules/x", ".hidden/x", "a/b/c"):
+        path = tree / where
+        path.mkdir(parents=True, exist_ok=True)
+        (path / "package-lock.json").write_text("{}\n")
+    (tree / "tools" / "py").mkdir(parents=True)
+    (tree / "tools" / "py" / "uv.lock").write_text("version = 1\n")
+    (tree / "tools" / "py" / "pyproject.toml").write_text("[project]\nname = 'x'\n")
+    assert install_steps(tree) == [
+        "uv sync --locked --directory tools/py",
+        "npm ci --no-audit --no-fund",
+        "npm ci --no-audit --no-fund --prefix web",              # a level at a time
+        "npm ci --no-audit --no-fund --prefix editors/vscode"]

@@ -413,3 +413,18 @@ def test_a_server_agent_is_told_to_read_with_its_tools_not_a_shell():
         assert "No terminal command runs here" in prompt and "Glob and Grep" in prompt
     local = _claim(Stage.PLAN).model_copy(update={"placement": Placement.LOCAL})
     assert "No terminal command runs here" not in acp_engine.default_prompt(local)
+
+
+def test_an_implementation_is_asked_to_say_what_it_could_not_finish_and_gets_the_work_so_far():
+    from src.factory import acp_engine
+    from src.factory.protocol import UNFINISHED_FORMAT, UNFINISHED_PREFIX
+
+    claim = _claim(Stage.IMPLEMENT)
+    prompt = acp_engine.default_prompt(claim)
+    assert UNFINISHED_FORMAT in prompt and UNFINISHED_PREFIX in prompt
+    assert UNFINISHED_FORMAT not in acp_engine.default_prompt(_claim(Stage.PLAN))
+    assert "<previous_work>" not in prompt
+    carried = claim.model_copy(update={"previous_work": "From abc\n+half done\n"})
+    prompt = acp_engine.default_prompt(carried)
+    assert "<previous_work>" in prompt and "+half done" in prompt
+    assert "git am" not in prompt                 # no terminal runs on the server

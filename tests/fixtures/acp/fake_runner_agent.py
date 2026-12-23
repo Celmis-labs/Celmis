@@ -9,6 +9,7 @@ first argument:
     implement  changes README.md and adds src/new.py through fs/write_text_file,
                tries a file outside the tree, reports a cost, then says what it did
     budget     reports a cost far above any budget, then waits to be cancelled
+    write-then-budget  changes README.md, then does what ``budget`` does
     hang       waits to be cancelled
     write-then-hang  adds a line to README.md, then waits to be cancelled
     big        writes two files of 1.2 MiB each (a series of more than 2 MiB),
@@ -117,6 +118,15 @@ def budget():
     return wait_for_cancel()
 
 
+def write_then_budget():
+    cwd = _session["cwd"]
+    readme = os.path.join(cwd, "README.md")
+    with open(readme) as fh:
+        before = fh.read()
+    call("fs/write_text_file", {"path": readme, "content": before + "half done\n"})
+    return budget()
+
+
 def big():
     cwd = _session["cwd"]
     for name in ("big1.txt", "big2.txt"):
@@ -181,7 +191,7 @@ def preamble():
     return "end_turn"
 
 
-SCENARIOS = {"plan": plan, "preamble": preamble, "implement": implement, "budget": budget, "hang": wait_for_cancel,
+SCENARIOS = {"plan": plan, "preamble": preamble, "implement": implement, "budget": budget, "write-then-budget": write_then_budget, "hang": wait_for_cancel,
              "big": big, "ask": ask, "pipeline-plan": pipeline_plan,
              "pipeline-implement": pipeline_implement, "write-then-hang": write_then_hang,
              "protected": protected}

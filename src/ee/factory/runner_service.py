@@ -113,7 +113,7 @@ RETIRE_EVERY_SECONDS = 30.0
 SPEC_FIELDS = frozenset({
     "repos", "fragments", "snapshot_hash", "plan", "plan_sha256", "allowed_paths",
     "verify_commands", "deadline_seconds", "setting_sources", "previous_plan", "plan_comments",
-    "previous_checks", "rework", "changes_requested", "language", "context", "spec",
+    "previous_checks", "previous_work", "rework", "changes_requested", "language", "context", "spec",
     "decompose", "reviewed",
 })
 INVALID_SPEC_REASON = "the run's work does not satisfy the runner contract"

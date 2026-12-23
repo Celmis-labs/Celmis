@@ -336,6 +336,26 @@ async def test_a_run_past_its_budget_is_stopped_and_ends_in_an_error(fw, tmp_pat
     assert "budget" in row.result["summary"]
 
 
+async def test_an_implementation_stopped_at_its_budget_hands_back_its_work(
+        fw, tmp_path, monkeypatch, git, source):
+    """What the agent wrote before the budget stopped it is the run's series,
+    so the next attempt finishes it instead of starting again."""
+    from src.db.models import FactoryRun
+
+    _repo, base, bundle = source
+    _rid, token = server_runner(fw)
+    run_id = _server_run(fw, base, bundle, stage="implement")
+    with Session(fw.engine) as s:
+        s.get(FactoryRun, run_id).budget_usd = 1.0
+        s.commit()
+    await _serve(fw, tmp_path, monkeypatch, token, "write-then-budget")
+    row = run_row(fw, run_id)
+    assert row.status == "error" and "reached its budget" in row.result["summary"]
+    [patch] = row.result["patches"]
+    assert patch["repo_slug"] == A_REPO and patch["commits"] == 1
+    assert b"half done" in run_files.read(run_id, f"patch/{A_REPO}")
+
+
 async def test_a_server_engine_with_no_model_endpoint_is_not_started(fw, tmp_path, monkeypatch,
                                                                       git, source):
     _repo, base, bundle = source

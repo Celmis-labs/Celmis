@@ -5,13 +5,14 @@ Server side: `src/ee/factory/device_flow.py`. The routes exist only while the
 instance runs the factory (`CELMIS_FACTORY_ENABLED=1`) and a licence grants
 `factory`; otherwise every path below answers 404.
 
-Every request from the companion carries `Celmis-Runner-Protocol: 3`. If it
-is missing or unsupported, the answer is 426 with
-`{"detail": {"message": …, "supported": {"min": 1, "max": 3}}}`. An older
-companion still works: a claim leaves out the fields its version lacks
-(version 2 added `context`, `spec`, `decompose`, `changes_requested`,
+Every request from the companion carries `Celmis-Runner-Protocol: 3` (the
+server's own runner speaks 4). If it is missing or unsupported, the answer
+is 426 with `{"detail": {"message": …, "supported": {"min": 1, "max": 4}}}`.
+An older companion still works: a claim leaves out the fields its version
+lacks (version 2 added `context`, `spec`, `decompose`, `changes_requested`,
 `reviewed`; version 3 lets `spec`, `plan` and `previous_plan`, and a
-result's `summary`, run to 100 000 characters), and a run that needs one (a
+result's `summary`, run to 100 000 characters; version 4 adds
+`previous_work`, which only a server run is given), and a run that needs one (a
 complex task's spec or steps, a rework, a spec past 16 000 characters) waits
 for an updated companion, its reason "your companion needs an update to take
 this run". Every answer

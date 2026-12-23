@@ -80,10 +80,11 @@ MAX_LONG_TEXT = 100_000
 PLAN_FORMAT = ("List the commands that check the change under a section headed "
                "`## Verify`, one per line as `- command`: Celmis runs them on the applied "
                "commit, offline, after installing the dependencies: `uv sync --locked` for "
-               "each uv project (a uv.lock beside its pyproject.toml) at the root or one "
-               "directory down, a virtualenv from the root's requirements.txt, `npm ci` for "
-               "the root's package-lock.json. So `uv run --directory <project> pytest ...` "
-               "and `npm test` work there. Name the commands that run the tests the change "
+               "each uv project (a uv.lock beside its pyproject.toml) and `npm ci` for each "
+               "package-lock.json, at the root or up to two directories down, and a "
+               "virtualenv from the root's requirements.txt. So `uv run --directory "
+               "<project> pytest ...` and `npm --prefix <project> test` work there; a "
+               "package without its lock file gets nothing installed. Name the commands that run the tests the change "
                "needs: a compile or a lint alone is not a check of it. End the plan with a "
                "section headed `## Files` that lists, one per line as `- path`, every file "
                "or glob the change may touch.")
@@ -119,6 +120,12 @@ STEPS_FORMAT = ("Split the approved specification into steps, each one pull requ
                 "`Depends on: <n>, ...` naming the earlier steps that must merge first (or "
                 "`none`), then what the step changes, in which files, and how it is checked. "
                 "Write no documentation step: Celmis adds one after every other step.")
+#: What an implementation says when it could not finish (src/ee/factory/pipeline.py
+#: ``unfinished``): its diff then waits for a person, said why.
+UNFINISHED_PREFIX = "Incomplete:"
+UNFINISHED_FORMAT = ("If you could not finish the work the plan asks for (a file you could not "
+                     "make, a tool you could not run, a part left out), end your summary with a "
+                     f"line `{UNFINISHED_PREFIX} <what is missing, and why>`.")
 #: Comments a person sends on one plan, at most.
 MAX_PLAN_COMMENTS = 50
 MAX_SHORT = 500
@@ -131,16 +138,18 @@ MAX_NONCE = 128
 #: before the token, so a request without a valid token still learns the
 #: supported range: it is not a secret, and an old client is told to update
 #: rather than that its token is wrong.
-PROTOCOL_VERSION = 3
-PROTOCOL_SUPPORTED = (1, 3)
+PROTOCOL_VERSION = 4
+PROTOCOL_SUPPORTED = (1, 4)
 #: The claim fields a version added, and the version. A runner that speaks an
 #: older one is sent a claim without them (:func:`claim_json`: its Claim
 #: forbids fields it does not know), and is not handed a run that needs one
 #: (:func:`protocol_needed`): the run waits for a runner that speaks it.
 #: Version 2: complex tasks (context, spec, decompose) and rework of an open
-#: pull request (changes_requested).
+#: pull request (changes_requested). Version 4: the work a server attempt
+#: that reached its budget left (previous_work).
 CLAIM_FIELDS_SINCE: dict[str, int] = {
     "context": 2, "spec": 2, "decompose": 2, "changes_requested": 2, "reviewed": 2,
+    "previous_work": 4,
 }
 #: The claim fields a version let run past MAX_TEXT, and the version.
 #: Version 3: a long spec, plan or previous plan.
@@ -376,6 +385,11 @@ class Claim(_Strict):
     #: IMPLEMENT only: what the checks found on the previous attempt, written
     #: by the API (a hidden check is told only as "a hidden check failed").
     previous_checks: Text | None = None
+    #: IMPLEMENT only, on the server: the patch series the previous attempt
+    #: wrote before it reached its budget, against the same base, for the
+    #: agent to apply and finish instead of starting again. Written by the API
+    #: from the series it holds; untrusted, as any series.
+    previous_work: LongText | None = None
     #: Assigned by the API, one per run, for IMPLEMENT. A local runner pushes
     #: exactly this branch; a server runner's patches are applied to it.
     branch: Branch | None = None
@@ -688,6 +702,8 @@ __all__ = [
     "MAX_TOKEN",
     "PLANNED_STAGES",
     "PLAN_FORMAT",
+    "UNFINISHED_FORMAT",
+    "UNFINISHED_PREFIX",
     "READ_ONLY_STAGES",
     "CheckResult",
     "Claim",

@@ -65,6 +65,16 @@
 - **A task's page names what holds it and what to do.** `GET /api/factory/tasks/{id}` carries
   the task's open blockers (`blockers`), each with its owner's action.
 
+- **A server attempt stopped at its budget is finished, not started again.** The runner hands
+  back what the agent wrote, and the next attempt's claim carries it (`previous_work`, runner
+  protocol 4, server runs only) to apply and finish.
+- **A step is built to its spec, and an unfinished one says so.** A step's implementation gets
+  its complex task's approved spec, as its plan did. An implementation that could not finish
+  ends with an `Incomplete:` line, and its diff waits for a person whatever the autonomy.
+- **The checks install every project's lock file up to two directories down.** `npm ci` runs
+  for each package-lock.json and `uv sync --locked` for each uv project there; a check that
+  could not run holds the diff with the programs it could not find.
+
 ### Changed
 
 - **The Software Factory is off unless the operator sets `CELMIS_FACTORY_ENABLED=true`.** Off

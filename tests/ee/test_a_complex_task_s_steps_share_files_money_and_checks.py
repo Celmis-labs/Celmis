@@ -310,3 +310,18 @@ def test_each_reason_names_its_stop():
     assert pipeline.stop_of(f"the task has spent $5.00 of its $25.00 {pipeline.OVER_LIMIT}") \
         == "budget"
     assert pipeline.stop_of("2 of 2 attempts failed") is None
+
+
+async def test_a_step_is_implemented_with_its_complex_task_s_spec(tmp_path, monkeypatch):
+    """Its ADRs are the spec's: the implementation gets it whole, as the plan did."""
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        _task_id, (one, _two, _docs) = await _building(w)
+        tick(w)
+        planned = await take(w)
+        assert "ADR-1: Do both" in planned["spec"]
+        await report(w, planned, summary="Change it.\n\n## Files\n\n- retry.py\n")
+        built = await take(w)
+        while built["stage"] != "implement":    # the other step's plan, first
+            await report(w, built, summary="Log it.\n\n## Files\n\n- log.py\n")
+            built = await take(w)
+        assert built["task_id"] in (one.id, _two.id) and "ADR-1: Do both" in built["spec"]
