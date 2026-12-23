@@ -205,6 +205,17 @@ export type FactoryTaskDetail = FactoryTask & {
    *  is still approved for the text it has, else "start" (planned again);
    *  null when it has not failed. */
   retry_from?: "implement" | "start" | null;
+  /** What holds the task, open (a held merge, a conflict, a plan Celmis did
+   *  not pass on its own): each owner's action is the fix, in words. */
+  blockers?: TaskBlocker[];
+};
+
+export type TaskBlocker = {
+  id: string;
+  title: string;
+  summary?: string | null;
+  state?: string;
+  owner?: { action?: string | null } | null;
 };
 
 export type FactoryTaskPage = { tasks: FactoryTask[]; next_cursor: string | null };
@@ -410,6 +421,23 @@ export function waitsForAnswers(task: Pick<FactoryTaskDetail, "status" | "runs" 
   const latest = task.runs.length > 0 ? task.runs[task.runs.length - 1] : undefined;
   return task.status === "clarifying" && latest?.stage === "clarify" && latest.status === "complete"
     && (latestArtifact(task.artifacts, "clarification")?.questions?.length ?? 0) > 0;
+}
+
+/** Statuses whose own card already says the reason: a failed or cancelled
+ *  task's end, and the diff gates' callout. */
+const REASON_SHOWN = new Set(["failed", "cancelled", "awaiting_patch_approval", "awaiting_diff_review"]);
+
+/** Why a task waits, while the server says something holds it
+ *  (`status_reason`), with the fixes of its open blockers; null otherwise. */
+export function holdOf(task: Pick<FactoryTaskDetail, "status" | "status_reason" | "blockers">):
+  { reason: string; fixes: string[] } | null {
+  const reason = (task.status_reason ?? "").trim();
+  if (!reason || REASON_SHOWN.has(task.status)) return null;
+  const fixes = (task.blockers ?? [])
+    .filter((b) => b.state !== "resolved")
+    .map((b) => (b.owner?.action ?? "").trim())
+    .filter((a, i, all) => a !== "" && all.indexOf(a) === i);
+  return { reason, fixes };
 }
 
 export function latestArtifact(

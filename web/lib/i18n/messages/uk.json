@@ -7352,5 +7352,7 @@
   "factory.deploy.done": "Задеплоєно.",
   "factory.deploy.failed": "Деплой не вдався.",
   "factory.deploy.mergeLine": "{repo}: злито в {base} як {sha}",
-  "factory.deploy.revertLine": "{repo}: pull request на відкат, зливає людина"
+  "factory.deploy.revertLine": "{repo}: pull request на відкат, зливає людина",
+  "factory.hold.title": "Чому задача чекає",
+  "factory.hold.fix": "Що зробити:"
 }

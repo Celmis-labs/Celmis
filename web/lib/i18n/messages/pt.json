@@ -7352,5 +7352,7 @@
   "factory.deploy.done": "Deploy concluído.",
   "factory.deploy.failed": "O deploy falhou.",
   "factory.deploy.mergeLine": "{repo}: mesclado em {base} como {sha}",
-  "factory.deploy.revertLine": "{repo}: pull request de reversão, uma pessoa a mescla"
+  "factory.deploy.revertLine": "{repo}: pull request de reversão, uma pessoa a mescla",
+  "factory.hold.title": "Por que está aguardando",
+  "factory.hold.fix": "O que fazer:"
 }

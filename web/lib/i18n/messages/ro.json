@@ -7352,5 +7352,7 @@
   "factory.deploy.done": "Deploy reușit.",
   "factory.deploy.failed": "Deploy-ul a eșuat.",
   "factory.deploy.mergeLine": "{repo}: îmbinat în {base} ca {sha}",
-  "factory.deploy.revertLine": "{repo}: pull request de revenire, îl îmbină o persoană"
+  "factory.deploy.revertLine": "{repo}: pull request de revenire, îl îmbină o persoană",
+  "factory.hold.title": "De ce așteaptă",
+  "factory.hold.fix": "Ce trebuie făcut:"
 }

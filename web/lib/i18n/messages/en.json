@@ -7352,5 +7352,7 @@
   "factory.deploy.done": "Deployed.",
   "factory.deploy.failed": "The deploy failed.",
   "factory.deploy.mergeLine": "{repo}: merged into {base} as {sha}",
-  "factory.deploy.revertLine": "{repo}: revert pull request, for a person to merge"
+  "factory.deploy.revertLine": "{repo}: revert pull request, for a person to merge",
+  "factory.hold.title": "Why it waits",
+  "factory.hold.fix": "What to do:"
 }

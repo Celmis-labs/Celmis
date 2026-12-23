@@ -145,6 +145,13 @@ export function TaskList({ canCreate, openNew }: {
                           )}
                           {task.title}
                         </Link>
+                        {/* What holds a task that needs you (a merge Celmis
+                            held, a conflict), not only on hover of its status. */}
+                        {task.attention === "needs_you" && task.status_reason && (
+                          <p className="mt-0.5 line-clamp-2 text-xs text-[var(--color-attention)] [overflow-wrap:anywhere]">
+                            {task.status_reason}
+                          </p>
+                        )}
                         {/* Below md the secondary columns are stacked here
                             instead of hiding behind a sideways scroll. */}
                         <dl className="mt-1 space-y-0.5 text-xs text-[var(--color-muted-foreground)] md:hidden">

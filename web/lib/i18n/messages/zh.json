@@ -7352,5 +7352,7 @@
   "factory.deploy.done": "已部署。",
   "factory.deploy.failed": "部署失败。",
   "factory.deploy.mergeLine": "{repo}：已作为 {sha} 合并到 {base}",
-  "factory.deploy.revertLine": "{repo}：回滚拉取请求，由人来合并"
+  "factory.deploy.revertLine": "{repo}：回滚拉取请求，由人来合并",
+  "factory.hold.title": "等待原因",
+  "factory.hold.fix": "处理方法："
 }
