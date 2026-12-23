@@ -10,10 +10,12 @@ Routes (spelled in :mod:`src.factory.engine_wire`):
 
 ``GET    /v1/health``                         runs held, Docker reachable
 ``POST   /v1/runs``                           create: volume, network (+ forwarder), container;
-                                             with ``checks``: a checks run (offline, its own uid)
+                                             with ``checks``: a checks run (offline, its own uid);
+                                             with ``sandbox`` too: an agent's commands' sandbox
 ``DELETE /v1/runs/{run}``                     remove all three
 ``PUT    /v1/runs/{run}/egress``              a checks run's install step: the egress proxy
-                                             joins its network (once), then leaves it
+                                             joins its network (once; a sandbox's: for each
+                                             install command), then leaves it
 ``PUT    /v1/runs/{run}/tree``                a tar of the worktree into the run volume
 ``GET    /v1/runs/{run}/tree``                the run volume as a tar
 ``GET    /v1/runs/{run}/file?path=``          one file of the run volume (fs/read_text_file)
@@ -59,7 +61,7 @@ from typing import Annotated, Any
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.engine_host import spec as S
 from src.engine_host.config import EngineHostConfig
@@ -103,6 +105,16 @@ class RunCreate(BaseModel):
     #: A checks run (VERIFY): the checks image and uid, no forwarder, offline
     #: but for its install step (:meth:`RunRegistry.set_egress`).
     checks: bool = False
+    #: With ``checks``: the sandbox of an agent's commands
+    #: (src/factory/sandbox.py), whose egress opens again for each install
+    #: command and is closed for every other.
+    sandbox: bool = False
+
+    @model_validator(mode="after")
+    def _sandbox_is_a_checks_run(self) -> RunCreate:
+        if self.sandbox and not self.checks:
+            raise ValueError("a sandbox is a checks run")
+        return self
 
 
 class EgressRequest(BaseModel):
@@ -155,6 +167,7 @@ class Run:
     #: Its removal began. It stays held until Docker confirms all three gone.
     removing: bool = False
     checks: bool = False
+    sandbox: bool = False
     #: A checks run's install step: the proxy joined once (``egress_used``)
     #: and is in the network now (``egress_open``).
     egress_used: bool = False
@@ -220,7 +233,7 @@ class RunRegistry:
             self._creating.discard(run_id)
         lifetime = min(req.deadline_seconds + DEADLINE_GRACE, self.cfg.max_run_seconds)
         run = Run(run_id=run_id, lease_sha=_sha(req.lease), names=names, container_id=cid,
-                  expires_at=self._clock() + lifetime, checks=req.checks)
+                  expires_at=self._clock() + lifetime, checks=req.checks, sandbox=req.sandbox)
         self.runs[run_id] = run
         log.info("run %s: container %s up for at most %ss", run_id, cid[:12], lifetime)
         return run
@@ -274,12 +287,13 @@ class RunRegistry:
     async def set_egress(self, run: Run, open_: bool) -> None:
         """A checks run's install step: the egress proxy joins the run's
         network, once; closing takes it out again, and the run stays offline
-        for good. An agent's run never gets it."""
+        for good. A sandbox's opens again for each install command its runner
+        starts. An agent's run never gets it."""
         if not run.checks:
             raise HTTPException(409, "only a checks run's install step reaches the egress proxy")
         async with run.lock:
             if open_:
-                if run.egress_used:
+                if run.egress_used and not run.sandbox:
                     raise HTTPException(409, "the install step is over: the run stays offline")
                 run.egress_used = True
                 try:

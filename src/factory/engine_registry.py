@@ -228,6 +228,9 @@ def _opencode(ep: ModelEndpoint, home: Path) -> EngineSetup:
         "small_model": model,
         "autoupdate": False,
         "share": "disabled",
+        # No command runs in the agent's container, and no fetch leaves it:
+        # OpenCode's own shell and web tools are refused there.
+        "permission": {"bash": "deny", "webfetch": "deny"},
     }
     return EngineSetup(env={"OPENCODE_CONFIG_CONTENT": json.dumps(config)})
 

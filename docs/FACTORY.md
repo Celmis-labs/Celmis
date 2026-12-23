@@ -55,6 +55,16 @@ the base and fails on the change goes back to the agent, told which ones were
 red already. The checks container's `/tmp` is executable, so a test that
 writes a program into a temporary directory and runs it works there.
 
+**Sending a diff back, trying a task again.** At the diff gate a person can
+approve it, send it back, or reject it. Send back (`POST
+/api/factory/tasks/{id}/diff/send-back`, with a reason) starts the
+implementation again at once, on the approved plan, with its attempts and
+budget counted afresh. That run gets the person's reason and the sent-back
+series, and starts from that work rather than from nothing. Reject cancels
+the task. A cancelled task, like a failed one, can be tried again from its
+start or from its implementation (`POST …/retry`); for a step of a complex
+task this is how its dependants are freed.
+
 **What reaches the git host, and when.** `refs/celmis/<task-key>-a<N>` is
 pushed as soon as an attempt's commits are built, before the diff gate (after
 the protected-path gate, when there is one). It is not a branch: no CI runs
@@ -331,6 +341,26 @@ Each run container:
   forwarder;
 - gets the working tree as a tar with no git directory. A symlink that points
   out of the tree is refused, and hard links become copies.
+
+**The agent's commands (implement).** The agent's container runs no command.
+Claude Code's shell tool is off there; an implement run's agent gets the
+runner's `run_command` tool instead (MCP served over the ACP connection, so
+nothing listens on a network). Each command runs in the run's sandbox: a
+second container, made at the first command, with the checks image and uid
+(30001), no forwarder and no model key in any environment. Before each
+command the agent's tree is copied over the sandbox's (what installs put in
+`node_modules`, `.venv` stays). It is offline, except an install command:
+`npm install`/`npm ci` or `uv lock`/`uv sync`/`uv add`, with plain package
+names only (no URL, path or git spec). While one runs, the egress proxy joins
+the sandbox's network and lets through the registries of its allowlist; it
+leaves when the command exits. npm runs no package's install scripts then
+(`npm_config_ignore_scripts`); `npm rebuild` runs them afterwards, offline. After an install, the `package.json`,
+`package-lock.json`, `pyproject.toml` and `uv.lock` it changed are written
+into the agent's tree; nothing else a command changes leaves the sandbox.
+Commands run one at a time, each for at most 15 minutes. A sandbox whose
+proxy cannot leave runs nothing more. OpenCode does not take the tool: its
+shell and web tools are denied in its config, so it runs no command. The sandbox takes one of `CELMIS_ENGINE_MAX_RUNS` while it
+lives.
 
 Run containers, networks and volumes are made outside compose and labelled
 `io.celmis.engine-host`. The engine host removes them when the run ends, at

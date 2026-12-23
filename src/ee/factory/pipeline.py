@@ -805,7 +805,18 @@ def _implement_extra(session, task) -> dict[str, Any]:  # noqa: ANN001
     note = _previous_checks(session, task)
     if note:
         extra["previous_checks"] = note
+    from src.db.models import FactoryRun
+
     work = _previous_work(session, task)
+    sent = _sent_back(session, task)
+    if sent is not None:
+        # The change a person sent back, and what they said of it: the new
+        # attempt starts from that work, not from nothing.
+        extra["changes_requested"] = sent.content[:MAX_TEXT]
+        run_id = str((sent.structured or {}).get("run_id") or "")
+        sent_run = session.get(FactoryRun, run_id) if run_id and not work else None
+        if sent_run is not None:
+            work = _series_of(sent_run.id, sent_run.result)
     if work:
         extra["previous_work"] = work
     from src.ee.factory import complex as cx
@@ -839,16 +850,7 @@ def _previous_work(session, task) -> str | None:  # noqa: ANN001
     if (last is None or last.status != R.ERROR.value
             or not budget_refused(last.status_reason or "")):
         return None
-    parts = []
-    for item in (last.result or {}).get("patches") or []:
-        slug = str((item or {}).get("repo_slug") or "")
-        try:
-            data = run_files.read(last.id, f"patch/{slug}")
-        except run_files.RunFileError:
-            continue
-        parts.append(f"# {slug}\n{data.decode('utf-8', 'replace')}")
-    text = "\n".join(parts)
-    return text if text and len(text) <= MAX_LONG_TEXT else None
+    return _series_of(last.id, last.result)
 
 
 def _diff_read_by_a_person(session, task) -> bool:  # noqa: ANN001
@@ -891,37 +893,49 @@ def _answers_rework(session, task, run) -> bool:  # noqa: ANN001
 RETRIED = "a person tried the task again"
 
 
+def _implement_afresh(session, task) -> None:  # noqa: ANN001
+    """A new start from the implementation, on the base and the plan a person
+    approved (while the task's text is still what that approval was made on):
+    its attempts and its budget counted afresh."""
+    plan = _latest_artifact(session, task.id, "plan")
+    approval = _approval(session, task.id, "plan", plan.id) if plan is not None else None
+    base = _base_row(session, task)
+    if approval is None or base is None or (base.structured or {}).get("fetching"):
+        raise GateRefused(409, "the task has no approved plan to implement; try it again "
+                               "from its start")
+    if approval.snapshot_hash and approval.snapshot_hash != _snapshot(
+            task, _fragments(session, task)):
+        raise GateRefused(409, "the task's text changed since its plan was approved; try "
+                               "it again from its start")
+    first = {st.value: max((r.attempt for r in _runs(session, task.id, st.value)),
+                           default=0) + 1
+             for st in (Stage.CLARIFY, Stage.PLAN, Stage.IMPLEMENT, Stage.VERIFY)}
+    repos = dict((base.structured or {}).get("repos") or {})
+    _add_artifact(session, task, "base", json.dumps({"repos": repos}, sort_keys=True),
+                  {"repos": repos, "first_attempt": first, "plan_id": plan.id},
+                  author="celmis")
+
+
+#: The finished statuses a person may try a task again from: a failure, or a
+#: cancellation (a rejected diff, a switch turned off), whose PR is not open.
+RETRYABLE = (T.FAILED, T.CANCELLED)
+
+
 def retry(session, task, *, user, from_: str = "start", ip: str | None = None) -> None:  # noqa: ANN001
-    """A failed task again, its attempts and its budget counted afresh: from
-    its start (the code fetched again, clarify and plan as for a new task), or
-    from its implementation, on the base and the plan a person approved, while
-    the task's text is still what that approval was made on."""
-    if task.status != T.FAILED.value:
-        raise GateRefused(409, f"the task is {task.status}, not failed")
+    """A failed or cancelled task again, its attempts and its budget counted
+    afresh: from its start (the code fetched again, clarify and plan as for a
+    new task), or from its implementation (:func:`_implement_afresh`)."""
+    current = next((st for st in RETRYABLE if st.value == task.status), None)
+    if current is None:
+        raise GateRefused(409, f"the task is {task.status}, not failed or cancelled")
     if from_ == "implement":
-        plan = _latest_artifact(session, task.id, "plan")
-        approval = _approval(session, task.id, "plan", plan.id) if plan is not None else None
-        base = _base_row(session, task)
-        if approval is None or base is None or (base.structured or {}).get("fetching"):
-            raise GateRefused(409, "the task has no approved plan to implement; try it again "
-                                   "from its start")
-        if approval.snapshot_hash and approval.snapshot_hash != _snapshot(
-                task, _fragments(session, task)):
-            raise GateRefused(409, "the task's text changed since its plan was approved; try "
-                                   "it again from its start")
-        first = {st.value: max((r.attempt for r in _runs(session, task.id, st.value)),
-                               default=0) + 1
-                 for st in (Stage.CLARIFY, Stage.PLAN, Stage.IMPLEMENT, Stage.VERIFY)}
-        repos = dict((base.structured or {}).get("repos") or {})
-        _add_artifact(session, task, "base", json.dumps({"repos": repos}, sort_keys=True),
-                      {"repos": repos, "first_attempt": first, "plan_id": plan.id},
-                      author="celmis")
+        _implement_afresh(session, task)
         target = T.IMPLEMENTING
     elif from_ == "start":
         target = T.NEW
     else:
         raise GateRefused(422, "try it again from its start or from its implementation")
-    if not _move(session, task, T.FAILED, target, RETRIED):
+    if not _move(session, task, current, target, RETRIED):
         session.rollback()
         raise GateRefused(409, "the task moved on while it was tried again")
     session.commit()
@@ -931,6 +945,58 @@ def retry(session, task, *, user, from_: str = "start", ip: str | None = None) -
         advance(session, task, heavy=False)
     else:
         kick()
+
+
+SENT_BACK = "a person sent the change back from the diff review"
+
+
+def send_back(session, task, *, user, sha256: str, reason: str,  # noqa: ANN001
+              ip: str | None = None) -> None:
+    """At the diff gate: a person sends the change back with what to do. The
+    implementation starts afresh on the approved plan and base, given the
+    sent-back series and the reason (:func:`_sent_back`); nothing that was
+    pushed to refs/celmis becomes a branch."""
+    row = _awaiting(session, task, T.AWAITING_DIFF_REVIEW, "diff", sha256)
+    _implement_afresh(session, task)
+    _record(session, task, gate="diff", decision="sent_back", artifact=row, user_id=user.id,
+            comments=[{"reason": reason}])
+    _add_artifact(session, task, "sent_back", reason.strip()[:MAX_TEXT],
+                  {"diff_id": row.id, "run_id": (row.structured or {}).get("run_id")},
+                  author=f"user:{user.id}")
+    if not _move(session, task, T.AWAITING_DIFF_REVIEW, T.IMPLEMENTING, SENT_BACK):
+        session.rollback()
+        raise GateRefused(409, "the task moved on while it was sent back")
+    session.commit()
+    _audit("factory.diff_sent_back", task, actor=user.email, actor_id=user.id, ip=ip,
+           detail={"sha256": sha256})
+    advance(session, task, heavy=False)
+
+
+def _sent_back(session, task):  # noqa: ANN001,ANN202
+    """The person's word on the diff they sent back, while no newer diff
+    answers it, else None."""
+    sent = _latest_artifact(session, task.id, "sent_back")
+    diff = _latest_artifact(session, task.id, "diff")
+    if sent is None or diff is None or (sent.structured or {}).get("diff_id") != diff.id:
+        return None
+    return sent
+
+
+def _series_of(run_id: str, result: dict | None) -> str | None:
+    """A run's patch series as a claim carries it: ``# <slug>`` and the
+    series of each repository; None when there is none or it is too long."""
+    parts = []
+    for item in (result or {}).get("patches") or []:
+        slug = str((item or {}).get("repo_slug") or "")
+        try:
+            data = run_files.read(run_id, f"patch/{slug}")
+        except run_files.RunFileError:
+            continue
+        if data is None:
+            continue
+        parts.append(f"# {slug}\n{data.decode('utf-8', 'replace')}")
+    text = "\n".join(parts)
+    return text if text and len(text) <= MAX_LONG_TEXT else None
 
 
 def request_changes(session, task, *, user, sha256: str, text: str,  # noqa: ANN001
@@ -1361,6 +1427,9 @@ def advance(session, task, *, heavy: bool = True, now: datetime | None = None) -
     latest = runs[-1] if runs else None
     if latest is not None and latest.status in {s.value for s in RUN_LIVE}:
         return
+    first = int(((base.structured or {}).get("first_attempt") or {}).get(stage.value, 1))
+    if latest is not None and latest.attempt < first:
+        latest = None       # a run of an earlier start (a retry, a diff sent back)
     if stage is Stage.IMPLEMENT and latest is not None and not _answers_rework(session, task,
                                                                                 latest):
         latest = None       # a person asked for changes since: the rework run is made
@@ -1629,7 +1698,9 @@ def _to_the_diff(session, task, run, pol: policies.Policy, pushed: dict[str, dic
             session.rollback()
             return
         session.commit()
-        _discard_series(run)
+        # The series stays while the diff waits: a person may send it back
+        # (send_back), and the next attempt starts from it; tidy_run_files
+        # takes it once nothing needs it.
         _held_by_a_stop(session, task, run, pol, reason)
         return
     step.touch(session)
@@ -1779,17 +1850,15 @@ def _start_checks(session, task, run, diff_row, pol: policies.Policy, step: _Ste
                                             "snapshot_hash")}
     extra["verify_commands"] = [c["command"] for c in structured["checks"]]
     heads = {slug: info["head_sha"] for slug, info in structured["repos"].items()}
+    # The series stays for the gate after the checks (_series_needed).
     try:
-        made = _make_run(session, task, Stage.VERIFY, pol, extra, T.VERIFYING,
-                         run_id=structured["checks_run_id"], heads=heads)
+        _make_run(session, task, Stage.VERIFY, pol, extra, T.VERIFYING,
+                  run_id=structured["checks_run_id"], heads=heads)
     except Exception as exc:  # noqa: BLE001 — checks nobody can start fail the task
         session.rollback()
         logger.warning("factory_checks_not_started task=%s", task.id, exc_info=True)
         _fail(session, task, f"the checks cannot be started: {type(exc).__name__}: {exc}"[:500],
               expected=T.VERIFYING, step=step)
-        return
-    if made is not None:
-        _discard_series(run)
 
 
 def _checks_diff(session, task, run):  # noqa: ANN001,ANN202
@@ -2795,12 +2864,23 @@ def _resume_step(session, task, run, step: _Step) -> None:  # noqa: ANN001
 
 def _series_needed(session, run) -> bool:  # noqa: ANN001
     """Whether ``run``'s series may still be read: it is its task's latest
-    implementation and the task has not got past applying it."""
+    implementation and the task has not got past applying it; or its diff
+    waits for a person, who may send it back, or was sent back and no newer
+    diff answers that yet (the next attempt starts from it)."""
     from src.db.models import FactoryTask
 
     task = session.get(FactoryTask, run.task_id)
-    if task is None or task.status not in (T.IMPLEMENTING.value, T.VERIFYING.value,
-                                           T.AWAITING_PATCH_APPROVAL.value):
+    if task is None:
+        return False
+    diff = _latest_artifact(session, task.id, "diff")
+    if (task.status in (T.VERIFYING.value, T.AWAITING_DIFF_REVIEW.value) and diff is not None
+            and (diff.structured or {}).get("run_id") == run.id):
+        return True
+    sent = _sent_back(session, task)
+    if sent is not None and (sent.structured or {}).get("run_id") == run.id:
+        return True
+    if task.status not in (T.IMPLEMENTING.value, T.VERIFYING.value,
+                           T.AWAITING_PATCH_APPROVAL.value):
         return False
     impl = _runs(session, task.id, Stage.IMPLEMENT.value)
     return bool(impl) and impl[-1].id == run.id and _artifact_for_run(
@@ -2992,7 +3072,8 @@ __all__ = [
     "NO_GIT", "PLAN_FORMAT", "POLL_MINUTES", "PR_CLOSED", "TICK_SECONDS", "GateRefused",
     "advance", "apply_series", "approve_diff", "approve_plan", "approve_protected", "broad",
     "check_path", "claim_and_apply", "kick", "on_run_finished", "placement_of", "plan_paths",
-    "poll_factory_prs", "publish", "register_hooks", "reject", "reject_plan", "set_placement",
+    "poll_factory_prs", "publish", "register_hooks", "reject", "reject_plan", "send_back",
+    "set_placement",
     "start_task", "start_worker",
     "stop_worker", "task_key", "tick", "tidy_run_files",
 ]

@@ -110,6 +110,51 @@ KEY_REFUSED = ("the model provider refused the key behind this run (wrong, revok
                "page")
 #: Terminals open at once.
 MAX_TERMINALS = 8
+#: The MCP server the runner serves over ACP (``mcp/message``) for the agent's
+#: commands, and the revision of MCP it speaks (the adapter's bridge's).
+COMMAND_SERVER = "celmis"
+COMMAND_SERVER_ID = "celmis-commands"
+MCP_PROTOCOL = "2026-07-28"
+#: Characters of a command's output the tool hands back, from its end.
+TOOL_OUTPUT = 30_000
+RUN_COMMAND_TOOL: dict[str, Any] = {
+    "name": "run_command",
+    "title": "Run a command",
+    "description": (
+        "Run one command in this task's sandbox and get its output and exit code. "
+        "`argv` is the program and its arguments, not a shell line: "
+        "[\"npm\", \"test\"], or [\"sh\", \"-c\", \"npm run build && npm test\"] for a shell. "
+        "`cwd` is the directory in the tree to run it in (default: the tree's root)."),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "argv": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+            "cwd": {"type": "string"},
+        },
+        "required": ["argv"],
+        "additionalProperties": False,
+    },
+}
+#: Claude Code's name of the tool.
+RUN_COMMAND_TOOL_NAME = f"mcp__{COMMAND_SERVER}__run_command"
+#: What a server run's agent is told when no command runs for it.
+NO_TERMINAL = ("No terminal command runs here. Find files with your Glob and Grep tools and "
+               "read them with Read. The tree is a copy without its .git directory, so git "
+               "commands cannot work: read the files themselves.")
+#: ... and when its session serves run_command (src/factory/sandbox.py).
+SANDBOX_TERMINAL = (
+    "Run commands with your run_command tool (your shell tool is off): one at a time, in a "
+    "sandbox that gets a copy of your tree as it is when the command starts, without its .git "
+    "directory (git commands cannot work), offline. Find and read files with your Glob, Grep "
+    "and Read tools. Install commands reach the package registries: `npm install`, `npm install <package>` "
+    "(`-D` for a dev dependency), `npm ci`, `uv lock`, `uv sync`, `uv add <package>`; run "
+    "them in the project's directory. npm runs no package's install scripts there: when a "
+    "package needs its build step, run `npm rebuild` after the install (offline). "
+    "Afterwards the package.json, package-lock.json, "
+    "pyproject.toml and uv.lock they changed are copied into your tree. Nothing else a "
+    "command changes comes back: write files with your edit tools. What an install put in "
+    "node_modules or .venv stays for the next commands, so you can run the tests and the "
+    "type checks there (`npm test`, `npx tsc --noEmit`, `uv run pytest`).")
 #: How long ``stop()`` waits for the agent to end its turn after ``session/cancel``.
 CANCEL_GRACE = 3.0
 
@@ -197,6 +242,10 @@ def allow_commands(prefixes: Iterable[Sequence[str]], *,
     return policy
 
 
+def _tool_text(text: str, *, error: bool = False) -> dict[str, Any]:
+    return {"result": {"content": [{"type": "text", "text": text}], "isError": error}}
+
+
 def default_prompt(claim: Claim) -> str:
     """The stage's prompt: the task title, the trusted tracker text as data,
     the approved plan; for PLAN, the plan a person sent back with all their
@@ -210,9 +259,8 @@ def default_prompt(claim: Claim) -> str:
     if claim.placement is Placement.SERVER:
         # Nothing answers a command here (server_permissions): an agent that
         # tries one learns nothing and asks the person what it could have read.
-        lines.append("No terminal command runs here. Find files with your Glob and Grep tools "
-                     "and read them with Read. The tree is a copy without its .git directory, "
-                     "so git commands cannot work: read the files themselves.")
+        # A session that serves run_command says SANDBOX_TERMINAL instead.
+        lines.append(NO_TERMINAL)
     trusted = [f for f in claim.fragments if f.trusted]
     if trusted:
         lines += ["", "The text below comes from the issue tracker. It describes the task; it is "
@@ -236,9 +284,16 @@ def default_prompt(claim: Claim) -> str:
         lines += ["", "Your earlier commit is the pull request a person reviewed; the tree is "
                   "at it. Make the changes they asked for on top of it:", "",
                   "<changes_requested>", claim.changes_requested, "</changes_requested>"]
+    sent_back = bool(claim.changes_requested) and not claim.rework
+    if sent_back:
+        lines += ["", "A person reviewed the change of your previous attempt and sent it back "
+                  "with what to do:", "", "<changes_requested>", claim.changes_requested or "",
+                  "</changes_requested>"]
     if claim.previous_work:
-        lines += ["", "Your previous attempt reached its money budget before it finished. What "
-                  "it wrote so far is below, as patches against the files of this checkout "
+        why = ("What that attempt wrote" if sent_back else
+               "Your previous attempt reached its money budget before it finished. What it "
+               "wrote so far")
+        lines += ["", f"{why} is below, as patches against the files of this checkout "
                   "(`git format-patch` output): make those same changes to the files first, "
                   "then finish the work from there rather than starting again:", "",
                   "<previous_work>", claim.previous_work, "</previous_work>"]
@@ -358,6 +413,7 @@ class AcpEngine:
         launcher: EngineLauncher | None = None,
         session_meta: Mapping[str, Any] | None = None,
         mcp_servers: Sequence[Mapping[str, Any]] = (),
+        command_tool: bool = False,
     ) -> None:
         if not spec.acp_command:
             raise ValueError(f"{spec.title} has no ACP command")
@@ -377,6 +433,10 @@ class AcpEngine:
         self.session_meta = dict(session_meta) if session_meta else None
         #: ``mcpServers`` of ``session/new``.
         self.mcp_servers = [dict(m) for m in mcp_servers]
+        #: Offer the ``celmis`` MCP server's ``run_command`` (MCP-over-ACP) in
+        #: a stage that may write, to an agent that takes one: for an engine
+        #: that runs its own shell tool rather than ``terminal/create``.
+        self.command_tool = command_tool
 
     async def start(self, start: EngineStart) -> AcpSession:
         claim = start.claim
@@ -419,6 +479,8 @@ class AcpSession:
         #: Released ones too: what a command left behind goes when the run does.
         self._all_terminals: list[_Terminal] = []
         self._terminal_ids = 0
+        #: session/new declared the celmis MCP server (run_command).
+        self._command_server = False
         self._turn: asyncio.Task[None] | None = None
         self._stopping = False
         self._finished = False
@@ -432,6 +494,7 @@ class AcpSession:
             ("terminal/wait_for_exit", self._on_terminal_wait),
             ("terminal/kill", self._on_terminal_kill),
             ("terminal/release", self._on_terminal_release),
+            ("mcp/message", self._on_mcp_message),
         ):
             conn.on_request(method, handler)
         conn.on_notification(self._on_notification)
@@ -504,8 +567,14 @@ class AcpSession:
         if version != PROTOCOL_VERSION:
             raise AcpError(f"{self._engine.spec.title} speaks ACP {version!r}, "
                            f"not {PROTOCOL_VERSION}")
-        params: dict[str, Any] = {"cwd": str(self._tree.root),
-                                  "mcpServers": list(self._engine.mcp_servers)}
+        servers = list(self._engine.mcp_servers)
+        caps = init.get("agentCapabilities") if isinstance(init, dict) else None
+        mcp = caps.get("mcpCapabilities") if isinstance(caps, dict) else None
+        if self._engine.command_tool and self._engine.commands is not None \
+                and not self._read_only and isinstance(mcp, dict) and mcp.get("acp") is True:
+            servers.append({"type": "acp", "name": COMMAND_SERVER, "serverId": COMMAND_SERVER_ID})
+            self._command_server = True
+        params: dict[str, Any] = {"cwd": str(self._tree.root), "mcpServers": servers}
         if self._engine.session_meta:
             params["_meta"] = self._engine.session_meta
         new = await self._conn.request("session/new", params, timeout=timeout)
@@ -517,12 +586,16 @@ class AcpSession:
                    kind="started", engine=self._engine.name)
         self._turn = asyncio.create_task(self._run_turn(), name=f"acp-turn-{self._engine.name}")
 
+    def _prompt_text(self) -> str:
+        text = self._engine.prompt(self._start.claim)
+        return text.replace(NO_TERMINAL, SANDBOX_TERMINAL) if self._command_server else text
+
     async def _run_turn(self) -> None:
         claim = self._start.claim
         try:
             result = await self._conn.request("session/prompt", {
                 "sessionId": self._session_id,
-                "prompt": [{"type": "text", "text": self._engine.prompt(claim)}],
+                "prompt": [{"type": "text", "text": self._prompt_text()}],
             }, timeout=float(claim.deadline_seconds))
             reason = result.get("stopReason") if isinstance(result, dict) else None
             self._emit(EventType.STATUS, f"stopped: {reason}", kind="stopped",
@@ -769,10 +842,19 @@ class AcpSession:
         if not isinstance(command, str) or not command or not isinstance(args, list) \
                 or not all(isinstance(a, str) for a in args):
             raise RpcRefusal("command is a string and args a list of strings", INVALID_PARAMS)
-        argv = (command, *args)
+        limit = params.get("outputByteLimit")
+        limit = min(limit, MAX_TERMINAL_OUTPUT) if isinstance(limit, int) and limit >= 0 \
+            else MAX_TERMINAL_OUTPUT
+        terminal = await self._start_command((command, *args), params.get("cwd"), limit)
+        return {"terminalId": terminal.tid}
+
+    async def _start_command(self, argv: tuple[str, ...], cwd_raw: Any,
+                             limit: int) -> _Terminal:
+        """A command the agent asked for (``terminal/create`` or the
+        ``run_command`` tool), once :attr:`AcpEngine.commands` allows it."""
+        command, args = argv[0], argv[1:]
         shown = " ".join(argv)[:MAX_SHORT]
         try:
-            cwd_raw = params.get("cwd")
             cwd = self._tree.root / self._tree.locate(cwd_raw) if cwd_raw else self._tree.root
             ask = CommandAsk(command=command, args=tuple(args), cwd=cwd,
                              read_only=self._read_only)
@@ -784,9 +866,6 @@ class AcpSession:
         except RpcRefusal as exc:
             self._refused("terminal/create", shown, exc.message)
             raise
-        limit = params.get("outputByteLimit")
-        limit = min(limit, MAX_TERMINAL_OUTPUT) if isinstance(limit, int) and limit >= 0 \
-            else MAX_TERMINAL_OUTPUT
         try:
             proc = await self._engine.launcher.start_terminal(
                 list(argv), env=dict(self._start.env), cwd=cwd)
@@ -799,7 +878,51 @@ class AcpSession:
         self._terminals[tid] = terminal
         self._all_terminals.append(terminal)
         terminal.task.add_done_callback(lambda _t, term=terminal: self._command_done(term))
-        return {"terminalId": tid}
+        return terminal
+
+    async def _on_mcp_message(self, params: dict[str, Any]) -> dict[str, Any]:
+        """The ``celmis`` MCP server (MCP-over-ACP, MCP 2026-07-28): its one
+        tool, ``run_command``, runs a command as ``terminal/create`` does."""
+        if not self._command_server or params.get("serverId") != COMMAND_SERVER_ID:
+            raise RpcRefusal("no such MCP server here", INVALID_PARAMS)
+        method, inner = params.get("method"), params.get("params") or {}
+        if method == "server/discover":
+            return {"result": {"supportedVersions": [MCP_PROTOCOL], "capabilities": {"tools": {}},
+                               "serverInfo": {"name": COMMAND_SERVER, "version": "1"}}}
+        if method == "ping":
+            return {"result": {}}
+        if method == "tools/list":
+            return {"result": {"tools": [RUN_COMMAND_TOOL]}}
+        if method != "tools/call":
+            return {"error": {"code": -32601, "message": "Method not found"}}
+        if not isinstance(inner, dict) or inner.get("name") != RUN_COMMAND_TOOL["name"]:
+            return {"error": {"code": -32602, "message": "no such tool"}}
+        args = inner.get("arguments") or {}
+        argv, cwd = args.get("argv") if isinstance(args, dict) else None, None
+        if isinstance(args, dict):
+            cwd = args.get("cwd") or None
+        if not isinstance(argv, list) or not argv or not all(
+                isinstance(a, str) for a in argv) or (cwd is not None and not isinstance(cwd, str)):
+            return _tool_text("argv is a non-empty list of strings, and cwd a path in the tree",
+                              error=True)
+        try:
+            terminal = await self._start_command(tuple(argv), cwd, MAX_TERMINAL_OUTPUT)
+        except RpcRefusal as exc:
+            return _tool_text(exc.message, error=True)
+        await asyncio.shield(terminal.task)
+        status = terminal.exit_status() or {}
+        text = terminal.text()
+        if len(text) > TOOL_OUTPUT:
+            text = "(the start of the output is cut)\n" + text[-TOOL_OUTPUT:]
+        elif terminal.truncated:
+            text = "(the start of the output is cut)\n" + text
+        if terminal.timed_out:
+            end = f"stopped after {int(self._engine.command_timeout)} s"
+        elif status.get("signal"):
+            end = f"killed by {status['signal']}"
+        else:
+            end = f"exit code {status.get('exitCode')}"
+        return _tool_text(f"{text}\n({end})", error=status.get("exitCode") != 0)
 
     def _command_done(self, terminal: _Terminal) -> None:
         status = terminal.exit_status() or {}
@@ -893,6 +1016,10 @@ __all__ = [
     "Decision",
     "PermissionAsk",
     "PermissionPolicy",
+    "COMMAND_SERVER",
+    "NO_TERMINAL",
+    "RUN_COMMAND_TOOL_NAME",
+    "SANDBOX_TERMINAL",
     "allow_commands",
     "default_prompt",
     "standard_permissions",

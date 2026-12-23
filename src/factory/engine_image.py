@@ -38,21 +38,25 @@ from typing import Any
 
 #: Tools Claude Code must not offer in a server run: the network is the
 #: forwarder's alone, and a fetch is a way to carry the tree out; and no
-#: command runs on the server. Claude Code runs a command it judges read-only
-#: (grep, ls) without asking, so the runner's permission policy alone never
-#: sees it: the shell tools are not offered at all. The checks run apart,
-#: by the system, after the agent.
+#: command runs in the agent's container. Claude Code runs a command it judges
+#: read-only (grep, ls) without asking, so the runner's permission policy alone
+#: never sees it: the shell tools are not offered at all. An IMPLEMENT run's
+#: commands go to the runner's ``run_command`` tool instead, which runs them
+#: in the run's sandbox (src/factory/sandbox.py).
 DENIED_TOOLS: tuple[str, ...] = ("WebFetch", "WebSearch", "Bash", "BashOutput", "KillShell")
 
+def claude_code_session_meta(*, allowed: tuple[str, ...] = ()) -> dict[str, Any]:
+    """The ``_meta`` of ``session/new`` for claude-agent-acp; ``allowed``: the
+    tools it runs without asking (the runner's own ``run_command``, whose
+    every call the runner decides itself, src/factory/sandbox.py)."""
+    options: dict[str, Any] = {"settingSources": [], "disallowedTools": list(DENIED_TOOLS)}
+    if allowed:
+        options["allowedTools"] = list(allowed)
+    return {"claudeCode": {"options": options}}
+
+
 #: The ``_meta`` of ``session/new`` for claude-agent-acp.
-CLAUDE_CODE_SESSION_META: dict[str, Any] = {
-    "claudeCode": {
-        "options": {
-            "settingSources": [],
-            "disallowedTools": list(DENIED_TOOLS),
-        },
-    },
-}
+CLAUDE_CODE_SESSION_META: dict[str, Any] = claude_code_session_meta()
 
 #: The ACP adapter's command in the engine image.
 CLAUDE_CODE_ACP_COMMAND: tuple[str, ...] = ("claude-agent-acp",)
@@ -90,6 +94,7 @@ __all__ = [
     "CLAUDE_CODE_ACP_COMMAND",
     "CLAUDE_CODE_SESSION_META",
     "DENIED_TOOLS",
+    "claude_code_session_meta",
     "IMAGE_ENGINES",
     "OPENCODE_ACP_COMMAND",
     "managed_settings",

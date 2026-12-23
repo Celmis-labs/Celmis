@@ -17,11 +17,14 @@
     POST /api/factory/tasks/{id}/patches/reject    {sha256, reason}   the task is cancelled
     POST /api/factory/tasks/{id}/diff/approve      {sha256, files_not_shown?}  the branch and the PR
     POST /api/factory/tasks/{id}/diff/reject       {sha256, reason}   the task is cancelled
+    POST /api/factory/tasks/{id}/diff/send-back    {sha256, reason}   the implementation starts
+                                                   afresh from the sent-back series, told why
     POST /api/factory/tasks/{id}/request-changes   {sha256, text, comments?}  on an open PR: a
                                                    new commit on its head, on its branch
                                                    (comments: [{path, line?, text}])
     POST /api/factory/tasks/{id}/retry             {from?: "start" | "implement"}  a failed
-                                                   task again, attempts counted afresh;
+                                                   or cancelled task again, attempts counted
+                                                   afresh;
                                                    "implement" keeps the approved plan
     POST /api/factory/tasks/{id}/placement         {placement: "local" | "server"}  where the
                                                    task's next runs work: "local" is the
@@ -280,6 +283,15 @@ def reject_diff(task_id: str, payload: Rejection, request: Request,
                 users: UserStore = Depends(get_users)) -> dict[str, Any]:
     return _decide(task_id, caller, users, lambda s, t: pipeline.reject(
         s, t, user=caller.user, gate="diff", sha256=payload.sha256, reason=payload.reason,
+        ip=client_ip(request)))
+
+
+@router.post("/tasks/{task_id}/diff/send-back")
+def send_back_diff(task_id: str, payload: Rejection, request: Request,
+                   caller: Caller = Depends(require_factory_access),
+                   users: UserStore = Depends(get_users)) -> dict[str, Any]:
+    return _decide(task_id, caller, users, lambda s, t: pipeline.send_back(
+        s, t, user=caller.user, sha256=payload.sha256, reason=payload.reason,
         ip=client_ip(request)))
 
 

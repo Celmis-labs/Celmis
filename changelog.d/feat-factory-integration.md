@@ -74,6 +74,16 @@
 - **The checks install every project's lock file up to two directories down.** `npm ci` runs
   for each package-lock.json and `uv sync --locked` for each uv project there; a check that
   could not run holds the diff with the programs it could not find.
+- An implement run's agent on the server can now run commands: the runner's
+  `run_command` tool (MCP over ACP) runs each in the run's own sandbox, a
+  container with the checks uid and no model key, offline but for `npm
+  install`/`ci` and `uv lock`/`sync`/`add` with registry package names, which
+  reach the egress proxy's registries; the lock files an install changed come
+  back into the agent's tree.
+- At the diff gate a person can send the change back with a reason (`POST
+  …/diff/send-back`): the implementation starts again on the approved plan
+  from the sent-back series, told why. A cancelled task (or step) can be
+  tried again like a failed one.
 
 ### Changed
 

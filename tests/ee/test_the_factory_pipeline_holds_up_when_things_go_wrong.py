@@ -408,6 +408,14 @@ async def test_a_run_s_files_go_when_nothing_needs_them(tmp_path, monkeypatch):
         assert run_files.names(claimed["run_id"]) == [f"bundle/{A_REPO}", f"patch/{A_REPO}"]
         tick(w)
         assert task(w, task_id).status == "awaiting_diff_review"
+        # The series stays while its diff waits: a person may send it back.
+        assert run_files.names(claimed["run_id"]) == [f"patch/{A_REPO}"]
+        diff = artifact(w, task_id, "diff")
+        r = await decide(w, task_id, "diff", "reject", sha256=diff.sha256, reason="no")
+        assert r.status_code == 200
+        tick(w)
+        with Session(w.engine) as s:
+            pipeline.tidy_run_files(s)
         assert run_files.names(claimed["run_id"]) == []
 
         # Files of a run that never became a row go after a while.

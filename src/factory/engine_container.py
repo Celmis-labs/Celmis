@@ -161,11 +161,13 @@ class EngineHostClient:
         return data
 
     async def create_run(self, run_id: str, lease: str, deadline_seconds: int, *,
-                         checks: bool = False) -> dict[str, Any]:
+                         checks: bool = False, sandbox: bool = False) -> dict[str, Any]:
         body: dict[str, Any] = {"run_id": run_id, "lease": lease,
                                 "deadline_seconds": int(deadline_seconds)}
-        if checks:
+        if checks or sandbox:
             body["checks"] = True
+        if sandbox:
+            body["sandbox"] = True
         r = await self._call("POST", runs_path(), lease=None, json=body)
         return r.json()
 
@@ -468,11 +470,13 @@ class ContainerLauncher:
     @classmethod
     async def open(cls, client: EngineHostClient, *, run_id: str, lease: str, worktree: Path,
                    deadline_seconds: int, spool_dir: Path | None = None,
-                   checks: bool = False) -> ContainerLauncher:
+                   checks: bool = False, sandbox: bool = False) -> ContainerLauncher:
         """Create the run's container and copy ``worktree`` (not its git
         directory) into its volume. On failure nothing is left behind. With
         ``checks``, a checks run's: offline but for its install step
-        (:meth:`set_egress`), under a uid that is not the engine's.
+        (:meth:`set_egress`), under a uid that is not the engine's. With
+        ``sandbox``, the same, for an agent's commands (src/factory/sandbox.py):
+        its egress opens for each install command.
 
         A run handed out again after the runner restarted finds the container
         its first delivery made (409): that one is removed with the same
@@ -481,7 +485,8 @@ class ContainerLauncher:
         the old container at its deadline."""
         launcher = cls(client, run_id=run_id, lease=lease, spool_dir=spool_dir)
         try:
-            await client.create_run(run_id, lease, deadline_seconds, checks=checks)
+            await client.create_run(run_id, lease, deadline_seconds, checks=checks,
+                                    sandbox=sandbox)
         except EngineHostError as exc:
             if exc.status != 409:
                 raise
@@ -489,19 +494,32 @@ class ContainerLauncher:
                 await client.destroy_run(run_id, lease)
             except EngineHostError:
                 raise exc from None
-            await client.create_run(run_id, lease, deadline_seconds, checks=checks)
+            await client.create_run(run_id, lease, deadline_seconds, checks=checks,
+                                    sandbox=sandbox)
         try:
-            if spool_dir is not None:
-                spool_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-            with tempfile.TemporaryDirectory(prefix="celmis-engine-in-", dir=spool_dir) as tmp:
-                tar = Path(tmp) / "tree.tar"
-                with tar.open("wb") as fh:
-                    await asyncio.to_thread(pack_worktree, worktree, fh)
-                await client.put_tree(run_id, lease, tar)
+            await launcher.put_tree(worktree)
         except BaseException:
             await launcher.close()
             raise
         return launcher
+
+    async def put_tree(self, worktree: Path) -> None:
+        """Copy ``worktree`` (not its git directory) into the run volume, over
+        what is there."""
+        if self._spool_dir is not None:
+            self._spool_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with tempfile.TemporaryDirectory(prefix="celmis-engine-in-", dir=self._spool_dir) as tmp:
+            tar = Path(tmp) / "tree.tar"
+            with tar.open("wb") as fh:
+                await asyncio.to_thread(pack_worktree, worktree, fh)
+            await self._client.put_tree(self.run_id, self._lease, tar)
+
+    async def read_file(self, rel: PurePosixPath) -> bytes:
+        """One file of the run volume, ``rel`` below its root."""
+        return await self._client.read_file(self.run_id, self._lease, rel)
+
+    async def write_file(self, rel: PurePosixPath, data: bytes) -> None:
+        await self._client.write_file(self.run_id, self._lease, rel, data)
 
     async def __aenter__(self) -> ContainerLauncher:
         return self

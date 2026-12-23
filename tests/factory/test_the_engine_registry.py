@@ -102,6 +102,7 @@ def test_opencode_gets_a_provider_of_its_own_on_the_forwarder_s_openai_route(sou
     assert config["model"] == config["small_model"] == f"{OPENCODE_PROVIDER}/m-1"
     assert config["enabled_providers"] == [OPENCODE_PROVIDER]
     assert config["autoupdate"] is False and config["share"] == "disabled"
+    assert config["permission"] == {"bash": "deny", "webfetch": "deny"}
 
 
 def test_claude_code_gets_the_forwarder_s_anthropic_route_and_one_model_everywhere() -> None:

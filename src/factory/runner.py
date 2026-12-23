@@ -67,7 +67,8 @@ from src.factory.engine_image import IMAGE_ENGINES
 from src.factory.engines import ENGINES, Launch
 from src.factory.protocol import CLAIM_WAIT_SECONDS, Claim, Placement, Stage
 from src.factory.runner_client import RETRY_SECONDS, ApiError, RunnerClient, RunnerRefused
-from src.factory.runner_work import LauncherFactory, WorkConfig, work_claim
+from src.factory.runner_work import LauncherFactory, SandboxOpener, WorkConfig, work_claim
+from src.factory.sandbox import sandbox_run_id
 
 logger = logging.getLogger(__name__)
 
@@ -293,6 +294,19 @@ def container_launcher(client: EngineHostClient) -> LauncherFactory:
     return launch
 
 
+def container_sandbox(client: EngineHostClient) -> SandboxOpener:
+    """Each IMPLEMENT run's sandbox for the agent's commands (src/factory/sandbox.py):
+    a checks run of its own, through engine-host."""
+
+    async def open_sandbox(claim: Claim, tree: Path, spool: Path) -> ContainerLauncher:
+        return await ContainerLauncher.open(
+            client, run_id=sandbox_run_id(claim.run_id), lease=claim.lease, worktree=tree,
+            deadline_seconds=claim.deadline_seconds, spool_dir=spool, checks=True,
+            sandbox=True)
+
+    return open_sandbox
+
+
 async def serve(settings: RunnerSettings, *, cfg: WorkConfig,
                 http: httpx.AsyncClient | None = None, once: bool = False) -> None:
     """Claim and work runs until ``cfg.stopping`` is set (or, with ``once``,
@@ -381,7 +395,8 @@ def main(env: Mapping[str, str] | None = None) -> int:
     async def run() -> None:
         try:
             await check_engine_host(client)
-            cfg = WorkConfig(work_dir=settings.work_dir, launcher=container_launcher(client))
+            cfg = WorkConfig(work_dir=settings.work_dir, launcher=container_launcher(client),
+                             sandbox=container_sandbox(client))
             loop = asyncio.get_running_loop()
             for sig in (signal.SIGTERM, signal.SIGINT):
                 # Only the main thread takes signals (a test runs this in another).
@@ -411,6 +426,7 @@ __all__ = [
     "StartRefused",
     "check_engine_host",
     "container_launcher",
+    "container_sandbox",
     "engine_host_client",
     "main",
     "hold_state_dir",

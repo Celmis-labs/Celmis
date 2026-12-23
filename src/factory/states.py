@@ -100,7 +100,7 @@ _TASK_MOVES: dict[TaskStatus, frozenset[TaskStatus]] = {
     T.VERIFYING: frozenset({T.PR_OPEN, T.IMPLEMENTING, T.PLANNING,
                             T.AWAITING_PATCH_APPROVAL, T.AWAITING_DIFF_REVIEW}),
     T.AWAITING_PATCH_APPROVAL: frozenset({T.VERIFYING}),
-    T.AWAITING_DIFF_REVIEW: frozenset({T.VERIFYING}),
+    T.AWAITING_DIFF_REVIEW: frozenset({T.VERIFYING, T.IMPLEMENTING}),
     # A step's PR that no longer merges into its base (a sibling merged
     # first) is closed and the step starts again from the new base.
     T.PR_OPEN: frozenset({T.MERGED, T.CHANGES_REQUESTED, T.NEW}),
@@ -119,7 +119,7 @@ _TASK_MOVES: dict[TaskStatus, frozenset[TaskStatus]] = {
     # After the PR is open its state in git is the authority (design §17.7
     # item 1): a task cancelled while its PR lived on follows the PR when it
     # is merged after all, or reopened.
-    T.CANCELLED: frozenset({T.NEW, T.MERGED, T.PR_OPEN}),
+    T.CANCELLED: frozenset({T.NEW, T.IMPLEMENTING, T.MERGED, T.PR_OPEN}),
 }
 
 #: Statuses with nothing left to do. Only a new trigger leads out of them.

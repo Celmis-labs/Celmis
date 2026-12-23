@@ -645,10 +645,11 @@ def get_overview(
 
 
 def retry_from(task: Any, artifacts: list[Any], approvals: list[Any]) -> str | None:
-    """Where a failed task can be tried again (POST …/retry): "implement"
-    when its latest plan was approved since its latest start, else "start";
-    None for a task that has not failed. The server checks again on retry."""
-    if task.status != "failed":
+    """Where a failed or cancelled task can be tried again (POST …/retry):
+    "implement" when its latest plan was approved since its latest start, else
+    "start"; None for a task that neither failed nor was cancelled. The server
+    checks again on retry."""
+    if task.status not in ("failed", "cancelled"):
         return None
     plans = [a for a in artifacts if a.kind == "plan"]
     bases = [a for a in artifacts if a.kind == "base"]

@@ -59,11 +59,13 @@ def test_unfinished_work_can_always_be_cancelled(status) -> None:
 
 
 def test_nothing_is_built_without_an_approved_plan() -> None:
-    # FAILED: a retry from the implementation, which the pipeline makes only
-    # on a plan a person approved (src/ee/factory/pipeline.py ``retry``).
+    # FAILED, CANCELLED: a retry from the implementation; AWAITING_DIFF_REVIEW:
+    # a diff sent back. The pipeline makes each only on a plan a person
+    # approved (src/ee/factory/pipeline.py ``_implement_afresh``).
     builders = {s for s in TaskStatus if can_move_task(s, TaskStatus.IMPLEMENTING)}
     assert builders == {TaskStatus.AWAITING_PLAN_APPROVAL, TaskStatus.VERIFYING,
-                        TaskStatus.CHANGES_REQUESTED, TaskStatus.FAILED}
+                        TaskStatus.CHANGES_REQUESTED, TaskStatus.FAILED,
+                        TaskStatus.CANCELLED, TaskStatus.AWAITING_DIFF_REVIEW}
 
 
 def test_a_plan_can_be_redone_from_every_stage_after_it() -> None:
@@ -115,14 +117,14 @@ def test_the_whole_transition_table_is_a_decision() -> None:
         "verifying": ["awaiting_diff_review", "awaiting_patch_approval", "cancelled", "failed",
                       "implementing", "planning", "pr_open"],
         "awaiting_patch_approval": ["cancelled", "failed", "verifying"],
-        "awaiting_diff_review": ["cancelled", "failed", "verifying"],
+        "awaiting_diff_review": ["cancelled", "failed", "implementing", "verifying"],
         "pr_open": ["cancelled", "changes_requested", "failed", "merged", "new"],
         "changes_requested": ["cancelled", "failed", "implementing", "planning"],
         "merged": ["measuring", "new"],
         "measuring": ["cancelled", "failed", "measured", "new"],
         "measured": ["new"],
         "failed": ["implementing", "new"],
-        "cancelled": ["merged", "new", "pr_open"],
+        "cancelled": ["implementing", "merged", "new", "pr_open"],
     }
     runs = {s.value: sorted(t.value for t in RunStatus if can_move_run(s, t)) for s in RunStatus}
     assert runs == {
@@ -141,10 +143,12 @@ def test_a_pr_opens_only_after_verification() -> None:
 
 def test_the_gates_after_the_implementation_lead_only_back_to_celmis_own_step() -> None:
     """Neither the protected paths nor the diff gate lets anything past it but
-    Celmis's own step, which a person's approval starts."""
+    Celmis's own step, which a person's approval starts; a person may send the
+    diff back to the implementation."""
     for gate in (TaskStatus.AWAITING_PATCH_APPROVAL, TaskStatus.AWAITING_DIFF_REVIEW):
+        back = {TaskStatus.IMPLEMENTING} if gate is TaskStatus.AWAITING_DIFF_REVIEW else set()
         assert {t for t in TaskStatus if can_move_task(gate, t)} == {
-            TaskStatus.VERIFYING, TaskStatus.FAILED, TaskStatus.CANCELLED}
+            TaskStatus.VERIFYING, TaskStatus.FAILED, TaskStatus.CANCELLED} | back
         assert {s for s in TaskStatus if can_move_task(s, gate)} == {TaskStatus.VERIFYING}
         assert attention(gate) is Attention.WAITING_ON_ME
 
@@ -154,11 +158,12 @@ def test_only_a_new_trigger_leaves_a_finished_task() -> None:
     a cancelled task follows its PR when it is merged or reopened (§17.7 item 1)."""
     for status in TASK_FINISHED - {TaskStatus.MERGED, TaskStatus.CANCELLED, TaskStatus.FAILED}:
         assert {t for t in TaskStatus if can_move_task(status, t)} == {TaskStatus.NEW}
-    # A person tries a failed task again, from its start or its implementation.
+    # A person tries a failed or cancelled task again, from its start or its
+    # implementation.
     assert {t for t in TaskStatus if can_move_task(TaskStatus.FAILED, t)} == {
         TaskStatus.NEW, TaskStatus.IMPLEMENTING}
     assert {t for t in TaskStatus if can_move_task(TaskStatus.CANCELLED, t)} == {
-        TaskStatus.NEW, TaskStatus.MERGED, TaskStatus.PR_OPEN}
+        TaskStatus.NEW, TaskStatus.IMPLEMENTING, TaskStatus.MERGED, TaskStatus.PR_OPEN}
 
 
 def test_a_stale_run_never_comes_back() -> None:

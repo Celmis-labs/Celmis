@@ -20,6 +20,11 @@ Scenarios:
              points out of the tree; with ``chain``, two symlinks that each
              point inside and together point out (``d/up -> ..``,
              ``escape-chain -> d/up/../outside``)
+    mcp      advertise ``mcpCapabilities.acp``; report the MCP servers of
+             session/new and the prompt, then speak MCP-over-ACP to a declared
+             ``acp`` server: discover, list its tools, call ``run_command``
+             with a command that prints and exits 3, with one the policy
+             refuses, and with no argv; and one message to an unknown server
 """
 
 import json
@@ -218,7 +223,32 @@ def escape():
     return "end_turn"
 
 
-SCENARIOS = {"full": full, "hang": hang, "garbage": garbage, "escape": escape}
+def mcp():
+    report = {"servers": _session.get("servers"), "prompt": _session.get("prompt")}
+    acp_servers = [m for m in _session.get("servers") or [] if m.get("type") == "acp"]
+    if acp_servers:
+        sid = acp_servers[0]["serverId"]
+        meta = {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}}
+
+        def mcp_call(rid, method, params=None):
+            return call("mcp/message", {"serverId": sid, "requestId": rid, "method": method,
+                                        "params": {**(params or {}), **meta}})
+
+        report["discover"] = mcp_call(1, "server/discover")
+        report["tools"] = mcp_call(2, "tools/list")
+        report["run"] = mcp_call(3, "tools/call", {"name": "run_command", "arguments": {
+            "argv": [sys.executable, "-c", "print('from the command'); raise SystemExit(3)"]}})
+        report["refused"] = mcp_call(4, "tools/call", {"name": "run_command",
+                                                       "arguments": {"argv": ["rm", "-rf", "."]}})
+        report["no_argv"] = mcp_call(5, "tools/call", {"name": "run_command",
+                                                       "arguments": {}})
+    report["unknown"] = call("mcp/message", {"serverId": "nobody", "requestId": 6,
+                                             "method": "tools/list"})
+    say("REPORT " + json.dumps(report))
+    return "end_turn"
+
+
+SCENARIOS = {"full": full, "hang": hang, "garbage": garbage, "escape": escape, "mcp": mcp}
 
 
 def main():
@@ -228,16 +258,19 @@ def main():
         params = message.get("params") or {}
         if method == "initialize":
             _session["caps"] = params.get("clientCapabilities")
+            caps = {"mcpCapabilities": {"acp": True}} if SCENARIO == "mcp" else {}
             send({"jsonrpc": "2.0", "id": rid, "result": {
-                "protocolVersion": 1, "agentCapabilities": {}, "authMethods": []}})
+                "protocolVersion": 1, "agentCapabilities": caps, "authMethods": []}})
         elif method == "session/new":
             _session["cwd"] = params["cwd"]
+            _session["servers"] = params.get("mcpServers")
             send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": _session["id"]}})
         elif method == "session/prompt" and SCENARIO == "badkey":
             # What claude-agent-acp answers when the API refused its key.
             send({"jsonrpc": "2.0", "id": rid,
                   "error": {"code": -32000, "message": "Authentication required"}})
         elif method == "session/prompt":
+            _session["prompt"] = params["prompt"][0]["text"]
             caps = _session.get("caps") or {}
             say("CAPS " + json.dumps(caps) + "\n")
             reason = SCENARIOS[SCENARIO]()

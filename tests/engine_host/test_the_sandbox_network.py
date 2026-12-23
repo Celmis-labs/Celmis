@@ -91,6 +91,27 @@ async def test_the_install_network_holds_only_the_proxy_and_then_nothing(http, d
     assert _members(docker) == set()
 
 
+async def test_a_sandbox_s_egress_opens_again_for_each_install_and_closes_between(http, docker):
+    r = await http.post("/v1/runs", headers=auth(), json={
+        "run_id": RUN, "lease": LEASE, "deadline_seconds": 600, "checks": True, "sandbox": True})
+    assert r.status_code == 201, r.text
+    [c] = docker.containers.values()
+    assert c.spec["User"] == "30001:30001"     # a checks run: its uid, no forwarder
+    assert _members(docker) == set()
+    for _ in range(2):
+        assert (await _egress(http, True)).status_code == 204
+        assert _members(docker) == {PROXY}
+        assert (await _egress(http, False)).status_code == 204
+        assert _members(docker) == set()
+
+
+async def test_a_sandbox_is_always_a_checks_run(http, docker):
+    r = await http.post("/v1/runs", headers=auth(), json={
+        "run_id": RUN, "lease": LEASE, "deadline_seconds": 600, "sandbox": True})
+    assert r.status_code == 422
+    assert not docker.calls
+
+
 async def test_the_implement_network_holds_only_the_forwarder_and_never_the_proxy(http, docker):
     await _create(http, checks=False)
     assert _members(docker) == {FORWARDER}

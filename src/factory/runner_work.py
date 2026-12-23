@@ -59,11 +59,11 @@ NOBODY ANSWERS THE AGENT HERE. On the server no person stands behind a
 permission request and no answer path reaches the engine yet, so every request
 is decided by :func:`server_permissions`, which never asks: reading, searching
 and thinking are allowed, a write inside the tree is allowed outside the
-read-only stages, and everything else (a command, a fetch, a write outside the
-tree) is refused. A person's message that arrives as ``steer`` is not taken as
-an answer either (:meth:`_Run.steer`). The engine's container would hold such
-a command away from the runner's token now, but which commands a server run
-may have is a CommandPolicy of its own, not a person's "yes". A failure of the runner's own (an answer it did not expect, a dropped
+read-only stages, and everything else (a fetch, a write outside the tree) is
+refused. A person's message that arrives as ``steer`` is not taken as an
+answer either (:meth:`_Run.steer`). An IMPLEMENT run's commands run in its
+sandbox (src/factory/sandbox.py: a container of their own, without the model
+key, offline but for install commands); a read-only stage's are refused. A failure of the runner's own (an answer it did not expect, a dropped
 connection after the retries) ends the run as an error the API is told about,
 never as a run left held by nobody.
 """
@@ -85,9 +85,15 @@ import httpx
 from src.agent.workspace import AGENT_GIT_EMAIL, AGENT_GIT_NAME
 from src.factory import run_files
 from src.factory.acp import AcpError
-from src.factory.acp_engine import Decision, PermissionAsk, PermissionPolicy, standard_permissions
-from src.factory.checks import run_checks
-from src.factory.engine_image import CLAUDE_CODE_SESSION_META
+from src.factory.acp_engine import (
+    RUN_COMMAND_TOOL_NAME,
+    Decision,
+    PermissionAsk,
+    PermissionPolicy,
+    standard_permissions,
+)
+from src.factory.checks import CHECK_SECONDS, run_checks
+from src.factory.engine_image import claude_code_session_meta
 from src.factory.engine_launch import EngineLauncher, RunLauncher
 from src.factory.engine_registry import (
     ModelEndpoint,
@@ -120,6 +126,7 @@ from src.factory.runner_client import (
     RunOver,
     heartbeat_loop,
 )
+from src.factory.sandbox import SandboxedLauncher, SandboxLauncher, sandbox_commands
 from src.factory.worktree_tar import UnsafeArchive
 
 logger = logging.getLogger(__name__)
@@ -159,12 +166,18 @@ def server_permissions() -> PermissionPolicy:
 
 
 def _default_engine(claim: Claim, launcher: EngineLauncher) -> Engine:
-    # No terminal command is allowed at all (no CommandPolicy yet), and
-    # nothing is left for a person to answer. Everything the engine starts,
-    # reads or writes goes through ``launcher``: the run's container.
-    meta = CLAUDE_CODE_SESSION_META if claim.engine == "claude-code" else None
+    # Nothing is left for a person to answer. Everything the engine starts,
+    # reads or writes goes through ``launcher``: the run's container, and for
+    # an IMPLEMENT run's commands its sandbox; without one no command runs.
+    sandboxed = isinstance(launcher, SandboxedLauncher)
+    meta = None
+    if claim.engine == "claude-code":
+        meta = claude_code_session_meta(allowed=(RUN_COMMAND_TOOL_NAME,) if sandboxed else ())
     return engine_for(claim.engine, claim.placement, claim.model_source,
-                      permissions=server_permissions(), launcher=launcher, session_meta=meta)
+                      permissions=server_permissions(),
+                      commands=sandbox_commands() if sandboxed else None,
+                      command_tool=sandboxed, command_timeout=float(CHECK_SECONDS),
+                      launcher=launcher, session_meta=meta)
 
 
 def endpoint_from_claim(claim: Claim) -> ModelEndpoint | None:
@@ -180,6 +193,9 @@ def endpoint_from_claim(claim: Claim) -> ModelEndpoint | None:
 #: How a run's launcher is made: the claim and the tree it is given a copy
 #: of, and the directory to spool through (on the work volume).
 LauncherFactory = Callable[[Claim, Path, Path], Awaitable[RunLauncher]]
+#: How an IMPLEMENT run's sandbox is made: the claim, the agent's tree as
+#: copied out of its container, and the spool directory.
+SandboxOpener = Callable[[Claim, Path, Path], Awaitable[SandboxLauncher]]
 
 
 @dataclass(frozen=True)
@@ -196,6 +212,9 @@ class WorkConfig:
     #: front of LiteLLM and the run's virtual key, design §17.4 item 5).
     #: None: the instance gives none, and a server engine is not started.
     model_endpoint: Callable[[Claim], ModelEndpoint | None] = endpoint_from_claim
+    #: Where an IMPLEMENT run's agent runs its commands (src/factory/runner.py
+    #: gives ``container_sandbox``). None: no command runs.
+    sandbox: SandboxOpener | None = None
     #: The variables an engine's environment is built from (an allowlist of
     #: them is kept, src/agent/cli_env.BASE_KEEP); None: this process's.
     env_source: Mapping[str, str] | None = None
@@ -366,8 +385,8 @@ class _Run:
     async def steer(self, message: str) -> None:
         # ACP takes a person's word only as the answer to a permission
         # request, and a server run leaves none waiting (server_permissions).
-        # Passing it on would let a "yes" run the agent's command, which a
-        # server run has no CommandPolicy for yet, so it goes nowhere.
+        # Passing it on would let a "yes" decide what only the run's
+        # CommandPolicy decides, so it goes nowhere.
         logger.info("factory_runner_steer_ignored run=%s", self.claim.run_id)
 
     async def checkout(self) -> None:
@@ -404,7 +423,12 @@ class _Run:
         env = engine_env(home, setup, source=self.cfg.env_source)
         if self.outcome.stopped is not None:
             return
-        self.launcher = await self.cfg.launcher(claim, self.workdir, self.dir / "spool")
+        spool = self.dir / "spool"
+        self.launcher = await self.cfg.launcher(claim, self.workdir, spool)
+        opener = self.cfg.sandbox
+        if claim.stage is Stage.IMPLEMENT and opener is not None:
+            self.launcher = SandboxedLauncher(
+                self.launcher, lambda tree: opener(claim, tree, spool), spool)
         engine = self.cfg.engine(claim, self.launcher)
         if self.outcome.stopped is not None:
             return
