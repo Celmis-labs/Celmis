@@ -764,6 +764,9 @@ def _cancel_live_runs(session, task, reason: str) -> list[str]:  # noqa: ANN001
 #: for a person or was approved, until Celmis's own step takes the series.
 REPLAN_FROM = (T.AWAITING_PLAN_APPROVAL, T.IMPLEMENTING)
 TEXT_CHANGED = "the task's text changed; a new plan is made and waits for approval"
+#: Why a clarified task is planned. It says why the plan run was made, so it
+#: is not kept once the plan waits for approval (a replan's reason is).
+ANSWERED = "a person answered the agent's questions"
 
 
 def replan(session, task, reason: str = TEXT_CHANGED) -> bool:  # noqa: ANN001
@@ -1023,7 +1026,8 @@ def _on_plan(session, task, run) -> None:  # noqa: ANN001
                   {"run_id": run.id, "allowed_paths": plan_paths(text),
                    "verify_commands": plan_checks(text), "base": base},
                   author=f"agent:{run.id}", sha256=plan_sha256(text))
-    if not _move(session, task, T.PLANNING, T.AWAITING_PLAN_APPROVAL, task.status_reason or ""):
+    reason = "" if task.status_reason == ANSWERED else task.status_reason or ""
+    if not _move(session, task, T.PLANNING, T.AWAITING_PLAN_APPROVAL, reason):
         session.rollback()
         return
     session.commit()
@@ -1595,7 +1599,12 @@ def _checks_line(diff_row) -> list[str]:  # noqa: ANN001
     """The PR body's word on the checks: which passed, or that none ran."""
     structured = diff_row.structured or {}
     checks = structured.get("checks") or []
-    if not checks or structured.get("checks_passed") is not True:
+    if not checks:
+        # The same for a server and a local run: the checks are the plan's
+        # `## Verify` commands and the policy's, and here there were none.
+        return ["- Checks: none ran. The plan named no `## Verify` commands and the "
+                "workspace's policy has no verify commands or hidden checks."]
+    if structured.get("checks_passed") is not True:
         return ["- Checks: the plan's verify commands and hidden checks have not run on this "
                 "change."]
     shown = [c["command"] for c in checks if c["source"] != "hidden"]

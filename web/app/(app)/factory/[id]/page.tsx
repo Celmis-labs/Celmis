@@ -248,7 +248,9 @@ function PlanTab({ task, status }: { task: FactoryTaskDetail; status: FactorySta
         </CardHeader>
         <CardContent>
           {brief ? (
-            <Markdown text={brief.content} images="alt" className="text-sm" />
+            // The words the agent was given, character for character: a brief
+            // drawn as markdown would show `Bash(pytest:*)` as italics.
+            <p className="whitespace-pre-wrap break-words font-mono text-xs">{brief.content}</p>
           ) : (
             <p className="text-sm text-[var(--color-muted-foreground)]">{t("factory.brief.none")}</p>
           )}

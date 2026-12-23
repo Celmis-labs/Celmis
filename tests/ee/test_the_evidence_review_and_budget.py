@@ -61,12 +61,41 @@ def test_a_deleted_test_is_flagged() -> None:
                    ("A", "tests/test_new.py"), ("M", "src/latest.py"), ("M", "pkg/x_test.go"))
     changed = evidence.test_changes(repos)
     assert changed == {"deleted": [f"{A_REPO}: tests/test_app.py"],
-                       "changed": [f"{A_REPO}: web/a.test.ts", f"{A_REPO}: pkg/x_test.go"]}
+                       "changed": [f"{A_REPO}: web/a.test.ts", f"{A_REPO}: pkg/x_test.go"],
+                       "extended": []}
     row = evidence.rows(repos, "")[1]
     assert row[0] == "test_changes" and row[2] == "failed"
     body = "\n".join(evidence.pr_lines(repos, lambda t: f"```\n{t}\n```"))
-    assert "Existing tests deleted" in body and "tests/test_app.py" in body
+    assert "Existing tests deleted, read" in body and "tests/test_app.py" in body
     assert "tests/test_new.py" not in body          # a new test is not flagged
+
+
+def _diff(path: str, *body: str) -> str:
+    return "".join([f"diff --git a/{path} b/{path}\n", f"--- a/{path}\n", f"+++ b/{path}\n",
+                    "@@ -1,2 +1,3 @@\n", *(line + "\n" for line in body)])
+
+
+def test_a_test_that_only_gained_lines_is_named_apart_and_does_not_fail() -> None:
+    added = _diff("tests/test_app.py", " def test_fetch():", "     assert fetch() == 2",
+                  "+    assert fetch() != 3")
+    repos = {A_REPO: {"files": [["M", "tests/test_app.py"]], "diff": added, "not_shown": []}}
+    assert evidence.test_changes(repos) == {"deleted": [], "changed": [],
+                                            "extended": [f"{A_REPO}: tests/test_app.py"]}
+    row = evidence.rows(repos, "")[1]
+    assert row[2] == "passed" and row[1].startswith("Existing tests only gained lines:")
+    body = "\n".join(evidence.pr_lines(repos, lambda t: t))
+    assert "Existing tests that only gained lines" in body
+
+    # An expectation changed is a line taken and one added: that is flagged.
+    changed = _diff("tests/test_app.py", " def test_fetch():", "-    assert fetch() == 1",
+                    "+    assert fetch() == 2")
+    repos[A_REPO]["diff"] = changed
+    assert evidence.test_changes(repos)["changed"] == [f"{A_REPO}: tests/test_app.py"]
+    assert evidence.rows(repos, "")[1][2] == "failed"
+
+    # A diff that is not shown whole is never read as only added.
+    repos[A_REPO].update(diff=added, not_shown=["tests/test_app.py"])
+    assert evidence.test_changes(repos)["changed"] == [f"{A_REPO}: tests/test_app.py"]
 
 
 async def _read(w, task_id: str) -> dict:

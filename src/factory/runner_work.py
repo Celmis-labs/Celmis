@@ -295,6 +295,12 @@ def remove_run_dir(work_dir: Path, path: Path) -> None:
 # ─── one claim ───────────────────────────────────────────────────────
 
 
+#: Between two runs of the agent's text, where it worked with a tool.
+_SEGMENT = "\x00"
+_WORK = frozenset({EventType.TOOL_USE, EventType.TOOL_RESULT, EventType.COMMAND,
+                   EventType.FILE_CHANGE, EventType.QUESTION, EventType.PERMISSION})
+
+
 @dataclass
 class _Outcome:
     text: list[str] = field(default_factory=list)
@@ -308,7 +314,11 @@ class _Outcome:
 
     @property
     def message(self) -> str:
-        return "".join(self.text).strip()
+        """The agent's last words: the text after its last tool call, as a
+        local CLI's ``result`` is. What it said before a tool call ("I'll start
+        by reading …") is in the events, never glued onto the plan or summary."""
+        segments = "".join(self.text).split(_SEGMENT)
+        return next((t.strip() for t in reversed(segments) if t.strip()), "")
 
 
 def _cut(text: str, limit: int = MAX_TEXT) -> str:
@@ -405,7 +415,9 @@ class _Run:
         async for event in self.session.events():
             self.events.add(event)
             if event.type is EventType.MESSAGE:
-                out.text.append(event.text)
+                out.text.append(event.text.replace(_SEGMENT, ""))
+            elif event.type in _WORK and out.text and out.text[-1] != _SEGMENT:
+                out.text.append(_SEGMENT)
             elif event.type is EventType.ERROR:
                 out.errors.append(event.text)
             elif event.type is EventType.STATUS and event.data.get("kind") == "stopped":

@@ -433,6 +433,14 @@ async def test_an_agent_asking_to_run_a_command_is_refused_without_waiting(tmp_p
     assert api.result["summary"] == "answer: no"
 
 
+async def test_the_result_is_the_agent_s_last_words_not_what_it_said_before_a_tool(
+        tmp_path, repo):
+    api = _Api(repo[2].read_bytes())
+    status, _work_dir = await asyncio.wait_for(_work(tmp_path, repo, api, "preamble"), 20)
+    assert status == "complete"
+    assert api.result["summary"] == "# Plan\n\nRetry the fetch twice."
+
+
 @pytest.mark.parametrize("read_only", [False, True])
 def test_the_server_policy_never_leaves_a_request_for_a_person(read_only):
     from src.factory.acp_engine import PermissionAsk

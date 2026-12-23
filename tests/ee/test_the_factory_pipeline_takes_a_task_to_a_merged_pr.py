@@ -113,7 +113,7 @@ async def test_a_task_goes_from_its_plan_to_a_merged_pr(tmp_path, monkeypatch):
         assert remote_refs(w)[f"refs/heads/celmis/{key}-a1"] == head
         [pull] = w.hosting.pulls
         assert pull["head"] == f"celmis/{key}-a1" and pull["base"] == "main"
-        assert "advice from an LLM" in pull["body"] and "have not run" in pull["body"]
+        assert "advice from an LLM" in pull["body"] and "- Checks: none ran." in pull["body"]
         assert "Closes #3" not in pull["body"]
         assert w.hosting.reviews == [1]
         impl = [r for r in runs(w, task_id) if r.stage == "implement"][0]

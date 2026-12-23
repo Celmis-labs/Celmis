@@ -2,10 +2,10 @@
 // see LICENSING.md and ee/README.md in the repository root.
 import { describe, expect, it } from "vitest";
 
-import type { FactoryArtifact } from "@/lib/factory";
+import type { FactoryArtifact, FactoryTaskDetail } from "@/lib/factory";
 
 import type { MyRunner } from "./factory-api";
-import { coversTask, placementChoice, runsLocally } from "./start-on-my-machine";
+import { coversTask, placeableNow, placementChoice, runsLocally } from "./start-on-my-machine";
 
 const placement = (content: string, version = 1): FactoryArtifact => ({
   id: `p${version}`, kind: "placement", version, author: "user:u1", sha256: "x",
@@ -42,5 +42,16 @@ describe("placementChoice", () => {
     expect(placementChoice(true, false)).toBe("server");
     expect(placementChoice(false, true)).toBe("local");
     expect(placementChoice(false, false)).toBeNull();
+  });
+});
+
+describe("placeableNow", () => {
+  const run = (status: string) => ({ status }) as FactoryTaskDetail["runs"][number];
+  it("offers a move only where the server takes it and no run is under way", () => {
+    expect(placeableNow({ status: "awaiting_plan_approval", runs: [run("complete")] })).toBe(true);
+    expect(placeableNow({ status: "implementing", runs: [run("complete"), run("pending")] })).toBe(true);
+    expect(placeableNow({ status: "implementing", runs: [run("complete"), run("active")] })).toBe(false);
+    expect(placeableNow({ status: "planning", runs: [run("awaiting_input")] })).toBe(false);
+    expect(placeableNow({ status: "verifying", runs: [] })).toBe(false);
   });
 });

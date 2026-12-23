@@ -39,7 +39,7 @@ def test_the_managed_settings_in_the_image_are_the_generated_ones():
     assert "COPY deploy/engine/managed-settings.json /etc/claude-code/managed-settings.json" \
         in _instructions()
     settings = json.loads(render_managed_settings())
-    assert {"WebFetch", "WebSearch"} <= set(settings["permissions"]["deny"])
+    assert {"WebFetch", "WebSearch", "Bash", "BashOutput", "KillShell"} <= set(settings["permissions"]["deny"])
     assert settings["disableAllHooks"] is True
 
 
@@ -57,7 +57,7 @@ def test_a_server_session_starts_in_the_default_mode_never_auto():
 def test_the_session_loads_no_setting_source_and_offers_no_web_tool():
     options = CLAUDE_CODE_SESSION_META["claudeCode"]["options"]
     assert options["settingSources"] == []
-    assert {"WebFetch", "WebSearch"} <= set(options["disallowedTools"])
+    assert {"WebFetch", "WebSearch", "Bash", "BashOutput", "KillShell"} <= set(options["disallowedTools"])
 
 
 def test_each_engine_is_one_exact_version_from_a_lockfile_with_hashes():

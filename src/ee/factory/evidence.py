@@ -7,7 +7,8 @@ path)``, A/D/M/T, as src/factory/clones.py ``diff_view`` gives them), never
 from what the agent says about its change:
 
     ci_files      files that run in CI (workflows, pipeline files) the change touched
-    test_changes  tests the change deleted or changed (a new test is not flagged)
+    test_changes  tests the change deleted, or took or changed lines of (a new
+                  test is not flagged; one that only gained lines is named apart)
 
 and the agent's own summary as a row of its own, labelled as its claim. The
 same facts go into the PR body (:func:`pr_lines`). The checks run on the
@@ -21,6 +22,8 @@ from __future__ import annotations
 import re
 from fnmatch import fnmatchcase
 from typing import Any
+
+from src.factory.clones import diff_sections
 
 #: Files a CI system runs from the repository.
 CI_GLOBS = (".github/workflows/*", ".github/actions/*", ".gitlab-ci.yml", ".gitlab-ci/*",
@@ -49,12 +52,31 @@ def ci_files(repos: dict[str, dict[str, Any]]) -> list[str]:
     return [f"{slug}: {path}" for slug, _status, path in _files(repos) if is_ci_file(path)]
 
 
+def _only_added(info: dict[str, Any], path: str) -> bool:
+    """The file's diff, shown in full, adds lines and takes none away. A diff
+    that is not there, or not whole, is not read as only added."""
+    if path in (info.get("not_shown") or []):
+        return False
+    for name, section in diff_sections(str(info.get("diff") or "")):
+        if name != path:
+            continue
+        hunks = section.split("\n@@", 1)
+        if len(hunks) < 2:
+            return False
+        return not any(line.startswith("-") for line in hunks[1].splitlines())
+    return False
+
+
 def test_changes(repos: dict[str, dict[str, Any]]) -> dict[str, list[str]]:
-    """Tests that existed at the base and the change deleted or changed."""
-    out: dict[str, list[str]] = {"deleted": [], "changed": []}
+    """Tests that existed at the base and the change deleted, took or changed
+    lines of (``changed``), or only added lines to (``extended``)."""
+    out: dict[str, list[str]] = {"deleted": [], "changed": [], "extended": []}
     for slug, status, path in _files(repos):
         if is_test_file(path) and status in ("D", "M", "T"):
-            out["deleted" if status == "D" else "changed"].append(f"{slug}: {path}")
+            what = ("deleted" if status == "D"
+                    else "extended" if status == "M" and _only_added(repos[slug], path)
+                    else "changed")
+            out[what].append(f"{slug}: {path}")
     return out
 
 
@@ -68,9 +90,11 @@ def rows(repos: dict[str, dict[str, Any]], summary: str) -> list[tuple]:
         ("ci_files", ("Files that run in CI changed: " + ", ".join(ci)) if ci
          else "No file that runs in CI changed", "failed" if ci else "passed", "harness",
          {"files": ci}),
-        ("test_changes", ("Existing tests deleted or changed: " + ", ".join(touched)) if touched
-         else "No existing test was deleted or changed", "failed" if touched else "passed",
-         "harness", tests),
+        ("test_changes", ("Existing tests deleted, or with lines taken or changed: "
+                          + ", ".join(touched)) if touched
+         else ("Existing tests only gained lines: " + ", ".join(tests["extended"]))
+         if tests["extended"] else "No existing test was deleted or changed",
+         "failed" if touched else "passed", "harness", tests),
         ("agent_summary", "The agent's summary of its change: " + (summary.strip() or "(none)"),
          "passed", "agent_claim", {"summary": summary}),
     ]
@@ -83,9 +107,11 @@ def pr_lines(repos: dict[str, dict[str, Any]], fenced) -> list[str]:  # noqa: AN
     lines = ["- Files that run in CI: " + ("changed:" if ci else "none changed")]
     if ci:
         lines += ["", fenced("\n".join(ci))]
-    for what in ("deleted", "changed"):
+    said = {"deleted": "deleted", "changed": "with lines taken or changed",
+            "extended": "that only gained lines"}
+    for what in ("deleted", "changed", "extended"):
         if tests[what]:
-            lines += [f"- Existing tests {what}, read from the commits:", "",
+            lines += [f"- Existing tests {said[what]}, read from the commits:", "",
                       fenced("\n".join(tests[what]))]
     if not tests["deleted"] and not tests["changed"]:
         lines.append("- Tests: no existing test was deleted or changed")

@@ -171,7 +171,17 @@ def protected():
     return "end_turn"
 
 
-SCENARIOS = {"plan": plan, "implement": implement, "budget": budget, "hang": wait_for_cancel,
+def preamble():
+    """What a real agent does: a sentence, a tool, then its answer."""
+    say("I'll start by reading app.py")
+    say(" first.")
+    update({"sessionUpdate": "tool_call", "toolCallId": "r1", "title": "Read app.py",
+            "kind": "read", "status": "completed", "rawInput": {"file_path": "app.py"}})
+    say("# Plan\n\nRetry the fetch twice.")
+    return "end_turn"
+
+
+SCENARIOS = {"plan": plan, "preamble": preamble, "implement": implement, "budget": budget, "hang": wait_for_cancel,
              "big": big, "ask": ask, "pipeline-plan": pipeline_plan,
              "pipeline-implement": pipeline_implement, "write-then-hang": write_then_hang,
              "protected": protected}

@@ -106,8 +106,7 @@ def answer(session, task, *, user, sha256: str, answers: list[str],  # noqa: ANN
                            {"clarification_id": row.id,
                             "answers": [{"question": q, "answer": a} for q, a in pairs]},
                            author=f"user:{user.id}")
-    if not pipeline._move(session, task, T.CLARIFYING, T.PLANNING,
-                          "a person answered the agent's questions"):
+    if not pipeline._move(session, task, T.CLARIFYING, T.PLANNING, pipeline.ANSWERED):
         session.rollback()
         raise pipeline.GateRefused(409, "the task moved on while it was answered")
     session.commit()

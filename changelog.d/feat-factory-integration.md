@@ -87,6 +87,13 @@
 - **Runs on a developer's own subscription spend none of a task's cost limit.** The task's page shows their CLI's estimate on its own line.
 - **A task offers only the placement it is not in.** On someone's machine it shows a "Your machine" badge and "Run on the server"; on the server, "Start on my machine".
 - **A pull request says the checks ran on the Celmis server**, on its commit, offline.
+- **A server run's plan and summary are the agent's last words.** What it wrote before a tool call ("I'll start by reading …") stays in the run's events and is no longer glued onto the plan, the evidence, the commit or the PR.
+- **No command runs in a server run, Claude Code's read-only ones included.** The shell tools (`Bash`, `BashOutput`, `KillShell`) are not offered on the server; Claude Code ran commands it judged read-only without asking. The checks still run apart, by the system.
+- **A task's brief is shown as the text the agent got**, not drawn as markdown (`Bash(pytest:*)` kept its stars).
+- **A test that only gained lines is named apart** in the evidence and the PR, and does not fail the row; a test with lines taken or changed still does.
+- **A plan waiting for approval no longer says "a person answered the agent's questions".**
+- **A pull request with no checks says why**: the plan named no `## Verify` commands and the policy has none, for a server and a local run alike.
+- **A task can be moved between the server and a machine only while no run of it is under way.**
 
 ### Tests
 

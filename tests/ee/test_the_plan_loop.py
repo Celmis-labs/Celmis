@@ -106,6 +106,12 @@ async def test_a_task_with_questions_waits_without_a_runner_and_the_answer_reach
         assert answer["trusted"] and "The /export endpoint." in answer["text"]
         assert "Which endpoint retries?" in answer["text"]
         assert "The /export endpoint." in prompt(plan_claim)
+        assert task(w, task_id).status_reason == pipeline.ANSWERED
+        await report(w, plan_claim, summary=PLAN)
+        tick(w)
+        # The plan waits for approval; why it was planned is no longer its status.
+        assert (task(w, task_id).status, task(w, task_id).status_reason) == (
+            "awaiting_plan_approval", "")
 
 
 async def test_the_agent_s_answer_text_is_not_an_answer(tmp_path, monkeypatch):

@@ -5,7 +5,10 @@
     "defaultMode": "default",
     "deny": [
       "WebFetch",
-      "WebSearch"
+      "WebSearch",
+      "Bash",
+      "BashOutput",
+      "KillShell"
     ],
     "disableAutoMode": "disable",
     "disableBypassPermissionsMode": "disable"

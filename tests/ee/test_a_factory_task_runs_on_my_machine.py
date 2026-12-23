@@ -158,6 +158,8 @@ async def test_a_task_started_on_my_machine_reaches_a_draft_pr_from_the_branch_i
     [pull] = fw.hosting.pulls
     assert pull["head"] == claimed["branch"] and pull["base"] == "main"
     assert "developer's own machine" in pull["body"]
+    # The plan named no check and the policy has none: the PR says so, why.
+    assert "- Checks: none ran. The plan named no `## Verify` commands" in pull["body"]
     assert remote_refs(fw)[f"refs/heads/{claimed['branch']}"] == head
 
 

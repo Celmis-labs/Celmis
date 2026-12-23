@@ -32,6 +32,14 @@ import { useToken } from "@/lib/use-token";
 /** Where the server takes the choice (pipeline.PLACEABLE). */
 export const PLACEABLE = ["new", "clarifying", "planning", "awaiting_plan_approval", "implementing"];
 
+/** Where the task can be moved now: a status the server takes the choice in,
+ *  and no run of it under way (a run under way finishes where it is, so a
+ *  move then would only reach a later attempt). */
+export function placeableNow(task: Pick<FactoryTaskDetail, "status" | "runs">): boolean {
+  if (!PLACEABLE.includes(task.status)) return false;
+  return !task.runs.some((r) => r.status === "active" || r.status === "awaiting_input");
+}
+
 /** The task's runs work on a person's own machine (its latest "placement" artifact). */
 export function runsLocally(task: Pick<FactoryTaskDetail, "artifacts">): boolean {
   const row = latestArtifact(task.artifacts, "placement");
@@ -61,7 +69,7 @@ export function StartOnMyMachine({ task, status }: { task: FactoryTaskDetail; st
   const t = useT();
   const token = useToken();
   const qc = useQueryClient();
-  const placeable = status.has_access && PLACEABLE.includes(task.status);
+  const placeable = status.has_access && placeableNow(task);
   const runners = useQuery({
     queryKey: ["factory-my-runners"],
     queryFn: () => factoryWriteApi.myRunners(token!),

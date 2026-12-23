@@ -45,3 +45,10 @@ def test_a_review_is_advice_never_a_pass() -> None:
     review = parts[parts.index("function ReviewAdvice("):parts.index("export function EvidenceList(")]
     assert "factory.evidence.reviewFindings" in review and "<Link href={r.url}" in review
     assert "passed" not in review
+
+
+def test_the_brief_is_shown_as_the_agent_got_it_not_as_markdown() -> None:
+    page = _code("[id]", "page.tsx")
+    assert "<Markdown text={brief.content}" not in page
+    assert '<p className="whitespace-pre-wrap break-words font-mono text-xs">{brief.content}</p>' \
+        in page

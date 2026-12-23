@@ -36,9 +36,13 @@ from __future__ import annotations
 import json
 from typing import Any
 
-#: Tools Claude Code must not offer in a factory run: the network is the
-#: forwarder's alone, and a fetch is a way to carry the tree out.
-DENIED_TOOLS: tuple[str, ...] = ("WebFetch", "WebSearch")
+#: Tools Claude Code must not offer in a server run: the network is the
+#: forwarder's alone, and a fetch is a way to carry the tree out; and no
+#: command runs on the server. Claude Code runs a command it judges read-only
+#: (grep, ls) without asking, so the runner's permission policy alone never
+#: sees it: the shell tools are not offered at all. The checks run apart,
+#: by the system, after the agent.
+DENIED_TOOLS: tuple[str, ...] = ("WebFetch", "WebSearch", "Bash", "BashOutput", "KillShell")
 
 #: The ``_meta`` of ``session/new`` for claude-agent-acp.
 CLAUDE_CODE_SESSION_META: dict[str, Any] = {
