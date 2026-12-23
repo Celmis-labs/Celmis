@@ -67,3 +67,38 @@ def test_a_cancelled_step_of_an_open_complex_task_is_blocked_and_a_finished_one_
     body = overview_out(tasks, [], now)
     assert [(b["task_id"], b["what"], b["parent_title"]) for b in body["blocked"]] == [
         ("s1", "cancelled_step", "open")]
+
+
+def test_a_server_run_waiting_while_no_server_runner_is_up_is_blocked():
+    from datetime import UTC, datetime, timedelta
+    from types import SimpleNamespace
+
+    from src.api.routers.factory import overview_out
+
+    now = datetime.now(UTC)
+    ago = lambda s: now - timedelta(seconds=s)  # noqa: E731
+
+    def t(tid):  # noqa: ANN001,ANN202
+        return SimpleNamespace(id=tid, title=tid, status="implementing", status_reason="",
+                               parent_id=None, size_class="", updated_at=now)
+
+    def r(tid, created, placement="server", status="pending"):  # noqa: ANN001,ANN202
+        return SimpleNamespace(id=f"r-{tid}", task_id=tid, status=status, stage="implement",
+                               placement=placement, created_at=created, started_at=None,
+                               spent_usd=0, model_source="api_key", attempt=1)
+
+    tasks = [t("long"), t("fresh"), t("local"), t("taken")]
+    runs = [r("long", ago(600)), r("fresh", ago(30)), r("local", ago(600), "local"),
+            r("taken", ago(600), status="active")]
+
+    def blocked(heard):  # noqa: ANN001,ANN202
+        return [(b["task_id"], b["what"]) for b in overview_out(tasks, runs, now,
+                                                                heard)["blocked"]]
+
+    # None up: the server run waiting past two minutes says so, and waits on.
+    assert blocked([]) == [("long", "no_server_runner")]
+    assert blocked([ago(3600)]) == [("long", "no_server_runner")]
+    # A runner heard from lately (busy, or about to claim it): nothing to say.
+    assert blocked([ago(3600), ago(20)]) == []
+    # Runners not looked at (the default): nothing to say either.
+    assert overview_out(tasks, runs, now)["blocked"] == []

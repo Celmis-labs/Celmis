@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import logging
 import re
 import uuid
@@ -569,13 +570,45 @@ def _item(task: Any, what: str, since: str | None, placement: str | None = None,
             "what": what, "hard_stop": None, "placement": placement, "since": since}
 
 
-def overview_out(tasks: list[Any], runs: list[Any], now: datetime) -> dict[str, Any]:
+#: A pending server run older than this, while no server runner of the
+#: workspace has been heard from in :data:`RUNNER_HEARD_SECONDS`, is blocked
+#: (``no_server_runner``): it waits, and runs once a runner is up.
+NO_RUNNER_AFTER_SECONDS = 120
+#: A runner that is up claims every few seconds, or sends a heartbeat every 30
+#: while it works (src/ee/factory/runner_service.py OFFER_FRESH_SECONDS).
+RUNNER_HEARD_SECONDS = 300
+
+
+def _server_runner_heard(session: Any, workspace_id: str) -> list[datetime]:
+    """When each live server runner of the workspace was last heard from: its
+    last heartbeat, or the last offer its claims wrote."""
+    from src.db.models import FactoryRunner
+
+    heard: list[datetime] = []
+    for caps, seen in session.execute(sa.select(FactoryRunner.capabilities,
+                                                FactoryRunner.last_seen_at).where(
+            FactoryRunner.workspace_id == workspace_id,
+            FactoryRunner.placement == "server", FactoryRunner.revoked_at.is_(None))):
+        times = [seen] if seen is not None else []
+        with contextlib.suppress(ValueError):
+            times.append(datetime.fromisoformat(str((caps or {}).get("offered_at") or "")))
+        if times:
+            heard.append(max(_utc(t) for t in times))
+    return heard
+
+
+def overview_out(tasks: list[Any], runs: list[Any], now: datetime,
+                 server_runners: list[datetime] | None = None) -> dict[str, Any]:
     """The overview of ``tasks`` (the caller may read each) and their ``runs``
     (web/lib/factory-complex.ts ``FactoryOverview``): what waits for a person
     (``what`` is the task's status), what runs now (its stage), what failed
-    this week or is a cancelled step of an open complex task (``blocked``),
-    and the week's spend with a subscription's CLI estimate apart.
-    ``complex`` is null until this server has complex tasks."""
+    this week, is a cancelled step of an open complex task, or waits for a
+    server runner none of which is up (``blocked``; ``server_runners``, when
+    each was last heard from, None for not looked at), and the week's spend
+    with a subscription's CLI estimate apart. ``complex`` is null until this
+    server has complex tasks."""
+    nobody_up = server_runners is not None and not any(
+        now.timestamp() - _utc(at).timestamp() <= RUNNER_HEARD_SECONDS for at in server_runners)
     by_task: dict[str, list[Any]] = {}
     for r in runs:
         by_task.setdefault(r.task_id, []).append(r)
@@ -606,6 +639,12 @@ def overview_out(tasks: list[Any], runs: list[Any], now: datetime) -> dict[str, 
             # A cancelled step holds its complex task and the steps after it
             # until it is tried again (POST …/retry) or the task is cancelled.
             blocked.append(_item(t, "cancelled_step", iso(t.updated_at), titles=titles))
+        elif (nobody_up and newest is not None and newest.status == RunStatus.PENDING.value
+              and newest.placement == "server" and newest.created_at is not None
+              and now.timestamp() - _utc(newest.created_at).timestamp()
+              > NO_RUNNER_AFTER_SECONDS):
+            blocked.append(_item(t, "no_server_runner", iso(newest.created_at), "server",
+                                 titles))
     week = [r for r in runs if r.created_at is not None and _utc(r.created_at).timestamp() >= since]
     money = {"spent_usd": round(sum(float(r.spent_usd or 0) for r in week
                                     if r.model_source != "subscription"), 4),
@@ -636,7 +675,7 @@ def get_overview(
         ids = [t.id for t in tasks]
         runs = list(s.scalars(sa.select(FactoryRun).where(
             FactoryRun.workspace_id == ws, FactoryRun.task_id.in_(ids)))) if ids else []
-        body = overview_out(tasks, runs, datetime.now(UTC))
+        body = overview_out(tasks, runs, datetime.now(UTC), _server_runner_heard(s, ws))
         slugs = {t.id: t.repo_slugs for t in tasks}
         reviews: dict[str, bool] = {}
         for item in body["needs_you"] + body["running"] + body["blocked"]:

@@ -98,6 +98,9 @@
 - The agent's `run_command` tool says it takes any command or shell line in
   the sandbox; only a plain install command, given as its own argv, reaches
   the registries.
+- The overview lists a server run that has waited over two minutes while no
+  server runner of the workspace has been heard from for five as blocked
+  (`what: "no_server_runner"`); it runs once a runner is up.
 
 ### Changed
 
