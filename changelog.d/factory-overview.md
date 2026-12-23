@@ -11,7 +11,8 @@
   holds it, time left as a range with the expected wait for people, money
   spent against its cap, blockers and last activity. Other tasks keep the
   filtered table in a tab beside them. A server without complex tasks shows
-  the strip and the table.
+  the strip and the table. The engine for server runs is chosen under
+  Settings, not above the work.
 - **A complex task has a page of its own.** The stages by name, then what
   needs you next, what runs now and the steps in the order they merge. The
   research and the decisions (ADRs) are a tab away, and the task's own gates
