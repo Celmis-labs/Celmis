@@ -33,6 +33,11 @@
   rejected ADRs sit after the ones in force, struck through, and the
   Decisions tab counts only those in force; a step keeps its number from the
   plan.
+- **A step of a complex task shows what holds it.** A hard stop (a
+  protected path, a CI file, a secret, the budget, a policy) is marked on its
+  line, and a step that waits to start again, failed or was cancelled says
+  why: one whose files overlap a sibling's starts again from the new base once
+  that one merges, and the sibling joins what it waits for.
 - **A complex task starts from the New task form and is decided in two
   places.** A box on the form makes the task complex: it runs through a
   spec and steps to a verified deploy. The spec (context, research,
