@@ -76,9 +76,13 @@ approved plan, or a repository that does not pass the secrets check
 
 ATTEMPTS AND COST (§17.7 item 6, Q17.9)
 ---------------------------------------
-A run that ends in error or goes stale, and an implementation whose patches
-do not apply, is a failed attempt. The task makes a new run of the same stage
-until ``max_attempts`` attempts of the task failed, then it fails. No run is
+A run that ends in error, an implementation whose patches do not apply, and
+checks that fail are a failed attempt. The task makes a new run of the same
+stage until ``max_attempts`` attempts of the task failed, then it fails. A
+run that goes stale (its runner stopped answering) is the machine's failure,
+not an attempt: the run is made again, and after :data:`MAX_STALE` of them the
+task fails. A check this place cannot run (its program is not installed)
+fails nothing: the diff waits for a person, told so. No run is
 made that could take the task's spending past ``run_budget_usd *
 task_cost_multiple``. Both are policy (src/ee/factory/policy.py), and both
 count from the task's latest start (its ``base`` artifact), so a task started
@@ -376,17 +380,30 @@ def _this_start(session, task) -> list:  # noqa: ANN001
     return [r for r in _runs(session, task.id) if r.attempt >= int(first.get(r.stage, 1))]
 
 
+#: Runs of one start whose runner stopped answering, after which the task
+#: fails: a stale run is the machine's failure, not the agent's, so it is not
+#: one of the task's attempts, but a machine that keeps dying ends the task.
+MAX_STALE = 3
+
+
+def _stale_runs(session, task) -> list:  # noqa: ANN001
+    return [r for r in _this_start(session, task) if r.status == R.STALE.value]
+
+
 def _failed_runs(session, task) -> list:  # noqa: ANN001
+    """The attempts of this start that failed: a run that errored, an
+    implementation that did not apply, checks that failed. A stale run is
+    not one (:data:`MAX_STALE`), nor checks that could not run."""
     failed = []
     for run in _this_start(session, task):
-        if run.status in (R.ERROR.value, R.STALE.value):
+        if run.status == R.ERROR.value:
             failed.append(run)
         elif run.status == R.COMPLETE.value and run.stage == Stage.IMPLEMENT.value:
             ev = _patch_evidence(session, run.id)
             if ev is not None and ev.outcome == "failed":
                 failed.append(run)
         elif run.status == R.COMPLETE.value and run.stage == Stage.VERIFY.value and any(
-                c.get("outcome") != "passed" for c in (run.result or {}).get("checks") or []):
+                c.get("outcome") == "failed" for c in (run.result or {}).get("checks") or []):
             failed.append(run)
     return failed
 
@@ -668,6 +685,12 @@ def _next_run(session, task, stage: Stage, extra: dict[str, Any]) -> None:  # no
         return      # switched off in the workspace, or the licence ends: cancelled, with why
     expected = TaskStatus(task.status)
     pol = policies.for_workspace(session, task.workspace_id)
+    stale = _stale_runs(session, task)
+    if len(stale) >= MAX_STALE:
+        _fail(session, task, f"the runner stopped answering on {len(stale)} runs; the last "
+                             f"({stale[-1].stage} attempt {stale[-1].attempt}): "
+                             f"{stale[-1].status_reason or 'no heartbeat'}", expected=expected)
+        return
     failed = _failed_runs(session, task)
     if len(failed) >= pol.max_attempts:
         last = failed[-1]
@@ -1543,6 +1566,19 @@ def _record_checks(session, task, run, diff, verify, step: _Step) -> None:  # no
                   {"output": verify.status_reason or verify.status})
     passed = done and ran == len(sources) and all(c.get("outcome") == "passed" for c in results)
     structured["checks_passed"] = passed
+    # Checks that ran to the end, none of them failing, but not all of them
+    # run (a program this place lacks): nothing the agent can fix, so the
+    # diff goes to a person, said so, whatever the policy's diff gate.
+    unrun = done and not passed and ran == len(sources) and not any(
+        c.get("outcome") == "failed" for c in results)
+    if unrun:
+        named = [str(c.get("command")) for c, src in zip(
+            [c for c in results if c.get("kind") == "check"], sources, strict=False)
+            if c.get("outcome") != "passed" and src != "hidden"]
+        structured["gated"] = True
+        structured["gate_reason"] = (
+            "Celmis could not run every check here" + (f": {'; '.join(named)}" if named else "")
+            + ". Read the diff and the checks' output before approving.")[:500]
     diff.structured = structured
     if verify is not None and verify.status == R.CANCELLED.value:
         if _move(session, task, T.VERIFYING, T.CANCELLED,
@@ -1552,7 +1588,7 @@ def _record_checks(session, task, run, diff, verify, step: _Step) -> None:  # no
         else:
             session.rollback()
         return
-    if not passed:
+    if not passed and not unrun:
         why = (str((verify.result or {}).get("summary") or "") if done
                else f"they could not run: {verify.status_reason if verify else 'the run is gone'}")
         if not _move(session, task, T.VERIFYING, T.IMPLEMENTING,

@@ -67,6 +67,10 @@ def _plain_file(path: Path) -> bool:
     return path.is_file() and not path.is_symlink()
 
 
+#: The shell's exit codes for a program it cannot find (127) or cannot run (126).
+NOT_THERE = frozenset({126, 127})
+
+
 async def _run(launcher: ChecksLauncher, cwd: PurePath, kind: str, command: str,
                env: Mapping[str, str], timeout: float) -> CheckResult:
     proc = await launcher.start_terminal(["/bin/sh", "-c", PATH_PREFIX + command], env=env,
@@ -86,6 +90,12 @@ async def _run(launcher: ChecksLauncher, cwd: PurePath, kind: str, command: str,
         await proc.kill()
         return CheckResult(kind=kind, command=command, outcome="failed",
                            output=_text(tail) + f"\n(stopped after {int(timeout)} s)")
+    if code in NOT_THERE:
+        # The shell could not find or run the program: the check says nothing
+        # of the change, only that this place lacks the tool.
+        return CheckResult(kind=kind, command=command, outcome="not_run", exit_code=code,
+                           output=_text(tail) + "\n(the program is not installed where Celmis "
+                           "runs the checks)")
     return CheckResult(kind=kind, command=command, outcome="passed" if code == 0 else "failed",
                        exit_code=code, output=_text(tail))
 

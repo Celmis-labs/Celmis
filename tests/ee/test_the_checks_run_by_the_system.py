@@ -242,3 +242,28 @@ async def test_no_checks_run_starts_once_the_factory_is_switched_off(tmp_path, m
         assert current.status_reason == winddown.SWITCHED_OFF
         assert not [r for r in runs(w, task_id) if r.stage == "verify"]
         assert w.hosting.pulls == []
+
+
+async def test_a_check_this_place_cannot_run_sends_the_diff_to_a_person_not_the_agent(
+        tmp_path, monkeypatch):
+    """A program the verify image lacks (``uv: not found``, exit 127) says
+    nothing of the change: no new attempt, and the diff waits for a person
+    whatever the policy's diff gate, told which checks did not run."""
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        set_policy(w, push_before_diff_review=True)
+        task_id = await new_task(w)
+        _implement, verify = await _to_checks(w, task_id, tmp_path)
+        checks = [{"kind": "check", "command": c,
+                   "outcome": "not_run" if c == "make lint" else "passed",
+                   "exit_code": 127 if c == "make lint" else 0,
+                   "output": "/bin/sh: 1: make: not found\n" if c == "make lint" else ""}
+                  for c in verify["verify_commands"]]
+        await report(w, verify, summary="1 of 2 passed", checks=checks,
+                     usage={"tokens_in": 0, "tokens_out": 0, "cost_usd": 0})
+        tick(w)
+        current = task(w, task_id)
+        assert current.status == "awaiting_diff_review", current.status_reason
+        assert "could not run every check here: make lint" in current.status_reason
+        assert len([r for r in runs(w, task_id) if r.stage == "implement"]) == 1
+        assert artifact(w, task_id, "diff").structured["checks_passed"] is False
+        assert w.hosting.pulls == []

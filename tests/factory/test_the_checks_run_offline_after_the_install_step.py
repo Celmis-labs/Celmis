@@ -6,7 +6,7 @@ package-lock.json, with the egress proxy in the run's network and the proxy's
 address in its environment; the proxy leaves before the first check, which
 runs offline with no proxy in its environment; when the proxy cannot leave,
 no check runs. Each command comes back passed or failed with its exit code and
-the end of its output, a command past its time is killed and failed, and after
+the end of its output (not run when the shell cannot find or run its program), a command past its time is killed and failed, and after
 a stop the rest are not run.
 """
 
@@ -65,7 +65,7 @@ class Launcher:
         script = argv[2]
         self.log.append(("run", script.removeprefix(checks.PATH_PREFIX), dict(env), str(cwd)))
         assert argv[:2] == ["/bin/sh", "-c"] and script.startswith(checks.PATH_PREFIX)
-        code = 1 if "fail" in script else 0
+        code = 127 if "missing" in script else 1 if "fail" in script else 0
         proc = _Proc(code, b"x" * 9000 + f"\nend of {script[-12:]}".encode(),
                      hang=bool(self.hang) and self.hang in script)
         self.procs.append(proc)
@@ -130,6 +130,12 @@ async def test_a_failing_install_is_reported_and_the_checks_still_run(tree: Path
     results = await run_checks(Launcher(), tree, ["pytest -q"])
     assert [(r.kind, r.outcome) for r in results] == [("install", "failed"),
                                                       ("check", "passed")]
+
+
+async def test_a_program_this_place_lacks_is_not_run_not_failed(tree: Path):
+    results = await run_checks(Launcher(), tree, ["missing-tool test", "pytest -q"])
+    assert [(r.outcome, r.exit_code) for r in results] == [("not_run", 127), ("passed", 0)]
+    assert "not installed where Celmis runs the checks" in results[0].output
 
 
 async def test_a_command_past_its_time_is_killed_and_failed(tree: Path, monkeypatch):

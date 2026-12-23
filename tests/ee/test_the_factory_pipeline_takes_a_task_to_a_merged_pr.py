@@ -191,22 +191,43 @@ async def test_a_rejected_plan_goes_back_to_the_agent_with_the_reason(tmp_path, 
         assert [r.attempt for r in runs(w, task_id)] == [1, 2]
 
 
-async def test_a_stale_run_gets_another_attempt_then_the_task_fails(tmp_path, monkeypatch):
+async def test_a_stale_run_is_not_an_attempt_but_a_machine_that_keeps_dying_ends_the_task(
+        tmp_path, monkeypatch):
     from src.factory.sweeper import sweep_stale_runs
 
     async with pipeline_world(tmp_path, monkeypatch) as w:
         task_id = await new_task(w)
         tick(w)
-        for attempt in (1, 2):
+        for attempt in (1, 2, 3):
             claimed = await take(w)
             assert [r.attempt for r in runs(w, task_id)][-1] == attempt
             with Session(w.engine) as s:
                 assert sweep_stale_runs(s, now=datetime.now(UTC) + timedelta(hours=1)) == [
                     claimed["run_id"]]
             tick(w)
-        assert [r.status for r in runs(w, task_id)] == ["stale", "stale"]
+            if attempt < pipeline.MAX_STALE:
+                # The machine's failure, not the agent's: the attempts are untouched.
+                assert task(w, task_id).status == "planning"
+        assert [r.status for r in runs(w, task_id)] == ["stale", "stale", "stale"]
         row = task(w, task_id)
-        assert row.status == "failed" and "2 of 2 attempts failed" in row.status_reason
+        assert row.status == "failed" and "stopped answering on 3 runs" in row.status_reason
+
+
+async def test_a_stale_run_and_one_error_leave_the_task_its_last_attempt(tmp_path, monkeypatch):
+    from src.factory.sweeper import sweep_stale_runs
+
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        task_id = await new_task(w)
+        tick(w)
+        await take(w)
+        with Session(w.engine) as s:
+            sweep_stale_runs(s, now=datetime.now(UTC) + timedelta(hours=1))
+        tick(w)
+        await report(w, await take(w), outcome="error", summary="the engine crashed")
+        # One failed attempt of two: a third run is made, and its plan is taken.
+        assert [r.status for r in runs(w, task_id)] == ["stale", "error", "pending"]
+        await report(w, await take(w), summary=PLAN)
+        assert task(w, task_id).status == "awaiting_plan_approval"
 
 
 async def test_a_run_that_ends_in_error_is_tried_again_at_once(tmp_path, monkeypatch):
