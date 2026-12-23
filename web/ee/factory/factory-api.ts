@@ -39,6 +39,33 @@ export type FactorySwitchOut = {
   stopping_run_ids: string[];
 };
 
+/** The workspace's factory policy (`/api/factory/policy`, owner or
+ *  superadmin only): what the pipeline reads, its defaults, and the keys a
+ *  PUT may change (all but the engine, which has its own route). */
+export type FactoryPolicy = {
+  autonomy: "L0" | "L1" | "L2";
+  language: string;
+  run_budget_usd: number;
+  task_cost_multiple: number;
+  max_attempts: number;
+  deadline_seconds: number;
+  clarify: "auto" | "off";
+  push_before_diff_review: boolean;
+  protected_paths: string[];
+  verify_commands: string[];
+  hidden_checks: string[];
+  engine: string;
+  model_source: string;
+};
+export type FactoryPolicyDoc = {
+  policy: FactoryPolicy;
+  defaults: FactoryPolicy;
+  editable: (keyof FactoryPolicy)[];
+  autonomy_levels: FactoryPolicy["autonomy"][];
+};
+/** A change: only the keys named; null puts a key back to its default. */
+export type FactoryPolicyChange = { [K in keyof FactoryPolicy]?: FactoryPolicy[K] | null };
+
 /** The engine and model source of the workspace's server runs
  *  (`/api/factory/engine`, owner or superadmin only). */
 export type FactoryEngine = { engine: string; model_source: string };
@@ -134,6 +161,11 @@ export const factoryWriteApi = {
   engine: (token: string) => api<FactoryEngineDoc>("/api/factory/engine", { token }),
   setEngine: (token: string, body: FactoryEngine) =>
     api<FactoryEngine>("/api/factory/engine", { method: "PUT", token, json: body }),
+  /** The factory policy: owner or superadmin only; 422 refuses the whole
+   *  change when one key is unknown or out of range. */
+  policy: (token: string) => api<FactoryPolicyDoc>("/api/factory/policy", { token }),
+  setPolicy: (token: string, change: FactoryPolicyChange) =>
+    api<FactoryPolicyDoc>("/api/factory/policy", { method: "PUT", token, json: change }),
   /** Tracker connections and links: owner or superadmin only. */
   trackers: (token: string) => api<TrackersDoc>("/api/factory/trackers", { token }),
   saveTracker: (token: string, source: string, body: TrackerIn) =>

@@ -2,7 +2,7 @@
 
 /**
  * The factory's settings behind one button, so the overview opens on the
- * work and not on configuration. What is inside (the engine for server runs)
+ * work and not on configuration. What is inside (the engine for server runs, the policy)
  * draws itself only for who may change it.
  */
 
