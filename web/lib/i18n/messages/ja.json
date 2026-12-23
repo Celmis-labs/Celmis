@@ -7361,5 +7361,7 @@
   "factory.gates.sendBackConfirm": "この内容で差し戻す",
   "factory.gates.sentBack": "差し戻しました。エージェントがタスクを実装し直しています。",
   "factory.gates.rejectCancel": "却下してタスクを取り消す",
-  "factory.blocker.cancelled_step": "ステップが取り消されました。後続のステップは待機中です"
+  "factory.blocker.cancelled_step": "ステップが取り消されました。後続のステップは待機中です",
+  "factory.blocker.no_server_runner": "サーバーランナーを待っています。稼働中のものはありません",
+  "factory.blocker.noRunnerHint": "サーバーの管理者が次のコマンドで起動します:"
 }

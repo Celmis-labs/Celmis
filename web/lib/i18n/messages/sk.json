@@ -7361,5 +7361,7 @@
   "factory.gates.sendBackConfirm": "Vrátiť s týmto textom",
   "factory.gates.sentBack": "Vrátené. Agent úlohu vykonáva znova.",
   "factory.gates.rejectCancel": "Zamietnuť a zrušiť úlohu",
-  "factory.blocker.cancelled_step": "Krok zrušený: ďalšie kroky čakajú"
+  "factory.blocker.cancelled_step": "Krok zrušený: ďalšie kroky čakajú",
+  "factory.blocker.no_server_runner": "Čaká na serverový runner: žiadny nebeží",
+  "factory.blocker.noRunnerHint": "Správca servera ho spustí takto:"
 }

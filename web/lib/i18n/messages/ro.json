@@ -7361,5 +7361,7 @@
   "factory.gates.sendBackConfirm": "Trimite înapoi cu acest text",
   "factory.gates.sentBack": "Trimisă înapoi. Agentul implementează din nou sarcina.",
   "factory.gates.rejectCancel": "Respinge și anulează sarcina",
-  "factory.blocker.cancelled_step": "Pas anulat: pașii următori așteaptă"
+  "factory.blocker.cancelled_step": "Pas anulat: pașii următori așteaptă",
+  "factory.blocker.no_server_runner": "Așteaptă un runner de server: niciunul nu rulează",
+  "factory.blocker.noRunnerHint": "Un administrator al serverului pornește unul:"
 }

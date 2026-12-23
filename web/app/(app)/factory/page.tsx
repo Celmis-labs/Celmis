@@ -145,7 +145,18 @@ function Overview({ status }: { status: FactoryStatusDoc }) {
                 from={item.what === "cancelled_step" ? "implement-or-start" : "start"}
               />
             )
-            : null}
+            // Nothing to press: the run starts once a server runner is up.
+            // Who decides the task's gates is told how one is started.
+            : item.what === "no_server_runner" && item.can_review === true
+              ? (
+                <p className="text-xs text-[var(--color-muted-foreground)]">
+                  {t("factory.blocker.noRunnerHint")}{" "}
+                  <code className="rounded bg-[var(--color-muted)] px-1 py-0.5 font-mono">
+                    docker compose up -d factory-runner
+                  </code>
+                </p>
+              )
+              : null}
         />
       )}
 

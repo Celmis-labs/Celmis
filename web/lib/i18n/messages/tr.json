@@ -7361,5 +7361,7 @@
   "factory.gates.sendBackConfirm": "Bununla geri gönder",
   "factory.gates.sentBack": "Geri gönderildi. Ajan görevi yeniden uyguluyor.",
   "factory.gates.rejectCancel": "Reddet ve görevi iptal et",
-  "factory.blocker.cancelled_step": "Adım iptal edildi: sonraki adımlar bekliyor"
+  "factory.blocker.cancelled_step": "Adım iptal edildi: sonraki adımlar bekliyor",
+  "factory.blocker.no_server_runner": "Sunucu çalıştırıcısı bekleniyor: hiçbiri çalışmıyor",
+  "factory.blocker.noRunnerHint": "Sunucunun yöneticisi birini şöyle başlatır:"
 }

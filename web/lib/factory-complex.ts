@@ -320,6 +320,7 @@ const STATUS_GATE: Record<string, string> = {
 const BLOCKER_KEY: Record<string, string> = {
   failed_run: "factory.blocker.failed_run",
   cancelled_step: "factory.blocker.cancelled_step",
+  no_server_runner: "factory.blocker.no_server_runner",
   question: "factory.blocker.question",
   policy: "factory.blocker.policy",
   dependency: "factory.blocker.dependency",

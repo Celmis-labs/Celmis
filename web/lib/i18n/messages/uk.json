@@ -7361,5 +7361,7 @@
   "factory.gates.sendBackConfirm": "Повернути з цим текстом",
   "factory.gates.sentBack": "Повернуто. Агент реалізує задачу знову.",
   "factory.gates.rejectCancel": "Відхилити й скасувати задачу",
-  "factory.blocker.cancelled_step": "Крок скасовано: наступні кроки чекають"
+  "factory.blocker.cancelled_step": "Крок скасовано: наступні кроки чекають",
+  "factory.blocker.no_server_runner": "Чекає на серверний ранер: жоден не працює",
+  "factory.blocker.noRunnerHint": "Адміністратор сервера запускає його так:"
 }
