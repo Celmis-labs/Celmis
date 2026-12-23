@@ -74,6 +74,10 @@ MAX_TEXT = 16_000
 #: A spec, a plan and the summary a run reports them in: a complex task's
 #: spec runs past MAX_TEXT, and a step built from a cut one builds blind.
 MAX_LONG_TEXT = 100_000
+#: The work a server attempt that reached its budget left, as a series
+#: (previous_work): an attempt that went on from one hands back that work and
+#: its own, so the series grows with each one.
+MAX_PREVIOUS_WORK = 400_000
 #: What a plan must end with, so the pipeline can read the change's file
 #: boundary from it (src/ee/factory/pipeline.py ``plan_paths``). The plan
 #: stage's prompt asks for it (src/factory/acp_engine.py ``default_prompt``).
@@ -188,6 +192,7 @@ BRANCH_PREFIX = "celmis/"
 Short = Annotated[str, Field(max_length=MAX_SHORT)]
 Text = Annotated[str, Field(max_length=MAX_TEXT)]
 LongText = Annotated[str, Field(max_length=MAX_LONG_TEXT)]
+PreviousWork = Annotated[str, Field(max_length=MAX_PREVIOUS_WORK)]
 Sha = Annotated[str, Field(pattern=r"^[0-9a-f]{40}$|^[0-9a-f]{64}$")]
 Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 #: 128 bits or more, url-safe base64 (secrets.token_urlsafe(16) gives 22 chars).
@@ -407,8 +412,9 @@ class Claim(_Strict):
     #: IMPLEMENT only, on the server: the patch series the previous attempt
     #: wrote before it reached its budget, against the same base, for the
     #: agent to apply and finish instead of starting again. Written by the API
-    #: from the series it holds; untrusted, as any series.
-    previous_work: LongText | None = None
+    #: from the series it holds; untrusted, as any series. It holds every
+    #: earlier attempt's work: each one hands back what it was given and more.
+    previous_work: PreviousWork | None = None
     #: Assigned by the API, one per run, for IMPLEMENT. A local runner pushes
     #: exactly this branch; a server runner's patches are applied to it.
     branch: Branch | None = None
@@ -732,6 +738,7 @@ __all__ = [
     "CLAIM_FIELDS_SINCE",
     "LONG_FIELDS_SINCE",
     "MAX_LONG_TEXT",
+    "MAX_PREVIOUS_WORK",
     "UPDATE_NEEDED",
     "claim_json",
     "protocol_needed",

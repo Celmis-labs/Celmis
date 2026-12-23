@@ -1,0 +1,8 @@
+### Fixed
+
+- **Each budget step of a server implementation is handed all the work before it.** A step that
+  went on from earlier work hands back that work and its own. Past 100 KB it used to be dropped,
+  so every other step started again from nothing and the task never finished. Up to 400 KB is
+  now handed on. A step that adds nothing to the work so far, or whose work is too long to hand
+  on, stops the task with what to do (split it, or raise the run budget), instead of spending
+  run after run.

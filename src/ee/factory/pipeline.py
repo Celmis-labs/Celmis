@@ -169,6 +169,7 @@ from src.factory import clones, gitops, patches, run_files
 from src.factory.protocol import (
     MAX_LONG_TEXT,
     MAX_PLAN_COMMENTS,
+    MAX_PREVIOUS_WORK,
     MAX_SHORT,
     MAX_TEXT,
     PLAN_FORMAT,
@@ -804,6 +805,10 @@ def _next_run(session, task, stage: Stage, extra: dict[str, Any]) -> None:  # no
         _fail(session, task, f"{len(failed)} of {pol.max_attempts} attempts failed: {named}",
               expected=expected)
         return
+    stuck = _stuck(session, task) if stage is Stage.IMPLEMENT else None
+    if stuck is not None:
+        _fail(session, task, stuck, expected=expected)
+        return
     base_row = _base_row(session, task)
     if base_row is not None and (base_row.structured or {}).get(
             "task_cost_limit_usd") != pol.task_cost_limit_usd:
@@ -1057,8 +1062,16 @@ def _sent_back(session, task):  # noqa: ANN001,ANN202
 
 
 def _series_of(run_id: str, result: dict | None) -> str | None:
-    """A run's patch series as a claim carries it: ``# <slug>`` and the
-    series of each repository; None when there is none or it is too long."""
+    """A run's patch series as a claim carries it (previous_work): ``# <slug>``
+    and the series of each repository; None when there is none or it is too
+    long."""
+    text = _series_text(run_id, result)
+    return text if text and len(text) <= MAX_PREVIOUS_WORK else None
+
+
+def _series_text(run_id: str, result: dict | None) -> str:
+    """A run's patch series, ``# <slug>`` and the series of each repository,
+    whatever its length; empty when its files are gone."""
     parts = []
     for item in (result or {}).get("patches") or []:
         slug = str((item or {}).get("repo_slug") or "")
@@ -1069,8 +1082,41 @@ def _series_of(run_id: str, result: dict | None) -> str | None:
         if data is None:
             continue
         parts.append(f"# {slug}\n{data.decode('utf-8', 'replace')}")
-    text = "\n".join(parts)
-    return text if text and len(text) <= MAX_LONG_TEXT else None
+    return "\n".join(parts)
+
+
+def _changed_lines(series: str) -> list[str]:
+    """The lines a series adds and removes, without what git writes around
+    them (commit ids, dates, blob ids): two series that make the same change
+    have the same lines."""
+    return [line for line in series.splitlines()
+            if line[:1] in "+-" and not line.startswith(("+++ ", "--- "))
+            and line not in ("---", "-- ")]
+
+
+def _stuck(session, task) -> str | None:  # noqa: ANN001
+    """Why the next implementation would not get any further than the last,
+    which reached its budget: what it wrote is longer than a claim carries
+    (the next one would start again from nothing), or it went on from the
+    work so far and added nothing to it. None when it would."""
+    from src.factory.model_key import budget_refused
+
+    impl = [r for r in _this_start(session, task) if r.stage == Stage.IMPLEMENT.value]
+    last = impl[-1] if impl else None
+    if (last is None or last.status != R.ERROR.value
+            or not budget_refused(last.status_reason or "")
+            or not (last.result or {}).get("patches")):
+        return None
+    text = _series_text(last.id, last.result)
+    if len(text) > MAX_PREVIOUS_WORK:
+        return (f"implement attempt {last.attempt} reached its budget with "
+                f"{len(text) // 1000} KB of work, more than the next attempt can be handed "
+                f"({MAX_PREVIOUS_WORK // 1000} KB): split the task or raise the run budget")
+    handed = str((last.claim_spec or {}).get("previous_work") or "")
+    if text and handed and _changed_lines(text) == _changed_lines(handed):
+        return (f"implement attempt {last.attempt} went on from the work so far and reached "
+                "its budget without adding to it: split the task or raise the run budget")
+    return None
 
 
 def request_changes(session, task, *, user, sha256: str, text: str,  # noqa: ANN001
