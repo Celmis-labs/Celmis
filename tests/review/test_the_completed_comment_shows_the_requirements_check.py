@@ -30,7 +30,7 @@ def _pr() -> PullRequest:
     return PullRequest(
         provider="github", repo="acme/shop", number=31, title="PROJ-6066 export csv",
         description="", author="a", base_ref="develop", base_sha="x", head_ref="feat",
-        head_sha="abcdef1234567890", state="open",
+        head_sha="abcdef1234567890", state="open", repo_private=True,
         hunks=[Hunk(file_path="src/export.py", old_file_path="src/export.py", old_start=1,
                     old_count=1, new_start=1, new_count=2, content="@@ -1 +1,2 @@\n+x = 1\n")],
         raw_diff="diff --git a/src/export.py b/src/export.py\n@@ -1 +1,2 @@\n+x = 1\n",
@@ -102,7 +102,7 @@ def world(monkeypatch, tmp_path):
                                   verifier=_PassThroughVerifier())
         full = {"enabled": True, "target_branches": None,
                 "enabled_agents": ["business_logic"], **(policy or {})}
-        monkeypatch.setattr(orch, "_load_policy", lambda slug: full)
+        monkeypatch.setattr(orch, "_load_policy", lambda slug, _ws: full)
         monkeypatch.setattr(orch, "_load_workspace_defaults", lambda ws: None)
         rec = StageRecorder()
         batch = orch.review("github", "acme/shop", 31, dry_run=True, post_comments=False,

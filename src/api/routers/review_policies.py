@@ -337,8 +337,15 @@ def _mcp_sources_from_payload(incoming: list[dict] | None) -> list[dict]:
     (``src.security.tenant_url``). The review checks again on every call; this
     is the early, readable refusal (422 naming the source and the host).
 
+    The credential a source names is an ``mcp:<name>`` credential, read from
+    the workspace's slot when the review runs (``src/mcp_client/registry.py``).
+    Any other name is refused: a free provider name let an editor pick a
+    person's Claude token or git token and have it sent to their URL.
+
     Blocking (DNS): call it off the event loop.
     """
+    from src.mcp_client.registry import MCP_AUTH_TYPES, is_mcp_key_ref
+
     out: list[dict] = []
     for m in incoming or []:
         if not (isinstance(m, dict) and m.get("name") and m.get("url")):
@@ -348,11 +355,21 @@ def _mcp_sources_from_payload(incoming: list[dict] | None) -> list[dict]:
             tenant_url.vet_url(str(m["url"]), what=f"MCP source '{name[:60]}' URL")
         except tenant_url.UnsafeTenantURL as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        auth_type = str(m.get("auth_type") or "none")
+        if auth_type not in MCP_AUTH_TYPES:
+            raise HTTPException(status_code=422, detail=(
+                f"MCP source '{name[:60]}': auth_type must be one of "
+                f"{', '.join(MCP_AUTH_TYPES)}"))
+        key_ref = m.get("api_key_ref") or None
+        if key_ref is not None and not is_mcp_key_ref(key_ref):
+            raise HTTPException(status_code=422, detail=(
+                f"MCP source '{name[:60]}': the credential must be named "
+                "mcp:<name> (lowercase letters, digits, '.', '_', '-')"))
         out.append({
             "name": name,
             "url": str(m["url"]),
-            "auth_type": str(m.get("auth_type", "none")),
-            "api_key_ref": m.get("api_key_ref"),
+            "auth_type": auth_type,
+            "api_key_ref": key_ref,
             "allowed_tools": list(m.get("allowed_tools") or []),
             "trigger_patterns": list(m.get("trigger_patterns") or []),
         })
@@ -1072,10 +1089,14 @@ async def list_policies(
     department: str | None = Query(default=None, max_length=128),
     search: str | None = Query(default=None, max_length=128),
     session: AsyncSession = Depends(get_async_session),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     ws_id: str = Depends(current_workspace_id),
 ) -> list[ReviewPolicyListItem]:
-    """List existing policies + filter by department / fuzzy slug search."""
+    """List existing policies + filter by department / fuzzy slug search.
+
+    Only the repositories the caller may read (the rule `GET /{slug}` applies):
+    a repository their teams are not granted is not named here either."""
+    from src.api.deps import code_readable_repo_slugs
     stmt = (
         select(RepoReviewPolicy)
         .where(RepoReviewPolicy.workspace_id == ws_id)
@@ -1093,7 +1114,8 @@ async def list_policies(
         )
     ws_defaults = await _load_workspace_defaults(session, ws_id)
     rows = (await session.scalars(stmt)).all()
-    return [_row_to_list_item(r, ws_defaults) for r in rows]
+    readable = await code_readable_repo_slugs(user, ws_id, [r.repo_slug for r in rows])
+    return [_row_to_list_item(r, ws_defaults) for r in rows if r.repo_slug in readable]
 
 
 # NOTE: routes with `{repo_slug:path}` are greedy — `/foo/branches` would
@@ -1212,6 +1234,9 @@ async def prompt_preview(
     session: AsyncSession = Depends(get_async_session),
     user: User = Depends(get_current_user),
     ws_id: str = Depends(current_workspace_id),
+    # The preview carries the repository's own prompt template and folder
+    # rules: a repository the caller's teams are not granted reads as missing.
+    _perm: User = Depends(require_repo_permission("read")),
 ) -> dict[str, Any]:
     """Dry-run: compose the effective system_prompt + user_prompt_template
     for `agent` on `repo_slug`, exactly as the review runtime would build it.
@@ -1242,9 +1267,7 @@ async def prompt_preview(
         await session.rollback()
         review_rules = []
 
-    row = await session.get(RepoReviewPolicy, repo_slug)
-    if row is not None and row.workspace_id != ws_id:
-        row = None  # another tenant's policy — never disclose; preview defaults
+    row = await session.get(RepoReviewPolicy, RepoReviewPolicy.key(ws_id, repo_slug))
     memories_ok = await _may_preview_memories(user, ws_id, repo_slug)
     return await asyncio.to_thread(
         _compose_preview, agent, ws_id, repo_slug, row, ws_defaults, review_rules,
@@ -1512,6 +1535,9 @@ async def list_branches(
     ws_id: str = Depends(current_workspace_id),
     q: str = Query(default="", max_length=200),
     limit: int = Query(default=100, ge=1, le=1000),
+    # A registered repository the caller's teams are not granted is the same
+    # 404 as one that does not exist (the gate /api/repos/{slug}/pulls uses).
+    _perm: User = Depends(require_repo_permission("read")),
 ) -> RepoBranchesOut:
     """Branches for the 'target branches' picker.
 
@@ -1581,14 +1607,17 @@ async def get_policy(
     session: AsyncSession = Depends(get_async_session),
     _user: User = Depends(get_current_user),
     ws_id: str = Depends(current_workspace_id),
+    # The policy is the repository's prompts and rules: a repository the
+    # caller's teams are not granted answers 404, like one that does not exist.
+    _perm: User = Depends(require_repo_permission("read")),
 ) -> ReviewPolicyOut:
     """Return the policy for `repo_slug` in the caller's workspace. If no row
-    exists (or it belongs to another tenant) — synthesize defaults so the UI can
-    render the form without disclosing another workspace's config."""
+    exists — synthesize defaults so the UI can render the form. A repository
+    of another tenant, or one the caller may not read, is a 404."""
     ws_defaults = await _load_workspace_defaults(session, ws_id)
-    row = await session.get(RepoReviewPolicy, repo_slug)
+    row = await session.get(RepoReviewPolicy, RepoReviewPolicy.key(ws_id, repo_slug))
     ws_language = await asyncio.to_thread(_workspace_review_language_layer, ws_id)
-    if row is None or row.workspace_id != ws_id:
+    if row is None:
         # No policy of its own — but every agent still runs with SOMETHING,
         # and this page is where an operator comes to find out what.
         return _default_out(
@@ -1626,11 +1655,8 @@ async def upsert_policy(
     """
     await asyncio.to_thread(_require_repo_in_workspace, repo_slug, ws_id)
     ws_defaults = await _load_workspace_defaults(session, ws_id)
-    row = await session.get(RepoReviewPolicy, repo_slug)
-    if row is not None and row.workspace_id != ws_id:
-        # Policy rows are PK'd by repo_slug alone; refuse to overwrite one owned
-        # by another workspace (cross-tenant policy/mcp_sources tampering).
-        raise HTTPException(status_code=404, detail="Policy not found in this workspace")
+    # Keyed by (workspace, slug): another workspace's row is not this one.
+    row = await session.get(RepoReviewPolicy, RepoReviewPolicy.key(ws_id, repo_slug))
 
     # Shaped and checked BEFORE the row is touched, so a refusal leaves no
     # half-written policy and no empty row behind for a repo that had none.
@@ -1811,8 +1837,8 @@ async def reset_policy(
 ) -> None:
     """Reset to default (delete the row) — only within the caller's workspace."""
     await asyncio.to_thread(_require_repo_in_workspace, repo_slug, ws_id)
-    row = await session.get(RepoReviewPolicy, repo_slug)
-    if row is None or row.workspace_id != ws_id:
+    row = await session.get(RepoReviewPolicy, RepoReviewPolicy.key(ws_id, repo_slug))
+    if row is None:
         return
     await session.delete(row)
     await session.commit()

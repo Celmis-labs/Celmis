@@ -585,11 +585,11 @@ async def test_the_owners_lists_show_nothing_of_the_receiving_workspace(sw):
 
 
 async def test_a_team_grant_of_the_receiver_on_a_shared_repository_opens_nothing(sw):
-    """A team grant is keyed by the slug and the route does not check the registry
-    (it never did: a grant on a repository that is registered nowhere is accepted
-    too). It is inert because every repository route checks the registry of the
-    active workspace BEFORE it looks at grants: a grant of A's team on B's repository
-    changes what nobody can do, in A or in B."""
+    """The grant route refuses a repository that is not one of this workspace's own
+    (400, as the bulk route does), and even a stored grant would be inert, because
+    every repository route checks the registry of the active workspace BEFORE it
+    looks at grants: a grant of A's team on B's repository changes what nobody can
+    do, in A or in B."""
     from src.api.deps import _effective_repo_permission
     from tests.api.rbac_world import B_REPO
     from tests.api.sharing_world import WS_B, add_share, share_row
@@ -599,7 +599,7 @@ async def test_a_team_grant_of_the_receiver_on_a_shared_repository_opens_nothing
     before = {who: await _effective_repo_permission(B_REPO, sw.users[who], WS_B) for who in in_b}
     r = await sw.client.put(f"/api/teams/{sw.ids['team_a']}/repos/{B_REPO}",
                             json={"permission": "admin"}, headers=sw.h("admin_a", "ws-a"))
-    assert r.status_code in (200, 403, 404, 422), r.text
+    assert r.status_code in (400, 403, 404, 422), r.text
     assert {who: await _effective_repo_permission(B_REPO, sw.users[who], WS_B)
             for who in in_b} == before, "B's own permissions did not move"
     for who in ("admin_a", "member_a"):

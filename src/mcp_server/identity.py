@@ -465,8 +465,11 @@ def resolve_caller() -> McpCaller:
     if token is None or not getattr(token, "token", None):
         return _no_identity("no_bearer_token")
 
-    if str(getattr(token, "client_id", "") or "").startswith("mcp-project:"):
-        return _project_caller(str(token.client_id))
+    from src.mcp_server import project_tokens as pt
+
+    project_id = pt.project_token_id(token)
+    if project_id is not None:
+        return _project_caller(f"{pt.CLIENT_PREFIX}{project_id}")
 
     sub, scopes, payload = _decode_token(token.token)
     claimed_ws = token_workspace(payload)

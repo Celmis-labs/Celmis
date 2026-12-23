@@ -183,7 +183,7 @@ def _orch(monkeypatch, *, agents, client=None, policy=None) -> ReviewOrchestrato
     # Completed" one (the built-in since the Kodus-style comment) has its own
     # tests in test_the_completed_comment_says_what_was_found.py.
     policy = {"enabled": True, "completed_comment": "classic", **(policy or {})}
-    monkeypatch.setattr(orch, "_load_policy", lambda slug: policy)
+    monkeypatch.setattr(orch, "_load_policy", lambda slug, _ws: policy)
     monkeypatch.setattr(
         orch, "_build_context",
         lambda pr, **kw: AgentContext(pull_request=pr, llm_client=client),

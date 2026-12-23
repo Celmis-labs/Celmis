@@ -12,6 +12,18 @@
 ```
 Retention: `CELMIS_BACKUP_KEEP` (default 14 sets).
 
+The backup directory is made `0700` and every file in it `0600`. The data
+archive never holds `secrets/jwt.key` (it is made again on start), and holds
+`secrets/.master.key` only on an install that has no `CREDENTIAL_MASTER_KEY` in
+its environment, where that file is the only copy of the key; the script warns
+when it does. Keep `CREDENTIAL_MASTER_KEY` (in `.env`, backed up somewhere
+other than the backups) and the backups never carry the key to the stored
+tokens.
+
+`restore.sh` refuses a data archive with anything but `data/` (or
+`workspace/data/`) in it, a link, or a path that climbs out, before it changes
+anything.
+
 ## Restore
 ```
 docker compose stop api web

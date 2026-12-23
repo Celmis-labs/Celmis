@@ -192,14 +192,17 @@ def _curated(result: Any) -> str:
 def run_business_logic_check(
     pr: Any, spec: str | None, *, workspace_id: str, user_id: str = "default",
     policy: dict | None = None, provider: Any = None, orchestrator: Any = None,
-    language: str | None = None,
+    language: str | None = None, commenter_has_access: bool = False,
 ) -> OnDemandResult:
     """Check `pr` against the task named by `spec` and answer in markdown.
 
     `spec` may be empty (the pull request's own task), a key, an issue link or,
     with `task_urls_enabled`, a page link. Never raises: the answer says what
     went wrong. `orchestrator` is for tests and for the handler, which already
-    holds one.
+    holds one. `commenter_has_access`: the person who asked can read the
+    repository itself (``gate.has_repository_access``), not only take part in
+    this pull request; without it, and without an admin's project list, no
+    task is read.
     """
     from src.review.task_context import service
 
@@ -208,6 +211,10 @@ def run_business_logic_check(
     cfg = service.task_settings(policy)
 
     try:
+        if not cfg["project_keys"] and not commenter_has_access:
+            # Any participant may run the command, a fork's author included,
+            # and the answer echoes the task's text in public.
+            return _not_run(lang, messages.t("business_logic.reason.needs_project_list", lang))
         task = _resolve(pr, spec, workspace_id, user_id, policy, provider, cfg, lang)
         if isinstance(task, OnDemandResult):
             return task

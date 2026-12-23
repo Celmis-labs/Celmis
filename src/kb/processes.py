@@ -89,6 +89,18 @@ def note_path(process_id: str) -> str:
     return f"{NOTE_DIR}/{process_id}.md"
 
 
+def usable_id(process_id: str) -> bool:
+    """True when ``process_id`` may name a process note: letters, digits, '-',
+    '_' and '.', at most 120, no '..', not ending in '.', not a secret file's
+    name. The one rule for an id from a team's list and from a note's own
+    front matter, which a repository's author controls."""
+    from src.security.secret_files import is_secret_path
+
+    pid = str(process_id or "")
+    return bool(_ID_RE.match(pid)) and ".." not in pid and not pid.endswith(".") \
+        and not is_secret_path(note_path(pid))
+
+
 def split_objects(spec: ProcessSpec) -> tuple[list[str], list[str]]:
     """(1C objects in canonical form, everything else: symbols and paths)."""
     return canonical_all(spec.objects)
@@ -112,7 +124,6 @@ def normalise(raw: Any) -> list[ProcessSpec]:  # noqa: ANN401
         raise ProcessSpecError(["expected a list of processes"])
     if len(raw) > MAX_PROCESSES:
         raise ProcessSpecError([f"at most {MAX_PROCESSES} processes; got {len(raw)}"])
-    from src.security.secret_files import is_secret_path
 
     problems: list[str] = []
     out: list[ProcessSpec] = []
@@ -144,7 +155,7 @@ def normalise(raw: Any) -> list[ProcessSpec]:  # noqa: ANN401
             problems.append(f"{label}: an object is longer than {MAX_OBJECT_CHARS} characters")
             continue
         pid = str(row.get("id") or "").strip() or slug_of(name)
-        if not _ID_RE.match(pid) or ".." in pid or pid.endswith(".") or is_secret_path(note_path(pid)):
+        if not usable_id(pid):
             problems.append(f"{label}: id {pid!r} is not usable (letters, digits, '-', '_', '.'; at most 120)")
             continue
         if pid.lower() in seen:

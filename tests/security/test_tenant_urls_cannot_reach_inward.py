@@ -300,13 +300,13 @@ def test_good_mcp_sources_keep_their_shape() -> None:
 
     got = _mcp_sources_from_payload([
         {"name": "sentry", "url": "https://mcp.example.com/rpc", "auth_type": "bearer",
-         "api_key_ref": "k", "allowed_tools": ["get_issue"], "trigger_patterns": ["x"]},
+         "api_key_ref": "mcp:k", "allowed_tools": ["get_issue"], "trigger_patterns": ["x"]},
         {"name": "", "url": "https://mcp.example.com/other"},     # dropped, as before
         {"name": "nourl"},                                         # dropped, as before
     ])
     assert got == [{
         "name": "sentry", "url": "https://mcp.example.com/rpc", "auth_type": "bearer",
-        "api_key_ref": "k", "allowed_tools": ["get_issue"], "trigger_patterns": ["x"],
+        "api_key_ref": "mcp:k", "allowed_tools": ["get_issue"], "trigger_patterns": ["x"],
     }]
     assert _mcp_sources_from_payload(None) == []
 
@@ -318,7 +318,7 @@ def test_the_mcp_client_refuses_a_stored_inward_url_without_a_request(monkeypatc
     spy = _Spy()
     monkeypatch.setattr("src.http.build_client", spy)
     src = registry.MCPSourceSpec(name="old", url="https://169.254.169.254/latest/")
-    assert registry._call_source(src, "text", user_id="u") == ""
+    assert registry._call_source(src, "text", workspace_id="w") == ""
     assert spy.kwargs == {}
 
 
@@ -329,7 +329,7 @@ def test_the_mcp_client_pins_a_good_source(monkeypatch) -> None:
     monkeypatch.setattr("src.http.build_client", spy)
     src = registry.MCPSourceSpec(name="ok", url="https://mcp.example.com/rpc")
     with pytest.raises(RuntimeError, match="stop before"):
-        registry._call_source(src, "text", user_id="u")
+        registry._call_source(src, "text", workspace_id="w")
     assert spy.kwargs["pinned_addresses"] == {"mcp.example.com": PUBLIC}
     assert spy.kwargs["follow_redirects"] is False
 

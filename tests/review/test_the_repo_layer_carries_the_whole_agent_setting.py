@@ -242,7 +242,7 @@ def test_the_column_reaches_the_policy_the_orchestrator_reviews_with(
                                            "reasoning": "high"}},
     ))
 
-    policy = ReviewOrchestrator()._load_policy("acme/api")
+    policy = ReviewOrchestrator()._load_policy("acme/api", "default")
 
     assert policy is not None
     assert policy["agents"] == {
@@ -264,7 +264,7 @@ def test_a_row_written_before_the_column_existed_reads_back_as_inherit(
 
     monkeypatch.setenv("DATABASE_URL", _policy_db(tmp_path))  # column NULL
 
-    policy = ReviewOrchestrator()._load_policy("acme/api")
+    policy = ReviewOrchestrator()._load_policy("acme/api", "default")
 
     assert policy is not None
     assert policy["agents"] == {}

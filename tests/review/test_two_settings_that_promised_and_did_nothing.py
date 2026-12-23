@@ -213,7 +213,7 @@ def run(monkeypatch):
             agents=[_Finding()] if agents is None else agents,
             verifier=_PassThroughVerifier(),
         )
-        monkeypatch.setattr(orch, "_load_policy", lambda slug: None)
+        monkeypatch.setattr(orch, "_load_policy", lambda slug, _ws: None)
         monkeypatch.setattr(orch, "_build_context",
                             lambda pr, **kw: AgentContext(pull_request=pr))
         provider = _Provider(pr)

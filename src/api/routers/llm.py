@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -419,6 +420,14 @@ class TestConnectionOut(BaseModel):
 # ─── Helpers ─────────────────────────────────────────────────────────
 
 
+def _is_env_key(provider: str, key: str) -> bool:
+    """Is ``key`` the operator's env value for ``provider``?"""
+    from src.llm.keys import _ENV_FALLBACK
+
+    name = _ENV_FALLBACK.get(provider)
+    return bool(name) and os.environ.get(name, "").strip() == key.strip()
+
+
 def _mask_key(key: str) -> str:
     """Show only enough to identify the key — first 4 + last 4."""
     if not key or len(key) < 12:
@@ -444,6 +453,12 @@ def _validated_base_url(raw: object) -> str:
             detail="base_url must start with http:// or https:// "
                    "(e.g. http://127.0.0.1:11434/v1)",
         )
+    from src.llm.self_hosted_url import UnsafeSelfHostedURL, check
+
+    try:
+        check(url)
+    except UnsafeSelfHostedURL as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return url
 
 
@@ -1399,15 +1414,18 @@ def get_config(
                 source=lo.source,
             ))
             continue
-        wk = _current_key(prov, workspace_id) if prov not in ("google", "gemini") else None
+        own = _current_key("google" if prov in ("google", "gemini") else prov, workspace_id)
         eff = get_provider_key(prov, workspace_id)
-        if prov in ("google", "gemini"):
-            src_ = "ui" if _current_key("google", workspace_id) else ("env" if eff else "none")
-        else:
-            src_ = "ui" if wk else "none"
+        # The operator's env key is not this workspace's to see, not even
+        # eight characters of it: every member reads this answer. It is
+        # reported as connected from env, with nothing masked. A key the
+        # workspace keeps (its own slot, or the default tenant's legacy rows)
+        # is shown masked as before.
+        from_env = bool(eff) and not own and _is_env_key(prov, eff)
+        src_ = "ui" if own else ("env" if from_env else ("ui" if eff else "none"))
         keys_out.append(ProviderKeyOut(
             provider=prov, connected=bool(eff),
-            masked=_mask_key(eff) if eff else "", source=src_,
+            masked=_mask_key(eff) if eff and not from_env else "", source=src_,
         ))
 
     # Per-agent overrides, plus what each agent actually ends up with. The

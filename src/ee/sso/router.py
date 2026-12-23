@@ -47,6 +47,7 @@ from src.api.routers.auth import (
     _MASTER_ADMIN_ID,
     _is_master_account,
     _is_master_email,
+    end_unproven_sign_ins,
     seat_limit_refusal,
 )
 from src.api.schemas import OidcCallbackRequest, TokenResponse
@@ -121,6 +122,7 @@ def oidc_callback(
     idp_verified = not stand_in and oidc.email_is_idp_verified(email, claims)
 
     user = users.get_by_oidc(config.issuer, sub)
+    linked_over_password = False
     if _is_master_email(email) or (user is not None and _is_master_account(user)):
         # The master account signs in ONLY with CELMIS_MASTER_KEY. An IdP
         # user that carries the master email must not inherit it — and must
@@ -218,6 +220,10 @@ def oidc_callback(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="Account is linked to a different single sign-on identity",
                 ) from exc
+            # Bound by its address: a password and sessions made before this
+            # proved nothing about the mailbox, so they end here.
+            linked_over_password = user.has_password
+            user = end_unproven_sign_ins(users, user, via="oidc", request=request)
         else:
             user = User(
                 id=str(uuid.uuid4()),
@@ -283,8 +289,12 @@ def oidc_callback(
         not idp_verified and not stand_in and first_sign_in
         and not user.is_admin and not user.has_password
         and oidc.domain_vouches(email, claims, config))
+    # Not on the sign-in that took the account over from a password: its
+    # holder's access tokens are refused from the link on, and this stays as a
+    # second wall in case one is not.
     redeemed = redeem_after_verified_sign_in(
-        user, users, email=email, email_verified=idp_verified or redeem_by_domain,
+        user, users, email=email,
+        email_verified=(idp_verified or redeem_by_domain) and not linked_over_password,
         ip=client_ip(request),
     )
     if redeem_by_domain and redeemed:

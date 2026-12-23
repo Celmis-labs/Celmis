@@ -81,6 +81,9 @@ async def subscribe(
             status_code=503,
             detail="Push notifications are not configured on this server.",
         )
+    problem = webpush.endpoint_problem(payload.endpoint)
+    if problem:
+        raise HTTPException(status_code=422, detail=problem)
 
     # The endpoint identifies the browser install. Re-subscribing (keys rotate,
     # or the service worker re-registers) must replace the row — otherwise the

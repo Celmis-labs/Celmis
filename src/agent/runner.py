@@ -602,6 +602,7 @@ async def _run_session(session_id: str, *, resume: bool = False) -> None:
         await _push_terminal(row, "error", result_data, detail=detail)
     finally:
         hb.cancel()
+        await _revoke_session_grant(session_id)
         if workspace is not None:
             from src.agent.workspace import cleanup_workspace
             await asyncio.to_thread(cleanup_workspace, session_id)
@@ -1001,7 +1002,7 @@ async def _drive_agent(session_id: str, row, *,
     from src.agent.modes import get_spec
     spec = get_spec(getattr(row, "mode", None))
 
-    mcp_token = _mint_mcp_token(row.user_id, row.workspace_id)
+    mcp_token = _mint_mcp_token(row.user_id, row.workspace_id, session_id=session_id)
     options = _build_options(workspace, conn.env, mcp_token, resume=resume,
                              spec=spec, model=getattr(row, "model", "") or "")
     logger.info("agent_session_options session=%s mode=%s model=%s effort=%s",
@@ -1406,18 +1407,43 @@ def _build_options(workspace, auth_env: dict[str, str], mcp_token: str,
     )
 
 
-def _mint_mcp_token(user_id: str, workspace_id: str = "default") -> str:
+#: session id → the id of the MCP grant its CLI holds, revoked when it ends.
+_session_grants: dict[str, str] = {}
+
+
+def _mint_mcp_token(user_id: str, workspace_id: str = "default", *,
+                    session_id: str | None = None) -> str:
     """A loopback MCP token bound to this person and workspace.
 
     It goes through the grant store (an ``internal`` row): the verifier refuses
     tokens that have no row, and the person's own access stays the ceiling.
+
+    An agent session passes its id, and the token is revoked when the session
+    ends (`_run_session`), whichever way it ends. The lifetime below is only
+    the backstop for a process that never reached its `finally`; before, the
+    token stayed good for the whole of it after a five-minute session.
     """
-    from src.mcp_server.token_store import mint_internal
-    return mint_internal(
+    from src.mcp_server.token_store import mint_internal_grant
+    token, grant_id = mint_internal_grant(
         user_id=user_id, workspace_id=workspace_id,
         ttl_seconds=SESSION_WALL_CLOCK_SECONDS + 20 * 60,
         label="celmis-agent",
     )
+    if session_id:
+        _session_grants[session_id] = grant_id
+    return token
+
+
+async def _revoke_session_grant(session_id: str) -> None:
+    grant_id = _session_grants.pop(session_id, None)
+    if not grant_id:
+        return
+    from src.mcp_server.token_store import revoke_internal
+    try:
+        await asyncio.to_thread(revoke_internal, grant_id, "agent-session-end")
+    except Exception as exc:  # noqa: BLE001 — the lifetime still ends it
+        logger.warning("agent_mcp_grant_not_revoked session=%s err=%s",
+                       session_id, type(exc).__name__)
 
 
 def _preview(value: Any, limit: int = 400) -> str:

@@ -173,7 +173,7 @@ def run(monkeypatch):
         # The veto is off unless a repository asks for it. A veto that was
         # never asked to run cannot have fallen over, so every test below
         # starts from a repository that asked.
-        monkeypatch.setattr(orch, "_load_policy", lambda slug: {
+        monkeypatch.setattr(orch, "_load_policy", lambda slug, _ws: {
             "enabled": True, "target_branches": [], "verifier_enabled": True,
         })
         monkeypatch.setattr(orch, "_build_context",

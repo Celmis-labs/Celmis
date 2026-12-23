@@ -168,15 +168,12 @@ def _collect_context(
 
 
 def _tracked_files(p) -> list[str]:
-    import subprocess
-    try:
-        r = subprocess.run(
-            ["git", "-C", str(p), "ls-files"],
-            capture_output=True, text=True, timeout=15, check=True,
-        )
-    except (subprocess.SubprocessError, FileNotFoundError):
-        return []
-    return [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
+    # Never plain `git -C`: the tree's own config would choose what runs (src/repos/safe_git.py).
+    from pathlib import Path
+
+    from src.repos.safe_git import tracked_files
+
+    return tracked_files(Path(p), timeout=15) or []
 
 
 def _pick_entry_files(files: list[str], *, cap: int) -> list[str]:

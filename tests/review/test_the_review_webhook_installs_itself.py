@@ -365,6 +365,13 @@ def api(env, monkeypatch):
                         lambda user, ws: (user.id, ws) in admins)
     monkeypatch.setattr(repos_router, "is_workspace_admin",
                         lambda user, ws: (user.id, ws) in admins)
+
+    # The by-slug grant gate, read the way the stubbed roles above say: an
+    # admin of the workspace holds its repositories, nobody else holds any.
+    async def _perm(_slug, user, ws=None):
+        return ("admin", True) if (user.id, ws) in admins else (None, True)
+
+    monkeypatch.setattr(deps_module, "_effective_repo_permission", _perm)
     monkeypatch.setattr("src.sync.queue.enqueue", lambda **kw: "job-1")
     app = FastAPI()
     app.include_router(repos_router.router)

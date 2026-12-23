@@ -295,6 +295,7 @@ class BitbucketPRProvider(PullRequestProvider):
         destination = meta.get("destination") or {}
         head_sha = str((source.get("commit") or {}).get("hash") or "")
         base_sha = str((destination.get("commit") or {}).get("hash") or "")
+        private = self._repo_private(ws, name, destination.get("repository"))
 
         def build(raw_diff: str, reported: int | None) -> PullRequest:
             hunks, skipped_files = parse_unified_diff(
@@ -320,6 +321,7 @@ class BitbucketPRProvider(PullRequestProvider):
                 raw_diff=raw_diff,
                 skipped_files=skipped_files,
                 reported_files=reported,
+                repo_private=private,
             )
 
         # 2. Raw diff — the endpoint redirects, see _get_diff
@@ -331,6 +333,27 @@ class BitbucketPRProvider(PullRequestProvider):
             exc.pr = build("", exc.files)
             raise
         return build(raw_diff, reported_files)
+
+    def _repo_private(self, ws: str, name: str, known: object) -> bool | None:
+        """`is_private` of the repository, None when Bitbucket did not say
+        (the Jira guard then treats it as public). The pull request's own
+        `destination.repository` is a short form that usually leaves it out,
+        so the repository is asked once; the token that read its pull request
+        may read it."""
+        value = known.get("is_private") if isinstance(known, dict) else None
+        if isinstance(value, bool):
+            return value
+        try:
+            resp = self._http.get(
+                f"{BITBUCKET_API_BASE}/repositories/{ws}/{name}",
+                params={"fields": "is_private"})
+            if resp.status_code != 200:
+                return None
+            body = resp.json()
+        except (httpx.HTTPError, ValueError):
+            return None
+        value = body.get("is_private") if isinstance(body, dict) else None
+        return value if isinstance(value, bool) else None
 
     # ─── The diff, which Bitbucket answers with a redirect ───────
 

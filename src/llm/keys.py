@@ -140,6 +140,39 @@ def _is_placeholder(value: str) -> bool:
     return len(stripped) < 8
 
 
+#: The operator's typed decision to fund every workspace on a multi-tenant
+#: install with the house keys. Off by default.
+HOUSE_KEYS_ENV: Final[str] = "LLM_HOUSE_ACCOUNT_FOR_EVERY_WORKSPACE"
+
+
+def house_key_reaches(provider: str, workspace_id: str) -> bool:
+    """May ``workspace_id`` call ``provider`` on the operator's env key?
+
+    The "default" workspace always may: it is the operator's own.
+
+    ``openai_compatible`` never for any other workspace. Its base URL is typed
+    by that workspace's administrator, and every account administers one, so
+    the operator's OPENAI_COMPATIBLE_API_KEY went as a Bearer token to
+    whatever host they named.
+
+    The hosted providers on a single-tenant install, where every workspace
+    belongs to the one customer the key was bought for. On a multi-tenant
+    install the workspaces are different customers: the operator would pay for,
+    and stand between a vendor and, other organisations' use of its key, which
+    vendors' terms (Anthropic's among them) do not allow. There a workspace
+    brings its own key unless the operator sets HOUSE_KEYS_ENV=true.
+    """
+    if workspace_id == "default":
+        return True
+    if provider == "openai_compatible":
+        return False
+    from src.deployment import is_multi_tenant
+
+    if not is_multi_tenant():
+        return True
+    return os.environ.get(HOUSE_KEYS_ENV, "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def resolve_api_key(
     provider: str, user_id: str = "default", *, workspace_id: str = "default",
     env_fallback: bool = True,
@@ -231,7 +264,7 @@ def resolve_api_key(
                     )
                 return stored.secret
 
-    # ── Tier 3: environment fallback ──
+    # ── Tier 3: environment fallback (the operator's house key) ──
     env_name = _ENV_FALLBACK[provider]
     if not env_fallback:
         raise LLMCredentialError(
@@ -239,7 +272,8 @@ def resolve_api_key(
             "Add it on the Connections page."
         )
     env_value = os.environ.get(env_name, "")
-    if env_value and not _is_placeholder(env_value):
+    if env_value and not _is_placeholder(env_value) and house_key_reaches(
+            provider, workspace_id):
         return env_value
 
     # ── Tier 4 (openai_compatible only): the keyless-local sentinel ──

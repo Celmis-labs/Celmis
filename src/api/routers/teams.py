@@ -473,6 +473,24 @@ async def grant_repo(
         raise HTTPException(status_code=400,
                             detail=f"permission must be one of {_VALID_PERMS}")
     await _team_in_workspace(session, team_id, ws_id)
+    # The bulk route's rule, which this one skipped: a grant is stored only on
+    # a repository of this workspace, under its indexed slug. Any other string
+    # was a grant the permission checks then found for somebody else's
+    # repository, a review trigger among them.
+    try:
+        own = await asyncio.to_thread(_own_repo_spellings, ws_id)
+    except Exception as exc:  # noqa: BLE001 — refuse rather than grant blind
+        logger.warning("repo_registry_unreadable ws=%s err=%s", ws_id, type(exc).__name__)
+        raise HTTPException(status_code=503,
+                            detail="The repository list cannot be read now. Try again.") from exc
+    asked = (repo_slug or "").strip()
+    if asked not in own:
+        raise HTTPException(
+            status_code=400,
+            detail=(f"Not a repository of this workspace: {asked}. A repository that "
+                    "another workspace shares is open to every member and takes no grant."),
+        )
+    repo_slug = own[asked]
     row = await session.get(RepoTeamAccess, (repo_slug, team_id))
     if row is None:
         row = RepoTeamAccess(

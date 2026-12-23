@@ -17,7 +17,8 @@ Schema:
         last_login_at TEXT,
         name TEXT NOT NULL DEFAULT '',
         oidc_iss TEXT,          -- added later: ALTER on open, see _migrate
-        oidc_sub TEXT           -- UNIQUE together with oidc_iss
+        oidc_sub TEXT,          -- UNIQUE together with oidc_iss
+        credentials_valid_after_ms INTEGER  -- added later; see end_sessions_before
     )
 
 NOTE: the schema is the same for SQLite and Postgres (minimal type
@@ -65,7 +66,8 @@ CREATE TABLE IF NOT EXISTS users (
     last_login_at TEXT,
     name          TEXT NOT NULL DEFAULT '',
     oidc_iss      TEXT,
-    oidc_sub      TEXT
+    oidc_sub      TEXT,
+    credentials_valid_after_ms INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
@@ -97,10 +99,11 @@ class UserStore:
         here is idempotent: it asks what the table has before changing it.
         """
         have = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
-        for column in ("oidc_iss", "oidc_sub"):
+        for column, kind in (("oidc_iss", "TEXT"), ("oidc_sub", "TEXT"),
+                             ("credentials_valid_after_ms", "INTEGER")):
             if column not in have:
                 try:
-                    conn.execute(f"ALTER TABLE users ADD COLUMN {column} TEXT")
+                    conn.execute(f"ALTER TABLE users ADD COLUMN {column} {kind}")
                 except sqlite3.OperationalError as exc:
                     # Check-then-act: another thread or process opening the
                     # same users.db may have added it since PRAGMA ran.
@@ -300,6 +303,29 @@ class UserStore:
                 (user_id, issuer, subject),
             ).rowcount > 0
 
+    def end_sessions_before(self, user_id: str, moment: datetime | None = None) -> int | None:
+        """Refuse every session access token of this account issued before
+        ``moment`` (now by default); see ``User.session_token_predates_cutoff``.
+
+        A column of its own, written only here and never by :meth:`update`: a
+        caller putting back a copy of the row read before the cutoff must not
+        undo it. The cutoff only moves forward. Returns the cutoff now stored
+        (epoch ms), or None when there is no such account.
+        """
+        from src.users.models import epoch_ms
+
+        cutoff = epoch_ms(moment or datetime.now(UTC))
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE users SET credentials_valid_after_ms = "
+                "MAX(COALESCE(credentials_valid_after_ms, 0), ?) WHERE id = ?",
+                (cutoff, user_id),
+            )
+            row = conn.execute(
+                "SELECT credentials_valid_after_ms FROM users WHERE id = ?", (user_id,),
+            ).fetchone()
+        return int(row["credentials_valid_after_ms"]) if row else None
+
     def count_people(self, *, exclude_ids: Collection[str] = (), exclude_email: str = "",
                      oidc_only: bool = False) -> int:
         """How many ACTIVE accounts there are, without loading them: not those
@@ -381,6 +407,7 @@ class UserStore:
             name=str(row["name"] or ""),
             oidc_iss=row["oidc_iss"],
             oidc_sub=row["oidc_sub"],
+            credentials_valid_after_ms=row["credentials_valid_after_ms"],
         )
 
 

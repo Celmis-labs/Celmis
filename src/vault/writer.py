@@ -124,6 +124,32 @@ class NoteMetadata:
         return d
 
 
+class NoteOutsideVault(ValueError):
+    """A note path that does not stay inside its repository's vault."""
+
+
+def note_inside(vault_root: Path, relative_path: str) -> Path:
+    """``vault_root / relative_path`` when it stays inside ``vault_root``.
+
+    Raises :class:`NoteOutsideVault` for an empty or absolute path, a NUL byte,
+    a ``..`` that climbs out, or a link that resolves outside. Every note path
+    is relative, but some are built from what a repository's author or a
+    request wrote (a process note's id), and a write that left the vault would
+    land in another repository's notes or its clone."""
+    rel = str(relative_path or "")
+    if not rel or "\x00" in rel or Path(rel).is_absolute():
+        raise NoteOutsideVault("not a note path inside the vault")
+    full_path = Path(vault_root) / rel
+    try:
+        base = Path(vault_root).resolve()
+        inside = full_path.resolve().relative_to(base)
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise NoteOutsideVault("not a note path inside the vault") from exc
+    if not inside.parts:
+        raise NoteOutsideVault("not a note path inside the vault")
+    return full_path
+
+
 def _body_of(path: Path) -> str | None:
     """The body of the note at ``path`` before a write; None when there is none."""
     if not path.is_file():
@@ -205,7 +231,7 @@ class VaultWriter:
                 )
 
         vault_root = self.settings.repo_vault_path(repo)
-        full_path = vault_root / relative_path
+        full_path = note_inside(vault_root, relative_path)
         full_path.parent.mkdir(parents=True, exist_ok=True)
         previous = _body_of(full_path)
 
@@ -366,7 +392,7 @@ class VaultWriter:
         Returns: True if something was actually written (computed changed),
         False if it was a no-op.
         """
-        full_path = self.settings.repo_vault_path(repo) / relative_path
+        full_path = note_inside(self.settings.repo_vault_path(repo), relative_path)
         if not full_path.exists():
             logger.debug("update_computed_skip_missing path=%s", relative_path)
             return False

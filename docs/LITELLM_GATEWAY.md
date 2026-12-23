@@ -89,6 +89,12 @@ LITELLM_SALT_KEY=...
 # litellm-init service; you do NOT run createdb by hand.
 LITELLM_DB=litellm
 
+# Password of the proxy's own Postgres role, `litellm`, which owns that
+# database and nothing else (litellm-init creates it, and hands an existing
+# database to it). init-env.sh generates it; empty falls back to
+# POSTGRES_PASSWORD. The proxy never connects as POSTGRES_USER.
+LITELLM_DB_PASSWORD=...
+
 # Leave this one OUT on the first deploy — add it in step 2 below.
 # LITELLM_PROXY_URL=http://litellm:4000
 ```

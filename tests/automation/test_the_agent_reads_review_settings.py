@@ -106,10 +106,10 @@ class _Result:
 
 class _Session:
     def __init__(self, rows=()):
-        self.rows = {r.repo_slug: r for r in rows}
+        self.rows = {(r.workspace_id, r.repo_slug): r for r in rows}
 
     async def get(self, _model, key):
-        return self.rows.get(key)
+        return self.rows.get((key["workspace_id"], key["repo_slug"]))
 
     async def scalars(self, _stmt):
         return _Result(list(self.rows.values()))

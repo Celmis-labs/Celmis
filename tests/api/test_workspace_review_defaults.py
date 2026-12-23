@@ -135,7 +135,7 @@ async def test_language_and_agents_live_in_the_llm_config(tmp_path, monkeypatch)
 
         # The repo policy page inherits it, and says from where.
         p = (await w.client.get(f"/api/review-policies/{A_REPO}",
-                                headers=w.h("member_a", "ws-a"))).json()
+                                headers=w.h("editor_a", "ws-a"))).json()
         assert p["review_language_effective"] == "uk"
         assert p["sources"]["review_language"] == "workspace"
 
@@ -151,7 +151,7 @@ async def test_a_repo_inherits_until_it_decides(tmp_path, monkeypatch):
                                   "max_inline_comments": 4})
         policy_url = f"/api/review-policies/{A_REPO}"
 
-        p = (await w.client.get(policy_url, headers=w.h("member_a", "ws-a"))).json()
+        p = (await w.client.get(policy_url, headers=w.h("editor_a", "ws-a"))).json()
         assert p["disabled_agents"] is None
         assert p["disabled_agents_effective"] == ["structural"]
         assert p["summary_enabled"] is None and p["summary_enabled_effective"] is False
@@ -172,7 +172,7 @@ async def test_a_repo_inherits_until_it_decides(tmp_path, monkeypatch):
 
         # A later workspace change does not reach the decided field…
         await _put(w, "admin_a", {"disabled_agents": ["structural", "cve"]})
-        p = (await w.client.get(policy_url, headers=w.h("member_a", "ws-a"))).json()
+        p = (await w.client.get(policy_url, headers=w.h("editor_a", "ws-a"))).json()
         assert p["disabled_agents_effective"] == []
 
         # …until the repo resets it to inherited.
@@ -201,12 +201,12 @@ async def test_a_stored_repo_value_outranks_a_new_workspace_default(tmp_path, mo
         await _put(w, "admin_a", {"disabled_agents": ["structural"],
                                   "target_branches": ["main"], "summary_enabled": True})
         p = (await w.client.get(f"/api/review-policies/{A_REPO}",
-                                headers=w.h("member_a", "ws-a"))).json()
+                                headers=w.h("editor_a", "ws-a"))).json()
         assert p["disabled_agents_effective"] == ["security"]
         assert p["target_branches_effective"] == ["develop"]
         assert p["summary_enabled_effective"] is False
         assert {p["sources"][f] for f in
                 ("disabled_agents", "target_branches", "summary_enabled")} == {"repo"}
         listed = (await w.client.get("/api/review-policies",
-                                     headers=w.h("member_a", "ws-a"))).json()
+                                     headers=w.h("editor_a", "ws-a"))).json()
         assert listed[0]["disabled_agents"] == ["security"]

@@ -66,14 +66,14 @@ async def test_who_may_edit_a_review_policy(tmp_path, monkeypatch, actor, status
         r = await w.client.put(f"/api/review-policies/{A_REPO}", json=POLICY,
                                headers=w.h(actor))
         assert r.status_code == status, r.text
-        row = await w.scalar(RepoReviewPolicy, A_REPO)
+        row = await w.scalar(RepoReviewPolicy, RepoReviewPolicy.key(w.ws["ws-a"], A_REPO))
         if status == 200:
             assert row.prompt_template == POLICY["prompt_template"]
             assert row.folder_rules == POLICY["folder_rules"]
             assert row.agent_prompt_overrides == POLICY["agent_prompt_overrides"]
             d = await w.client.delete(f"/api/review-policies/{A_REPO}", headers=w.h(actor))
             assert d.status_code == 204, d.text
-            assert await w.scalar(RepoReviewPolicy, A_REPO) is None
+            assert await w.scalar(RepoReviewPolicy, RepoReviewPolicy.key(w.ws["ws-a"], A_REPO)) is None
         else:
             assert row is None
 
@@ -100,7 +100,8 @@ async def test_an_editor_needs_the_repo_grant_too(tmp_path, monkeypatch):
         # Not 403: a repository the caller may not read at all is answered like
         # one that does not exist, so its slug cannot be probed.
         assert r.status_code == 404, r.text
-        assert await w.scalar(RepoReviewPolicy, "github_aco-locked") is None
+        assert await w.scalar(
+            RepoReviewPolicy, RepoReviewPolicy.key(w.ws["ws-a"], "github_aco-locked")) is None
 
 
 async def test_a_policy_cannot_be_written_for_a_repo_the_workspace_does_not_have(
@@ -118,7 +119,8 @@ async def test_a_policy_cannot_be_written_for_a_repo_the_workspace_does_not_have
         r = await w.client.put("/api/review-policies/github_nobody-nothing", json=POLICY,
                                headers=w.h("admin_a"))
         assert r.status_code == 404, r.text
-        assert await w.scalar(RepoReviewPolicy, "github_nobody-nothing") is None
+        assert await w.scalar(
+            RepoReviewPolicy, RepoReviewPolicy.key(w.ws["ws-a"], "github_nobody-nothing")) is None
 
 
 # ─── what the editor may NOT do ──────────────────────────────────────

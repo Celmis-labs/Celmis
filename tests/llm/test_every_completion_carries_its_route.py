@@ -23,6 +23,10 @@ from types import SimpleNamespace
 import pytest
 
 from src.llm.profiles import Profile
+from tests.llm.lan_llm import lan_llm  # noqa: F401 — the operator listed the LAN model host
+
+pytestmark = pytest.mark.usefixtures("lan_llm")
+
 
 BASE = "https://proxy.tenant.example"
 SRC = Path(__file__).resolve().parents[2] / "src"

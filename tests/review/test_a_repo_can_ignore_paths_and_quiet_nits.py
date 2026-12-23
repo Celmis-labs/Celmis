@@ -122,7 +122,7 @@ def test_a_pr_the_globs_cover_entirely_is_skipped_with_the_reason() -> None:
             return pr
 
     orch = ReviewOrchestrator(agents=[])
-    orch._load_policy = lambda slug: {  # type: ignore[method-assign]
+    orch._load_policy = lambda slug, _ws: {  # type: ignore[method-assign]
         "enabled": True, "target_branches": [], "ignore_globs": ["docs/**"],
         "comment_min_severity": "error",
     }
@@ -156,7 +156,7 @@ def test_the_agents_never_see_an_ignored_section_and_the_run_row_keeps_it() -> N
         raise _Stop
 
     orch = ReviewOrchestrator(agents=[])
-    orch._load_policy = lambda slug: {  # type: ignore[method-assign]
+    orch._load_policy = lambda slug, _ws: {  # type: ignore[method-assign]
         "enabled": True, "target_branches": [], "ignore_globs": ["docs/**"],
         "comment_min_severity": None,
     }

@@ -27,13 +27,29 @@ _installed = False
 
 
 class RingBufferHandler(logging.Handler):
-    """Appends every formatted record to the module-level ring buffer."""
+    """Appends every formatted record to the module-level ring buffer.
+
+    Redacted by the handler itself. The redaction filter is attached to the
+    handlers that exist when `install_log_redaction` runs, and this one is
+    added later in the same startup, so the buffer behind /api/ops/logs held
+    webhook URLs, tokens in clone commands and tracebacks verbatim, while
+    every other copy of the same record was masked. It carries the filter from
+    birth, and `emit` masks the text it stores whatever the handler order.
+    """
+
+    def __init__(self, level: int = logging.NOTSET) -> None:
+        super().__init__(level)
+        from src.security.log_filter import RedactingFilter
+
+        self.addFilter(RedactingFilter())
 
     def emit(self, record: logging.LogRecord) -> None:
+        from src.security.log_filter import redact_text
+
         try:
-            msg = record.getMessage()
+            msg = redact_text(record.getMessage())
         except Exception:  # noqa: BLE001 — never break the app on a bad log call
-            msg = str(getattr(record, "msg", ""))
+            msg = "(log message could not be redacted)"
         entry = {
             "ts": datetime.fromtimestamp(
                 record.created, tz=UTC).isoformat(),
@@ -44,7 +60,7 @@ class RingBufferHandler(logging.Handler):
         }
         if record.exc_info:
             with contextlib.suppress(Exception):
-                entry["exc"] = self.format(record)[-4000:]
+                entry["exc"] = redact_text(self.format(record))[-4000:]
         with _lock:
             _buf.append(entry)
 

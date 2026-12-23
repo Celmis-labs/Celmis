@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.auto_review import RepoConfig, get_auto_review_store
 from src.api.deps import (
     client_ip,
+    code_readable_repo_slugs,
     current_workspace_id,
     get_current_user,
     is_workspace_admin,
@@ -66,7 +67,12 @@ from src.credentials import resolve_git_credential
 from src.db.session import get_async_session
 from src.http import build_client
 from src.security.audit import record_action
-from src.sync.git_providers import GitProvider, parse_repo_url
+from src.sync.git_providers import (
+    GitProvider,
+    NotARemoteRepository,
+    check_remote_identifier,
+    parse_repo_url,
+)
 from src.users import User
 
 logger = logging.getLogger(__name__)
@@ -270,6 +276,12 @@ def add_repo(
     # fix is the same defect wearing the fix's name: one place corrected, the
     # stored value left alone, two derivations disagreeing.
     qualified = _qualify_with_connected_provider(req.url, workspace_id, user.id)
+    # A server path is no repository address: it would be cloned as given, and
+    # another tenant's clone lives under one (src/sync/git_providers.py).
+    try:
+        check_remote_identifier(qualified)
+    except NotARemoteRepository as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     gitlab_base = _workspace_gitlab_base(workspace_id, user.id)
     parsed = parse_repo_url(qualified, gitlab_base_url=gitlab_base)
     requested_branch = (req.branch or "").strip() or None
@@ -1060,6 +1072,8 @@ def trigger_index(
     slug: str,
     user: User = Depends(get_current_user),
     workspace_id: str = Depends(current_workspace_id),
+    # Not granted reads as missing: the same 404 as an unknown slug.
+    _perm: User = Depends(require_repo_permission("read")),
 ) -> RepoOut:
     """Clone + tree-sitter index a repo. Synchronous (~5-60s for small repos).
 
@@ -1137,6 +1151,8 @@ def check_freshness(
     reindex: bool = Query(default=True),
     user: User = Depends(get_current_user),
     workspace_id: str = Depends(current_workspace_id),
+    # Not granted reads as missing: the same 404 as an unknown slug.
+    _perm: User = Depends(require_repo_permission("read")),
 ) -> FreshnessOut:
     """Ask the remote now, and re-index if the branch moved.
 
@@ -1189,13 +1205,22 @@ def index_all(
 
     Repos that already have a graph are skipped unless `force`, so the button
     is safe to press twice.
+
+    "Every repository" is every one the caller may read, the rule
+    `POST /{slug}/index` applies one at a time: a repository their teams are
+    not granted is neither indexed nor named in the answer.
     """
+    import anyio.from_thread
+
     from src.config import get_settings
     from src.repos.indexing import index_dedup_key
     from src.sync.queue import KIND_INDEX_REPO_FULL, enqueue
 
     settings = get_settings()
     configs = get_auto_review_store().list_for_workspace(workspace_id)
+    readable = anyio.from_thread.run(
+        code_readable_repo_slugs, user, workspace_id, [c.repo_slug for c in configs])
+    configs = [c for c in configs if c.repo_slug in readable]
     queued, skipped, already = 0, 0, []
     skipped_repos: list[str] = []
     for cfg in configs:
@@ -1285,6 +1310,8 @@ def trigger_generate_vault(
     payload: GenerateVaultIn | None = None,
     user: User = Depends(get_current_user),
     workspace_id: str = Depends(current_workspace_id),
+    # Not granted reads as missing: the same 404 as an unknown slug.
+    _perm: User = Depends(require_repo_permission("read")),
 ) -> dict:
     """Queue full vault generation (LLM notes + Qdrant embeddings) for a repo.
 
@@ -1383,6 +1410,8 @@ def toggle_auto_review(
     req: AutoReviewToggle,
     user: User = Depends(get_current_user),
     workspace_id: str = Depends(current_workspace_id),
+    # Not granted reads as missing: the same 404 as an unknown slug.
+    _perm: User = Depends(require_repo_permission("read")),
 ) -> RepoOut:
     store = get_auto_review_store()
     cfg = store.get_in_workspace(workspace_id, slug)
@@ -1411,6 +1440,8 @@ def set_repo_branch(
     req: RepoBranchUpdate,
     user: User = Depends(get_current_user),
     workspace_id: str = Depends(current_workspace_id),
+    # Not granted reads as missing: the same 404 as an unknown slug.
+    _perm: User = Depends(require_repo_permission("read")),
 ) -> RepoOut:
     """Change the branch this repo is cloned/indexed from.
 
@@ -2303,6 +2334,10 @@ def list_branches(
     limit: int = Query(default=100, ge=1, le=1000),
     user: User = Depends(get_current_user),
     workspace_id: str = Depends(current_workspace_id),
+    # Not granted reads as missing. Without it a member's probe told an
+    # unknown slug (404) from a registered one it may not read (200
+    # `no_credential`).
+    _perm: User = Depends(require_repo_permission("read")),
 ) -> RepoBranchesOut:
     """Branches of a registered repo, for the branch pickers.
 
@@ -2529,6 +2564,9 @@ def get_repo_webhook(
     live: bool = Query(True, description="Ask the provider (false: last known state)"),
     user: User = Depends(get_current_user),
     workspace_id: str = Depends(current_workspace_id),
+    # Not granted reads as missing. Without it a member's probe told an
+    # unknown slug (404) from an uploaded one (400) or a git one (200).
+    _perm: User = Depends(require_repo_permission("read")),
 ) -> RepoWebhookOut:
     """Is our webhook on the provider, with which events, and — where the
     provider says — how did the last delivery go."""

@@ -632,8 +632,9 @@ def issue_settings(provider: str, repo: str, workspace_id: str | None = None,
     try:
         slug = _local_slug(provider, repo)
         with Session(engine or ledger._engine()) as s:
-            policy = s.get(RepoReviewPolicy, slug) if slug else None
-            owner = policy.workspace_id if policy is not None else workspace_id
+            owner = workspace_id
+            policy = (s.get(RepoReviewPolicy, RepoReviewPolicy.key(owner, slug))
+                      if slug and owner else None)
             defaults = s.get(WorkspaceReviewDefaults, owner) if owner else None
             values: dict[str, Any] = {}
             for name in names:

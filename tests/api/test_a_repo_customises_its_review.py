@@ -415,7 +415,7 @@ async def test_an_editor_sets_them_and_a_member_cannot(tmp_path, monkeypatch, ac
         r = await w.client.put(f"/api/review-policies/{A_REPO}", json=NEW_FIELDS,
                                headers=w.h(actor, "ws-a"))
         assert r.status_code == status, r.text
-        row = await w.scalar(Row, A_REPO)
+        row = await w.scalar(Row, Row.key(w.ws["ws-a"], A_REPO))
         if status == 200:
             assert row.summary_enabled is False
             assert row.started_comment_enabled is False

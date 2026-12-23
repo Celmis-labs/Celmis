@@ -32,7 +32,6 @@ import json
 import logging
 import os
 import re
-import subprocess
 from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -117,17 +116,13 @@ def repo_root(repo_slug: str) -> Path | None:
 def list_files(root: Path, *, cap: int = 5000) -> list[str]:
     """Repository-relative paths: what git tracks, else a walk that skips
     dependency and build directories."""
-    try:
-        run = subprocess.run(
-            ["git", "-C", str(root), "ls-files"],
-            capture_output=True, text=True, timeout=20, check=True,
-        )
-        tracked = [ln.strip() for ln in run.stdout.splitlines() if ln.strip()]
-        if tracked:
-            return [f for f in tracked
-                    if not any(part in _SKIP_DIRS for part in f.split("/")[:-1])][:cap]
-    except (subprocess.SubprocessError, FileNotFoundError, OSError):
-        pass
+    # Never plain `git -C`: the tree's own config would choose what runs (src/repos/safe_git.py).
+    from src.repos.safe_git import tracked_files
+
+    tracked = tracked_files(root, timeout=20)
+    if tracked:
+        return [f for f in tracked
+                if not any(part in _SKIP_DIRS for part in f.split("/")[:-1])][:cap]
     out: list[str] = []
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIRS)

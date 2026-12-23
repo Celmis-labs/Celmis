@@ -142,7 +142,7 @@ def test_a_closing_tag_in_any_case_or_spacing_is_defused():
 
 def _orchestrator(monkeypatch, *, memories, policy=None):
     orch = ReviewOrchestrator.__new__(ReviewOrchestrator)
-    monkeypatch.setattr(orch, "_load_policy", lambda slug: policy, raising=False)
+    monkeypatch.setattr(orch, "_load_policy", lambda slug, _ws: policy, raising=False)
     monkeypatch.setattr(orch, "_load_workspace_defaults", lambda ws: None, raising=False)
     monkeypatch.setattr(orch, "_load_review_rules", lambda ws, slug: [], raising=False)
     seen: list[tuple[str, str]] = []

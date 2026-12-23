@@ -244,13 +244,23 @@ class RepoReviewPolicy(Base, TimestampMixin):
     - `suppressed_rules` — rule ids the prefilter hides for this repo; NULL
       inherits `ReviewSettings.suppressed_rules`, a list replaces it.
 
-    Row exists per repo_slug; absence means "default behaviour, no overrides".
+    Row exists per (workspace_id, repo_slug); absence means "default
+    behaviour, no overrides". The workspace is part of the key: a row keyed by
+    the slug alone outlived its repository's registration, and the next
+    workspace to register that repository was reviewed under it.
     """
 
     __tablename__ = "repo_review_policies"
 
     repo_slug: Mapped[str] = mapped_column(Text, primary_key=True)
-    workspace_id: Mapped[str] = mapped_column(Text, nullable=False, server_default="default")
+    workspace_id: Mapped[str] = mapped_column(
+        Text, primary_key=True, default="default", server_default="default")
+
+    @staticmethod
+    def key(workspace_id: str, repo_slug: str) -> dict[str, str]:
+        """The primary key of one workspace's policy for one repository, in
+        the form ``Session.get`` takes."""
+        return {"workspace_id": workspace_id, "repo_slug": repo_slug}
     enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=func.true(),
     )

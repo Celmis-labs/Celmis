@@ -29,7 +29,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.users import User, seats
+from src.users import User, UserAuthMethod, seats
 
 PASSWORD = "Vq7#mLz2-Rk9wTp4!"
 MASTER_EMAIL = "root@example.com"
@@ -173,9 +173,20 @@ def test_switching_an_account_off_ends_every_way_in_and_switching_it_on_restores
     alice, bob = _person(client, 1), _person(client, 2)
     master = _master(client)
     _google_says(monkeypatch, sub="g-alice", email=_email(1))
-    assert client.post("/api/auth/google", json={"id_token": "x"}).status_code == 200
+    linked_in = client.post("/api/auth/google", json={"id_token": "x"})
+    assert linked_in.status_code == 200
     assert users.get_by_google_sub("g-alice") is not None
+    # The link ended the session her signup made; the one it handed her is hers.
+    assert client.get("/api/auth/me", headers=alice).status_code == 401
+    alice = {"Authorization": f"Bearer {linked_in.json()['access_token']}"}
     uid = _id(users, 1)
+    # Linking ended the password made before it; she sets one again (the reset
+    # email), so both ways in are hers.
+    from src.users.password import hash_password
+    linked = users.get_by_id(uid)
+    linked.password_hash = hash_password(PASSWORD)
+    linked.auth_method = UserAuthMethod.BOTH
+    users.update(linked)
     from src.api import web_session
     held = web_session.issue(uid)
 

@@ -72,6 +72,15 @@ services:
   #      is not something to discover mid-deploy. Doing it here is explicit,
   #      idempotent, and — unlike /docker-entrypoint-initdb.d, which only ever
   #      runs on a virgin volume — it also works on the existing production box.
+  #   3. Give the proxy its own role, `litellm`: LOGIN and nothing else, owner
+  #      of its database and of everything in it. It used to connect as
+  #      POSTGRES_USER, the cluster superuser that owns the Celmis database, so
+  #      any SQL a bug in the proxy let through ran with every tenant's data in
+  #      reach (and `COPY … TO PROGRAM` on the database host). On an existing
+  #      box the database and its objects are handed over on the next start, in
+  #      one transaction. Its password is LITELLM_DB_PASSWORD; an .env from
+  #      before that variable falls back to POSTGRES_PASSWORD (still a role
+  #      without privileges) until ./scripts/init-env.sh fills it.
   litellm-init:
     image: postgres:17-alpine     # already pulled for `postgres`; brings psql
     container_name: celmis-litellm-init
@@ -87,6 +96,7 @@ services:
       PGPASSWORD: "${POSTGRES_PASSWORD}"
       PGDATABASE: postgres        # maintenance DB — CREATE DATABASE needs one
       LITELLM_DB: "${LITELLM_DB:-litellm}"
+      LITELLM_DB_PASSWORD: "${LITELLM_DB_PASSWORD:-${POSTGRES_PASSWORD}}"
       LITELLM_MASTER_KEY: "${LITELLM_MASTER_KEY:-}"
       LITELLM_SALT_KEY: "${LITELLM_SALT_KEY:-}"
     entrypoint:
@@ -104,15 +114,57 @@ services:
         case "$${LITELLM_DB}" in
           *[!A-Za-z0-9_]*|"") fail "LITELLM_DB must be a bare identifier ([A-Za-z0-9_]); got '$${LITELLM_DB}'." ;;
         esac
+        [ -n "$${LITELLM_DB_PASSWORD}" ] || fail "LITELLM_DB_PASSWORD (or POSTGRES_PASSWORD) must be set."
+        ROLE=litellm
+        [ "$${PGUSER}" != "$${ROLE}" ] || fail "POSTGRES_USER is '$${ROLE}', the name of the gateway's own role. Rename one of them."
         psql -v ON_ERROR_STOP=1 -Atqc 'SELECT 1' >/dev/null || fail "cannot reach postgres as '$${PGUSER}'."
+        psql -v ON_ERROR_STOP=1 -q -v role="$${ROLE}" -v pw="$${LITELLM_DB_PASSWORD}" <<'SQL' \
+          || fail "could not create the gateway's own role '$${ROLE}'."
+        SELECT format('CREATE ROLE %I LOGIN', :'role')
+         WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role') \gexec
+        ALTER ROLE :"role" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'pw';
+        SQL
         if psql -v ON_ERROR_STOP=1 -Atqc "SELECT 1 FROM pg_database WHERE datname = '$${LITELLM_DB}'" | grep -q 1; then
           echo "litellm-init: database '$${LITELLM_DB}' already present"
         else
           echo "litellm-init: creating database '$${LITELLM_DB}'"
-          createdb "$${LITELLM_DB}" \
+          createdb -O "$${ROLE}" "$${LITELLM_DB}" \
             || psql -v ON_ERROR_STOP=1 -Atqc "SELECT 1 FROM pg_database WHERE datname = '$${LITELLM_DB}'" | grep -q 1 \
             || fail "could not create database '$${LITELLM_DB}' (does '$${PGUSER}' have CREATEDB?)."
         fi
+        # Everything in the proxy's database becomes its role's. Idempotent:
+        # only what another role still owns is altered. Sequences that belong
+        # to a column move with their table.
+        psql -v ON_ERROR_STOP=1 -q --single-transaction -d "$${LITELLM_DB}" \
+          -v role="$${ROLE}" -v db="$${LITELLM_DB}" <<'SQL' \
+          || fail "could not hand database '$${LITELLM_DB}' to role '$${ROLE}'."
+        ALTER DATABASE :"db" OWNER TO :"role";
+        ALTER SCHEMA public OWNER TO :"role";
+        SELECT format('ALTER %s %I.%I OWNER TO %I',
+                      CASE c.relkind WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW'
+                                     WHEN 'S' THEN 'SEQUENCE' WHEN 'f' THEN 'FOREIGN TABLE'
+                                     ELSE 'TABLE' END,
+                      n.nspname, c.relname, :'role')
+          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+           AND c.relowner <> (SELECT oid FROM pg_roles WHERE rolname = :'role')
+           AND NOT (c.relkind = 'S' AND EXISTS (
+                 SELECT 1 FROM pg_depend d
+                  WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid
+                    AND d.deptype IN ('a', 'i'))) \gexec
+        SELECT format('ALTER TYPE %I.%I OWNER TO %I', n.nspname, t.typname, :'role')
+          FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+         WHERE n.nspname = 'public' AND t.typtype IN ('e', 'd', 'r', 'm')
+           AND t.typowner <> (SELECT oid FROM pg_roles WHERE rolname = :'role') \gexec
+        SELECT format('ALTER ROUTINE %I.%I(%s) OWNER TO %I', n.nspname, p.proname,
+                      pg_get_function_identity_arguments(p.oid), :'role')
+          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+         WHERE n.nspname = 'public'
+           AND p.proowner <> (SELECT oid FROM pg_roles WHERE rolname = :'role')
+           AND NOT EXISTS (SELECT 1 FROM pg_depend d
+                            WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid
+                              AND d.deptype = 'e') \gexec
+        SQL
         echo "litellm-init: ok"
     security_opt:
       - no-new-privileges:true
@@ -146,11 +198,10 @@ services:
       # SET ONCE — rotating it makes every stored key unreadable.
       LITELLM_SALT_KEY: "${LITELLM_SALT_KEY:-}"
       # Separate database on the SAME Postgres instance (Prisma URL — no +asyncpg).
-      # Still the main role here: LiteLLM's own role (`litellm`, password
-      # LITELLM_DB_PASSWORD) is made by litellm-init where that lands, and this
-      # URL names it then. The api is given this very value (the anchor) and
-      # refuses Software Factory server runs while it names the main role.
-      DATABASE_URL: &litellm_database_url "postgresql://${POSTGRES_USER:-analyzer}:${POSTGRES_PASSWORD}@postgres:5432/${LITELLM_DB:-litellm}"
+      # Its own role (see litellm-init), never POSTGRES_USER. The api is given
+      # this very value (the anchor) and refuses Software Factory server runs
+      # while it names the main role.
+      DATABASE_URL: &litellm_database_url "postgresql://litellm:${LITELLM_DB_PASSWORD:-${POSTGRES_PASSWORD}}@postgres:5432/${LITELLM_DB:-litellm}"
       STORE_MODEL_IN_DB: "True"   # /model/new + /key/generate persist across restarts
       # Never fetch an image URL found in a request (it would be fetched from
       # here, next to postgres and the api): media comes inline or not at
@@ -514,6 +565,9 @@ services:
       # single_tenant, so passing it through changes no existing installation
       # until an operator writes a value.
       CELMIS_DEPLOYMENT_MODE: "${CELMIS_DEPLOYMENT_MODE:-}"
+      # Under multi_tenant a workspace without its own provider key does not
+      # fall back to the env keys unless this is true (src/llm/keys.py).
+      LLM_HOUSE_ACCOUNT_FOR_EVERY_WORKSPACE: "${LLM_HOUSE_ACCOUNT_FOR_EVERY_WORKSPACE:-}"
       # Скільки клієнт чекає ПОНАД власний бюджет команди: черга sandbox-а,
       # завантаження tar і відповідь. Надсилається на дріт, щоб sandbox
       # обмежив своє очікування слота нашим терпінням, а не лише власною
@@ -561,6 +615,10 @@ services:
       # `[]`, not empty — pydantic cannot parse "" as a list and the API
       # would not start.
       LITELLM_PROXY_ALLOWED_HOSTS: '${LITELLM_PROXY_ALLOWED_HOSTS:-[]}'
+      # A workspace's self-hosted LLM base URL (src/llm/self_hosted_url.py)
+      # may resolve to a private address only for a host listed here, or on a
+      # single-tenant install with EGRESS_ALLOW_PRIVATE_NETWORK on.
+      LOCAL_LLM_ALLOWED_HOSTS: '${LOCAL_LLM_ALLOWED_HOSTS:-[]}'
       # A workspace's self-hosted GitLab (src/sync/gitlab_instance.py): hosts
       # that may resolve to private addresses / be reached over http, and a
       # PEM bundle for a private CA (path inside this container — mount it).

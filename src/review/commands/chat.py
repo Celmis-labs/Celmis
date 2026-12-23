@@ -14,6 +14,7 @@ Runs in the command worker; the provider, store and model calls block.
 
 from __future__ import annotations
 
+import bisect
 import contextlib
 import logging
 import re
@@ -216,6 +217,80 @@ _MENTION = re.compile(
     r"|(?<![\w`@/.\-])@(?=[A-Za-z0-9_])[A-Za-z0-9_](?:[\w.\-]*\w)?")
 
 
+# Where GitLab does not look for a quick action. Its extractor skips only a
+# column-0 ``` line up to the next line that is exactly ``` (CODE_REGEX, a
+# lazy scan that pairs fences its own way); a version that reads the note as
+# Markdown would skip a CommonMark code block. A line is left as it is only
+# inside a block both readings agree is code: opened by exactly three
+# backticks at column 0, closed by a line that is exactly ```, and found as the
+# same block by the scan. A ~~~ fence, an indented one, a longer one, one
+# never closed, or one the scan pairs differently is not exempt.
+#
+# The fences are read line by line, without the containers and HTML blocks
+# CommonMark reads around them, so the reading is trusted only up to the first
+# line where the two could part: a fence opened with an indent (it may sit in
+# a list item, which a less indented line ends, fence and all, so the next
+# fence line opens where this reading closes), a line outside a fence that
+# starts with `<` (an HTML block, which takes a fence line in as HTML), a
+# GitLab `>>>` blockquote, or front matter. After it nothing is exempt.
+_GITLAB_OLD_CODE = re.compile(r"^```.+?\n```$", re.MULTILINE | re.DOTALL)
+_GITLAB_EXEMPT_OPEN = re.compile(r"```(?!`)[^`]*")
+_GITLAB_UNSURE = re.compile(r" {0,3}<|>>>")
+_FRONT_MATTER = re.compile(r"\s*(?:---|\+\+\+|;;;)")
+
+
+def _gitlab_exempt_lines(lines: list[str]) -> set[int]:
+    """Indexes of the lines of `lines` that every GitLab reads as code."""
+    text = "\n".join(lines)
+    ends: list[int] = []        # offset of the end of each line
+    at = 0
+    for line in lines:
+        at += len(line)
+        ends.append(at)
+        at += 1
+    old: set[tuple[int, int]] = set()
+    for m in _GITLAB_OLD_CODE.finditer(text):
+        first = bisect.bisect_left(ends, m.start())
+        last = bisect.bisect_left(ends, m.end())
+        old.add((first, last))
+    exempt: set[int] = set()
+    fence: str | None = None
+    start = 0
+    # GitLab reads front matter only at the top of the note.
+    head = [ln for ln in lines if ln.strip()][:2]
+    sure = not any(_FRONT_MATTER.match(ln) for ln in head)
+    for i, line in enumerate(lines):
+        if fence is None:
+            opened = _FENCE_OPEN.match(line)
+            if opened:
+                fence, start = opened.group(1) or opened.group(2), i
+                if line[:1] == " ":
+                    sure = False
+            elif _GITLAB_UNSURE.match(line):
+                sure = False
+            continue
+        found = _FENCE_CLOSE.match(line)
+        if found and found.group(1)[0] == fence[0] and len(found.group(1)) >= len(fence):
+            if (sure and line == "```" and _GITLAB_EXEMPT_OPEN.fullmatch(lines[start])
+                    and (start, i) in old):
+                exempt.update(range(start + 1, i))
+            fence = None
+    return exempt
+
+
+def defuse_quick_actions(text: str) -> str:
+    """`text` with every line GitLab could run as a quick action (`/approve`,
+    `/merge` ...) put in backticks, code included, except inside a block every
+    GitLab version skips (`_gitlab_exempt_lines`). A carriage return goes:
+    GitLab deletes them before it looks, which can bring a `/word` to column 0."""
+    lines = str(text or "").replace("\r", "").split("\n")
+    exempt = _gitlab_exempt_lines(lines)
+    return "\n".join(
+        line if i in exempt
+        else _QUICK_ACTION.sub(lambda m: f"{m.group(1)}`{m.group(2)}`", line)
+        for i, line in enumerate(lines))
+
+
 def _split_code(text: str) -> list[tuple[bool, str]]:
     """`text` as (is_code, piece) pairs: fenced blocks and inline code spans are
     code, the rest is prose. A fence the model never closed runs to the end."""
@@ -287,22 +362,30 @@ def _redact_central(text: str) -> str:
         return ANSWER_WITHHELD
 
 
-def clean_answer(text: str, *, handle: str = "@celmis", limit: int = 6000) -> str:
-    """The model's answer made safe to post as the reviewer.
+def defuse_prose(text: str, *, handle: str | None = None) -> str:
+    """Model-written text made safe to post as the reviewer, line breaks kept.
 
     It read text written by the pull request's author and its commenters, so
     its output is treated as theirs: no marker of ours (a forged one could make
     the bot take the reply for a review comment, or hide it from cleanup), no
     image (a request to a stranger's server), no line that GitLab would run as
-    a quick action, no raw HTML, and no live
-    @-mention (it would notify whoever the text names, the bot included). Code
-    stays as it is. Cut at `limit`.
+    a quick action (`/approve`, `/merge` with the token's rights), no raw HTML,
+    and no live @-mention (it would notify whoever the text names; with
+    `handle`, the bot's own `/name` alias too). Code stays as it is, except
+    that a `/word` line in code GitLab does not skip is escaped as well
+    (`defuse_quick_actions`).
+
+    Every text a model wrote goes through this before a provider posts it: a
+    chat answer, and a finding's title, reasoning and body.
     """
-    s = _redact_central(markers.reveal(str(text or "")))
+    s = markers.reveal(str(text or ""))
     s = _HTML_COMMENT.sub("", s)
-    s = _ZERO_WIDTH.sub("", s).replace("\r\n", "\n").strip()
-    name = handle_name(handle)
-    alias = re.compile(rf"(?<![\w`/.\-@]){re.escape('/' + name)}(?![\w\-])", re.IGNORECASE)
+    s = _ZERO_WIDTH.sub("", s).replace("\r\n", "\n")
+    alias = None
+    if handle:
+        name = handle_name(handle)
+        alias = re.compile(rf"(?<![\w`/.\-@]){re.escape('/' + name)}(?![\w\-])",
+                           re.IGNORECASE)
     prose: list[str] = []
     for is_code, piece in _split_code(s):
         if not is_code:
@@ -310,14 +393,24 @@ def clean_answer(text: str, *, handle: str = "@celmis", limit: int = 6000) -> st
             piece = _QUICK_ACTION.sub(lambda m: f"{m.group(1)}`{m.group(2)}`", piece)
             piece = piece.replace("<", "&lt;")
             piece = _MENTION.sub(lambda m: f"`{m.group(0)}`", piece)
-            piece = alias.sub(lambda m: f"`{m.group(0)}`", piece)
+            if alias is not None:
+                piece = alias.sub(lambda m: f"`{m.group(0)}`", piece)
         prose.append(piece)
-    s = "".join(prose).strip()
+    return defuse_quick_actions("".join(prose))
+
+
+def clean_answer(text: str, *, handle: str = "@celmis", limit: int = 6000) -> str:
+    """The model's answer made safe to post as the reviewer (`defuse_prose`),
+    through the central redaction first, cut at `limit`."""
+    s = _redact_central(markers.reveal(str(text or "")))
+    s = defuse_prose(s.strip(), handle=handle).strip()
     if len(s) > limit:
         s = s[: limit - 1].rstrip()
         if len(re.findall(r"^[ \t]*```", s, re.MULTILINE)) % 2:
             s += "\n```"
         s += "\n…"
+        # The cut can leave a block GitLab skipped open, or pair fences anew.
+        s = defuse_quick_actions(s)
     return s
 
 

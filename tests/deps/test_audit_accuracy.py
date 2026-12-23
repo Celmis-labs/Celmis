@@ -139,12 +139,14 @@ def test_python_target_order(tmp_path) -> None:
     assert native.python_target(tmp_path, sub)[0] == "3.14", "the nearest Dockerfile wins"
 
 
-def test_a_failed_resolution_keeps_the_full_stderr_tail(tmp_path) -> None:
+def test_a_failed_resolution_says_why_without_quoting_uv(tmp_path) -> None:
     _w(tmp_path / "requirements.txt", "acme-lib==9\n")
     result = audit_repo(tmp_path, declared=[], runner=_uv_runner([], uv_ok=False))
     check = next(c for c in result.checks if c.ecosystem == "PyPI")
     assert check.status in ("partial", "failed")
-    assert "No solution found" in check.reason and "no wheels for Python" in check.reason
+    assert "no set of versions satisfies" in check.reason
+    assert "no wheel for this Python" in check.reason
+    assert "No solution found" not in check.reason, "uv's own words stay in the server log"
     assert check.status != "checked"
 
 

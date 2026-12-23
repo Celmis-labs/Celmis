@@ -453,6 +453,18 @@ def _resolve(
     if not cfg["enabled"]:
         return TaskContext(status="disabled", explicit=named,
                            note="reading the Jira task is switched off for this repository")
+    private = getattr(pr, "repo_private", None)
+    if not cfg["project_keys"] and private is not True:
+        # A public repository: whoever opened the pull request (or comments on
+        # it) chose the key, and the answer is posted where anyone reads it.
+        # Without an admin's list of projects nothing of the site is read. A
+        # repository the provider did not say is private counts as public.
+        return TaskContext(
+            status="disabled", explicit=named,
+            note=("this repository is public: Jira tasks are read only from the "
+                  "projects listed in task_project_keys" if private is False else
+                  "the provider did not say this repository is private: Jira tasks "
+                  "are read only from the projects listed in task_project_keys"))
     conn = load_connection(workspace_id)
     if conn is None:
         return TaskContext(

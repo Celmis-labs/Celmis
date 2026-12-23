@@ -54,6 +54,10 @@ def unpack(path: Path, repo_dirs: list[Path]) -> str | None:
     if len(data) > MAX_BYTES or not is_container(data):
         return None
     out = path.parent / f"{path.name}.d"
+    # A repository may have committed `<name>.d` as a link; rmtree refuses a
+    # link and the writes below would follow it out of the attachments folder.
+    if out.is_symlink() or (out.exists() and not out.is_dir()):
+        out.unlink()
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     rel_out = f"{path.parent.name}/{out.name}"

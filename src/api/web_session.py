@@ -79,7 +79,8 @@ def _engine():
     return engine()
 
 
-def issue(user_id: str, *, sliding: bool = True) -> str:
+def issue(user_id: str, *, sliding: bool = True,
+          signed_in_at: datetime | None = None) -> str:
     """Create a refresh credential for ``user_id`` and return the raw secret.
 
     ``sliding=False`` marks a single-sign-on-only user: the credential ends
@@ -88,13 +89,16 @@ def issue(user_id: str, *, sliding: bool = True) -> str:
     password account, the master account among them) postpones its IDLE end
     on every use but never past ``SESSION_ABSOLUTE_MAX`` after sign-in; the
     sign-in time is the row's ``issued_at``, written here and not left to the
-    database clock.
+    database clock: ``signed_in_at`` when the caller proved the credential
+    earlier in the request (a password sign-in), so an account's sign-in cutoff
+    set meanwhile ends this credential too (:func:`redeem_session`).
     """
     from src.db.models import OAuthRefreshToken
 
     raw = secrets.token_urlsafe(32)
     row_id = uuid.uuid4().hex
     now = datetime.now(UTC)
+    signed_in = min(signed_in_at, now) if signed_in_at else now
     with Session(_engine()) as s:
         s.add(OAuthRefreshToken(
             id=row_id,
@@ -103,8 +107,8 @@ def issue(user_id: str, *, sliding: bool = True) -> str:
             user_id=user_id,
             scope="web" if sliding else "web:fixed",
             family_id=row_id,
-            issued_at=now,
-            expires_at=now + min(session_lifetime(), SESSION_ABSOLUTE_MAX),
+            issued_at=signed_in,
+            expires_at=signed_in + min(session_lifetime(), SESSION_ABSOLUTE_MAX),
         ))
         s.commit()
     return raw
@@ -117,7 +121,17 @@ def redeem(raw: str) -> str | None:
 
 
 def redeem_with_mode(raw: str) -> tuple[str, bool] | None:
-    """``(user id, sliding)`` for a live credential, or ``None``.
+    """``(user id, sliding)`` for a live credential, or ``None``. See
+    :func:`redeem_session`."""
+    found = redeem_session(raw)
+    return (found[0], found[1]) if found else None
+
+
+def redeem_session(raw: str) -> tuple[str, bool, datetime | None] | None:
+    """``(user id, sliding, signed in at)`` for a live credential, or ``None``.
+
+    The sign-in time is the row's ``issued_at``: an access token made from the
+    credential carries it, and an account's sign-in cutoff is compared with it.
 
     A sliding credential has just had its expiry pushed out, but never past
     ``SESSION_ABSOLUTE_MAX`` after its ``issued_at`` (the sign-in); a fixed one
@@ -156,7 +170,10 @@ def redeem_with_mode(raw: str) -> tuple[str, bool] | None:
             renewed = min(now + session_lifetime(), signed_in + SESSION_ABSOLUTE_MAX)
             row.expires_at = renewed
             s.commit()
-        return row.user_id, sliding
+        signed_in = row.issued_at
+        if signed_in is not None and signed_in.tzinfo is None:
+            signed_in = signed_in.replace(tzinfo=UTC)
+        return row.user_id, sliding, signed_in
 
 
 def revoke(raw: str) -> bool:

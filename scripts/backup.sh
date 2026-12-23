@@ -17,6 +17,9 @@
 # Restore: see scripts/restore.sh + docs/BACKUP_RESTORE.md
 
 set -euo pipefail
+# A backup set holds every tenant's data: readable by its owner only, from the
+# moment each file is created.
+umask 077
 
 BACKUP_DIR="${BACKUP_DIR:-./backups}"
 KEEP="${CELMIS_BACKUP_KEEP:-14}"
@@ -27,6 +30,23 @@ PG_USER="${POSTGRES_USER:-postgres}"
 PG_DB="${POSTGRES_DB:-celmis}"
 
 mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
+chmod 600 "$BACKUP_DIR"/pg_*.dump "$BACKUP_DIR"/data_*.tar.gz 2>/dev/null || true
+
+# The keys stay out of the data archive. jwt.key is made again on start (a
+# restore without it signs everybody out, nothing more). .master.key opens the
+# credential store, so an archive that carries it hands whoever reads the
+# backup every stored token: it is left out whenever the API takes its key
+# from CREDENTIAL_MASTER_KEY (the file is then unused), and kept, with a
+# warning, only on an install where that file is the only copy of the key.
+KEY_EXCLUDES=(--exclude='data/secrets/jwt.key' --exclude='workspace/data/secrets/jwt.key')
+if docker exec "$API_CONTAINER" sh -c 'test -n "${CREDENTIAL_MASTER_KEY:-}"'; then
+  KEY_EXCLUDES+=(--exclude='data/secrets/.master.key' --exclude='workspace/data/secrets/.master.key')
+else
+  echo "[backup] WARNING: the credential key lives only in the data volume, so this" >&2
+  echo "[backup] backup carries it. Set CREDENTIAL_MASTER_KEY in .env (the value of" >&2
+  echo "[backup] data/secrets/.master.key) to keep it out of every later backup." >&2
+fi
 
 echo "[backup] $STAMP starting → $BACKUP_DIR"
 
@@ -37,12 +57,13 @@ echo "[backup] postgres → pg_${STAMP}.dump ($(du -h "$BACKUP_DIR/pg_${STAMP}.d
 
 # 2) data volume tar (SQLite + audit + vault + graphs; exclude clones)
 docker exec "$API_CONTAINER" tar czf - \
-  --exclude='clones' --exclude='*.tmp' \
+  --exclude='clones' --exclude='*.tmp' "${KEY_EXCLUDES[@]}" \
   -C /workspace data 2>/dev/null \
   > "$BACKUP_DIR/data_${STAMP}.tar.gz" || {
     # Fallback path layout — some deploys mount at /workspace/data directly
-    docker exec "$API_CONTAINER" sh -c \
-      'cd / && tar czf - --exclude="clones" workspace/data' \
+    docker exec "$API_CONTAINER" tar czf - \
+      --exclude='clones' --exclude='*.tmp' "${KEY_EXCLUDES[@]}" \
+      -C / workspace/data \
       > "$BACKUP_DIR/data_${STAMP}.tar.gz"
   }
 echo "[backup] data volume → data_${STAMP}.tar.gz ($(du -h "$BACKUP_DIR/data_${STAMP}.tar.gz" | cut -f1))"

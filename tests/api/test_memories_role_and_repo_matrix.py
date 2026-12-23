@@ -40,6 +40,19 @@ def _world(tmp_path, monkeypatch):
     return world(tmp_path, monkeypatch, extra_routers=_routers())
 
 
+async def _grant(w, people, repo: str) -> None:
+    """A team of `people` granted `read` on `repo`."""
+    from src.db.models import RepoTeamAccess, Team, TeamMember
+
+    async with w.factory() as s:
+        s.add(Team(id="team-readers", name="readers", description="",
+                   workspace_id=w.ws["ws-a"]))
+        for who in people:
+            s.add(TeamMember(team_id="team-readers", user_id=w.uid(who), role="member"))
+        s.add(RepoTeamAccess(repo_slug=repo, team_id="team-readers", permission="read"))
+        await s.commit()
+
+
 async def _seed(w) -> dict[str, int]:
     """A workspace memory and one per repository (A_REPO, HIDDEN, READ_ONLY)."""
     from src.api.auto_review import RepoConfig, get_auto_review_store
@@ -232,11 +245,17 @@ async def test_the_prompt_preview_hides_memories_from_members_and_unreadable_rep
 
         seen = await preview("editor_a", A_REPO)
         assert "Granted repo fact." in seen and "Workspace fact." in seen
+        # A viewer or member granted the repository sees its preview without
+        # the memories.
+        await _grant(w, REFUSED, A_REPO)
         for who in REFUSED:
             flat = await preview(who, A_REPO)
             assert "Granted repo fact." not in flat and "Workspace fact." not in flat
-        assert "Hidden repo fact." not in await preview("editor_a", HIDDEN)
-        assert "Workspace fact." not in await preview("editor_a", HIDDEN)
+        # A repository the caller may not read has no preview at all: the 404
+        # of one that does not exist.
+        hidden = await w.client.get(f"/api/review-policies/{HIDDEN}/prompt-preview",
+                                    params={"agent": "defect"}, headers=w.h("editor_a", "ws-a"))
+        assert hidden.status_code == 404 and "Hidden repo fact." not in hidden.text
         assert "Workspace fact." in await preview("admin_a", HIDDEN)
         wide = await w.client.get("/api/review-policies/prompt-preview",
                                   params={"agent": "defect"}, headers=w.h("member_a", "ws-a"))

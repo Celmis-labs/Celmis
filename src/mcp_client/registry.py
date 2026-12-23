@@ -14,6 +14,21 @@ from src.security import tenant_url
 logger = logging.getLogger(__name__)
 
 
+#: The only credentials an MCP source may name: its own, saved for MCP
+#: sources under this prefix in the workspace's slot. A free provider name
+#: would let whoever edits a policy pick any credential row (a person's Claude
+#: token, a git token) and have the review send it to a URL they chose.
+MCP_CREDENTIAL_PREFIX = "mcp:"
+_MCP_KEY_REF = re.compile(r"^mcp:[a-z0-9][a-z0-9._-]{0,62}$")
+#: How a source authenticates; anything else is refused when it is saved.
+MCP_AUTH_TYPES = ("none", "bearer", "oauth")
+
+
+def is_mcp_key_ref(value: object) -> bool:
+    """Is ``value`` a credential name an MCP source may carry (``mcp:<name>``)?"""
+    return isinstance(value, str) and bool(_MCP_KEY_REF.match(value))
+
+
 @dataclass
 class MCPSourceSpec:
     """One entry in `RepoReviewPolicy.mcp_sources`."""
@@ -26,8 +41,9 @@ class MCPSourceSpec:
     trigger_patterns: list[str] | None = None  # regexes matched against PR text
 
 
-def load_sources_for_repo(repo_slug: str) -> list[MCPSourceSpec]:
-    """Read mcp_sources from the repo policy (sync — called from thread pool)."""
+def load_sources_for_repo(repo_slug: str, workspace_id: str) -> list[MCPSourceSpec]:
+    """Read mcp_sources from this workspace's policy for the repo (sync —
+    called from thread pool). Another workspace's row is never read."""
     try:
         from sqlalchemy import create_engine, select
         from sqlalchemy.orm import Session
@@ -44,6 +60,7 @@ def load_sources_for_repo(repo_slug: str) -> list[MCPSourceSpec]:
                 row = s.execute(
                     select(RepoReviewPolicy).where(
                         RepoReviewPolicy.repo_slug == repo_slug,
+                        RepoReviewPolicy.workspace_id == workspace_id,
                     )
                 ).scalar_one_or_none()
                 if row is None:
@@ -78,11 +95,14 @@ def build_evidence_block(
     pr_title: str,
     pr_description: str,
     changed_files: list[str],
-    user_id: str = "default",
+    workspace_id: str,
 ) -> str:
     """Assemble the ``<external_untrusted>`` block that gets injected
-    into agent context. Returns "" if no MCPs fired."""
-    sources = load_sources_for_repo(repo_slug)
+    into agent context. Returns "" if no MCPs fired.
+
+    A source's credential is read from the slot of ``workspace_id``, the
+    workspace the review runs for, never from a person's own slot."""
+    sources = load_sources_for_repo(repo_slug, workspace_id)
     if not sources:
         return ""
 
@@ -92,7 +112,7 @@ def build_evidence_block(
         if not _source_triggers(src, haystack):
             continue
         try:
-            evidence = _call_source(src, haystack, user_id=user_id)
+            evidence = _call_source(src, haystack, workspace_id=workspace_id)
         except Exception as exc:  # noqa: BLE001
             logger.warning("mcp_source_call_failed name=%s err=%s", src.name, exc)
             continue
@@ -127,17 +147,25 @@ def _source_triggers(src: MCPSourceSpec, haystack: str) -> bool:
     return False
 
 
-def _resolve_credential(src: MCPSourceSpec, user_id: str):
+def _resolve_credential(src: MCPSourceSpec, workspace_id: str):
     """Fetch the credentials-store row. Metadata may carry auth-header
     config: {"auth_scheme": "bearer|basic|header", "header_name": "X-...",
-    "username": "..."}. Absent metadata → default bearer."""
+    "username": "..."}. Absent metadata → default bearer.
+
+    Only an ``mcp:<name>`` credential in the workspace's own slot: a row
+    saved before that rule, naming another provider, sends nothing."""
     if src.auth_type == "none" or not src.api_key_ref:
+        return None
+    if not is_mcp_key_ref(src.api_key_ref):
+        logger.warning("mcp_cred_ref_refused name=%s", src.name)
         return None
     try:
         from src.credentials import get_credential_store
+        from src.llm.keys import workspace_slot
+
         return get_credential_store().load(
             provider=src.api_key_ref,
-            user_id=user_id,
+            user_id=workspace_slot(workspace_id),
             account_label="default",
         )
     except Exception as exc:  # noqa: BLE001
@@ -145,11 +173,11 @@ def _resolve_credential(src: MCPSourceSpec, user_id: str):
         return None
 
 
-def _auth_headers_for(src: MCPSourceSpec, user_id: str) -> dict[str, str]:
+def _auth_headers_for(src: MCPSourceSpec, workspace_id: str) -> dict[str, str]:
     """Return the HTTP headers that authenticate the request per the
     secret's metadata. Supported schemes: bearer (default), basic,
     header (custom header name)."""
-    cred = _resolve_credential(src, user_id=user_id)
+    cred = _resolve_credential(src, workspace_id=workspace_id)
     if cred is None:
         return {}
     meta = cred.metadata or {}
@@ -169,7 +197,7 @@ def _auth_headers_for(src: MCPSourceSpec, user_id: str) -> dict[str, str]:
 
 
 def _call_source(
-    src: MCPSourceSpec, haystack: str, *, user_id: str,
+    src: MCPSourceSpec, haystack: str, *, workspace_id: str,
 ) -> str:
     """Minimal MCP call — single JSON-RPC request to ``tools/list`` (to
     discover) then invoke the first allowed tool that names ``search``,
@@ -177,7 +205,7 @@ def _call_source(
     client SDK client can replace it later without changing this API.
     """
     headers = {"Accept": "application/json"}
-    headers.update(_auth_headers_for(src, user_id=user_id))
+    headers.update(_auth_headers_for(src, workspace_id=workspace_id))
 
     # The URL is whatever a workspace member wrote into the review policy, so
     # it is vetted on every call (https, public addresses only, connection

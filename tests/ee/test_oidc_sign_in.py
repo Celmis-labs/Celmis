@@ -350,7 +350,10 @@ def test_verified_email_links_the_existing_account(client, users):
     linked = users.get_by_email("dev@example.com")
     assert linked.id == "pw-1"
     assert linked.oidc_sub == "kc-subject-1"
-    assert linked.has_password  # the password is not dropped by linking
+    # The password predates any proof of the mailbox (signup checks none), so
+    # the link ends it: the owner sets a new one through the reset email.
+    assert not linked.has_password
+    assert linked.auth_method == "oidc"
 
 
 def test_an_account_bound_to_another_subject_is_not_rebound(client, users):

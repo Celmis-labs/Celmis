@@ -559,6 +559,15 @@ async def register_admin_client(
                 detail=("You can only grant a client scopes you hold yourself. "
                         f"Not yours: {', '.join(sorted(over))}"),
             )
+        # The redirect URI is where the code goes, and anybody can be sent the
+        # authorize link. Every account administers a workspace of its own, so
+        # without this a client registered here was a way round the operator's
+        # redirect allowlist that the anonymous endpoint enforces. Only a
+        # platform administrator registers a host outside it.
+        for uri in payload.redirect_uris:
+            problem = rules.redirect_problem(uri)
+            if problem:
+                raise HTTPException(status_code=400, detail=f"redirect URI refused: {problem}")
     client_id = f"ec_{uuid.uuid4().hex[:16]}"
     secret_plain = None if payload.public else secrets.token_urlsafe(32)
     row = OAuthClient(
@@ -773,6 +782,31 @@ async def _offer(
     return out
 
 
+async def _vouched_for(session: AsyncSession, client: OAuthClient, workspace_id: str) -> bool:
+    """Did somebody with authority over THIS consent register the client?
+
+    The consent page drops its "this app registered itself" warning when this is
+    true. `created_by` alone is not that: every account owns a workspace of its
+    own and may register a client there, so a stranger's client read as an
+    administrator's to everybody else. It counts when the registrant is a
+    platform administrator, or administers the workspace being consented to.
+    """
+    if not client.created_by:
+        return False
+    from src.users import get_user_store
+    from src.users.roles import WORKSPACE_ADMIN_ROLES
+
+    registrant = get_user_store().get_by_email(client.created_by)
+    if registrant is None or not getattr(registrant, "is_active", True):
+        return False
+    if registrant.is_admin:
+        return True
+    if not workspace_id:
+        return False
+    member = await session.get(WorkspaceMember, (workspace_id, registrant.id))
+    return member is not None and member.role in WORKSPACE_ADMIN_ROLES
+
+
 async def _plan(
     session: AsyncSession, request: Request, user: User, client: OAuthClient,
     requested: list[str], redirect_uri: str, slug: str | None, resource: str | None = None,
@@ -784,7 +818,7 @@ async def _plan(
     return {
         "client": {"client_id": client.client_id, "name": client.name,
                    "redirect_host": rules.host_of(redirect_uri),
-                   "registered_by_administrator": client.created_by is not None},
+                   "registered_by_administrator": await _vouched_for(session, client, pick["id"])},
         "workspace": pick,
         "workspaces": options,
         "scopes": [{"scope": s, "granted": s in granted, "reason": reasons.get(s)} for s in shown],
@@ -1032,6 +1066,10 @@ async def _code_grant(
         raise _bad_request("invalid_grant", "invalid or consumed code")
     if _aware(row.expires_at) < _aware(datetime.now(UTC)):
         raise _bad_request("invalid_grant", "code expired")
+    if _consented_before_cutoff(row):
+        # Consented to before the account ended every sign-in (an identity
+        # link, a password reset): by whoever held the account then.
+        raise _bad_request("invalid_grant", "access was withdrawn")
     if row.client_id != client.client_id or row.redirect_uri != redirect_uri:
         raise _bad_request("invalid_grant", "code binding mismatch")
     if row.code_challenge_method != "S256":
@@ -1302,6 +1340,23 @@ async def _mint_refresh(
     session.add(row)
     await session.commit()
     return raw
+
+
+def _consented_before_cutoff(row: OAuthAuthCode) -> bool:
+    """Was this code minted before its account's sign-in cutoff
+    (``User.proven_before_cutoff``)? It is minted ``_CODE_TTL_SECONDS`` before
+    it expires. A lookup that cannot be made says yes (fail closed)."""
+    try:
+        from src.users import get_user_store
+
+        user = get_user_store().get_by_id(row.user_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("oauth_user_lookup_failed err=%s", type(exc).__name__)
+        return True
+    if user is None:
+        return False  # judged as unusable by _session_grant
+    minted = _aware(row.expires_at) - timedelta(seconds=_CODE_TTL_SECONDS)
+    return user.proven_before_cutoff(minted)
 
 
 def _account_is_usable(user_id: str) -> bool:

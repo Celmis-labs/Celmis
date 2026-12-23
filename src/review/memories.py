@@ -710,8 +710,8 @@ def _effective_setting(s: Any, ws: str, repo_slug: str | None, name: str) -> Any
     from src.review.review_defaults import builtin_default
 
     if repo_slug:
-        row = s.get(RepoReviewPolicy, repo_slug)
-        if row is not None and row.workspace_id == ws:
+        row = s.get(RepoReviewPolicy, RepoReviewPolicy.key(ws, repo_slug))
+        if row is not None:
             value = getattr(row, name, None)
             if value is not None:
                 return list(value) if isinstance(value, list) else value

@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag to build and publish (e.g. v0.1.0)"
+        description: "Tag to build and publish (e.g. v0.1.0); pick the same tag under 'Use workflow from'"
         required: true
 
 concurrency:
@@ -39,8 +39,23 @@ permissions:
   id-token: write                # to mint the Sigstore identity for the attestation
   attestations: write            # to store it against the repository
 
+# ONLY A TAG IS A RELEASE, and only the tag is built. A run dispatched from a
+# branch ran that branch's copy of this file, and `ref: v3.2.10` checks out a
+# BRANCH of that name when one exists, so anyone who could create a branch
+# could rebuild a published version from their own tree and move `latest` to
+# it: every server that follows `latest` deploys it within ten minutes. So a
+# job runs only when the run itself is on a v* tag (a dispatch must pick the
+# tag under "Use workflow from"), checks out `refs/tags/…` and nothing that a
+# branch can shadow, and waits on the `release` environment, whose reviewers
+# and tag rule are set in the repository's settings. The attestation then
+# names the tag the workflow ran from, which is what a server that verifies
+# images (CELMIS_VERIFY_IMAGES) checks.
 jobs:
   images:
+    if: >-
+      startsWith(github.ref, 'refs/tags/v')
+      && (github.event_name == 'push' || inputs.tag == github.ref_name)
+    environment: release
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false           # one image failing must not hide the others
@@ -58,7 +73,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: refs/tags/${{ github.ref_name }}
 
       # `github.sha` is the head of the ref the run was DISPATCHED from, which
       # on a workflow_dispatch is the branch — not the tag checked out above.
@@ -211,11 +226,15 @@ jobs:
   # version whose images do not exist points at nothing.
   publish:
     needs: images
+    if: >-
+      startsWith(github.ref, 'refs/tags/v')
+      && (github.event_name == 'push' || inputs.tag == github.ref_name)
+    environment: release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: refs/tags/${{ github.ref_name }}
 
       - name: Release notes from CHANGELOG.md
         id: notes
