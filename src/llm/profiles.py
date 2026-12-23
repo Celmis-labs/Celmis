@@ -46,6 +46,10 @@ _LITELLM_PREFIX = {
     "openrouter": "openrouter",
     "groq": "groq",
     "mistral": "mistral",
+    "dashscope": "dashscope",   # Qwen
+    "moonshot": "moonshot",     # Kimi
+    "deepseek": "deepseek",
+    "xai": "xai",               # Grok models
     # Self-hosted OpenAI-compatible server (vLLM, llama.cpp, LM Studio, …) —
     # same slug the embeddings seam uses in src/config.py. litellm speaks to it
     # in the "openai" dialect; the ADDRESS comes from Profile.api_base, never
@@ -82,7 +86,7 @@ def litellm_prefix(provider: str) -> str:
 @dataclass(frozen=True)
 class Profile:
     surface: str          # chat | review | embeddings
-    provider: str         # google | openai | anthropic | openrouter | groq | mistral | openai_compatible | litellm
+    provider: str         # google | openai | anthropic | openrouter | groq | mistral | dashscope | moonshot | deepseek | xai | openai_compatible | litellm
     model: str            # bare model id, e.g. "gemini-3-flash-preview"
     api_key: str          # key to call with — the LiteLLM virtual key when routed
     dimensions: int | None = None   # embeddings only

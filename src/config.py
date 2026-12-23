@@ -272,6 +272,15 @@ class Settings(BaseSettings):
     #: How long MCP call-log rows are kept, in days.
     celmis_mcp_audit_retention_days: int = 180
 
+    # ─── Software Factory ────────────────────────────────────────────
+    #: The operator's switch for the Software Factory (env
+    #: CELMIS_FACTORY_ENABLED). Off (default): nothing under /api/factory is
+    #: mounted — its reads, its licensed acts, the runner API and the run data
+    #: plane — and neither the lease sweeper nor the pipeline worker starts, so
+    #: a licence that grants `factory` adds nothing until this is on. The
+    #: rows already in the database stay.
+    factory_enabled: bool = Field(default=False, validation_alias="CELMIS_FACTORY_ENABLED")
+
     #: Thinking budget for Gemini 3.x, in tokens. The provider default is a
     #: DYNAMIC budget — the model decides, and a review of a large diff can
     #: spend more on thinking than on the answer. That is invisible in the

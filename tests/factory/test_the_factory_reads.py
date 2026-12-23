@@ -131,13 +131,17 @@ async def test_a_task_comes_with_its_versions_decisions_and_runs(fw):
         (1, "first plan"), (2, "second plan")]
     assert body["artifacts"][1]["author"] == f"user:{fw.uid('owner_a')}"
     assert set(body["artifacts"][0]) == {"id", "kind", "version", "author", "sha256",
-                                         "created_at", "content"}
+                                         "created_at", "content", "allowed_paths",
+                                         "verify_commands", "decompose", "steps", "docs_step"}
+    assert (body["artifacts"][0]["decompose"], body["artifacts"][0]["steps"],
+            body["artifacts"][0]["docs_step"]) == (False, [], None)
     [approval] = body["approvals"]
     assert (approval["gate"], approval["decision"]) == ("plan", "changes_requested")
     assert approval["artifact_id"] == "art-1" and approval["comments"] == [{"text": "tighter"}]
     assert approval["decided_by"] == {"id": fw.uid("owner_a"), "name": "owner_a"}
     assert [x["id"] for x in body["runs"]] == [A_RUN_1, A_RUN_2]
     assert body["latest_run"]["id"] == A_RUN_2
+    assert body["can_review"] is True  # the owner may decide at its gates
     no_secrets(r)
 
 

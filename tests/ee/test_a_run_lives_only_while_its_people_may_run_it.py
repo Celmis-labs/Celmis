@@ -399,8 +399,13 @@ async def test_taking_access_away_ends_the_person_s_runners_runs_and_run_tokens(
                                headers=fw.h("owner_a", "ws-a"))
     assert r.status_code == 204, r.text
 
-    for run_id in (on_laptop, on_server, waiting):
+    for run_id in (on_laptop, waiting):
         assert run_row(fw, run_id).status == "cancelled", run_id
+    # The run a server runner holds is asked to stop and hand back its work,
+    # which is then pushed (src/factory/stops.py); it is not thrown away.
+    held = run_row(fw, on_server)
+    assert held.status == "active"
+    assert held.result["stop"]["reason"] == "factory access ended"
     assert run_row(fw, someone_else).status == "pending"
     from src.db.models import FactoryRunner
 
@@ -413,7 +418,14 @@ async def test_taking_access_away_ends_the_person_s_runners_runs_and_run_tokens(
         assert resolve_grant(payload, fw.uid("editor_a")).refused
     r = await fw.client.post(f"{BASE}/runs/{on_server}/heartbeat",
                              json={"lease": sandbox["lease"]}, headers=bearer(server))
-    assert r.status_code == 409
+    assert r.status_code == 200, r.text
+    assert r.json() == {"action": "stop", "message": "factory access ended"}
+    # Whatever it reports, the run ends cancelled with the reason.
+    r = await fw.client.post(f"{BASE}/runs/{on_server}/result", headers=bearer(server),
+                             json=plan_result(sandbox["lease"], "server"))
+    assert r.status_code == 200, r.text
+    ended = run_row(fw, on_server)
+    assert (ended.status, ended.status_reason) == ("cancelled", "factory access ended")
     assert (await claim(fw, local)).status_code == 401
 
 

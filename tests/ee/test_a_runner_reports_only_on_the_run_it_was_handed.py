@@ -13,6 +13,7 @@ issues it.
 from __future__ import annotations
 
 import logging
+import uuid
 
 import jwt
 import pytest
@@ -583,6 +584,46 @@ async def test_a_runner_that_names_no_supported_protocol_is_told_to_update(fw) -
     assert r.status_code == 201 and r.json()["protocol"] == PROTOCOL_VERSION
 
 
+async def _claim_in(fw, token: str, protocol: int):  # noqa: ANN202
+    from src.factory.protocol import PROTOCOL_HEADER
+
+    body = {"engines": ["claude-code"], "nonce": uuid.uuid4().hex}
+    return await fw.client.post(f"{BASE}/claim?wait=0", json=body,
+                                headers={**bearer(token), PROTOCOL_HEADER: str(protocol)})
+
+
+async def test_a_companion_one_protocol_behind_gets_claims_it_can_read(fw) -> None:
+    """A companion that speaks protocol 1 is sent a claim without the fields
+    version 2 added: its Claim forbids fields it does not know, so one more
+    would leave it failing every claim."""
+    from src.factory.protocol import CLAIM_FIELDS_SINCE
+
+    _rid, token = await _local(fw)
+    add_run(fw)
+    r = await _claim_in(fw, token, 1)
+    assert r.status_code == 200, r.text
+    assert not set(CLAIM_FIELDS_SINCE) & set(r.json())
+
+
+async def test_a_run_that_needs_a_newer_companion_waits_for_one(fw) -> None:
+    """A run whose claim sets a version-2 field (a complex task's steps) is
+    not handed to a protocol-1 companion: it stays pending and says why, and
+    an updated companion takes it with the field."""
+    from src.factory.protocol import UPDATE_NEEDED
+
+    _rid, token = await _local(fw)
+    run_id = add_run(fw, claim_spec=spec("local", decompose=True, context="the index"))
+    r = await _claim_in(fw, token, 1)
+    assert r.status_code == 204, r.text
+    row = run_row(fw, run_id)
+    assert (row.status, row.runner_id, row.status_reason) == ("pending", None, UPDATE_NEEDED)
+    r = await _claim_in(fw, token, 2)
+    assert r.status_code == 200, r.text
+    assert (r.json()["decompose"], r.json()["context"]) == (True, "the index")
+    row = run_row(fw, run_id)
+    assert (row.status, row.status_reason) == ("active", "")
+
+
 async def test_a_claim_without_a_nonce_is_refused(fw) -> None:
     _rid, token = await _local(fw)
     run_id = add_run(fw)
@@ -592,3 +633,84 @@ async def test_a_claim_without_a_nonce_is_refused(fw) -> None:
         assert r.status_code == 422, (body, r.text)
     assert run_row(fw, run_id).status == "pending"
     assert (await claim(fw, token)).status_code == 200
+
+
+async def test_a_runner_can_ask_who_it_is_without_changing_anything(fw) -> None:
+    """`celmis runner doctor` and the desktop app's "connected": the token's
+    runner and the protocol range, 401 for a token no live runner holds."""
+    from src.factory.protocol import PROTOCOL_SUPPORTED, PROTOCOL_VERSION
+
+    rid, token = await _local(fw)
+    r = await fw.client.get(f"{BASE}/whoami", headers=bearer(token))
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["runner_id"] == rid and body["placement"] == "local"
+    # The ids claims carry, and the same repositories as people know them.
+    from tests.api.rbac_world import A_REPO, A_REPO_FULL
+
+    assert body["repo_slugs"] == [A_REPO] and body["repo_names"] == [A_REPO_FULL]
+    assert body["protocol"] == {"spoken": PROTOCOL_VERSION, "min": PROTOCOL_SUPPORTED[0],
+                                "max": PROTOCOL_SUPPORTED[1]}
+    assert (await fw.client.get(f"{BASE}/whoami", headers=bearer("cfr_" + "x" * 40))
+            ).status_code == 401
+
+
+async def test_a_runner_lists_the_tasks_that_need_a_person_or_run_on_its_machine(fw) -> None:
+    """`celmis runner tasks`: of the repositories the runner serves, the tasks
+    that need a person and those it ran, newest first, nothing else of them."""
+    from src.db.models import FactoryTask
+    from src.ee.factory import pipeline
+
+    _rid, token = await _local(fw)
+    mine = run_row(fw, add_run(fw)).task_id
+    await _claimed(fw, token)                       # this machine runs it
+    with Session(fw.engine) as s:                   # chosen: on the person's own machine
+        pipeline._add_artifact(s, s.get(FactoryTask, mine), "placement", "local",
+                               {"placement": "local", "user_id": "owner_a"}, author="user:x")
+        s.commit()
+
+    def task(status: str, reason: str = "", repos=(A_REPO,)) -> str:
+        run_id = add_run(fw, repos=repos, status="complete")
+        tid = run_row(fw, run_id).task_id
+        with Session(fw.engine) as s:
+            row = s.get(FactoryTask, tid)
+            row.status, row.status_reason = status, reason
+            s.commit()
+        return tid
+
+    plan = task("awaiting_plan_approval")
+    held = task("pr_open", "Celmis did not merge the PR: aco/app: CI failed on the PR's commit")
+    task("pr_open")                                  # an open PR nobody holds: not listed
+    task("awaiting_plan_approval", repos=(B_REPO,))  # not a repository it serves
+
+    r = await fw.client.get(f"{BASE}/tasks", headers=bearer(token))
+    assert r.status_code == 200, r.text
+    listed = {t["id"]: t for t in r.json()["tasks"]}
+    assert set(listed) == {mine, plan, held}
+    assert listed[held]["attention"] == "needs_you"
+    assert listed[held]["status_reason"].startswith("Celmis did not merge the PR")
+    assert listed[plan]["attention"] == "needs_you" and listed[mine]["attention"] == "running"
+    assert listed[mine]["placement"] == "local" and listed[plan]["placement"] == "server"
+    assert listed[plan]["url"].endswith(f"/factory/{plan}")
+    assert set(listed[plan]) == {"id", "title", "status", "attention", "status_reason",
+                                 "placement", "spent_usd", "url"}
+    assert (await fw.client.get(f"{BASE}/tasks", headers=bearer("cfr_" + "x" * 40))
+            ).status_code == 401
+
+
+async def test_a_checks_slot_takes_verify_runs_only(tmp_path, monkeypatch):
+    # A server runner's checks slot asks for verify runs alone: an
+    # implementation or a plan waiting is left for the general slots.
+    from tests.ee.factory_pipeline_support import new_task, pipeline_world, tick
+
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        await new_task(w)
+        tick(w)                                       # a plan run waits
+        body = {"engines": ["claude-code"], "nonce": "n" * 32, "stages": ["verify"]}
+        r = await w.client.post(f"{BASE}/claim?wait=0", json=body,
+                                headers=bearer(w.runner_token))
+        assert r.status_code == 204, r.text
+        r = await w.client.post(f"{BASE}/claim?wait=0",
+                                json={**body, "stages": [], "nonce": "m" * 32},
+                                headers=bearer(w.runner_token))
+        assert r.status_code == 200 and r.json()["stage"] == "plan", r.text

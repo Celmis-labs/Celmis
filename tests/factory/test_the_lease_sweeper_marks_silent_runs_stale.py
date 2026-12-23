@@ -105,3 +105,61 @@ def test_the_api_starts_the_sweeper() -> None:
     calls = {node.func.id for node in ast.walk(ast.parse(main.read_text()))
              if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
     assert "start_lease_sweeper" in calls
+
+
+def test_with_the_factory_off_every_held_run_is_ended_once_and_its_keys_swept(
+        session, monkeypatch) -> None:
+    """Off, there is no runner API: a held run could never be finished, so
+    ``wind_down`` ends it at start-up, fresh heartbeat or not, and has the
+    keys of ended runs deleted on LiteLLM."""
+    from src.factory import model_key, sweeper
+
+    swept: list[int] = []
+    forgotten: list[list[str]] = []
+    monkeypatch.setattr(model_key, "sweep_orphans", lambda s, now=None: swept.append(1) or [])
+    monkeypatch.setattr(model_key, "forget_run_keys", lambda ids, **kw: forgotten.append(list(ids)))
+    fresh = _run(session, "active", timedelta(seconds=5), n=1)
+    waiting = _run(session, "awaiting_input", timedelta(seconds=5), n=2)
+    pending = _run(session, "pending", None, n=3)
+    done = _run(session, "complete", timedelta(hours=1), n=4)
+
+    marked = sweeper.wind_down(session, now=NOW)
+
+    assert sorted(marked) == sorted([fresh, waiting])
+    status = {r.id: (r.status, r.status_reason) for r in session.query(FactoryRun)
+              .execution_options(populate_existing=True)}
+    assert status[fresh] == status[waiting] == ("stale", sweeper.OFF_REASON)
+    assert status[pending][0] == "pending" and status[done][0] == "complete"
+    revoked = {t.id for t in session.query(McpToken).execution_options(populate_existing=True)
+               if t.revoked_at is not None}
+    assert revoked == {"tok-1", "tok-2"}
+    assert sorted(forgotten[0]) == sorted(marked) and swept == [1]
+
+
+def test_with_no_run_ever_the_wind_down_does_nothing(session, monkeypatch) -> None:
+    from src.factory import model_key, sweeper
+
+    monkeypatch.setattr(model_key, "sweep_orphans",
+                        lambda s, now=None: pytest.fail("LiteLLM asked with no run"))
+    assert sweeper.wind_down(session, now=NOW) == []
+
+
+def test_the_wind_down_on_its_own_engine_ends_a_held_run(tmp_path, monkeypatch) -> None:
+    from src.access import resolver
+    from src.factory import model_key, sweeper
+
+    monkeypatch.setattr(model_key, "sweep_orphans", lambda s, now=None: [])
+    monkeypatch.setattr(model_key, "forget_run_keys", lambda ids, **kw: None)
+    url = f"sqlite:///{tmp_path}/w.db"
+    engine = sa.create_engine(url)
+    for model in (FactoryTask, FactoryRun, McpToken):
+        model.__table__.create(engine)
+    with Session(engine) as s:
+        run_id = _run(s, "active", timedelta(seconds=5), n=1)
+    monkeypatch.setenv("DATABASE_URL", url)
+    before = resolver._ENGINE
+    assert sweeper.wind_down_once() == [run_id]
+    assert resolver._ENGINE is before          # the shared engine is not made or changed
+    monkeypatch.delenv("DATABASE_URL")
+    assert sweeper.wind_down_once() == []
+    engine.dispose()

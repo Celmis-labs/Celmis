@@ -13,6 +13,12 @@ does in production.
 ``owner_a`` owns workspace A and so has factory access without a grant;
 ``member_a`` has none until :func:`grant` gives it. ``A_REPO`` is A's
 repository, ``B_REPO`` B's.
+
+The instance is set up for server runs on an API key: a LiteLLM proxy
+(``w.litellm``, the in-memory fake of tests/llm/litellm_fake.py), a model
+forwarder (:data:`FORWARDER`), a LiteLLM that signs in to Postgres as a role of
+its own (``LITELLM_DATABASE_URL``), and each workspace has an Anthropic agent
+model with its own stored key (``w.store``). A run is made with a budget.
 """
 
 from __future__ import annotations
@@ -29,15 +35,18 @@ from src.ee import mount_enterprise
 from src.factory.protocol import PROTOCOL_HEADER, PROTOCOL_VERSION
 from tests.api.rbac_world import A_REPO, _sqlite_booleans, world
 from tests.ee.licensing import mint_test_license, trust_test_key
+from tests.llm import litellm_fake
 
 WS_A, WS_B = "wsid-a", "wsid-b"
 SECRET = "test-secret-long-enough-for-hs256-aaaaaaaaaaaa"
 BASE = "/api/factory/runner"
 SHA = "a" * 40
+FORWARDER = "http://factory-forwarder:4100"
+BUDGET = 5.0
 
 
 @contextlib.asynccontextmanager
-async def runner_world(tmp_path, monkeypatch, features=("factory",)):
+async def runner_world(tmp_path, monkeypatch, features=("factory",), *, factory: bool = True):
     from src.access import resolver
     from src.api.main import _install_validation_redaction
     from src.ee.factory import runner_service
@@ -49,7 +58,23 @@ async def runner_world(tmp_path, monkeypatch, features=("factory",)):
     monkeypatch.setenv("MCP_JWT_SECRET", SECRET)
     # What one process remembers between claims starts empty in every world.
     monkeypatch.setattr(runner_service, "_RETIRED_AT", {})
-    async with world(tmp_path, monkeypatch) as w:
+    fake_litellm, store = litellm_fake.install(monkeypatch)
+    monkeypatch.setenv("CELMIS_FACTORY_FORWARDER_URL", FORWARDER)
+    # LiteLLM signs in to Postgres as its own role (litellm-init), and compose
+    # tells the api the URL it signs in with.
+    monkeypatch.setenv("LITELLM_DATABASE_URL",
+                       "postgresql://litellm:" + "l" * 48 + "@postgres:5432/litellm")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "p" * 48)
+    for ws in (WS_A, WS_B):
+        litellm_fake.give_workspace_a_key(ws)
+    # The pipeline's result hook, as its worker registers it at start-up
+    # (pipeline.start_worker); none at all with the factory off.
+    monkeypatch.setattr(runner_service, "_RESULT_HOOKS", [])
+    if factory:
+        from src.ee.factory import pipeline
+
+        pipeline.register_hooks()
+    async with world(tmp_path, monkeypatch, factory=factory) as w:
         engine = create_engine(f"sqlite:///{tmp_path / 'celmis.db'}")
         event.listen(engine, "connect", _sqlite_booleans)
         monkeypatch.setattr(resolver, "_ENGINE", engine)
@@ -59,6 +84,7 @@ async def runner_world(tmp_path, monkeypatch, features=("factory",)):
         mount_enterprise(w.app, env={lic.ENV_KEY: mint_test_license(names)} if names else {})
         _install_validation_redaction(w.app)
         w.engine = engine
+        w.litellm, w.store = fake_litellm, store
         try:
             yield w
         finally:
@@ -119,9 +145,12 @@ def spec(placement: str, repos=(A_REPO,), **over) -> dict:
 def add_run(w, *, ws: str = WS_A, placement: str = "local", accountable: str | None = "owner_a",
             repos=(A_REPO,), engine: str = "claude-code", model_source: str = "api_key",
             stage: str = "plan", status: str = "pending", claim_spec: dict | None = None,
-            task_id: str | None = None, created_at: datetime | None = None) -> str:
+            task_id: str | None = None, created_at: datetime | None = None,
+            budget_usd: float = BUDGET, started_by: str | None = "accountable") -> str:
     """A task (unless ``task_id`` names one) and a run of it; returns the run id.
-    ``created_at`` orders runs exactly (the column's default counts seconds)."""
+    ``created_at`` orders runs exactly (the column's default counts seconds).
+    A local run is started by the accountable person unless ``started_by``
+    names another (None: by nobody)."""
     from src.db.models import FactoryRun, FactoryTask
 
     with Session(w.engine) as s:
@@ -133,9 +162,12 @@ def add_run(w, *, ws: str = WS_A, placement: str = "local", accountable: str | N
             s.add(task)
             s.flush()
             task_id = task.id
+        starter = accountable if started_by == "accountable" else started_by
         run = FactoryRun(id=str(uuid.uuid4()), workspace_id=ws, task_id=task_id, stage=stage,
                          placement=placement, engine=engine, model_source=model_source,
-                         status=status, repo_slugs=list(repos),
+                         started_by_user_id=(w.uid(starter) if placement == "local" and starter
+                                             else None),
+                         status=status, repo_slugs=list(repos), budget_usd=budget_usd,
                          claim_spec=claim_spec if claim_spec is not None else spec(placement, repos))
         if created_at is not None:
             run.created_at = created_at

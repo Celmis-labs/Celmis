@@ -1,8 +1,11 @@
 """Software Factory, the reads: what the page lists and shows (design §11.1, §16.7).
 
-    GET /api/factory/status          what the licence allows and what the caller may do here
+    GET /api/factory/status          what the licence allows, whether the workspace's factory
+                                     is switched off, and what the caller may do here
     GET /api/factory/tasks           the workspace's tasks, newest change first
-    GET /api/factory/tasks/{id}      one task with its artifacts, approvals and runs
+    GET /api/factory/tasks/{id}      one task with its artifacts, approvals, runs (each with
+                                     its evidence), its spending against its limit and
+                                     whether the caller may decide at its gates
     GET /api/factory/runs/{id}       one run with its evidence
 
 The shapes are the contract in docs/handoff/factory-api-v1.md. Everything that
@@ -26,6 +29,8 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
+import logging
 import re
 import uuid
 from dataclasses import dataclass
@@ -42,6 +47,7 @@ from src.factory import access
 from src.factory.states import Attention, RunStatus, TaskStatus, attention
 from src.users import User, UserStore
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/factory", tags=["factory"])
 
 #: Where the Enterprise package leaves what the licence allows (a zero-argument
@@ -139,7 +145,8 @@ def entitlement(request: Request) -> dict[str, Any]:
         except Exception:  # noqa: BLE001 - a status page must not 500 on a licence problem
             pass
     return {"licensed": False, "trial": False, "expires_at": None, "ended": False,
-            "limits": None, "tasks_used": 0, "installation_id": None}
+            "suspended": None, "limits": None, "tasks_used": 0, "installation_id": None,
+            "trial_used": False}
 
 
 class Visible:
@@ -216,6 +223,54 @@ def run_out(run: Any) -> dict[str, Any]:
     }
 
 
+def _reviews(detail: dict[str, Any], workspace_id: str) -> dict[str, dict[str, Any]]:
+    """The Celmis review of each PR a run opened, read back from its review
+    run: how many findings, what it cost, and where to read it. Advice from an
+    LLM, never a passed check: there is no outcome here, only what it found.
+    A review run of another workspace, or one that is gone, says nothing."""
+    from src.api.review_runs import get_review_run_store
+
+    store = get_review_run_store()
+    out: dict[str, dict[str, Any]] = {}
+    for slug, review_id in sorted((detail.get("review_run_ids") or {}).items()):
+        try:
+            row = store.get(str(review_id)) if review_id else None
+        except Exception:  # noqa: BLE001 — the task stays readable; the review says nothing
+            logger.warning("factory_review_unread review=%s", review_id)
+            row = None
+        if row is None or (row.workspace_id or "default") != workspace_id:
+            out[slug] = {"id": None, "finished": False}
+            continue
+        out[slug] = {"id": row.id, "finished": row.finished_at is not None,
+                     "status": row.status, "findings": row.findings_count,
+                     "cost_usd": row.cost_usd, "url": f"/reviews/{row.id}"}
+    return out
+
+
+def evidence_out(e: Any) -> dict[str, Any]:
+    detail = dict(e.detail or {})
+    if e.kind == "review":
+        detail["reviews"] = _reviews(detail, e.workspace_id)
+    return {"id": e.id, "kind": e.kind, "title": e.title, "outcome": e.outcome,
+            "source": e.source, "detail": detail, "created_at": iso(e.created_at)}
+
+
+def task_budget(runs: list[Any], base: Any | None) -> dict[str, Any]:
+    """What the task spent since its latest start (a task started again has its
+    budget again) against the limit the pipeline holds it to, as recorded on
+    that start (None before its first run was made). Runs on a person's own
+    subscription spend no money the limit holds: their CLI's estimate is
+    ``subscription_usd``, apart."""
+    structured = (base.structured or {}) if base is not None else {}
+    first = structured.get("first_attempt") or {}
+    this_start = [r for r in runs if r.attempt >= int(first.get(r.stage, 1))]
+    spent = sum(float(r.spent_usd or 0) for r in this_start if r.model_source != "subscription")
+    on_plan = sum(float(r.spent_usd or 0) for r in this_start if r.model_source == "subscription")
+    limit = structured.get("task_cost_limit_usd")
+    return {"spent_usd": spent, "limit_usd": float(limit) if limit is not None else None,
+            "subscription_usd": on_plan}
+
+
 def _newest(runs: list[Any]) -> Any | None:
     return max(runs, key=lambda r: (_utc(r.created_at), r.attempt), default=None)
 
@@ -226,8 +281,11 @@ def _utc(value: datetime | None) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
-def attention_word(task_status: str, run_status: str | None) -> str:
+def attention_word(task_status: str, run_status: str | None, reason: str = "") -> str:
     """The page's group for a task whose latest run is ``run_status``.
+
+    An open PR whose task says why (``reason``: what holds it back from the
+    merge, a conflict) waits for a person: ``needs_you``, not ``waiting``.
 
     ``src.factory.states.attention`` puts a new task with the working ones; the
     page tells them apart. Nothing works on a task until a runner holds its run,
@@ -235,6 +293,8 @@ def attention_word(task_status: str, run_status: str | None) -> str:
     not been claimed (pending) or is over (a new task started again), and
     ``running`` only while that run is active."""
     group = attention(task_status, run_status)
+    if task_status == TaskStatus.PR_OPEN.value and (reason or "").strip():
+        return _ATTENTION[Attention.WAITING_ON_ME]
     if group is Attention.WORKING and (
             run_status == RunStatus.PENDING
             or (TaskStatus(task_status) is TaskStatus.NEW and run_status != RunStatus.ACTIVE)):
@@ -242,13 +302,67 @@ def attention_word(task_status: str, run_status: str | None) -> str:
     return _ATTENTION[group]
 
 
+def _step_out(st: dict[str, Any]) -> dict[str, Any]:
+    return {"n": int(st.get("n") or 0), "title": str(st.get("title") or ""),
+            "repos": [str(r) for r in st.get("repos") or []],
+            "depends_on": [int(d) for d in st.get("depends_on") or []],
+            "body": str(st.get("body") or "")}
+
+
+def artifact_out(a: Any) -> dict[str, Any]:
+    """One artifact as a person reads it. With a plan, the file boundary
+    Celmis read from it (what its approval lets the implementation change,
+    unless the person names another) and its verify commands; with a diff or protected paths, the
+    files whose diff the artifact does not show in full."""
+    structured = a.structured or {}
+    out = {"id": a.id, "kind": a.kind, "version": a.version, "author": a.author,
+           "sha256": a.sha256, "created_at": iso(a.created_at), "content": a.content}
+    if a.kind == "plan":
+        out["allowed_paths"] = [str(p) for p in structured.get("allowed_paths") or []]
+        # The commands of its ``## Verify`` section: approving the plan approves
+        # them, and Celmis runs them on the applied commit (src/ee/factory/pipeline.py).
+        out["verify_commands"] = [str(c) for c in structured.get("verify_commands") or []]
+        # A complex task's plan is its steps (src/ee/factory/complex.py).
+        out["decompose"] = bool(structured.get("decompose"))
+        out["steps"] = [_step_out(st) for st in structured.get("steps") or []
+                        if isinstance(st, dict)]
+        docs = structured.get("docs_step")
+        out["docs_step"] = _step_out(docs) if isinstance(docs, dict) else None
+    if a.kind == "spec":
+        out["adrs"] = [{"n": int(x.get("n") or 0), "title": str(x.get("title") or ""),
+                        "decision": str(x.get("decision") or "")}
+                       for x in structured.get("adrs") or [] if isinstance(x, dict)]
+    if a.kind in ("diff", "protected"):
+        out["files_not_shown"] = [str(p) for p in structured.get("not_shown") or []]
+    if a.kind == "diff":
+        # Each repository's change as the page draws its head: base → head,
+        # the ref it is on, and each file with its status. The text above is
+        # what an approval covers; this is the same facts, read from it.
+        out["repos"] = [
+            {"slug": str(slug), "base_sha": str(r.get("base_sha") or ""),
+             "head_sha": str(r.get("head_sha") or ""), "ref": str(r.get("ref") or ""),
+             "local": bool(r.get("local")),
+             "files": [[str(f[0]), str(f[1])] for f in r.get("files") or [] if len(f) >= 2],
+             "outside_plan": [str(p) for p in r.get("outside_plan") or []]}
+            for slug, r in sorted((structured.get("repos") or {}).items())
+            if isinstance(r, dict)]
+    if a.kind == "clarification":
+        out["questions"] = [str(q) for q in structured.get("questions") or []]
+    if a.kind == "tracker_writeback":
+        out["refused"] = bool(structured.get("refused"))
+    return out
+
+
 def task_out(task: Any, latest: Any | None, people: _People) -> dict[str, Any]:
     return {
         "id": task.id, "source": task.source, "external_key": task.external_key,
         "external_url": task.external_url, "title": task.title, "status": task.status,
         "status_reason": task.status_reason,
-        "attention": attention_word(task.status, latest.status if latest else None),
+        "attention": attention_word(task.status, latest.status if latest else None,
+                                    task.status_reason or ""),
         "size_class": task.size_class, "repo_slugs": list(task.repo_slugs or []),
+        "parent_id": getattr(task, "parent_id", None),
+        "depends_on": list(getattr(task, "depends_on", None) or []),
         "accountable_user": people.get(task.accountable_user_id),
         "created_at": iso(task.created_at), "updated_at": iso(task.updated_at),
         "latest_run": run_out(latest) if latest is not None else None,
@@ -278,10 +392,13 @@ def factory_status(
 ) -> dict[str, Any]:
     """What the licence allows, and whether the caller may use the factory here.
     The one route that answers a person without access: it says whom to ask."""
-    from src.db.models import WorkspaceMember
+    from src.db.models import FactoryPolicy, WorkspaceMember
 
     ent = entitlement(request)
     with _session() as s:
+        policy = s.get(FactoryPolicy, workspace_id)
+        # The workspace's switch (src/ee/factory/winddown.py, POLICY_KEY).
+        off = (policy.policy or {}).get("stopped") if policy is not None else None
         actor = access.actor_for(s, user, workspace_id)
         has = access.has_access(actor, granted=access.is_granted(s, workspace_id, user.id))
         grantors: list[dict[str, str]] = []
@@ -304,9 +421,13 @@ def factory_status(
     return {
         "licensed": bool(ent.get("licensed")), "trial": bool(ent.get("trial")),
         "expires_at": ent.get("expires_at"), "ended": bool(ent.get("ended")),
+        "suspended": ent.get("suspended") or None,
         "limits": limits, "repos_used": repos_used, "trial_repos": trial_repos,
         "tasks_used": int(ent.get("tasks_used") or 0),
         "installation_id": ent.get("installation_id"),
+        "trial_used": bool(ent.get("trial_used")),
+        "switched_off": ({"by": _People(users).get(str(off.get("by") or "")),
+                          "at": off.get("at")} if isinstance(off, dict) else None),
         "has_access": has, "can_grant": access.can_grant(actor, workspace_id),
         "grantors": grantors,
     }
@@ -411,13 +532,222 @@ def _task_or_404(session: Session, workspace_id: str, task_id: str) -> Any:
     return task
 
 
+def may_review(caller: Caller, slugs: Any) -> bool:
+    """The caller holds ``review`` (or ``admin``) on every one of ``slugs``, as
+    the gates ask it (src/ee/factory/gates.py): the page offers the gate's
+    buttons only then. From a route's worker thread."""
+    from anyio import from_thread
+
+    from src.api.deps import enforce_repo_permission
+
+    for slug in sorted(set(slugs or [])):
+        try:
+            from_thread.run(enforce_repo_permission, slug, caller.user, "review",
+                            caller.workspace_id)
+        except HTTPException:
+            return False
+    return True
+
+
+_WEEK_SECONDS = 7 * 24 * 3600
+#: How many of the workspace's newest tasks the overview reads.
+OVERVIEW_TASKS = 500
+
+
+#: What the licensed build adds to the overview (src/ee/factory/complex_routes.py
+#: registers its complex tasks here): ``hook(session, caller, tasks, runs, body)``.
+OVERVIEW_HOOKS: list[Any] = []
+#: What the licensed build adds to a task's page (src/ee/factory/complex_routes.py
+#: adds its open blockers): ``hook(session, caller, task, body)``.
+TASK_HOOKS: list[Any] = []
+
+
+def _item(task: Any, what: str, since: str | None, placement: str | None = None,
+          titles: dict[str, str] | None = None) -> dict[str, Any]:
+    parent = getattr(task, "parent_id", None)
+    return {"task_id": task.id, "title": task.title, "parent_id": parent,
+            "parent_title": (titles or {}).get(parent) if parent else None,
+            "what": what, "hard_stop": None, "placement": placement, "since": since,
+            "budget_step": None}
+
+
+def budget_step(own: list[Any], run: Any) -> int | None:
+    """While an implementation goes on from work the ones before it handed
+    back at their run budget: how many did, so it is budget step N + 1 of
+    one piece of work and not a new attempt (src/ee/factory/pipeline.py
+    ``continuations``). None for any other run."""
+    from src.factory.model_key import budget_refused
+
+    if run.stage != "implement":
+        return None
+    earlier = sorted((r for r in own if r.stage == "implement" and r.attempt < run.attempt),
+                     key=lambda r: r.attempt)
+    steps = 0
+    for r in reversed(earlier):
+        if not (r.status == RunStatus.ERROR.value and budget_refused(r.status_reason or "")
+                and (r.result or {}).get("patches")):
+            break
+        steps += 1
+    return steps + 1 if steps else None
+
+
+#: A pending server run older than this, while no server runner of the
+#: workspace has been heard from in :data:`RUNNER_HEARD_SECONDS`, is blocked
+#: (``no_server_runner``): it waits, and runs once a runner is up.
+NO_RUNNER_AFTER_SECONDS = 120
+#: A runner that is up claims every few seconds, or sends a heartbeat every 30
+#: while it works (src/ee/factory/runner_service.py OFFER_FRESH_SECONDS).
+RUNNER_HEARD_SECONDS = 300
+
+
+def _server_runner_heard(session: Any, workspace_id: str) -> list[datetime]:
+    """When each live server runner of the workspace was last heard from: its
+    last heartbeat, or the last offer its claims wrote."""
+    from src.db.models import FactoryRunner
+
+    heard: list[datetime] = []
+    for caps, seen in session.execute(sa.select(FactoryRunner.capabilities,
+                                                FactoryRunner.last_seen_at).where(
+            FactoryRunner.workspace_id == workspace_id,
+            FactoryRunner.placement == "server", FactoryRunner.revoked_at.is_(None))):
+        times = [seen] if seen is not None else []
+        with contextlib.suppress(ValueError):
+            times.append(datetime.fromisoformat(str((caps or {}).get("offered_at") or "")))
+        if times:
+            heard.append(max(_utc(t) for t in times))
+    return heard
+
+
+def overview_out(tasks: list[Any], runs: list[Any], now: datetime,
+                 server_runners: list[datetime] | None = None) -> dict[str, Any]:
+    """The overview of ``tasks`` (the caller may read each) and their ``runs``
+    (web/lib/factory-complex.ts ``FactoryOverview``): what waits for a person
+    (``what`` is the task's status, or ``step_failed`` for a failed step of
+    an open complex task), what runs now (its stage), what failed
+    this week, is a cancelled step of an open complex task, or waits for a
+    server runner none of which is up (``blocked``; ``server_runners``, when
+    each was last heard from, None for not looked at), and the week's spend
+    with a subscription's CLI estimate apart. ``complex`` is null until this
+    server has complex tasks."""
+    nobody_up = server_runners is not None and not any(
+        now.timestamp() - _utc(at).timestamp() <= RUNNER_HEARD_SECONDS for at in server_runners)
+    by_task: dict[str, list[Any]] = {}
+    for r in runs:
+        by_task.setdefault(r.task_id, []).append(r)
+    since = now.timestamp() - _WEEK_SECONDS
+    titles = {t.id: t.title for t in tasks}
+    statuses = {t.id: t.status for t in tasks}
+    ended = {TaskStatus.MERGED.value, TaskStatus.MEASURED.value, TaskStatus.FAILED.value,
+             TaskStatus.CANCELLED.value}
+    needs_you: list[dict[str, Any]] = []
+    running: list[dict[str, Any]] = []
+    blocked: list[dict[str, Any]] = []
+    for t in tasks:
+        own = by_task.get(t.id, [])
+        newest = _newest(own)
+        word = attention_word(t.status, newest.status if newest is not None else None,
+                              t.status_reason or "")
+        if word in ("needs_you", "waiting"):
+            needs_you.append(_item(t, t.status, iso(t.updated_at),
+                                   newest.placement if newest is not None else None, titles))
+        for r in own:
+            if r.status in (RunStatus.ACTIVE.value, RunStatus.AWAITING_INPUT.value):
+                running.append({**_item(t, r.stage, iso(r.started_at or r.created_at),
+                                        r.placement, titles),
+                                "budget_step": budget_step(own, r)})
+        open_step = (getattr(t, "parent_id", None)
+                     and statuses.get(t.parent_id, TaskStatus.CANCELLED.value) not in ended)
+        if t.status == TaskStatus.FAILED.value and open_step:
+            # A failed step stops its complex task until a person tries it
+            # again or raises the money limit: it needs them, whenever it failed.
+            needs_you.append(_item(t, "step_failed", iso(t.updated_at), titles=titles))
+        elif t.status == TaskStatus.FAILED.value and _utc(t.updated_at).timestamp() >= since:
+            blocked.append(_item(t, "failed_run", iso(t.updated_at), titles=titles))
+        elif t.status == TaskStatus.CANCELLED.value and open_step:
+            # A cancelled step holds its complex task and the steps after it
+            # until it is tried again (POST …/retry) or the task is cancelled.
+            blocked.append(_item(t, "cancelled_step", iso(t.updated_at), titles=titles))
+        elif (nobody_up and newest is not None and newest.status == RunStatus.PENDING.value
+              and newest.placement == "server" and newest.created_at is not None
+              and now.timestamp() - _utc(newest.created_at).timestamp()
+              > NO_RUNNER_AFTER_SECONDS):
+            blocked.append(_item(t, "no_server_runner", iso(newest.created_at), "server",
+                                 titles))
+    week = [r for r in runs if r.created_at is not None and _utc(r.created_at).timestamp() >= since]
+    money = {"spent_usd": round(sum(float(r.spent_usd or 0) for r in week
+                                    if r.model_source != "subscription"), 4),
+             "cap_usd": None,
+             "subscription_usd": round(sum(float(r.spent_usd or 0) for r in week
+                                           if r.model_source == "subscription"), 4)}
+    standalone = [t for t in tasks if not getattr(t, "parent_id", None)
+                  and getattr(t, "size_class", "") != "complex"]
+    return {"needs_you": needs_you, "running": running, "blocked": blocked, "week": money,
+            "complex": None, "autonomy": None, "standalone_tasks": len(standalone)}
+
+
+@router.get("/overview")
+def get_overview(
+    caller: Caller = Depends(require_factory_access),
+) -> dict[str, Any]:
+    """The factory's landing view (web/lib/factory-complex.ts), over
+    the workspace's newest tasks whose every repository the caller may read."""
+    from src.db.models import FactoryRun, FactoryTask
+
+    ws = caller.workspace_id
+    with _session() as s:
+        seen = Visible(s, caller)
+        tasks = [t for t in s.scalars(
+            sa.select(FactoryTask).where(FactoryTask.workspace_id == ws)
+            .order_by(FactoryTask.updated_at.desc(), FactoryTask.id.desc())
+            .limit(OVERVIEW_TASKS)) if seen.all_of(t.repo_slugs)]
+        ids = [t.id for t in tasks]
+        runs = list(s.scalars(sa.select(FactoryRun).where(
+            FactoryRun.workspace_id == ws, FactoryRun.task_id.in_(ids)))) if ids else []
+        body = overview_out(tasks, runs, datetime.now(UTC), _server_runner_heard(s, ws))
+        slugs = {t.id: t.repo_slugs for t in tasks}
+        reviews: dict[str, bool] = {}
+        for item in body["needs_you"] + body["running"] + body["blocked"]:
+            tid = item["task_id"]
+            if tid not in reviews:
+                reviews[tid] = may_review(caller, slugs[tid])
+            item["can_review"] = reviews[tid]
+        for hook in list(OVERVIEW_HOOKS):
+            try:
+                hook(s, caller, tasks, runs, body)
+            except Exception:  # noqa: BLE001 — the overview stands without what a hook adds
+                s.rollback()
+                logger.warning("factory_overview_hook_failed", exc_info=True)
+        return body
+
+
+def retry_from(task: Any, artifacts: list[Any], approvals: list[Any]) -> str | None:
+    """Where a failed or cancelled task can be tried again (POST …/retry):
+    "implement" when its latest plan was approved since its latest start, else
+    "start"; None for a task that neither failed nor was cancelled. The server
+    checks again on retry."""
+    if task.status not in ("failed", "cancelled"):
+        return None
+    plans = [a for a in artifacts if a.kind == "plan"]
+    bases = [a for a in artifacts if a.kind == "base"]
+    plan = max(plans, key=lambda a: a.version, default=None)
+    base = max(bases, key=lambda a: a.version, default=None)
+    if plan is None or base is None or (base.structured or {}).get("fetching"):
+        return "start"
+    approved = any(a.gate == "plan" and a.decision == "approved" and a.artifact_id == plan.id
+                   for a in approvals)
+    # A start, or a retry from the implementation, which keeps the plan.
+    this_start = (_utc(plan.created_at) >= _utc(base.created_at)
+                  or (base.structured or {}).get("plan_id") == plan.id)
+    return "implement" if approved and this_start else "start"
+
+
 @router.get("/tasks/{task_id}")
 def get_task(
     task_id: str,
     caller: Caller = Depends(require_factory_access),
     users: UserStore = Depends(get_users),
 ) -> dict[str, Any]:
-    from src.db.models import FactoryApproval, FactoryArtifact, FactoryRun
+    from src.db.models import FactoryApproval, FactoryArtifact, FactoryEvidence, FactoryRun
 
     task_id = uuid_or_404(task_id, "No such task")
     ws = caller.workspace_id
@@ -436,17 +766,32 @@ def get_task(
         approvals.sort(key=lambda a: _utc(a.decided_at))
         people = _People(users)
         body = task_out(task, _newest(runs), people)
-        body["artifacts"] = [
-            {"id": a.id, "kind": a.kind, "version": a.version, "author": a.author,
-             "sha256": a.sha256, "created_at": iso(a.created_at), "content": a.content}
-            for a in artifacts]
+        body["artifacts"] = [artifact_out(a) for a in artifacts]
         body["approvals"] = [
             {"id": a.id, "gate": a.gate, "decision": a.decision, "artifact_id": a.artifact_id,
              "artifact_sha256": a.artifact_sha256, "decided_by": people.get(a.decided_by),
              "decided_at": iso(a.decided_at), "comments": list(a.comments or [])}
             for a in approvals]
-        body["runs"] = [run_out(r) for r in runs]
-        return body
+        evidence: dict[str, list[dict[str, Any]]] = {}
+        if runs:
+            rows = list(s.scalars(sa.select(FactoryEvidence).where(
+                FactoryEvidence.workspace_id == ws,
+                FactoryEvidence.run_id.in_([r.id for r in runs]))))
+            rows.sort(key=lambda e: _utc(e.created_at))
+            for e in rows:
+                evidence.setdefault(e.run_id, []).append(evidence_out(e))
+        body["runs"] = [{**run_out(r), "evidence": evidence.get(r.id, [])} for r in runs]
+        bases = [a for a in artifacts if a.kind == "base"]
+        body["budget"] = task_budget(runs, max(bases, key=lambda a: a.version, default=None))
+        body["retry_from"] = retry_from(task, artifacts, approvals)
+        for hook in list(TASK_HOOKS):
+            try:
+                hook(s, caller, task, body)
+            except Exception:  # noqa: BLE001 — the page stands without what a hook adds
+                s.rollback()
+                logger.warning("factory_task_hook_failed", exc_info=True)
+    body["can_review"] = may_review(caller, task.repo_slugs)
+    return body
 
 
 @router.get("/runs/{run_id}")
@@ -469,13 +814,11 @@ def get_run(
             FactoryEvidence.workspace_id == ws, FactoryEvidence.run_id == run.id)))
         evidence.sort(key=lambda e: _utc(e.created_at))
         body = run_out(run)
-        body["evidence"] = [
-            {"id": e.id, "kind": e.kind, "title": e.title, "outcome": e.outcome,
-             "source": e.source, "detail": dict(e.detail or {}), "created_at": iso(e.created_at)}
-            for e in evidence]
+        body["evidence"] = [evidence_out(e) for e in evidence]
         return body
 
 
-__all__ = ["Caller", "ENTITLEMENT_ATTR", "Visible", "attention_word", "caller_of",
+__all__ = ["TASK_HOOKS", "Caller", "ENTITLEMENT_ATTR", "Visible", "artifact_out", "attention_word", "caller_of",
+           "evidence_out", "task_budget",
            "installation_repos", "iso", "latest_runs", "require_factory_access", "router", "task_out", "user_id_or_404",
            "uuid_or_404"]

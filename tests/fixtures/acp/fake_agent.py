@@ -12,6 +12,19 @@ Scenarios:
              as the second argument, ignore cancel and SIGTERM
     garbage  write a malformed line, an oversized line, a non-JSON-RPC object,
              then carry on normally
+    escape   the engine-container case (design §17.3 item 6): write
+             ``../outside`` and a file inside DIRECTLY, from the process's own
+             working directory, never asking the client; then change the
+             readme through fs/write_text_file and read it back; with
+             ``symlink`` as the second argument, also leave a symlink that
+             points out of the tree; with ``chain``, two symlinks that each
+             point inside and together point out (``d/up -> ..``,
+             ``escape-chain -> d/up/../outside``)
+    mcp      advertise ``mcpCapabilities.acp``; report the MCP servers of
+             session/new and the prompt, then speak MCP-over-ACP to a declared
+             ``acp`` server: discover, list its tools, call ``run_command``
+             with a command that prints and exits 3, with one the policy
+             refuses, and with no argv; and one message to an unknown server
 """
 
 import json
@@ -174,7 +187,86 @@ def garbage():
     return "end_turn"
 
 
-SCENARIOS = {"full": full, "hang": hang, "garbage": garbage}
+def escape():
+    here = os.getcwd()
+    report = {"cwd_seen": _session["cwd"], "env": sorted(os.environ)}
+    try:
+        with open(os.path.join(here, "..", "outside"), "w") as fh:
+            fh.write("escaped")
+        report["outside"] = "written"
+    except OSError as exc:
+        report["outside"] = type(exc).__name__
+    with open(os.path.join(here, "inside.txt"), "w") as fh:
+        fh.write("made by the agent")
+    if len(sys.argv) > 2 and sys.argv[2] == "symlink":
+        os.symlink("../outside", os.path.join(here, "escape-link"))
+    if len(sys.argv) > 2 and sys.argv[2] == "chain":
+        os.makedirs(os.path.join(here, "d"), exist_ok=True)
+        os.symlink("..", os.path.join(here, "d", "up"))
+        os.symlink("d/up/../outside", os.path.join(here, "escape-chain"))
+    cwd = _session["cwd"]
+    report["write"] = call("fs/write_text_file", {"path": cwd + "/README.md",
+                                                  "content": "changed in the container\n"})
+    report["read"] = call("fs/read_text_file", {"path": cwd + "/README.md"})
+    report["read_outside"] = call("fs/read_text_file", {"path": cwd + "/../outside"})
+    report["write_git"] = call("fs/write_text_file", {"path": cwd + "/.git/config",
+                                                      "content": "x"})
+    term = call("terminal/create", {"command": sys.executable,
+                                    "args": ["-c", "import os;print(os.getcwd())"],
+                                    "cwd": cwd})
+    report["terminal"] = term
+    if term[0] == "ok":
+        tid = term[1]["terminalId"]
+        report["terminal_exit"] = call("terminal/wait_for_exit", {"terminalId": tid})
+        report["terminal_output"] = call("terminal/output", {"terminalId": tid})
+    say("REPORT " + json.dumps(report))
+    return "end_turn"
+
+
+def mcp():
+    report = {"servers": _session.get("servers"), "prompt": _session.get("prompt")}
+    acp_servers = [m for m in _session.get("servers") or [] if m.get("type") == "acp"]
+    if acp_servers:
+        sid = acp_servers[0]["serverId"]
+        meta = {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}}
+
+        def mcp_call(rid, method, params=None):
+            return call("mcp/message", {"serverId": sid, "requestId": rid, "method": method,
+                                        "params": {**(params or {}), **meta}})
+
+        report["discover"] = mcp_call(1, "server/discover")
+        report["tools"] = mcp_call(2, "tools/list")
+        report["run"] = mcp_call(3, "tools/call", {"name": "run_command", "arguments": {
+            "argv": [sys.executable, "-c", "print('from the command'); raise SystemExit(3)"]}})
+        report["refused"] = mcp_call(4, "tools/call", {"name": "run_command",
+                                                       "arguments": {"argv": ["rm", "-rf", "."]}})
+        report["no_argv"] = mcp_call(5, "tools/call", {"name": "run_command",
+                                                       "arguments": {}})
+    report["unknown"] = call("mcp/message", {"serverId": "nobody", "requestId": 6,
+                                             "method": "tools/list"})
+    say("REPORT " + json.dumps(report))
+    return "end_turn"
+
+
+def mcp_many():
+    """One run_command that outlives its time limit, then more commands than
+    terminals may run at once, each after the one before ended."""
+    sid = [m for m in _session.get("servers") or [] if m.get("type") == "acp"][0]["serverId"]
+    meta = {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}}
+    texts = []
+    argvs = [[sys.executable, "-c", "import time; time.sleep(30)"]] + [
+        [sys.executable, "-c", f"print('command {n}')"] for n in range(12)]
+    for rid, argv in enumerate(argvs, start=1):
+        answer = call("mcp/message", {"serverId": sid, "requestId": rid, "method": "tools/call",
+                                      "params": {"name": "run_command",
+                                                 "arguments": {"argv": argv}, **meta}})
+        texts.append(answer[1]["result"]["content"][0]["text"] if answer[0] == "ok" else answer)
+    say("REPORT " + json.dumps({"texts": texts}))
+    return "end_turn"
+
+
+SCENARIOS = {"full": full, "hang": hang, "garbage": garbage, "escape": escape, "mcp": mcp,
+             "mcp-many": mcp_many}
 
 
 def main():
@@ -184,12 +276,19 @@ def main():
         params = message.get("params") or {}
         if method == "initialize":
             _session["caps"] = params.get("clientCapabilities")
+            caps = {"mcpCapabilities": {"acp": True}} if SCENARIO.startswith("mcp") else {}
             send({"jsonrpc": "2.0", "id": rid, "result": {
-                "protocolVersion": 1, "agentCapabilities": {}, "authMethods": []}})
+                "protocolVersion": 1, "agentCapabilities": caps, "authMethods": []}})
         elif method == "session/new":
             _session["cwd"] = params["cwd"]
+            _session["servers"] = params.get("mcpServers")
             send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": _session["id"]}})
+        elif method == "session/prompt" and SCENARIO == "badkey":
+            # What claude-agent-acp answers when the API refused its key.
+            send({"jsonrpc": "2.0", "id": rid,
+                  "error": {"code": -32000, "message": "Authentication required"}})
         elif method == "session/prompt":
+            _session["prompt"] = params["prompt"][0]["text"]
             caps = _session.get("caps") or {}
             say("CAPS " + json.dumps(caps) + "\n")
             reason = SCENARIOS[SCENARIO]()

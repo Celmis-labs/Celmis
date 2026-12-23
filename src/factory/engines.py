@@ -24,11 +24,12 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
+from src.factory.engine_image import CLAUDE_CODE_ACP_COMMAND, OPENCODE_ACP_COMMAND
 from src.factory.protocol import Claim, Event, ModelSource, Placement
 
 
 class Launch(StrEnum):
-    CLAUDE_SDK = "claude_sdk"   # server: claude-agent-sdk, the existing agent path
+    CLAUDE_SDK = "claude_sdk"   # claude-agent-sdk in-process (the agent path; no factory engine)
     CLAUDE_CLI = "claude_cli"   # local: `claude -p --output-format stream-json`
     ACP = "acp"                 # Agent Client Protocol over stdio
 
@@ -57,13 +58,14 @@ ENGINES: dict[str, EngineSpec] = {
     for spec in (
         EngineSpec(
             name="claude-code", title="Claude Code",
-            launch={L: Launch.CLAUDE_CLI, S: Launch.CLAUDE_SDK},
+            launch={L: Launch.CLAUDE_CLI, S: Launch.ACP}, acp_command=CLAUDE_CODE_ACP_COMMAND,
             sources={L: frozenset({SUB, KEY}), S: frozenset({KEY})},
             terms_note=(
                 "Your own unmodified claude, signed in by you, on your machine. On "
-                "the server Celmis drives Claude Code through the Agent SDK, which "
-                "Anthropic requires to run on an API key or a cloud provider's "
-                "credential, not on a Claude subscription."),
+                "the server Celmis runs Claude Code through Anthropic's ACP adapter, "
+                "which is built on the Agent SDK, in the run's own container; the "
+                "Agent SDK runs on an API key (the workspace's, behind a key made for "
+                "the run alone), never on a Claude subscription."),
         ),
         EngineSpec(
             name="antigravity", title="Antigravity CLI",
@@ -95,7 +97,7 @@ ENGINES: dict[str, EngineSpec] = {
         ),
         EngineSpec(
             name="opencode", title="OpenCode",
-            launch={L: Launch.ACP, S: Launch.ACP}, acp_command=("opencode", "acp"),
+            launch={L: Launch.ACP, S: Launch.ACP}, acp_command=OPENCODE_ACP_COMMAND,
             sources={L: frozenset({KEY, LOCAL_MODEL}), S: frozenset({KEY, LOCAL_MODEL})},
             terms_note="No subscription of its own: an API key or a local model.",
         ),

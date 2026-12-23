@@ -158,7 +158,7 @@ def _routers():
 
 @contextlib.asynccontextmanager
 async def world(tmp_path: Path, monkeypatch, extra_routers: tuple = (), *,
-                licensed: bool = True):
+                licensed: bool = True, factory: bool = True):
     # The cast is eleven people, over the community limit of five seats
     # (src/users/seats.py), so a flow that ADDS a person — a sign-up, an SSO
     # first sign-in — would be refused. `licensed` registers a licence with no
@@ -175,6 +175,10 @@ async def world(tmp_path: Path, monkeypatch, extra_routers: tuple = (), *,
     monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path / "data"))
     db_file = tmp_path / "celmis.db"
     monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{db_file}")
+    # The operator's Software Factory switch (src/config.py factory_enabled):
+    # on, so a factory world mounts what production mounts with it on; a test
+    # of the switch itself passes `factory=False`.
+    monkeypatch.setenv("CELMIS_FACTORY_ENABLED", "true" if factory else "false")
 
     from src import deployment
     from src.config import get_settings

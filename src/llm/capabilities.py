@@ -826,6 +826,22 @@ def refused_reasoning_note(model: str, reasoning: str | int | None) -> str | Non
     )
 
 
+#: A model that said it takes ONE temperature only ("Only temperature=1 is
+#: supported"): every other value is refused too, learned from that one
+#: refusal rather than paid for once per value. ``{model: (allowed, refusal)}``.
+_ONLY_TEMPERATURE: dict[str, tuple[str, ProviderRefusal]] = {}
+_ONLY_ONE = re.compile(r"only\s+(?:supports\s+)?temperature\s*(?:=|of|is)?\s*([0-9]+(?:\.[0-9]+)?)"
+                       r"|only\s+supports\s+temperature\s*=?\s*([0-9]+(?:\.[0-9]+)?)",
+                       re.IGNORECASE)
+
+
+def _only_temperature(sentence: str) -> str | None:
+    found = _ONLY_ONE.search(sentence or "")
+    if found is None:
+        return None
+    return _temperature_text(float(found.group(1) or found.group(2)))
+
+
 def record_temperature_refusal(model: str, temperature: float | None, sentence: str) -> bool:
     """Remember that `model` refused `temperature`. True when recorded.
 
@@ -840,6 +856,10 @@ def record_temperature_refusal(model: str, temperature: float | None, sentence: 
     if not name or temperature is None:
         return False
     _record_refusal(name, PARAM_TEMPERATURE, _temperature_text(temperature), sentence)
+    allowed = _only_temperature(sentence)
+    if allowed is not None and allowed != _temperature_text(temperature):
+        _ONLY_TEMPERATURE.setdefault(name, (allowed, _PROVIDER_REFUSED[_refusal_key(
+            name, PARAM_TEMPERATURE, _temperature_text(temperature))]))
     return True
 
 
@@ -849,14 +869,26 @@ def forget_temperature_refusal(model: str, temperature: float | None) -> bool:
     name = (model or "").strip()
     if not name or temperature is None:
         return False
+    only = _ONLY_TEMPERATURE.get(name)
+    if only is not None and only[1].value == _temperature_text(temperature):
+        _ONLY_TEMPERATURE.pop(name, None)     # what it was learned from is disproved
     return _forget_refusal(name, PARAM_TEMPERATURE, _temperature_text(temperature))
 
 
 def refused_temperature(model: str, temperature: float | None) -> ProviderRefusal | None:
-    """The remembered refusal of this temperature on `model`, or None."""
+    """The remembered refusal of this temperature on `model`, or None: its
+    own, or that of another value on a model that said it takes one only."""
     if temperature is None:
         return None
-    return provider_refusal(model, PARAM_TEMPERATURE, _temperature_text(temperature))
+    text = _temperature_text(temperature)
+    found = provider_refusal(model, PARAM_TEMPERATURE, text)
+    if found is not None:
+        return found
+    only = _ONLY_TEMPERATURE.get((model or "").strip())
+    if only is None or only[0] == text:
+        return None
+    return ProviderRefusal(parameter=PARAM_TEMPERATURE, value=text, reason=only[1].reason,
+                           seen_at=only[1].seen_at)
 
 
 def refused_temperature_note(model: str, temperature: float | None) -> str | None:
@@ -1122,6 +1154,7 @@ def reset_capability_caches() -> None:
     # Measured, not probed — but a test that watches a refusal narrow the
     # vocabulary must not narrow it for the next test in the same process.
     _PROVIDER_REFUSED.clear()
+    _ONLY_TEMPERATURE.clear()
 
 
 __all__ = [

@@ -462,6 +462,37 @@ async def readiness_checks() -> tuple[dict, bool]:
     return checks, critical_down
 
 
+def _start_factory_sweeper() -> bool:
+    """Software Factory lease sweeper: every 30 s, a run whose runner stopped
+    sending heartbeats is marked stale and its MCP token revoked
+    (src/factory/sweeper.py). A no-op on an installation with no runs. Not
+    started while the factory is off (CELMIS_FACTORY_ENABLED) or with
+    CELMIS_DISABLE_FACTORY_SWEEPER=1. Returns whether it was started.
+
+    Off, a run still held from before can never be finished by its runner
+    (there is no runner API), so it is ended once, on a thread, with its MCP
+    token and its model key (``sweeper.wind_down_once``)."""
+    from src.config import get_settings
+
+    if not get_settings().factory_enabled:
+        if os.environ.get("CELMIS_DISABLE_FACTORY_SWEEPER", "").strip() != "1":
+            import threading
+
+            from src.factory import sweeper
+            threading.Thread(target=sweeper.wind_down_once, name="factory-wind-down",
+                             daemon=True).start()
+        return False
+    if os.environ.get("CELMIS_DISABLE_FACTORY_SWEEPER", "").strip() == "1":
+        return False
+    try:
+        from src.factory.sweeper import start_lease_sweeper
+        start_lease_sweeper()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("factory_lease_sweeper_start_failed err=%s", exc)
+        return False
+    return True
+
+
 def build_app() -> FastAPI:
     # The interactive docs and the schema behind them are NOT public.
     #
@@ -671,8 +702,14 @@ def build_app() -> FastAPI:
     app.include_router(automation_router.router)
     # Software Factory reads (list, task, run, status): free in every build. Creating
     # a task and giving access are Enterprise (src/ee/factory), mounted below.
-    from src.api.routers import factory as factory_router
-    app.include_router(factory_router.router)
+    # Nothing under /api/factory is mounted unless the operator turned the
+    # factory on (CELMIS_FACTORY_ENABLED): the capability then reads off and
+    # the client hides the factory's pages.
+    from src.config import get_settings
+
+    if get_settings().factory_enabled:
+        from src.api.routers import factory as factory_router
+        app.include_router(factory_router.router)
     # Public, unauthenticated download of the code plugin for Codex, Cursor and
     # Agent Plugins clients, built for this server's own address. Public content only.
     from src.client_plugins import router as client_plugins_router
@@ -925,15 +962,7 @@ def build_app() -> FastAPI:
             except Exception as exc:  # noqa: BLE001
                 logger.warning("resource_sampler_start_failed err=%s", exc)
 
-        # Software Factory lease sweeper: every 30 s, a run whose runner stopped
-        # sending heartbeats is marked stale and its MCP token revoked
-        # (src/factory/sweeper.py). A no-op on an installation with no runs.
-        if os.environ.get("CELMIS_DISABLE_FACTORY_SWEEPER", "").strip() != "1":
-            try:
-                from src.factory.sweeper import start_lease_sweeper
-                start_lease_sweeper()
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("factory_lease_sweeper_start_failed err=%s", exc)
+        _start_factory_sweeper()
 
         # Embedded Claude Code agent: mark stale-heartbeat sessions as orphaned
         # (deploy-safe — live sessions on another instance keep heartbeating)

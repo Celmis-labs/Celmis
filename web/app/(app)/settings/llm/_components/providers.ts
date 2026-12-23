@@ -8,6 +8,10 @@ export const PROVIDERS = [
   { id: "openrouter", name: "OpenRouter", tokenUrl: "https://openrouter.ai/keys" },
   { id: "groq", name: "Groq", tokenUrl: "https://console.groq.com/keys" },
   { id: "mistral", name: "Mistral AI", tokenUrl: "https://console.mistral.ai/api-keys/" },
+  { id: "dashscope", name: "Qwen (Alibaba Cloud Model Studio)", tokenUrl: "https://modelstudio.console.alibabacloud.com/" },
+  { id: "moonshot", name: "Kimi (Moonshot AI)", tokenUrl: "https://platform.moonshot.ai/console/api-keys" },
+  { id: "deepseek", name: "DeepSeek", tokenUrl: "https://platform.deepseek.com/api_keys" },
+  { id: "xai", name: "xAI (Grok)", tokenUrl: "https://console.x.ai/" },
 ] as const;
 
 export type ProviderId = (typeof PROVIDERS)[number]["id"];

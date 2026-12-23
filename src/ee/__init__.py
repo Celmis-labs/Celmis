@@ -152,11 +152,11 @@ def _router_for(feature: str) -> APIRouter:
         return router
     if feature == "factory":
         # The licensed acts of the Software Factory: a task typed in by hand, who
-        # may use it, and the runner protocol, combined in src/ee/factory/__init__.py.
-        # The reads (src/api/routers/factory.py) are AGPL and always mounted, so a
-        # lapsed licence leaves everything that exists readable.
-        from src.ee.factory import licensed_router as router
-        return router
+        # may use it, and the runner protocol, combined in src/ee/factory/routes.py.
+        # The reads (src/api/routers/factory.py) are AGPL and mounted whenever the
+        # factory is on, so a lapsed licence leaves everything that exists readable.
+        from src.ee.factory.routes import licensed_router
+        return licensed_router
     raise KeyError(feature)
 
 
@@ -196,6 +196,18 @@ def _still_licensed(feature: str) -> Callable[..., None]:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="The Celmis Enterprise licence for this feature has expired",
             )
+        if feature == "factory":
+            # A trial is paused while the clock is set back (design §17.6
+            # item 8): the same check on every request, not only at a change.
+            from src.ee.factory import entitlement
+
+            problem = entitlement.trial_problem(lic, now)
+            if problem is not None:
+                logger.warning("license_trial_paused feature=%s reason=%s", feature, problem)
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"The Software Factory trial is paused: {problem}",
+                )
 
     return dependency
 
@@ -253,6 +265,11 @@ def apply_license(app: Any, loaded: Loaded) -> Runtime:
         rt.license, rt.source, rt.problem = lic, loaded.source, loaded.problem
         rt.keys = loaded.keys
         wanted = (set(lic.features) if lic is not None else set()) | set(ALLOWANCE_FEATURES)
+        if not _factory_enabled():
+            # The operator's switch (CELMIS_FACTORY_ENABLED) is off: a licence
+            # that grants the factory mounts nothing of it, the runner API and
+            # its data plane included.
+            wanted.discard("factory")
         _publish_seat_limits(lic)
         changed = False
         for feature in sorted(set(rt.mounted) - wanted):
@@ -314,7 +331,78 @@ def mount_enterprise(app: Any, *, env: dict[str, str] | None = None) -> License 
     community edition, not a broken process.
     """
     runtime(app).env = env
+    if _factory_enabled():
+        _start_factory_pipeline_with(app)
     return reload_license(app).license
+
+
+def _factory_enabled() -> bool:
+    """Whether the operator turned the Software Factory on
+    (CELMIS_FACTORY_ENABLED, src/config.py). Off: no factory route, no
+    pipeline worker, no result hook, whatever the licence grants."""
+    from src.config import get_settings
+
+    return bool(get_settings().factory_enabled)
+
+
+def _start_factory_pipeline_with(app: Any) -> None:
+    """Start the factory pipeline's worker with the app, stop it with the app
+    (src/ee/factory/pipeline.py). Registered once per app; the worker acts
+    only while the licence in force grants ``factory``, so a licence added
+    later in the UI needs no restart."""
+    if getattr(app.state, "celmis_factory_pipeline_hooked", False):
+        return
+    app.state.celmis_factory_pipeline_hooked = True
+
+    async def start() -> None:
+        try:
+            # First: its result hook runs before the pipeline's (winddown.py).
+            from src.ee.factory import winddown
+
+            winddown.start_worker(app)
+        except Exception as exc:  # noqa: BLE001 — the API runs without it
+            logger.warning("factory_wind_down_start_failed err=%s", type(exc).__name__)
+        try:
+            # GitHub and GitLab issue events from the review receiver.
+            from src.ee.factory import tracker_webhooks
+
+            tracker_webhooks.install(app)
+        except Exception as exc:  # noqa: BLE001 — the API runs without it
+            logger.warning("factory_issue_events_not_taken err=%s", type(exc).__name__)
+        try:
+            # Trackers with a polling interval, read that often.
+            from src.ee.factory import tracker_poll
+
+            tracker_poll.start_worker(app)
+        except Exception as exc:  # noqa: BLE001 — the API runs without it
+            logger.warning("factory_tracker_poll_start_failed err=%s", type(exc).__name__)
+        try:
+            # Progress written back to the issues, with the connection's token.
+            from src.ee.factory import tracker_writeback
+
+            tracker_writeback.start_worker(app)
+        except Exception as exc:  # noqa: BLE001 — the API runs without it
+            logger.warning("factory_writeback_start_failed err=%s", type(exc).__name__)
+        try:
+            from src.ee.factory import pipeline
+
+            pipeline.start_worker(app)
+        except Exception as exc:  # noqa: BLE001 — the API runs without the factory's worker
+            logger.warning("factory_pipeline_start_failed err=%s", type(exc).__name__)
+
+    async def stop() -> None:
+        from src.ee.factory import pipeline, winddown
+
+        pipeline.stop_worker()
+        winddown.stop_worker()
+        from src.ee.factory import tracker_poll, tracker_webhooks, tracker_writeback
+
+        tracker_webhooks.uninstall()
+        tracker_poll.stop_worker()
+        tracker_writeback.stop_worker()
+
+    app.router.add_event_handler("startup", start)
+    app.router.add_event_handler("shutdown", stop)
 
 
 __all__ = ["ALLOWANCE_FEATURES", "RUNTIME_ATTR", "STATE_ATTR", "Runtime", "apply_license",

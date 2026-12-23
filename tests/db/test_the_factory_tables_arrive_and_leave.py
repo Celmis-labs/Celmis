@@ -53,25 +53,30 @@ def _run(engine, direction: str) -> None:
         getattr(module, direction)()
 
 
-#: What a later revision added to these tables (e5c1a9d47b23, the runner
-#: protocol): this revision is held to the models minus that.
+#: What later revisions added to these tables (e5c1a9d47b23, the runner
+#: protocol; e2b7c4d9a153, local runs; f3c8a1d5e207, complex tasks): this
+#: revision is held to the models minus that.
 LATER_COLUMNS = {"factory_runs": {"repo_slugs", "claim_spec", "result", "claim_nonce_hash",
-                                  "claimed_at"}}
-LATER_INDEXES = {"uq_factory_runs_one_live_per_task", "uq_factory_runs_one_held_per_runner"}
+                                  "claimed_at", "started_by_user_id"},
+                 "factory_tasks": {"parent_id", "depends_on"}}
+LATER_INDEXES = {"uq_factory_runs_one_live_per_task", "uq_factory_runs_one_held_per_runner",
+                 "uq_factory_runs_one_subscription_run_per_person", "ix_factory_tasks_parent"}
+LATER_REVISIONS = ("e5c1a9d47b23_factory_runner_protocol", "e2b7c4d9a153_factory_local_runs",
+                   "f3c8a1d5e207_factory_complex_tasks")
 
 
 def _with_the_later_columns(engine) -> None:
     """This revision, then the one that added run columns, so the ORM (which
     maps every column the model has) can write runs."""
     _run(engine, "upgrade")
-    later = (Path(__file__).resolve().parents[2] / "alembic" / "versions"
-             / "e5c1a9d47b23_factory_runner_protocol.py")
-    spec = importlib.util.spec_from_file_location("migration_e5c1a9d47b23", later)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    with engine.begin() as conn:
-        module.op = Operations(MigrationContext.configure(conn))
-        module.upgrade()
+    for name in LATER_REVISIONS:
+        later = Path(__file__).resolve().parents[2] / "alembic" / "versions" / f"{name}.py"
+        spec = importlib.util.spec_from_file_location(f"migration_{name}", later)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with engine.begin() as conn:
+            module.op = Operations(MigrationContext.configure(conn))
+            module.upgrade()
 
 
 def _models():
@@ -152,7 +157,7 @@ def test_one_tracker_issue_is_one_task(engine) -> None:
     the site is the key, not PROJ-123, which changes on a move."""
     from src.db.models import FactoryTask
 
-    _run(engine, "upgrade")
+    _with_the_later_columns(engine)
     with Session(engine) as s:
         for key in ("PROJ-1", "OTHER-7"):
             s.add(FactoryTask(workspace_id="ws", source="jira_cloud", site="x.atlassian.net",
@@ -164,7 +169,7 @@ def test_one_tracker_issue_is_one_task(engine) -> None:
 def test_the_same_issue_in_two_workspaces_is_two_tasks(engine) -> None:
     from src.db.models import FactoryTask
 
-    _run(engine, "upgrade")
+    _with_the_later_columns(engine)
     with Session(engine) as s:
         for ws in ("ws-a", "ws-b"):
             s.add(FactoryTask(workspace_id=ws, source="jira_cloud", site="x.atlassian.net",
@@ -216,7 +221,7 @@ def test_two_triggers_cannot_make_the_same_attempt_twice(engine) -> None:
 def test_one_person_can_hold_access_in_two_workspaces(engine) -> None:
     from src.db.models import FactoryAccess
 
-    _run(engine, "upgrade")
+    _with_the_later_columns(engine)
     with Session(engine) as s:
         for ws in ("ws-a", "ws-b"):
             s.add(FactoryAccess(workspace_id=ws, user_id="u1", granted_by="owner"))
@@ -227,7 +232,7 @@ def test_one_person_can_hold_access_in_two_workspaces(engine) -> None:
 def test_an_artifact_version_is_written_once(engine) -> None:
     from src.db.models import FactoryArtifact, FactoryTask
 
-    _run(engine, "upgrade")
+    _with_the_later_columns(engine)
     with Session(engine) as s:
         task = FactoryTask(workspace_id="ws", source="manual", external_id="m1", title="t")
         s.add(task)
@@ -242,7 +247,7 @@ def test_an_artifact_version_is_written_once(engine) -> None:
 def test_a_delivery_is_recorded_once(engine) -> None:
     from src.db.models import TrackerDelivery
 
-    _run(engine, "upgrade")
+    _with_the_later_columns(engine)
     with Session(engine) as s:
         s.add(TrackerDelivery(source="linear", site="acme", delivery_id="d1", workspace_id="ws"))
         s.commit()

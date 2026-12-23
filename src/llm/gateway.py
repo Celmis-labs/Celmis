@@ -30,6 +30,8 @@ back to the direct-provider path it used before.
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import hashlib
 import logging
 import os
@@ -37,6 +39,7 @@ import re
 import threading
 import time
 import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, NamedTuple
@@ -184,10 +187,43 @@ def qualify_model(provider: str, model: str) -> str:
 # ─── Secret-safe logging ─────────────────────────────────────────────
 
 _SCRUB = (
-    (re.compile(r'(?i)("?(?:api[_-]?key|key|token|password)"?\s*[:=]\s*"?)[^"\s,}]+'), r"\1***"),
+    # JSON ("api_key": "…"), a Python repr ('api_key': '…') or a form (key=…).
+    (re.compile(r"""(?i)(['"]?(?:api[_-]?key|key|token|password|secret)['"]?\s*[:=]\s*['"]?)"""
+                r"""[^'"\s,}]+"""), r"\1***"),
     (re.compile(r"\bsk-[A-Za-z0-9_\-]{4,}"), "sk-***"),
     (re.compile(r"\bAIza[0-9A-Za-z_\-]{6,}"), "AIza***"),
 )
+
+
+#: Values the admin calls in this context sent (a provider key, a job's key):
+#: never logged, whatever shape they have or the proxy echoes them in.
+_REDACT: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
+    "litellm_gateway_redact", default=())
+#: _monotonic() after which the admin calls in this context are not made.
+_DEADLINE: contextvars.ContextVar[float | None] = contextvars.ContextVar(
+    "litellm_gateway_deadline", default=None)
+
+
+def _monotonic() -> float:
+    return time.monotonic()
+
+
+@contextlib.contextmanager
+def admin_scope(*, seconds: float | None = None, redact: tuple[str, ...] = ()) -> Iterator[None]:
+    """The admin calls made inside: all of them together within ``seconds``
+    (each one's timeout is what is left; none is made once it is spent), and
+    none of ``redact`` in a log line, echoed in any shape."""
+    tokens = []
+    if seconds is not None:
+        tokens.append((_DEADLINE, _DEADLINE.set(_monotonic() + max(0.0, seconds))))
+    values = tuple(v for v in redact if v and len(v) >= 6)
+    if values:
+        tokens.append((_REDACT, _REDACT.set(_REDACT.get() + values)))
+    try:
+        yield
+    finally:
+        for var, token in reversed(tokens):
+            var.reset(token)
 
 
 def _safe(text: str, limit: int = 240) -> str:
@@ -197,6 +233,8 @@ def _safe(text: str, limit: int = 240) -> str:
     ``litellm_params.api_key`` — so nothing from the wire is logged raw.
     """
     out = (text or "").replace("\n", " ")
+    for value in _REDACT.get():
+        out = out.replace(value, "***")
     for pattern, repl in _SCRUB:
         out = pattern.sub(repl, out)
     return out[:limit]
@@ -235,6 +273,14 @@ def _call(method: str, path: str, payload: dict | None = None) -> _Resp:
     base = proxy_url()
     if not base:
         return _Resp(0, None, "")
+    timeout = _timeout()
+    deadline = _DEADLINE.get()
+    if deadline is not None:
+        left = deadline - _monotonic()
+        if left <= 0.05:
+            logger.warning("litellm_gateway_out_of_time path=%s", path)
+            return _Resp(0, None, "")
+        timeout = min(timeout, left)
     headers = {
         "Authorization": f"Bearer {master_key()}",
         "Content-Type": "application/json",
@@ -247,7 +293,7 @@ def _call(method: str, path: str, payload: dict | None = None) -> _Resp:
 
     try:
         with build_client(
-            timeout=_timeout(), extra_allowed_hosts=_proxy_host(),
+            timeout=timeout, extra_allowed_hosts=_proxy_host(),
         ) as client:
             resp = client.request(method, f"{base}{path}", json=payload, headers=headers)
     except EgressBlockedError as exc:
@@ -442,6 +488,34 @@ def _ensure_team(workspace_id: str) -> bool:
     return False
 
 
+class Deployment(NamedTuple):
+    name: str
+    id: str
+    #: The deployment's ``model_info`` as registered (``celmis_*`` included).
+    info: dict
+
+
+def _deployments() -> list[Deployment] | None:
+    """Every deployment registered, or None if unknown (see below)."""
+    resp = _call("GET", "/model/info")
+    if not resp.ok:
+        return None
+    rows = (resp.data or {}).get("data") if isinstance(resp.data, dict) else None
+    if rows is None:
+        return None
+    out: list[Deployment] = []
+    for row in rows:
+        try:
+            name = str(row.get("model_name") or "")
+            info = row.get("model_info") or {}
+            mid = str(info.get("id") or "")
+        except AttributeError:
+            continue
+        if name and mid:
+            out.append(Deployment(name, mid, dict(info)))
+    return out
+
+
 def _existing_deployments() -> dict[str, list[str]] | None:
     """model_name → [model ids] currently registered, or None if unknown.
 
@@ -450,21 +524,12 @@ def _existing_deployments() -> dict[str, list[str]] | None:
     deployment that round-robins between the fresh provider key and the stale
     one. Callers must treat None as "abort", never as an empty dict.
     """
-    resp = _call("GET", "/model/info")
-    if not resp.ok:
-        return None
-    rows = (resp.data or {}).get("data") if isinstance(resp.data, dict) else None
+    rows = _deployments()
     if rows is None:
         return None
     out: dict[str, list[str]] = {}
     for row in rows:
-        try:
-            name = str(row.get("model_name") or "")
-            mid = str((row.get("model_info") or {}).get("id") or "")
-        except AttributeError:
-            continue
-        if name and mid:
-            out.setdefault(name, []).append(mid)
+        out.setdefault(row.name, []).append(row.id)
     return out
 
 
@@ -786,10 +851,13 @@ def revoke_workspace_key(workspace_id: str = "default") -> bool:
             revoked = _delete_key(record.key)
         # None here means /model/info failed; there is nothing to enumerate, so
         # the deployments are left for the next revoke/provision to clean up.
-        existing = _existing_deployments() or {}
-        for surface in SURFACES:
-            for mid in existing.get(deployment_name(ws, surface), []):
-                _call("POST", "/model/delete", {"id": mid})
+        rows = _deployments() or []
+        names = {deployment_name(ws, surface) for surface in SURFACES}
+        for row in rows:
+            # Its surfaces, and every other deployment made on its provider
+            # key (a Software Factory run's, src/llm/run_keys.py).
+            if row.name in names or row.info.get("celmis_workspace_id") == ws:
+                _call("POST", "/model/delete", {"id": row.id})
     try:
         _store().delete(
             provider=VIRTUAL_KEY_PROVIDER, user_id=_slot(ws), account_label=_LABEL,
@@ -857,10 +925,12 @@ def assert_embeddings_compatible(profile: Any, route: GatewayRoute | None = None
 
 
 __all__ = [
+    "Deployment",
     "EmbeddingConfigMismatch",
     "GatewayRoute",
     "SURFACES",
     "VIRTUAL_KEY_PROVIDER",
+    "admin_scope",
     "assert_embeddings_compatible",
     "deployment_name",
     "ensure_workspace_keys",

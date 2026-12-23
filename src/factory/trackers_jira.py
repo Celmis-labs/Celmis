@@ -385,6 +385,9 @@ class _JiraAdapter:
         extra = {
             "project": str((fields.get("project") or {}).get("key") or ""),
             "issuetype": str((fields.get("issuetype") or {}).get("name") or ""),
+            # "new", "indeterminate" or "done", whatever the workflow names it.
+            "status_category": str(((fields.get("status") or {}).get("statusCategory")
+                                    or {}).get("key") or ""),
         }
         if not comments_complete:
             extra["comments_truncated"] = "true"

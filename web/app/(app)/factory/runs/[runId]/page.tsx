@@ -12,7 +12,9 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeftIcon, ExternalLinkIcon } from "lucide-react";
 
 import { FactoryGate, LicenceBanner, NotFound } from "@/app/(app)/factory/_components/states";
-import { EvidenceList, Row, RunPill, stageLabelKey } from "@/app/(app)/factory/_components/parts";
+import {
+  EvidenceList, LocalModelNote, Row, RunPill, stageLabelKey,
+} from "@/app/(app)/factory/_components/parts";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { SectionTabs } from "@/components/section-tabs";
 import { Button } from "@/components/ui/button";
@@ -82,71 +84,74 @@ function RunView({ runId, status }: { runId: string; status: FactoryStatusDoc })
           </Button>
         </div>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("factory.tab.evidence")}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <EvidenceList evidence={run.data.evidence} />
-            </CardContent>
-          </Card>
-          <aside aria-label={t("factory.run.details")}>
+        <>
+          <LocalModelNote runs={[run.data]} />
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
             <Card>
-              <CardContent className="pt-5 text-sm sm:pt-6">
-                <dl className="space-y-3">
-                  <Row label={t("factory.side.runner")}>
-                    {t(`factory.placement.${run.data.placement === "server" ? "server" : "local"}`)}
-                  </Row>
-                  <Row label={t("factory.run.engine")}>{run.data.engine || "—"}</Row>
-                  <Row label={t("factory.side.branch")}>
-                    {run.data.branch ? (
-                      <code className="break-all font-mono text-xs">{run.data.branch}</code>
-                    ) : (
-                      "—"
-                    )}
-                  </Row>
-                  <Row label={t("factory.side.pr")}>
-                    {pr ? (
-                      <a
-                        href={pr}
-                        target="_blank"
-                        rel="noreferrer noopener"
-                        className="inline-flex items-center gap-1 underline underline-offset-2"
-                      >
-                        {t("factory.side.prOpen")}
-                        <ExternalLinkIcon aria-hidden className="size-3" />
-                      </a>
-                    ) : (
-                      "—"
-                    )}
-                  </Row>
-                  <Row label={t("factory.side.budget")}>
-                    {run.data.budget_usd > 0
-                      ? t("factory.side.budgetOf", {
-                          spent: usd(run.data.spent_usd),
-                          limit: usd(run.data.budget_usd),
-                        })
-                      : t("factory.side.budgetNoLimit", { spent: usd(run.data.spent_usd) })}
-                  </Row>
-                  <Row label={t("factory.run.tokens")}>
-                    {t("factory.run.tokensValue", {
-                      input: run.data.tokens_in.toLocaleString(),
-                      output: run.data.tokens_out.toLocaleString(),
-                    })}
-                  </Row>
-                  <Row label={t("factory.run.started")}>{formatDateTime(run.data.started_at)}</Row>
-                  <Row label={t("factory.run.finished")}>{formatDateTime(run.data.finished_at)}</Row>
-                </dl>
-                {run.data.status_reason && (
-                  <p className="mt-3 border-t border-[var(--color-border)] pt-3 text-[var(--color-muted-foreground)]">
-                    {run.data.status_reason}
-                  </p>
-                )}
+              <CardHeader>
+                <CardTitle>{t("factory.tab.evidence")}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <EvidenceList evidence={run.data.evidence} />
               </CardContent>
             </Card>
-          </aside>
-        </div>
+            <aside aria-label={t("factory.run.details")}>
+              <Card>
+                <CardContent className="pt-5 text-sm sm:pt-6">
+                  <dl className="space-y-3">
+                    <Row label={t("factory.side.runner")}>
+                      {t(`factory.placement.${run.data.placement === "server" ? "server" : "local"}`)}
+                    </Row>
+                    <Row label={t("factory.run.engine")}>{run.data.engine || "—"}</Row>
+                    <Row label={t("factory.side.branch")}>
+                      {run.data.branch ? (
+                        <code className="break-all font-mono text-xs">{run.data.branch}</code>
+                      ) : (
+                        "—"
+                      )}
+                    </Row>
+                    <Row label={t("factory.side.pr")}>
+                      {pr ? (
+                        <a
+                          href={pr}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          className="inline-flex items-center gap-1 underline underline-offset-2"
+                        >
+                          {t("factory.side.prOpen")}
+                          <ExternalLinkIcon aria-hidden className="size-3" />
+                        </a>
+                      ) : (
+                        "—"
+                      )}
+                    </Row>
+                    <Row label={t("factory.side.budget")}>
+                      {run.data.budget_usd > 0
+                        ? t("factory.side.budgetOf", {
+                            spent: usd(run.data.spent_usd),
+                            limit: usd(run.data.budget_usd),
+                          })
+                        : t("factory.side.budgetNoLimit", { spent: usd(run.data.spent_usd) })}
+                    </Row>
+                    <Row label={t("factory.run.tokens")}>
+                      {t("factory.run.tokensValue", {
+                        input: run.data.tokens_in.toLocaleString(),
+                        output: run.data.tokens_out.toLocaleString(),
+                      })}
+                    </Row>
+                    <Row label={t("factory.run.started")}>{formatDateTime(run.data.started_at)}</Row>
+                    <Row label={t("factory.run.finished")}>{formatDateTime(run.data.finished_at)}</Row>
+                  </dl>
+                  {run.data.status_reason && (
+                    <p className="mt-3 border-t border-[var(--color-border)] pt-3 text-[var(--color-muted-foreground)]">
+                      {run.data.status_reason}
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+            </aside>
+          </div>
+        </>
       )}
     </PageShell>
   );

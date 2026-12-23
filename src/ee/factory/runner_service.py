@@ -28,9 +28,14 @@ same workspace, same placement (the placement the API stored for the runner,
 never one the runner declared), an engine the runner has ready, an engine ×
 placement × model source the terms allow (src/factory/engines.py: never a
 subscription on the server), every repository of the run among the runner's.
-A LOCAL runner takes only runs of tasks its owner is accountable for: a run
-on somebody's laptop is that person's own work. The accountable person must
-still have factory access. A runner holds one run at a time.
+A LOCAL runner takes only the runs its owner started ("Start on my machine",
+``factory_runs.started_by_user_id``, src/ee/factory/pipeline.py
+``set_placement``): a run on somebody's laptop is that person's own work. The
+accountable person and the one who started it must still have factory access
+and read every repository of the run. A runner holds one run at a time, and
+one person holds at most one run on their own subscription at a time (a
+partial unique index: a second claim of theirs gets nothing until the first
+run ends).
 
 The run is taken by one conditional UPDATE (src/factory/transitions.py):
 ``pending → active`` only while it is still pending and has no runner, so two
@@ -53,6 +58,7 @@ import secrets
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from fnmatch import fnmatchcase
@@ -61,23 +67,29 @@ from typing import Any
 import sqlalchemy as sa
 from pydantic import ValidationError
 
-from src.factory import engines, run_token
+from src.factory import engines, model_key, run_files, run_token, stops
 from src.factory.leases import SeqGap, StaleLease, check_report, lease_hash, new_events, new_lease
+from src.factory.patches import MAX_SERIES_BYTES
 from src.factory.protocol import (
     EVENTS_ENDING_THE_WAIT,
     EVENTS_NEEDING_A_PERSON,
     MAX_SHORT,
+    PROTOCOL_VERSION,
+    UPDATE_NEEDED,
     Claim,
     Control,
     EventAck,
     EventBatch,
+    Heartbeat,
     LocalResult,
     Placement,
     RegisterIn,
     RegisterOut,
     ResultRefused,
     ServerResult,
+    Stage,
     check_result,
+    protocol_needed,
 )
 from src.factory.states import RUN_HELD, IllegalTransition, RunStatus
 from src.factory.transitions import transition
@@ -100,7 +112,9 @@ RETIRE_EVERY_SECONDS = 30.0
 #: the run's own columns, never from the spec.
 SPEC_FIELDS = frozenset({
     "repos", "fragments", "snapshot_hash", "plan", "plan_sha256", "allowed_paths",
-    "verify_commands", "deadline_seconds", "setting_sources",
+    "verify_commands", "deadline_seconds", "setting_sources", "previous_plan", "plan_comments",
+    "previous_checks", "previous_work", "rework", "changes_requested", "language", "context", "spec",
+    "decompose", "reviewed",
 })
 INVALID_SPEC_REASON = "the run's work does not satisfy the runner contract"
 
@@ -254,8 +268,9 @@ def revoke_runner(session, *, user, runner_id: str,
     whoever gives factory access in its workspace (the owner of the
     workspace, the superadmin). None for anybody else and for a runner that
     does not exist: the route answers both alike. The caller commits, then
-    forgets ``token_ids`` (src.factory.run_token.forget)."""
-    from src.db.models import FactoryRun, FactoryRunner
+    forgets ``token_ids`` (src.factory.run_token.forget) and the model keys
+    of ``run_ids`` (src.factory.model_key.forget_run_keys)."""
+    from src.db.models import FactoryRunner
     from src.factory.access import actor_for, can_grant
 
     # Locked: a claim of this runner locks the same row (_lock_live_runner).
@@ -265,6 +280,21 @@ def revoke_runner(session, *, user, runner_id: str,
     mine = row.owner_user_id is not None and row.owner_user_id == user.id
     if not mine and not can_grant(actor_for(session, user, row.workspace_id), row.workspace_id):
         return None
+    return _revoke(session, row, by=f"user:{user.id}", now=now)
+
+
+def revoke_itself(session, runner: RunnerRef, *, now: datetime | None = None) -> Revoked:
+    """A runner revokes itself with its own token (`runner logout`): the same
+    as its owner revoking it, the runs it holds cancelled."""
+    from src.db.models import FactoryRunner
+
+    row = session.get(FactoryRunner, runner.id, with_for_update=True)
+    return _revoke(session, row, by=f"runner:{runner.id}", now=now)
+
+
+def _revoke(session, row, *, by: str, now: datetime | None) -> Revoked:  # noqa: ANN001
+    from src.db.models import FactoryRun
+
     now = now or datetime.now(UTC)
     already = row.revoked_at is not None
     if not already:
@@ -278,7 +308,7 @@ def revoke_runner(session, *, user, runner_id: str,
                       where=[FactoryRun.runner_id == row.id],
                       values={"status_reason": "the runner was revoked"}, now=now):
             cancelled.append(run_id)
-    tokens = run_token.revoke_run_tokens(session, cancelled, by=f"user:{user.id}", now=now)
+    tokens = run_token.revoke_run_tokens(session, cancelled, by=by, now=now)
     session.flush()
     return Revoked(row.id, row.workspace_id, tuple(cancelled), tuple(tokens), already)
 
@@ -311,8 +341,8 @@ def unfit(runner: RunnerRef, run, task) -> str | None:
     if not all(_covers(runner.repo_slugs, s) for s in slugs):
         return "a repository this runner is not registered for"
     if runner.placement == Placement.LOCAL.value and (
-            not task.accountable_user_id or task.accountable_user_id != runner.owner_user_id):
-        return "another person's task"
+            not run.started_by_user_id or run.started_by_user_id != runner.owner_user_id):
+        return "another person's run"
     return None
 
 
@@ -425,6 +455,22 @@ NO_READ = "the person accountable for the task may not read every repository of 
 NO_REPOS = "a run with no repository"
 NOT_A_MEMBER = "the person accountable for the task is not a member of this workspace"
 PEOPLE_GONE = "the person the run works for no longer has Software Factory access"
+NOBODY_STARTED = "nobody started this run on their own machine"
+STARTER_NO_ACCESS = ("the person who started the run on their machine has no Software Factory "
+                     "access here")
+STARTER_NO_READ = ("the person who started the run on their machine may not read every "
+                   "repository of the run")
+#: A pending server run on an engine no server runner of its workspace offers.
+ENGINE_NOT_OFFERED = ("no server runner of this workspace offers the {engine} engine "
+                      "(CELMIS_FACTORY_RUNNER_ENGINES on the runner): add it there, or set the "
+                      "factory policy's engine to one a runner offers")
+#: How recent a server runner's last claim, or its last sign of life since
+#: (a heartbeat while it works a run), must be for the engines its claim
+#: named to count as offered: a runner that is up and idle claims every few
+#: seconds, and one that is busy sends a heartbeat every 30.
+OFFER_FRESH_SECONDS = 300
+#: How often a server runner's offer is written again while it is unchanged.
+_OFFER_REWRITE_SECONDS = 60
 
 
 def untakeable(people: People, run, task) -> str | None:
@@ -448,6 +494,20 @@ def untakeable(people: People, run, task) -> str | None:
         return NO_ACCESS
     if not people.reads_all(task.accountable_user_id, run.repo_slugs):
         return NO_READ
+    if run.placement == Placement.LOCAL.value:
+        if not run.started_by_user_id:
+            return NOBODY_STARTED
+        if not people.may_run(run.started_by_user_id):
+            return STARTER_NO_ACCESS
+        if not people.reads_all(run.started_by_user_id, run.repo_slugs):
+            return STARTER_NO_READ
+    if model_key.needed(run):
+        try:
+            reason = model_key.why_not(run)
+        except model_key.Unsure as exc:
+            raise Unsure(str(exc)) from None
+        if reason is not None:
+            return reason[:MAX_SHORT]
     try:
         build_claim(run, task, "x" * 32)
     except (ValidationError, ValueError, TypeError) as exc:
@@ -575,6 +635,87 @@ def retire_untakeable(session, workspace_id: str, placement: str, now: datetime,
     return [r for ids in retired.values() for r in ids]
 
 
+def _offered_at(capabilities: dict) -> datetime | None:
+    try:
+        at = datetime.fromisoformat(str(capabilities.get("offered_at") or ""))
+    except ValueError:
+        return None
+    return at if at.tzinfo is not None else at.replace(tzinfo=UTC)
+
+
+def record_offer(session, runner: RunnerRef, ready: tuple[str, ...], now: datetime) -> None:
+    """Keep the engines a SERVER runner's claim names, and when, on its row
+    (``capabilities.engines_ready``, ``offered_at``): what
+    :func:`retire_not_offered` reads. Written when they change, and at most
+    once a minute otherwise. Commits what it changes."""
+    from src.db.models import FactoryRunner
+
+    if runner.placement != Placement.SERVER.value or not ready:
+        return
+    row = session.get(FactoryRunner, runner.id)
+    if row is None or row.revoked_at is not None:
+        return
+    caps = dict(row.capabilities or {})
+    at = _offered_at(caps)
+    if (caps.get("engines_ready") == list(ready) and at is not None
+            and (now - at).total_seconds() < _OFFER_REWRITE_SECONDS):
+        return
+    caps["engines_ready"], caps["offered_at"] = list(ready), now.isoformat()
+    row.capabilities = caps
+    session.commit()
+
+
+def retire_not_offered(session, workspace_id: str, now: datetime, *,
+                       by: str = "factory") -> list[str]:
+    """Cancel the pending SERVER runs of this workspace whose engine no live
+    server runner offers (:data:`ENGINE_NOT_OFFERED`), so a runner set up
+    without the policy's engine fails the task with the reason instead of
+    leaving it pending for ever. Only once some server runner has claimed in
+    the last :data:`OFFER_FRESH_SECONDS`, or has been seen since (a runner
+    busy on a run claims nothing but sends heartbeats, and still offers its
+    engines; with none up, nothing is known); an engine this build does not
+    know is left alone. At most once per
+    :data:`RETIRE_EVERY_SECONDS` per workspace in one process. Commits."""
+    from src.db.models import FactoryRun, FactoryRunner
+
+    if not _retire_due((workspace_id, "offered")):
+        return []
+    offered: set[str] = set()
+    for caps, seen in session.execute(sa.select(FactoryRunner.capabilities,
+                                                FactoryRunner.last_seen_at).where(
+            FactoryRunner.workspace_id == workspace_id,
+            FactoryRunner.placement == Placement.SERVER.value,
+            FactoryRunner.revoked_at.is_(None))):
+        at = _offered_at(caps or {})
+        if at is None:
+            continue
+        if seen is not None:
+            seen = seen if seen.tzinfo is not None else seen.replace(tzinfo=UTC)
+            at = max(at, seen)
+        if (now - at).total_seconds() <= OFFER_FRESH_SECONDS:
+            offered.update(str(e) for e in (caps or {}).get("engines_ready") or [])
+    if not offered:
+        return []
+    runs = session.scalars(
+        sa.select(FactoryRun)
+        .where(FactoryRun.workspace_id == workspace_id,
+               FactoryRun.status == RunStatus.PENDING.value, FactoryRun.runner_id.is_(None),
+               FactoryRun.placement == Placement.SERVER.value,
+               FactoryRun.engine.in_(list(engines.ENGINES)),
+               FactoryRun.engine.not_in(sorted(offered)))
+        .order_by(FactoryRun.created_at, FactoryRun.id).limit(RETIRE_BATCH)).all()
+    retired: dict[str, list[str]] = {}
+    for run in runs:
+        reason = ENGINE_NOT_OFFERED.format(engine=run.engine)
+        if _cancel_pending(session, run.id, reason, now):
+            retired.setdefault(reason, []).append(run.id)
+    session.commit()
+    for reason, ids in retired.items():
+        logger.warning("factory_run_engine_not_offered ws=%s runs=%d", workspace_id, len(ids))
+        audit_cancelled(workspace_id, ids, reason, by)
+    return [r for ids in retired.values() for r in ids]
+
+
 def _lock_live_runner(session, runner: RunnerRef) -> bool:
     """Lock the runner's row for the rest of this transaction and say whether
     it is still live. A revoke locks the same row, so a claim and a revoke of
@@ -633,20 +774,57 @@ def _same_claim(run, nonce: str) -> bool:
 
 
 def _deliver(session, runner: RunnerRef, run, task, lease: str, now: datetime) -> Claim:
-    """Mint the run's MCP token into the open transaction, commit, and return
-    the Claim to send. Refused(503) when the token cannot be signed."""
+    """Mint the run's MCP token into the open transaction and, for a server
+    run on an API key, its model key on LiteLLM (src/factory/model_key.py);
+    commit, and return the Claim to send. Refused(503) when either cannot be
+    made just now; :class:`model_key.KeyDenied` when the run can definitely
+    get no model key (rolled back: the caller ends the run with the reason)."""
     claim = build_claim(run, task, lease)
     try:
+        # A run on somebody's own machine reads the code as that person.
         mcp, _expires = run_token.mint_run_token(
-            session, run, user_id=task.accountable_user_id,
+            session, run, user_id=run.started_by_user_id or task.accountable_user_id,
             lifetime_seconds=claim.deadline_seconds, now=now)
     except Exception as exc:
         session.rollback()
         logger.warning("factory_run_token_failed run=%s err=%s", run.id, type(exc).__name__)
         raise Refused(503, "the instance cannot issue the run's MCP token") from None
+    endpoint: dict[str, str] = {}
+    if model_key.needed(run):
+        try:
+            endpoint = model_key.mint_run_key(
+                run, lifetime_seconds=claim.deadline_seconds, now=now).claim_fields()
+        except model_key.KeyDenied:
+            session.rollback()
+            raise
+        except Exception as exc:
+            session.rollback()
+            logger.warning("factory_model_key_failed run=%s err=%s", run.id,
+                           type(exc).__name__)
+            raise Refused(503, "the instance cannot issue the run's model key just now") from None
+    if endpoint:
+        # Validated with the key in it, BEFORE the commit: the contract
+        # decides who may hold one, and a claim that breaks it is never a
+        # run left active with a live key and no answer.
+        try:
+            delivered = Claim.model_validate({**claim.model_dump(), "mcp_token": mcp,
+                                              **endpoint})
+        except (ValidationError, ValueError, TypeError) as exc:
+            session.rollback()
+            model_key.forget_run_keys([run.id])
+            raise model_key.KeyDenied(
+                f"the run's model endpoint breaks the claim contract: "
+                f"{_what_is_wrong(exc)}") from None
+    else:
+        delivered = claim.model_copy(update={"mcp_token": mcp})
     runner_seen(session, runner, now)
-    session.commit()
-    return claim.model_copy(update={"mcp_token": mcp})
+    try:
+        session.commit()
+    except Exception:
+        if endpoint:
+            model_key.forget_run_keys([run.id])
+        raise
+    return delivered
 
 
 def _end_held(session, runner: RunnerRef, run, reason: str, now: datetime,
@@ -660,6 +838,7 @@ def _end_held(session, runner: RunnerRef, run, reason: str, now: datetime,
         tokens = run_token.revoke_run_tokens(session, [run.id], by="factory", now=now)
         session.commit()
         run_token.forget(tokens)
+        model_key.forget_run_keys([run.id])
         logger.warning("factory_run_cancelled run=%s reason=%s", run.id, reason)
         audit_cancelled(run.workspace_id, [run.id], reason, f"runner:{runner.id}")
     else:
@@ -726,25 +905,35 @@ def redeliver(session, runner: RunnerRef, run, nonce: str, now: datetime) -> Cla
         session.rollback()
         return None
     old = run_token.revoke_run_tokens(session, [run.id], by=f"runner:{runner.id}", now=now)
-    claim = _deliver(session, runner, run, task, lease, now)
+    try:
+        claim = _deliver(session, runner, run, task, lease, now)
+    except model_key.KeyDenied as exc:
+        _end_held(session, runner, run, exc.reason[:MAX_SHORT], now,
+                  where=[FactoryRun.runner_id == runner.id,
+                         FactoryRun.lease_hash == run.lease_hash])
+        return None
     run_token.forget(old)
     logger.info("factory_run_redelivered run=%s runner=%s", run.id, runner.id)
     return claim
 
 
 def try_claim(session, runner: RunnerRef, engines_ready: list[str], *, nonce: str = "",
-              now: datetime | None = None) -> Claim | None:
+              now: datetime | None = None, protocol: int = PROTOCOL_VERSION,
+              stages: list[str] | None = None) -> Claim | None:
     """Take at most one pending run for ``runner`` and return its Claim with
     the lease and the run's MCP token, or None when there is none to take.
 
     ``nonce`` names this claim; a retry of it with the same nonce, after the
-    answer was lost, is handed the run again (:func:`redeliver`).
+    answer was lost, is handed the run again (:func:`redeliver`). ``stages``,
+    when given, takes only runs of those stages (a server runner's checks
+    slot: ``verify``).
 
     The rules that do not depend on the runner are in the query (workspace,
     placement, the terms' engine × model source cells, an accountable person
     who is a member); the rest are checked per run while the query is paged
     through, oldest first, so runs this runner may not take never hide the
-    ones it may. A run that no runner may definitely take is cancelled with
+    ones it may. A run whose claim needs a newer runner ``protocol`` than the
+    runner speaks stays pending, with UPDATE_NEEDED as its reason. A run that no runner may definitely take is cancelled with
     the reason; one whose rules could not be read is left pending. Commits
     what it changes."""
     from src.db.models import FactoryRun, FactoryRunner, FactoryTask
@@ -765,6 +954,9 @@ def try_claim(session, runner: RunnerRef, engines_ready: list[str], *, nonce: st
     ready = tuple(sorted({str(e) for e in engines_ready if e}))
     if not ready:
         return None
+    if runner.placement == Placement.SERVER.value:
+        record_offer(session, runner, ready, now)
+        retire_not_offered(session, runner.workspace_id, now, by=f"runner:{runner.id}")
     base = (sa.select(FactoryRun, FactoryTask)
             .join(FactoryTask, FactoryTask.id == FactoryRun.task_id)
             .where(FactoryRun.workspace_id == runner.workspace_id,
@@ -776,7 +968,9 @@ def try_claim(session, runner: RunnerRef, engines_ready: list[str], *, nonce: st
                    _cell_allowed(runner.placement),
                    FactoryTask.accountable_user_id.is_not(None), _is_member()))
     if runner.placement == Placement.LOCAL.value:
-        base = base.where(FactoryTask.accountable_user_id == runner.owner_user_id)
+        base = base.where(FactoryRun.started_by_user_id == runner.owner_user_id)
+    if stages:
+        base = base.where(FactoryRun.stage.in_(list(stages)))   # a checks slot
     # Every attempt reads from the oldest pending run again: runs are not
     # made in (created_at, id) order, so a position kept between attempts
     # would pass over a takeable run that sorts before it.
@@ -808,6 +1002,11 @@ def try_claim(session, runner: RunnerRef, engines_ready: list[str], *, nonce: st
                 continue
             if unfit(runner, run, task) is not None:
                 continue        # another runner's run: left pending
+            if protocol_needed(dict(run.claim_spec or {})) > protocol:
+                if run.status_reason != UPDATE_NEEDED:
+                    run.status_reason = UPDATE_NEEDED
+                    session.commit()
+                continue        # left pending for a runner that speaks it
             if not _lock_live_runner(session, runner):
                 session.rollback()
                 return None
@@ -820,19 +1019,34 @@ def try_claim(session, runner: RunnerRef, engines_ready: list[str], *, nonce: st
                            sa.exists().where(FactoryRunner.id == runner.id,
                                              FactoryRunner.revoked_at.is_(None))],
                     values={"runner_id": runner.id, "lease_hash": digest, "heartbeat_at": now,
+                            "status_reason": sa.case(
+                                (FactoryRun.status_reason == UPDATE_NEEDED, ""),
+                                else_=FactoryRun.status_reason),
                             "claimed_at": now, "claim_nonce_hash": nonce_hash(nonce),
                             "agent_session_id": sa.func.coalesce(FactoryRun.agent_session_id,
                                                                  FactoryRun.id)},
                     now=now)
             except sa.exc.IntegrityError:
                 # The runner took another run in a claim running beside this one
-                # (one held run per runner is a unique index).
+                # (one held run per runner is a unique index), or its owner
+                # already holds a run on their own subscription on another
+                # runner (one per person, another one): this one waits.
                 session.rollback()
                 return None
             if not taken:
                 session.rollback()
                 continue
-            claim = _deliver(session, runner, run, task, lease, now)
+            try:
+                claim = _deliver(session, runner, run, task, lease, now)
+            except model_key.KeyDenied as exc:
+                reason = exc.reason[:MAX_SHORT]
+                if _cancel_pending(session, run.id, reason, now):
+                    session.commit()
+                    audit_cancelled(runner.workspace_id, [run.id], reason,
+                                    f"runner:{runner.id}")
+                else:
+                    session.rollback()
+                continue
             logger.info("factory_run_claimed run=%s runner=%s placement=%s",
                         run.id, runner.id, runner.placement)
             return claim
@@ -881,7 +1095,10 @@ def own_run(session, runner: RunnerRef, run_id: str, lease: str):
         session.rollback()
         raise Refused(503, "the instance cannot check the run's access just now; "
                            "send it again") from None
-    if not allowed:
+    if not allowed and not (stops.requested(run) is not None
+                            and runner.placement == Placement.SERVER.value):
+        # A run asked to stop (src/factory/stops.py) on a server runner may
+        # still hand back what it did; everything it reports ends it.
         _end_held(session, runner, run, PEOPLE_GONE, datetime.now(UTC),
                   where=_held_by(runner, lease))
         raise Refused(409, "the run is over", status=RunStatus.CANCELLED.value,
@@ -895,15 +1112,51 @@ def _refuse_after_a_lost_race(session, runner: RunnerRef, run_id: str, lease: st
     return Refused(409, "the run changed while this report was written; send it again")
 
 
-def heartbeat(session, runner: RunnerRef, run_id: str, lease: str,
-              now: datetime | None = None) -> Control:
-    """Keep the lease. TODO(factory pipeline): a person's answer to a question
-    of the agent comes back here as ``Control(action="steer", message=…)``;
-    nothing stores such answers yet, so the answer is always "continue"."""
+#: A run a runner took this recently is not called lost when its heartbeat
+#: does not name it: the heartbeat may have left before the claim came back.
+LOST_GRACE_SECONDS = 60
+
+
+def release_unheld(session, runner: RunnerRef, holding: list[str],
+                   now: datetime | None = None) -> list[str]:
+    """The runner says it holds only ``holding``: every other run it holds,
+    taken more than :data:`LOST_GRACE_SECONDS` ago, ends stale with
+    :data:`LOST_REASON` (its tokens revoked, its keys deleted), and the
+    pipeline makes it again. Commits. Returns the runs it ended."""
     from src.db.models import FactoryRun
 
     now = now or datetime.now(UTC)
-    own_run(session, runner, run_id, lease)
+    since = now - timedelta(seconds=LOST_GRACE_SECONDS)
+    taken = sa.func.coalesce(FactoryRun.started_at, FactoryRun.created_at)
+    candidates = session.execute(sa.select(FactoryRun.id, FactoryRun.status).where(
+        FactoryRun.runner_id == runner.id,
+        FactoryRun.status.in_([st.value for st in RUN_HELD]),
+        FactoryRun.id.not_in(list(holding) or [""]), taken < since)).all()
+    ended = [run_id for run_id, status in candidates
+             if transition(session, FactoryRun, run_id, expected=status, target=RunStatus.STALE,
+                           where=[FactoryRun.runner_id == runner.id],
+                           values={"status_reason": LOST_REASON}, now=now)]
+    tokens = run_token.revoke_run_tokens(session, ended, by=f"runner:{runner.id}", now=now)
+    session.commit()
+    run_token.forget(tokens)
+    model_key.forget_run_keys(ended)
+    for run_id in ended:
+        logger.info("factory_run_lost run=%s runner=%s", run_id, runner.id)
+        _after_result(run_id, RunStatus.STALE)
+    return ended
+
+
+def heartbeat(session, runner: RunnerRef, run_id: str, lease: str,
+              now: datetime | None = None) -> Control:
+    """Keep the lease, and answer ``stop`` (with why) when the run is to stop
+    and hand back what it did (src/ee/factory/stops.py: access ended, the
+    factory switched off, the licence ending, the tracker's text changed),
+    else ``continue``. ``steer`` is not answered: nothing stores a person's
+    answer to a running agent."""
+    from src.db.models import FactoryRun
+
+    now = now or datetime.now(UTC)
+    stop = stops.requested(own_run(session, runner, run_id, lease))
     runner_seen(session, runner, now)       # the runner's row first, then the run's
     moved = session.execute(
         sa.update(FactoryRun)
@@ -914,6 +1167,9 @@ def heartbeat(session, runner: RunnerRef, run_id: str, lease: str,
     if moved != 1:
         raise _refuse_after_a_lost_race(session, runner, run_id, lease)
     session.commit()
+    if stop is not None:
+        # The runner stops the agent and hands back what it did so far.
+        return Control(action="stop", message=stop[:MAX_SHORT])
     return Control()
 
 
@@ -969,8 +1225,114 @@ def store_events(session, runner: RunnerRef, run_id: str, batch: EventBatch,
     raise Refused(409, "the run changed while this report was written; send it again")
 
 
+# ─── a run's data plane (design §15.2, §17.4 items 1 and 6) ──────────
+
+#: The largest transcript one run keeps (the engine's record, for resume).
+MAX_TRANSCRIPT_BYTES = 16 * 1024 * 1024
+#: The largest patch series one repository of a run takes: what the pipeline
+#: reads it with (src/factory/patches.py) refuses anything larger anyway.
+MAX_PATCH_BYTES = MAX_SERIES_BYTES
+
+
+def _server_run(session, runner: RunnerRef, run_id: str, lease: str | None):  # noqa: ANN202
+    """The run, for its data plane: ``runner``'s, with ``lease``, a server run.
+    Refused(404) for anything else, like every per-run call; Refused(409) for
+    the holder of the right lease when the run is over (:func:`own_run`)."""
+    try:
+        Heartbeat(lease=lease or "")      # the contract's shape of a lease
+    except ValidationError:
+        raise Refused(404, NOT_YOURS) from None
+    run = own_run(session, runner, run_id, lease)
+    if run.placement != Placement.SERVER.value:
+        raise Refused(404, NOT_YOURS)
+    return run
+
+
+def _run_slug(run, slug: str) -> str:
+    if slug not in [str(s) for s in (run.repo_slugs or [])]:
+        raise Refused(404, NOT_YOURS)
+    return slug
+
+
+def bundle_file(session, runner: RunnerRef, run_id: str, lease: str | None, slug: str):  # noqa: ANN201
+    """The path of the bundle the pipeline made of ``slug`` for this run, for
+    the runner holding its lease. Refused(404) when there is none."""
+    run = _server_run(session, runner, run_id, lease)
+    _run_slug(run, slug)
+    try:
+        found = run_files.path(run.id, f"bundle/{slug}")
+    except run_files.RunFileError:
+        raise Refused(404, NOT_YOURS) from None
+    if not found.is_file() or found.is_symlink():
+        raise Refused(404, "no bundle for this repository of the run")
+    return found
+
+
+def check_upload(session, runner: RunnerRef, run_id: str, lease: str | None, *,
+                 patch_slug: str | None = None) -> None:
+    """Whether the runner holding this run's lease may send its transcript
+    (``patch_slug`` None) or the patch series of ``patch_slug``. Asked before
+    the body is read, and again when it is stored."""
+    run = _server_run(session, runner, run_id, lease)
+    if patch_slug is not None:
+        _run_slug(run, patch_slug)
+        if run.stage != Stage.IMPLEMENT.value:
+            raise Refused(409, "only an implement run sends a patch series")
+
+
+def store_patch(session, runner: RunnerRef, run_id: str, lease: str | None, slug: str,
+                data: bytes) -> str:
+    """Keep the patch series of ``slug`` as ``patch/<slug>`` of the run,
+    replacing an earlier upload whole; returns its sha256, which the result's
+    ``PatchFile`` must name. What the series holds is the pipeline's to judge
+    (src/factory/patches.py): here it is bytes."""
+    check_upload(session, runner, run_id, lease, patch_slug=slug)
+    if len(data) > MAX_PATCH_BYTES:
+        raise Refused(413, f"a patch series is at most {MAX_PATCH_BYTES} bytes")
+    return run_files.put(run_id, f"patch/{slug}", data)
+
+
+def store_transcript(session, runner: RunnerRef, run_id: str, lease: str | None,
+                     data: bytes) -> str:
+    """Keep the run's transcript, replacing the one before whole."""
+    check_upload(session, runner, run_id, lease)
+    if len(data) > MAX_TRANSCRIPT_BYTES:
+        raise Refused(413, f"a transcript is at most {MAX_TRANSCRIPT_BYTES} bytes")
+    return run_files.put(run_id, "transcript", data)
+
+
+def read_transcript(session, runner: RunnerRef, run_id: str, lease: str | None) -> bytes:
+    run = _server_run(session, runner, run_id, lease)
+    data = run_files.read(run.id, "transcript")
+    if data is None:
+        raise Refused(404, "no transcript for this run")
+    return data
+
+
 _OUTCOME = {"complete": RunStatus.COMPLETE, "error": RunStatus.ERROR,
-            "cancelled": RunStatus.CANCELLED}
+            "cancelled": RunStatus.CANCELLED, "lost": RunStatus.STALE}
+LOST_REASON = "the runner restarted and lost the run"
+
+#: Called after a result is committed, with the run's id and the status it
+#: finished in: how the pipeline (src/ee/factory/pipeline.py) hears of it. A
+#: hook that fails is logged and changes nothing about the stored result.
+ResultHook = Callable[[str, RunStatus], None]
+_RESULT_HOOKS: list[ResultHook] = []
+
+
+def on_result(hook: ResultHook) -> None:
+    """Register ``hook``; once, however often it is registered."""
+    if hook not in _RESULT_HOOKS:
+        _RESULT_HOOKS.append(hook)
+
+
+def _after_result(run_id: str, status: RunStatus) -> None:
+    for hook in list(_RESULT_HOOKS):
+        try:
+            hook(run_id, status)
+        except Exception as exc:  # noqa: BLE001 — the result is stored; the pipeline retries
+            logger.warning("factory_result_hook_failed run=%s err=%s", run_id,
+                           type(exc).__name__)
 
 
 def store_result(session, runner: RunnerRef, run_id: str,
@@ -997,12 +1359,38 @@ def store_result(session, runner: RunnerRef, run_id: str,
         check_result(claim, result)
     except ResultRefused as exc:
         raise Refused(422, str(exc)) from None
+    # A series the result names that was not uploaded, or not as named, does
+    # not refuse the result: the run ends now, with its keys, and the
+    # pipeline, which reads each series back and checks its sha256 before
+    # anything is built from it, counts the attempt as failed and makes the
+    # next one (src/ee/factory/pipeline.py). Refused, the runner could only
+    # send the same result again, and the run would hold its keys until its
+    # lease ran out.
     target = _OUTCOME[result.outcome]
+    stored = result.model_dump(mode="json", exclude={"lease"})
+    reason = "" if target is RunStatus.COMPLETE else result.summary[:MAX_SHORT]
+    if target is RunStatus.STALE:
+        reason = (f"{LOST_REASON}: {result.summary}" if result.summary else LOST_REASON)[:MAX_SHORT]
+    stop = stops.requested(run)
+    if stop is not None:
+        # Asked to stop (src/factory/stops.py): whatever the runner says, the
+        # run ends cancelled with the reason it was stopped for, and the
+        # request stays with the result for the wind-down to read.
+        target, reason = RunStatus.CANCELLED, stop[:MAX_SHORT]
+        stored[stops.STOP_KEY] = (run.result or {}).get(stops.STOP_KEY)
+    # What the run's model key spent, as LiteLLM counted it, read before the
+    # key is deleted: an engine that reports no cost still counts. A run that
+    # ended in error with its budget spent, or on LiteLLM's budget refusal,
+    # ended because of its budget, and says so.
+    spent = max(result.usage.cost_usd, model_key.spent(run) or 0.0)
+    budget = float(run.budget_usd or 0)
+    if target is RunStatus.ERROR and budget > 0 and (
+            spent >= budget - 1e-9 or model_key.budget_refused(result.summary)):
+        reason = model_key.budget_reason(budget)
     values = {
         "tokens_in": result.usage.tokens_in, "tokens_out": result.usage.tokens_out,
-        "spent_usd": result.usage.cost_usd, "heartbeat_at": now,
-        "result": result.model_dump(mode="json", exclude={"lease"}),
-        "status_reason": "" if target is RunStatus.COMPLETE else result.summary[:MAX_SHORT],
+        "spent_usd": spent, "heartbeat_at": now,
+        "result": stored, "status_reason": reason,
     }
     current = run.status
     runner_seen(session, runner, now)       # the runner's row first, then the run's
@@ -1021,15 +1409,20 @@ def store_result(session, runner: RunnerRef, run_id: str,
     tokens = run_token.revoke_run_tokens(session, [run.id], by=f"runner:{runner.id}", now=now)
     session.commit()
     run_token.forget(tokens)
+    model_key.forget_run_keys([run.id])
     logger.info("factory_run_finished run=%s runner=%s status=%s", run.id, runner.id, target.value)
+    _after_result(run.id, target)
     return target
 
 
 __all__ = [
-    "MAX_RUNNERS_PER_PERSON", "NOT_YOURS", "OPERATOR", "TOKEN_PREFIX", "People", "Refused",
+    "ENGINE_NOT_OFFERED", "OFFER_FRESH_SECONDS", "record_offer", "retire_not_offered",
+    "MAX_PATCH_BYTES", "MAX_RUNNERS_PER_PERSON", "MAX_TRANSCRIPT_BYTES", "NOT_YOURS", "OPERATOR",
+    "TOKEN_PREFIX", "People", "Refused",
     "Revoked", "RunnerRef", "Unsure", "audit_cancelled", "authenticate", "build_claim",
-    "heartbeat", "new_runner_token", "nonce_hash",
-    "own_run", "provision_server_runner", "redeliver", "register_local_runner",
+    "bundle_file", "check_upload", "heartbeat", "new_runner_token", "nonce_hash", "on_result",
+    "own_run", "provision_server_runner", "read_transcript", "redeliver",
+    "register_local_runner",
     "retire_untakeable", "revoke_runner", "runner_seen", "runner_token_hash", "store_events",
-    "store_result", "try_claim", "unfit", "untakeable",
+    "store_patch", "store_result", "store_transcript", "try_claim", "unfit", "untakeable",
 ]

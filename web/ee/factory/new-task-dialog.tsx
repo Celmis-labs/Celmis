@@ -90,6 +90,7 @@ function NewTaskForm({ status, onDone }: { status: FactoryStatusDoc; onDone: () 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
+  const [complex, setComplex] = useState(false);
 
   const repos = useQuery({
     queryKey: ["repos"],
@@ -106,6 +107,7 @@ function NewTaskForm({ status, onDone }: { status: FactoryStatusDoc; onDone: () 
         title: title.trim(),
         description: description.trim(),
         repo_slugs: picked,
+        size_class: complex ? "complex" : "small",
       }),
     onSuccess: (task) => {
       toast.success(t("factory.new.created"));
@@ -152,6 +154,18 @@ function NewTaskForm({ status, onDone }: { status: FactoryStatusDoc; onDone: () 
           onChange={(e) => setDescription(e.target.value)}
           placeholder={t("factory.new.descriptionPlaceholder")}
         />
+      </div>
+      <div className="flex items-start gap-2.5">
+        <Checkbox
+          id="factory-new-complex"
+          checked={complex}
+          onChange={(e) => setComplex(e.target.checked)}
+          className="mt-0.5"
+        />
+        <div className="space-y-0.5">
+          <Label htmlFor="factory-new-complex">{t("factory.new.complexLabel")}</Label>
+          <p className="text-xs text-[var(--color-muted-foreground)]">{t("factory.new.complexHint")}</p>
+        </div>
       </div>
       <fieldset className="space-y-1.5">
         <legend className="text-sm font-medium">{t("factory.new.reposLabel")}</legend>

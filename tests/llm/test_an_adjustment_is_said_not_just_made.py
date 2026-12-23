@@ -32,6 +32,8 @@ from pathlib import Path
 
 import pytest
 
+from src.llm import capabilities
+
 #: Known to the installed LiteLLM; its probe offers every effort word and the
 #: live API refuses "minimal" — the model the reasoning refusal was measured on.
 MODEL = "gemini/gemini-3.7-flash"
@@ -328,17 +330,31 @@ def test_the_next_call_withholds_the_temperature_up_front_and_still_says_so(
     assert _last_audit_extra(tmp_path)["temperature_dropped"] == second.temperature_dropped
 
 
-def test_a_different_temperature_is_a_different_fact(tmp_path, provider):
-    """The memory holds what was measured, not a theory about the model: 0.1
-    refused says nothing about 0.7, which goes out and is measured itself."""
+def test_a_model_that_takes_one_temperature_only_is_not_paid_for_per_value(
+        tmp_path, provider):
+    """The provider's own sentence says which value it takes ("only
+    temperature=1 is supported"): once refused, every other value is withheld
+    on that evidence (a review's agents ask 0.0, 0.1 and 0.2, and each paid a
+    400 to re-learn it), and the one it takes still goes out."""
     fake = provider(refuse_temperature=True)
     client = _client(tmp_path)
     _generate(client, temperature=0.1)
     calls_before = len(fake.kwargs_seen)
 
-    _generate(client, temperature=0.7)
+    other = _generate(client, temperature=0.7)
 
-    assert fake.temperatures[calls_before] == 0.7, "0.7 was withheld on 0.1's evidence"
+    assert len(fake.kwargs_seen) - calls_before == 1
+    assert "temperature" not in fake.kwargs_seen[-1]
+    assert other.temperature_dropped and TEMPERATURE_SENTENCE in other.temperature_dropped
+    assert capabilities.refused_temperature(MODEL, 1) is None
+
+
+def test_a_refusal_that_names_no_value_it_takes_is_about_that_value_only():
+    """Without the provider saying which value it takes, 0.1 refused says
+    nothing about 0.7: that one goes out and is measured itself."""
+    capabilities.record_temperature_refusal(MODEL, 0.1, "temperature=0.1 is not supported")
+    assert capabilities.refused_temperature(MODEL, 0.1) is not None
+    assert capabilities.refused_temperature(MODEL, 0.7) is None
 
 
 def test_a_temperature_refusal_the_retry_disproves_is_withdrawn(tmp_path, provider):

@@ -71,11 +71,16 @@ def test_an_unknown_placement_or_source_is_a_refusal_not_a_crash(placement, sour
         check("opencode", placement, source)
 
 
-def test_claude_code_runs_through_the_sdk_on_the_server_and_the_cli_locally() -> None:
-    assert ENGINES["claude-code"].launch == {Placement.SERVER: Launch.CLAUDE_SDK,
-                                              Placement.LOCAL: Launch.CLAUDE_CLI}
+def test_claude_code_runs_through_its_acp_adapter_on_the_server_and_the_cli_locally() -> None:
+    from src.factory.engine_image import CLAUDE_CODE_ACP_COMMAND
+
+    spec = ENGINES["claude-code"]
+    assert spec.launch == {Placement.SERVER: Launch.ACP, Placement.LOCAL: Launch.CLAUDE_CLI}
+    assert spec.acp_command == CLAUDE_CODE_ACP_COMMAND
+    # On the server an API key only, never a subscription.
+    assert spec.sources[Placement.SERVER] == frozenset({ModelSource.API_KEY})
 
 
 def test_the_claude_note_says_what_anthropic_requires_of_the_sdk() -> None:
     note = ENGINES["claude-code"].terms_note
-    assert "Agent SDK" in note and "API key" in note
+    assert "Agent SDK" in note and "API key" in note and "subscription" in note
