@@ -34,6 +34,7 @@ import {
 import { SettingsDialog } from "@/app/(app)/factory/_components/settings-dialog";
 import { TaskList } from "@/app/(app)/factory/_components/task-list";
 import { EngineChoice } from "@/ee/factory/engine-choice";
+import { PolicyForm } from "@/ee/factory/policy-form";
 import { NewTaskDialog } from "@/ee/factory/new-task-dialog";
 import { RetryButton } from "@/ee/factory/retry-task";
 import { TrackerSettings } from "@/ee/factory/tracker-settings";
@@ -106,7 +107,10 @@ function Overview({ status }: { status: FactoryStatusDoc }) {
           >
             <TrackerSettings status={status} />
             {status.can_grant && status.licensed && (
-              <SettingsDialog><EngineChoice status={status} /></SettingsDialog>
+              <SettingsDialog>
+                <EngineChoice status={status} />
+                <PolicyForm status={status} />
+              </SettingsDialog>
             )}
             <WorkspaceSwitch status={status} />
             <Link href="/factory/runners" className={buttonVariants({ variant: "outline" })}>
