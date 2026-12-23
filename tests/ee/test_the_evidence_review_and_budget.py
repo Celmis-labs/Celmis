@@ -82,7 +82,7 @@ def test_a_test_that_only_gained_lines_is_named_apart_and_does_not_fail() -> Non
     assert evidence.test_changes(repos) == {"deleted": [], "changed": [],
                                             "extended": [f"{A_REPO}: tests/test_app.py"]}
     row = evidence.rows(repos, "")[1]
-    assert row[2] == "passed" and row[1].startswith("Existing tests only gained lines:")
+    assert row[2] == "passed" and row[1].startswith("Existing tests only gained lines")
     body = "\n".join(evidence.pr_lines(repos, lambda t: t))
     assert "Existing tests that only gained lines" in body
 
@@ -92,6 +92,22 @@ def test_a_test_that_only_gained_lines_is_named_apart_and_does_not_fail() -> Non
     repos[A_REPO]["diff"] = changed
     assert evidence.test_changes(repos)["changed"] == [f"{A_REPO}: tests/test_app.py"]
     assert evidence.rows(repos, "")[1][2] == "failed"
+
+    # An import line rewritten as a longer block takes nothing of a test.
+    imports = _diff("tests/test_app.py", "-from app import cli, fetch",
+                    "+from app import (", "+    cli,", "+    fetch,", "+    retry,", "+)",
+                    " ", " def test_fetch():")
+    repos[A_REPO]["diff"] = imports
+    assert evidence.test_changes(repos)["extended"] == [f"{A_REPO}: tests/test_app.py"]
+    # A name taken out of a block of imports is one of them too ...
+    block = _diff("tests/test_app.py", " from app import (", "-    cli,", "     fetch,", " )")
+    repos[A_REPO]["diff"] = block
+    assert evidence.test_changes(repos)["extended"] == [f"{A_REPO}: tests/test_app.py"]
+    # ... but an indented import inside a test is the test's own code.
+    inner = _diff("tests/test_app.py", " def test_fetch():", "-    from app import fetch",
+                  "+    from app import retry")
+    repos[A_REPO]["diff"] = inner
+    assert evidence.test_changes(repos)["changed"] == [f"{A_REPO}: tests/test_app.py"]
 
     # A diff that is not shown whole is never read as only added.
     repos[A_REPO].update(diff=added, not_shown=["tests/test_app.py"])

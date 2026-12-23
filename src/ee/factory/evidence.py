@@ -8,7 +8,8 @@ from what the agent says about its change:
 
     ci_files      files that run in CI (workflows, pipeline files) the change touched
     test_changes  tests the change deleted, or took or changed lines of (a new
-                  test is not flagged; one that only gained lines is named apart)
+                  test is not flagged; one that only gained lines, its imports
+                  rewritten at most, is named apart)
 
 and the agent's own summary as a row of its own, labelled as its claim. The
 same facts go into the PR body (:func:`pr_lines`). The checks run on the
@@ -52,9 +53,36 @@ def ci_files(repos: dict[str, dict[str, Any]]) -> list[str]:
     return [f"{slug}: {path}" for slug, _status, path in _files(repos) if is_ci_file(path)]
 
 
+#: A line of a module's own imports, at its top level (Python, JavaScript).
+_IMPORT = re.compile(r"^(import\s|from\s+\S+\s+import\s)")
+
+
+def _takes_only_imports(lines: list[str]) -> bool:
+    """The hunks' lines (after the file header) take away nothing but import
+    lines at the top level: one ``from x import a, b`` rewritten as a longer
+    block. Read on the old side (context and taken lines), so a taken line
+    inside an import block that spans lines counts as an import too."""
+    in_block = False
+    for line in lines:
+        if line.startswith("@@"):
+            in_block = False
+            continue
+        if line.startswith("+") or not line:
+            continue
+        text = line[1:]
+        imports = in_block or bool(_IMPORT.match(text))
+        if _IMPORT.match(text) and text.rstrip().endswith("("):
+            in_block = True
+        elif in_block and ")" in text:
+            in_block = False
+        if line.startswith("-") and not imports:
+            return False
+    return True
+
+
 def _only_added(info: dict[str, Any], path: str) -> bool:
-    """The file's diff, shown in full, adds lines and takes none away. A diff
-    that is not there, or not whole, is not read as only added."""
+    """The file's diff, shown in full, adds lines and takes none away but its
+    imports. A diff that is not there, or not whole, is not read as only added."""
     if path in (info.get("not_shown") or []):
         return False
     for name, section in diff_sections(str(info.get("diff") or "")):
@@ -63,7 +91,7 @@ def _only_added(info: dict[str, Any], path: str) -> bool:
         hunks = section.split("\n@@", 1)
         if len(hunks) < 2:
             return False
-        return not any(line.startswith("-") for line in hunks[1].splitlines())
+        return _takes_only_imports(("@@" + hunks[1]).splitlines())
     return False
 
 
@@ -92,7 +120,8 @@ def rows(repos: dict[str, dict[str, Any]], summary: str) -> list[tuple]:
          {"files": ci}),
         ("test_changes", ("Existing tests deleted, or with lines taken or changed: "
                           + ", ".join(touched)) if touched
-         else ("Existing tests only gained lines: " + ", ".join(tests["extended"]))
+         else ("Existing tests only gained lines (their imports rewritten at most): "
+               + ", ".join(tests["extended"]))
          if tests["extended"] else "No existing test was deleted or changed",
          "failed" if touched else "passed", "harness", tests),
         ("agent_summary", "The agent's summary of its change: " + (summary.strip() or "(none)"),
