@@ -7229,6 +7229,7 @@
   "factory.complex.open": "Abrir",
   "factory.complex.now": "Ahora",
   "factory.complex.nothingRuns": "No se ejecuta nada en este momento.",
+  "factory.complex.waitingForYou": "Le espera: {what}",
   "factory.complex.stepsTitle": "Pasos, en el orden en que se fusionan",
   "factory.complex.noStepsYet": "Los pasos aparecen una vez tomada la decisión, antes de que empiece «{stage}».",
   "factory.complex.after": "después de {steps}",
@@ -7253,6 +7254,7 @@
   "factory.complex.ownerSystem": "el sistema",
   "factory.complex.showAll": "Mostrar los {count}",
   "factory.complex.showFewer": "Mostrar menos",
+  "factory.complex.goalMore": "Mostrar todo",
   "factory.progress.research": "Investigación",
   "factory.progress.deciding": "Decisión",
   "factory.progress.building": "Construcción",
@@ -7328,5 +7330,11 @@
   "factory.retryTask.changed": "La tarea cambió: ya no está fallida o su texto cambió desde que se aprobó el plan. Se volvió a leer la página.",
   "factory.retryTask.unavailable": "Este servidor aún no puede volver a ejecutar una tarea fallida.",
   "factory.retryTask.failed": "No se pudo iniciar la tarea de nuevo.",
-  "factory.retryTask.noReason": "La tarea falló."
+  "factory.retryTask.noReason": "La tarea falló.",
+  "factory.deploy.waiting": "Fusionado. Esperando a que empiece el despliegue.",
+  "factory.deploy.following": "Fusionado. Siguiendo el despliegue.",
+  "factory.deploy.done": "Desplegado.",
+  "factory.deploy.failed": "El despliegue falló.",
+  "factory.deploy.mergeLine": "{repo}: fusionado en {base} como {sha}",
+  "factory.deploy.revertLine": "{repo}: pull request de reversión, lo fusiona una persona"
 }

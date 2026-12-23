@@ -11,9 +11,9 @@
  * from checks and the Celmis review shown as advice (see EvidenceList).
  */
 
-import { use, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeftIcon, ExternalLinkIcon, ScrollTextIcon } from "lucide-react";
 
 import { ComplexView } from "@/app/(app)/factory/_components/complex-view";
@@ -39,10 +39,11 @@ import { RetryTask } from "@/ee/factory/retry-task";
 import { StartOnMyMachine } from "@/ee/factory/start-on-my-machine";
 import { ApiError } from "@/lib/api";
 import {
-  agentRun, authorKind, factoryApi, latestArtifact, planSteps, safeHref, usd, useRepoNames,
+  agentRun, authorKind, factoryApi, latestArtifact, planSteps, reposOf, safeHref, usd, useRepoNames, waitsForAnswers,
+  type MergedRepo, type RevertPull,
   type FactoryStatusDoc, type FactoryTaskDetail,
 } from "@/lib/factory";
-import { isMockComplexId, useComplexTask } from "@/lib/factory-complex";
+import { isMockComplexId, useComplexTask, whatKey } from "@/lib/factory-complex";
 import { formatDateTime } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
@@ -61,11 +62,12 @@ export default function FactoryTaskPage({ params }: { params: Promise<{ id: stri
 /** A complex task's own page, with `log` (the task's own gates and runs) as
  *  its Log tab; `plain`, the page any task has, while the complex view cannot
  *  be read. */
-function ComplexLoader({ id, plain, log, ownGate }: {
+function ComplexLoader({ id, plain, log, ownGate, ownWait }: {
   id: string;
   plain?: React.ReactNode;
   log?: React.ReactNode;
   ownGate?: React.ReactNode;
+  ownWait?: string | null;
 }) {
   const t = useT();
   const complex = useComplexTask(id);
@@ -79,14 +81,28 @@ function ComplexLoader({ id, plain, log, ownGate }: {
   if (!complex.data) {
     return plain ?? <NotFound title={t("factory.task.missingTitle")} body={t("factory.task.missingBody")} />;
   }
-  return <ComplexView task={complex.data} log={log} ownGate={ownGate} />;
+  return <ComplexView task={complex.data} log={log} ownGate={ownGate} ownWait={ownWait} />;
 }
 
-/** A complex task's own decision while it waits for a person: its spec, or
- *  the steps its plan splits it into. `plan` false leaves the steps to the
- *  Plan tab, where a plain page already decides them. */
-function OwnGate({ task, plan = true }: { task: FactoryTaskDetail; plan?: boolean }) {
+/** What a task waits for a person to do, in words, or null while it does not
+ *  ("Answer the questions" only once the agent has asked them). */
+function ownWaitText(t: ReturnType<typeof useT>, task: FactoryTaskDetail): string | null {
+  if (task.status === "clarifying" && !waitsForAnswers(task)) return null;
+  const key = whatKey("needs_you", task.status);
+  return key ? t(key) : null;
+}
+
+/** A complex task's own decision while it waits for a person: the agent's
+ *  questions, its spec, or the steps its plan splits it into, each with its
+ *  form. `plain`: on the page any task has, which already carries the
+ *  questions and the plan gate, only the spec. */
+function OwnGate({ task, status, plain = false }: {
+  task: FactoryTaskDetail;
+  status: FactoryStatusDoc;
+  plain?: boolean;
+}) {
   const t = useT();
+  if (!plain && waitsForAnswers(task)) return status.licensed ? <ClarifyAnswers task={task} status={status} /> : null;
   if (task.status === "awaiting_spec_approval") {
     return (
       <Card>
@@ -98,7 +114,7 @@ function OwnGate({ task, plan = true }: { task: FactoryTaskDetail; plan?: boolea
       </Card>
     );
   }
-  const steps = plan && task.status === "awaiting_plan_approval"
+  const steps = !plain && task.status === "awaiting_plan_approval"
     ? planSteps(latestArtifact(task.artifacts, "plan"))
     : null;
   if (!steps) return null;
@@ -149,6 +165,18 @@ function TaskView({ id, status }: { id: string; status: FactoryStatusDoc }) {
     queryFn: () => factoryApi.task(token!, id),
     enabled: !!token,
   });
+  // An answer or a decision here moves the task on: the complex view and the
+  // overview read the same task, so they are read again with it.
+  const qc = useQueryClient();
+  const moved = task.data ? `${task.data.status}:${task.data.updated_at}` : null;
+  const seen = useRef<string | null>(null);
+  useEffect(() => {
+    const first = seen.current === null;
+    seen.current = moved;
+    if (!moved || first) return;
+    void qc.invalidateQueries({ queryKey: ["factory-complex", id] });
+    void qc.invalidateQueries({ queryKey: ["factory-overview"] });
+  }, [moved, id, qc]);
 
   if (task.isPending) {
     return (
@@ -176,12 +204,14 @@ function TaskView({ id, status }: { id: string; status: FactoryStatusDoc }) {
 
   const d = task.data;
   if (d.size_class === "complex") {
+    const ownWait = ownWaitText(t, d);
     return (
       <ComplexLoader
         id={id}
         plain={<PlainTask task={d} status={status} />}
         log={<div className="space-y-4"><TaskBody task={d} status={status} /></div>}
-        ownGate={<OwnGate task={d} />}
+        ownGate={<OwnGate task={d} status={status} />}
+        ownWait={ownWait}
       />
     );
   }
@@ -196,7 +226,7 @@ function PlainTask({ task: d, status }: { task: FactoryTaskDetail; status: Facto
       description={d.external_key || undefined}
       parentId={d.parent_id}
     >
-      {d.size_class === "complex" && <OwnGate task={d} plan={false} />}
+      {d.size_class === "complex" && <OwnGate task={d} status={status} plain />}
       <TaskBody task={d} status={status} />
     </Frame>
   );
@@ -211,6 +241,7 @@ function TaskBody({ task: d, status }: { task: FactoryTaskDetail; status: Factor
       <LocalModelNote runs={d.runs} />
       <WritebackNote artifacts={d.artifacts} />
       <EndReason task={d} action={<RetryTask task={d} status={status} />} />
+      <DeployNote task={d} />
       {status.licensed && <AcceptTask task={d} status={status} />}
       {status.licensed && <EditTask task={d} status={status} />}
       {status.licensed && <StartOnMyMachine task={d} status={status} />}
@@ -225,6 +256,59 @@ function TaskBody({ task: d, status }: { task: FactoryTaskDetail; status: Factor
         <SidePanel task={d} />
       </div>
     </>
+  );
+}
+
+const DEPLOY_KEY: Record<string, string> = {
+  merged: "factory.deploy.waiting",
+  measuring: "factory.deploy.following",
+  measured: "factory.deploy.done",
+  failed: "factory.deploy.failed",
+};
+
+/** After the merge: what was merged where, whether its deploy is followed,
+ *  done or failed, and the revert pull request Celmis opened for a person to
+ *  merge when it failed. */
+function DeployNote({ task }: { task: FactoryTaskDetail }) {
+  const t = useT();
+  const repoName = useRepoNames();
+  const merged = reposOf<MergedRepo>(latestArtifact(task.artifacts, "merge"));
+  const reverts = reposOf<RevertPull>(latestArtifact(task.artifacts, "revert"));
+  const key = DEPLOY_KEY[task.status];
+  if (!merged || !key) return null;
+  const tone = task.status === "measured" ? "success" : task.status === "failed" ? "warning" : "info";
+  const link = (url: string, text: string) => {
+    const href = safeHref(url);
+    return href
+      ? <a href={href} target="_blank" rel="noreferrer" className="text-[var(--color-primary)] underline-offset-4 hover:underline">{text}</a>
+      : <span>{text}</span>;
+  };
+  return (
+    <Callout tone={tone} variant="soft">
+      <div className="space-y-2 text-sm">
+        <p className="font-medium">{t(key)}</p>
+        <ul className="space-y-1">
+          {Object.entries(merged).map(([slug, m]) => (
+            <li key={slug} className="[overflow-wrap:anywhere]">
+              {t("factory.deploy.mergeLine", {
+                repo: repoName(slug), base: m.base_branch || "—", sha: String(m.merge_sha).slice(0, 7),
+              })}{" · "}
+              {link(m.url, `#${m.number}`)}
+            </li>
+          ))}
+        </ul>
+        {reverts && (
+          <ul className="space-y-1">
+            {Object.entries(reverts).map(([slug, r]) => (
+              <li key={slug} className="[overflow-wrap:anywhere]">
+                {t("factory.deploy.revertLine", { repo: repoName(slug) })}{" · "}
+                {link(r.url, `#${r.number}`)}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Callout>
   );
 }
 

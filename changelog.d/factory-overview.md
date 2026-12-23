@@ -17,7 +17,22 @@
   needs you next, what runs now and the steps in the order they merge. The
   research and the decisions (ADRs) are a tab away, and the task's own gates
   and runs are under Log. A rail keeps decisions, blockers (with who takes
-  the next step), nuances and docs, a few lines each.
+  the next step), nuances and docs, a few lines each. When the task itself
+  waits for you (the agent's questions, its spec, its steps), the form comes
+  first on the overview, "Now" says what it waits for, and the blocker's link
+  leads to it. The goal reads as the markdown it was written in, folded when
+  long.
+  Approve and Reject stay at the bottom of the window while a long spec or
+  list of steps is read; a spec written again after review leads with its
+  "Changes after review", marked; and a list in the rail whose lines share
+  one next step says it once.
+- **A merged task says what happens to its deploy.** Under its title: what
+  was merged into which branch (with the pull request), and whether Celmis
+  waits for the deploy, follows it, saw it done or saw it fail, with the
+  revert pull request Celmis opened for a person to merge. Superseded and
+  rejected ADRs sit after the ones in force, struck through, and the
+  Decisions tab counts only those in force; a step keeps its number from the
+  plan.
 - **A complex task starts from the New task form and is decided in two
   places.** A box on the form makes the task complex: it runs through a
   spec and steps to a verified deploy. The spec (context, research,

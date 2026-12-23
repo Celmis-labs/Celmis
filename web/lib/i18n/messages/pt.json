@@ -7229,6 +7229,7 @@
   "factory.complex.open": "Abrir",
   "factory.complex.now": "Agora",
   "factory.complex.nothingRuns": "Nada está em execução neste momento.",
+  "factory.complex.waitingForYou": "Aguarda por você: {what}",
   "factory.complex.stepsTitle": "Passos, pela ordem em que são integrados",
   "factory.complex.noStepsYet": "Os passos aparecem quando a decisão for tomada, antes de começar «{stage}».",
   "factory.complex.after": "após {steps}",
@@ -7253,6 +7254,7 @@
   "factory.complex.ownerSystem": "o sistema",
   "factory.complex.showAll": "Mostrar todos ({count})",
   "factory.complex.showFewer": "Mostrar menos",
+  "factory.complex.goalMore": "Mostrar tudo",
   "factory.progress.research": "Investigação",
   "factory.progress.deciding": "Decisão",
   "factory.progress.building": "Construção",
@@ -7328,5 +7330,11 @@
   "factory.retryTask.changed": "A tarefa mudou: já não está falhada, ou o texto mudou desde que o plano foi aprovado. A página foi lida de novo.",
   "factory.retryTask.unavailable": "Este servidor ainda não consegue executar de novo uma tarefa falhada.",
   "factory.retryTask.failed": "Não foi possível iniciar a tarefa de novo.",
-  "factory.retryTask.noReason": "A tarefa falhou."
+  "factory.retryTask.noReason": "A tarefa falhou.",
+  "factory.deploy.waiting": "Mesclado. Aguardando o início do deploy.",
+  "factory.deploy.following": "Mesclado. Acompanhando o deploy.",
+  "factory.deploy.done": "Deploy concluído.",
+  "factory.deploy.failed": "O deploy falhou.",
+  "factory.deploy.mergeLine": "{repo}: mesclado em {base} como {sha}",
+  "factory.deploy.revertLine": "{repo}: pull request de reversão, uma pessoa a mescla"
 }

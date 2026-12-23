@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  attentionStatus, canCreateTask, factoryMode, planSteps, type FactoryStatusDoc,
+  attentionStatus, canCreateTask, factoryMode, planSteps, reposOf, revisionSection, waitsForAnswers, type FactoryStatusDoc,
 } from "@/lib/factory";
 
 const base: FactoryStatusDoc = {
@@ -87,5 +87,51 @@ describe("planSteps", () => {
   });
   it("gives an empty list for a split with no steps, so approval stays off", () => {
     expect(planSteps({ decompose: true })).toEqual({ steps: [], docs: null });
+  });
+});
+
+describe("waitsForAnswers", () => {
+  const asked = {
+    status: "clarifying",
+    runs: [{ stage: "clarify", status: "complete" }],
+    artifacts: [{ kind: "clarification", version: 1, questions: ["Which repo?"] }],
+  } as unknown as Parameters<typeof waitsForAnswers>[0];
+  it("is true once a finished clarify run asked questions", () => {
+    expect(waitsForAnswers(asked)).toBe(true);
+  });
+  it("is false while the clarify run still runs, or asked nothing", () => {
+    expect(waitsForAnswers({ ...asked, runs: [{ stage: "clarify", status: "running" }] } as never)).toBe(false);
+    expect(waitsForAnswers({ ...asked, artifacts: [{ kind: "clarification", version: 1, questions: [] }] } as never)).toBe(false);
+    expect(waitsForAnswers({ ...asked, status: "specifying" } as never)).toBe(false);
+  });
+});
+
+describe("revisionSection", () => {
+  it("leaves a first spec whole", () => {
+    expect(revisionSection("## Context\nA")).toEqual({ changes: null, rest: "## Context\nA" });
+  });
+  it("takes the changes after review apart, up to the next heading of its level", () => {
+    const md = "## Changes after review\n- moved X\n### detail\nmore\n## Context\nA";
+    expect(revisionSection(md)).toEqual({
+      changes: "## Changes after review\n- moved X\n### detail\nmore",
+      rest: "## Context\nA",
+    });
+  });
+  it("runs to the end when no heading follows", () => {
+    expect(revisionSection("# Spec\n## What changed\nY")).toEqual({ changes: "## What changed\nY", rest: "# Spec" });
+  });
+});
+
+describe("reposOf", () => {
+  const art = (content: string) => ({ content } as Parameters<typeof reposOf>[0]);
+  it("reads the repositories of a merge artifact", () => {
+    const m = { "o/r": { merge_sha: "abc1234def", number: 7, base_branch: "main", url: "https://x/7" } };
+    expect(reposOf(art(JSON.stringify(m)))).toEqual(m);
+  });
+  it("is null for no artifact, an empty object, a list or text", () => {
+    expect(reposOf(undefined)).toBeNull();
+    expect(reposOf(art("{}"))).toBeNull();
+    expect(reposOf(art("[1]"))).toBeNull();
+    expect(reposOf(art("not json"))).toBeNull();
   });
 });

@@ -32,7 +32,7 @@ import {
   type Gate, type GateBody,
 } from "@/ee/factory/factory-api";
 import {
-  latestArtifact, planSteps, useFactoryStatus, useRepoNames,
+  latestArtifact, planSteps, revisionSection, useFactoryStatus, useRepoNames,
   type FactoryArtifact, type FactoryTaskDetail, type PlanStep,
 } from "@/lib/factory";
 import { Markdown } from "@/components/markdown";
@@ -148,14 +148,16 @@ export function PlanGate({ task }: { task: FactoryTaskDetail }) {
     return (
       <div className="space-y-3 border-t border-[var(--color-border)] pt-3">
         <StepsList steps={split.steps} docs={split.docs} />
-        <Decide
-          task={task}
-          gate="plan"
-          artifact={plan}
-          // The server refuses a plan of no steps (422): nothing to approve.
-          approval={split.steps.length > 0 ? { sha256: plan.sha256 } : null}
-          rejectNote={t("factory.gates.steps.rejectNote")}
-        />
+        <StickyDecision>
+          <Decide
+            task={task}
+            gate="plan"
+            artifact={plan}
+            // The server refuses a plan of no steps (422): nothing to approve.
+            approval={split.steps.length > 0 ? { sha256: plan.sha256 } : null}
+            rejectNote={t("factory.gates.steps.rejectNote")}
+          />
+        </StickyDecision>
       </div>
     );
   }
@@ -235,11 +237,19 @@ export function SpecGate({ task }: { task: FactoryTaskDetail }) {
   const open = openGate(task);
   const spec = open?.gate === "spec" ? open.artifact : latestArtifact(task.artifacts, "spec");
   if (!spec) return null;
+  const { changes, rest } = revisionSection(spec.content);
   return (
     <div className="space-y-4">
-      <Markdown text={spec.content} images="alt" baseLevel={3} className="max-w-prose" />
+      {/* A spec written again after review leads with what changed: a
+          person who read the last one rereads only that. */}
+      {changes && (
+        <div className="rounded-lg border border-[var(--color-attention)]/40 bg-[var(--color-attention-soft)] p-4">
+          <Markdown text={changes} images="alt" baseLevel={3} className="max-w-prose" />
+        </div>
+      )}
+      <Markdown text={rest} images="alt" baseLevel={3} className="max-w-prose" />
       {open?.gate === "spec" && (
-        <div className="border-t border-[var(--color-border)] pt-3">
+        <StickyDecision>
           <Decide
             task={task}
             gate="spec"
@@ -247,8 +257,20 @@ export function SpecGate({ task }: { task: FactoryTaskDetail }) {
             approval={{ sha256: spec.sha256 }}
             rejectNote={t("factory.gates.spec.rejectNote")}
           />
-        </div>
+        </StickyDecision>
       )}
+    </div>
+  );
+}
+
+/** A decision under a long document (a spec, a plan's steps): it stays at
+ *  the bottom of the window while the document is in view, so Approve is
+ *  never thousands of pixels away. It bleeds to the card's edges, and its
+ *  right side stays clear of the agent's round button floating over it. */
+function StickyDecision({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="sticky bottom-0 z-10 -mx-5 border-t border-[var(--color-border)] bg-[var(--color-card)] py-3 pl-5 sm:-mx-6 sm:pl-6 clear-agent-launcher">
+      {children}
     </div>
   );
 }

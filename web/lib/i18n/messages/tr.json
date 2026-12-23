@@ -7229,6 +7229,7 @@
   "factory.complex.open": "Aç",
   "factory.complex.now": "Şimdi",
   "factory.complex.nothingRuns": "Şu anda çalışan bir şey yok.",
+  "factory.complex.waitingForYou": "Sizi bekliyor: {what}",
   "factory.complex.stepsTitle": "Birleştirilme sırasına göre adımlar",
   "factory.complex.noStepsYet": "Adımlar, karar verildikten sonra ve “{stage}” başlamadan önce görünür.",
   "factory.complex.after": "{steps} sonrasında",
@@ -7253,6 +7254,7 @@
   "factory.complex.ownerSystem": "sistem",
   "factory.complex.showAll": "Tümünü göster ({count})",
   "factory.complex.showFewer": "Daha az göster",
+  "factory.complex.goalMore": "Tümünü göster",
   "factory.progress.research": "Araştırma",
   "factory.progress.deciding": "Karar",
   "factory.progress.building": "Oluşturma",
@@ -7328,5 +7330,11 @@
   "factory.retryTask.changed": "Görev değişti: artık başarısız değil ya da plan onaylandıktan sonra metni değişti. Sayfa yeniden okundu.",
   "factory.retryTask.unavailable": "Bu sunucu başarısız bir görevi henüz yeniden çalıştıramıyor.",
   "factory.retryTask.failed": "Görev yeniden başlatılamadı.",
-  "factory.retryTask.noReason": "Görev başarısız oldu."
+  "factory.retryTask.noReason": "Görev başarısız oldu.",
+  "factory.deploy.waiting": "Birleştirildi. Dağıtımın başlaması bekleniyor.",
+  "factory.deploy.following": "Birleştirildi. Dağıtım izleniyor.",
+  "factory.deploy.done": "Dağıtıldı.",
+  "factory.deploy.failed": "Dağıtım başarısız oldu.",
+  "factory.deploy.mergeLine": "{repo}: {base} dalına {sha} olarak birleştirildi",
+  "factory.deploy.revertLine": "{repo}: geri alma pull request'i, bir kişi birleştirir"
 }

@@ -7229,6 +7229,7 @@
   "factory.complex.open": "開く",
   "factory.complex.now": "現在",
   "factory.complex.nothingRuns": "現在実行中のものはありません。",
+  "factory.complex.waitingForYou": "あなたの対応待ち：{what}",
   "factory.complex.stepsTitle": "マージ順のステップ",
   "factory.complex.noStepsYet": "ステップは判断が下された後、「{stage}」が始まる前に表示されます。",
   "factory.complex.after": "{steps} の後",
@@ -7253,6 +7254,7 @@
   "factory.complex.ownerSystem": "システム",
   "factory.complex.showAll": "すべて表示 ({count})",
   "factory.complex.showFewer": "表示を減らす",
+  "factory.complex.goalMore": "すべて表示",
   "factory.progress.research": "調査",
   "factory.progress.deciding": "判断",
   "factory.progress.building": "構築",
@@ -7328,5 +7330,11 @@
   "factory.retryTask.changed": "タスクが変わりました。失敗状態ではなくなったか、計画の承認後にテキストが変わっています。ページを読み直しました。",
   "factory.retryTask.unavailable": "このサーバーはまだ失敗したタスクを再実行できません。",
   "factory.retryTask.failed": "タスクを再開できませんでした。",
-  "factory.retryTask.noReason": "タスクは失敗しました。"
+  "factory.retryTask.noReason": "タスクは失敗しました。",
+  "factory.deploy.waiting": "マージ済み。デプロイの開始を待っています。",
+  "factory.deploy.following": "マージ済み。デプロイを追跡しています。",
+  "factory.deploy.done": "デプロイ済み。",
+  "factory.deploy.failed": "デプロイに失敗しました。",
+  "factory.deploy.mergeLine": "{repo}：{base} に {sha} としてマージ",
+  "factory.deploy.revertLine": "{repo}：取り消しのプルリクエスト（マージは人が行います）"
 }

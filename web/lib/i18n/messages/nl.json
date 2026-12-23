@@ -7229,6 +7229,7 @@
   "factory.complex.open": "Openen",
   "factory.complex.now": "Nu",
   "factory.complex.nothingRuns": "Er draait momenteel niets.",
+  "factory.complex.waitingForYou": "Wacht op jou: {what}",
   "factory.complex.stepsTitle": "Stappen, in de volgorde waarin ze worden samengevoegd",
   "factory.complex.noStepsYet": "Stappen verschijnen zodra de beslissing is genomen, voordat ‘{stage}’ begint.",
   "factory.complex.after": "na {steps}",
@@ -7253,6 +7254,7 @@
   "factory.complex.ownerSystem": "het systeem",
   "factory.complex.showAll": "Alle {count} tonen",
   "factory.complex.showFewer": "Minder tonen",
+  "factory.complex.goalMore": "Alles tonen",
   "factory.progress.research": "Onderzoek",
   "factory.progress.deciding": "Beslissen",
   "factory.progress.building": "Bouwen",
@@ -7328,5 +7330,11 @@
   "factory.retryTask.changed": "De taak is veranderd: ze is niet meer mislukt, of haar tekst is veranderd sinds het plan is goedgekeurd. De pagina is opnieuw gelezen.",
   "factory.retryTask.unavailable": "Deze server kan een mislukte taak nog niet opnieuw starten.",
   "factory.retryTask.failed": "De taak kon niet opnieuw worden gestart.",
-  "factory.retryTask.noReason": "De taak is mislukt."
+  "factory.retryTask.noReason": "De taak is mislukt.",
+  "factory.deploy.waiting": "Gemerged. Wachten tot de deploy start.",
+  "factory.deploy.following": "Gemerged. De deploy wordt gevolgd.",
+  "factory.deploy.done": "Gedeployd.",
+  "factory.deploy.failed": "De deploy is mislukt.",
+  "factory.deploy.mergeLine": "{repo}: gemerged in {base} als {sha}",
+  "factory.deploy.revertLine": "{repo}: revert-pull-request, door een persoon te mergen"
 }

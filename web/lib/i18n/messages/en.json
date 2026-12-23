@@ -7229,6 +7229,7 @@
   "factory.complex.open": "Open",
   "factory.complex.now": "Now",
   "factory.complex.nothingRuns": "Nothing runs at the moment.",
+  "factory.complex.waitingForYou": "Waiting for you: {what}",
   "factory.complex.stepsTitle": "Steps, in the order they merge",
   "factory.complex.noStepsYet": "Steps appear once the decision is made, before {stage} starts.",
   "factory.complex.after": "after {steps}",
@@ -7253,6 +7254,7 @@
   "factory.complex.ownerSystem": "the system",
   "factory.complex.showAll": "Show all {count}",
   "factory.complex.showFewer": "Show fewer",
+  "factory.complex.goalMore": "Show all",
   "factory.progress.research": "Research",
   "factory.progress.deciding": "Deciding",
   "factory.progress.building": "Building",
@@ -7328,5 +7330,11 @@
   "factory.retryTask.changed": "The task changed: it is no longer failed, or its text changed since the plan was approved. The page was read again.",
   "factory.retryTask.unavailable": "This server cannot run a failed task again yet.",
   "factory.retryTask.failed": "Could not start the task again.",
-  "factory.retryTask.noReason": "The task failed."
+  "factory.retryTask.noReason": "The task failed.",
+  "factory.deploy.waiting": "Merged. Waiting for the deploy to start.",
+  "factory.deploy.following": "Merged. Following the deploy.",
+  "factory.deploy.done": "Deployed.",
+  "factory.deploy.failed": "The deploy failed.",
+  "factory.deploy.mergeLine": "{repo}: merged into {base} as {sha}",
+  "factory.deploy.revertLine": "{repo}: revert pull request, for a person to merge"
 }

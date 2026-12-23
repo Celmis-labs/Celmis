@@ -7229,6 +7229,7 @@
   "factory.complex.open": "Otevřít",
   "factory.complex.now": "Nyní",
   "factory.complex.nothingRuns": "Momentálně nic neprobíhá.",
+  "factory.complex.waitingForYou": "Čeká na vás: {what}",
   "factory.complex.stepsTitle": "Kroky v pořadí slučování",
   "factory.complex.noStepsYet": "Kroky se objeví po rozhodnutí, před začátkem fáze „{stage}“.",
   "factory.complex.after": "po {steps}",
@@ -7253,6 +7254,7 @@
   "factory.complex.ownerSystem": "systém",
   "factory.complex.showAll": "Zobrazit vše ({count})",
   "factory.complex.showFewer": "Zobrazit méně",
+  "factory.complex.goalMore": "Zobrazit vše",
   "factory.progress.research": "Průzkum",
   "factory.progress.deciding": "Rozhodování",
   "factory.progress.building": "Sestavení",
@@ -7328,5 +7330,11 @@
   "factory.retryTask.changed": "Úloha se změnila: už není v chybě, nebo se její text od schválení plánu změnil. Stránka byla načtena znovu.",
   "factory.retryTask.unavailable": "Tento server zatím neumí znovu spustit neúspěšnou úlohu.",
   "factory.retryTask.failed": "Úlohu se nepodařilo znovu spustit.",
-  "factory.retryTask.noReason": "Úloha selhala."
+  "factory.retryTask.noReason": "Úloha selhala.",
+  "factory.deploy.waiting": "Sloučeno. Čeká se na začátek nasazení.",
+  "factory.deploy.following": "Sloučeno. Nasazení se sleduje.",
+  "factory.deploy.done": "Nasazeno.",
+  "factory.deploy.failed": "Nasazení selhalo.",
+  "factory.deploy.mergeLine": "{repo}: sloučeno do {base} jako {sha}",
+  "factory.deploy.revertLine": "{repo}: pull request na vrácení, sloučí ho člověk"
 }

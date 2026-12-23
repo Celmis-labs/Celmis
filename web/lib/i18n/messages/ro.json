@@ -7229,6 +7229,7 @@
   "factory.complex.open": "Deschide",
   "factory.complex.now": "Acum",
   "factory.complex.nothingRuns": "Momentan nu rulează nimic.",
+  "factory.complex.waitingForYou": "Vă așteaptă: {what}",
   "factory.complex.stepsTitle": "Pași, în ordinea în care se îmbină",
   "factory.complex.noStepsYet": "Pașii apar după luarea deciziei, înainte să înceapă „{stage}”.",
   "factory.complex.after": "după {steps}",
@@ -7253,6 +7254,7 @@
   "factory.complex.ownerSystem": "sistemul",
   "factory.complex.showAll": "Afișează toate ({count})",
   "factory.complex.showFewer": "Afișează mai puține",
+  "factory.complex.goalMore": "Afișați tot",
   "factory.progress.research": "Cercetare",
   "factory.progress.deciding": "Decizie",
   "factory.progress.building": "Construire",
@@ -7328,5 +7330,11 @@
   "factory.retryTask.changed": "Sarcina s-a schimbat: nu mai este eșuată sau textul ei s-a schimbat după aprobarea planului. Pagina a fost citită din nou.",
   "factory.retryTask.unavailable": "Acest server nu poate încă reporni o sarcină eșuată.",
   "factory.retryTask.failed": "Sarcina nu a putut fi pornită din nou.",
-  "factory.retryTask.noReason": "Sarcina a eșuat."
+  "factory.retryTask.noReason": "Sarcina a eșuat.",
+  "factory.deploy.waiting": "Îmbinat. Se așteaptă pornirea deploy-ului.",
+  "factory.deploy.following": "Îmbinat. Deploy-ul este urmărit.",
+  "factory.deploy.done": "Deploy reușit.",
+  "factory.deploy.failed": "Deploy-ul a eșuat.",
+  "factory.deploy.mergeLine": "{repo}: îmbinat în {base} ca {sha}",
+  "factory.deploy.revertLine": "{repo}: pull request de revenire, îl îmbină o persoană"
 }
