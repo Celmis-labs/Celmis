@@ -7374,5 +7374,6 @@
   "factory.stopped.overCapWhy": "Une exécution peut coûter jusqu’à {budget}, la suivante ne démarre donc pas.",
   "factory.stopped.raiseCap": "Le propriétaire de l’espace de travail relève la limite (budget d’exécution × multiple de coût de la tâche) dans les",
   "factory.stopped.openSettings": "paramètres de la fabrique",
-  "factory.stopped.raiseFirst": "Relevez d’abord la limite de coût : une étape relancée maintenant s’arrêterait à sa première exécution."
+  "factory.stopped.raiseFirst": "Relevez d’abord la limite de coût : une étape relancée maintenant s’arrêterait à sa première exécution.",
+  "factory.retryTask.overLimit": "La limite de coût de la tâche complexe bloque cette exécution."
 }

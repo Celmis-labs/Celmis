@@ -7374,5 +7374,6 @@
   "factory.stopped.overCapWhy": "Un’esecuzione può costare fino a {budget}, quindi la successiva non parte.",
   "factory.stopped.raiseCap": "Il proprietario dello spazio di lavoro alza il limite (budget per esecuzione × multiplo di costo dell’attività) nelle",
   "factory.stopped.openSettings": "impostazioni della factory",
-  "factory.stopped.raiseFirst": "Alza prima il limite di spesa: un passaggio riprovato ora si fermerebbe alla prima esecuzione."
+  "factory.stopped.raiseFirst": "Alza prima il limite di spesa: un passaggio riprovato ora si fermerebbe alla prima esecuzione.",
+  "factory.retryTask.overLimit": "Il limite di spesa dell’attività complessa blocca questa esecuzione."
 }

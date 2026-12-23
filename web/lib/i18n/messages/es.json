@@ -7374,5 +7374,6 @@
   "factory.stopped.overCapWhy": "Una ejecución puede costar hasta {budget}, así que la siguiente no empieza.",
   "factory.stopped.raiseCap": "El propietario del espacio de trabajo sube el límite (presupuesto por ejecución × múltiplo de coste de la tarea) en los",
   "factory.stopped.openSettings": "ajustes de la fábrica",
-  "factory.stopped.raiseFirst": "Suba primero el límite de gasto: un paso reintentado ahora se detendría en su primera ejecución."
+  "factory.stopped.raiseFirst": "Suba primero el límite de gasto: un paso reintentado ahora se detendría en su primera ejecución.",
+  "factory.retryTask.overLimit": "El límite de gasto de la tarea compleja detiene esta ejecución."
 }

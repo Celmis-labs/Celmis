@@ -7,3 +7,6 @@
   says so under the button, with the server's words, as well as in a toast.
   While the task's money limit stops it, the banner asks to raise the limit
   first instead of offering "Try again".
+- **A retry the money limit refuses says how to lift it.** When the server
+  answers that the complex task's limit stops the run, the words appear
+  under the button with a link to Factory settings, not as an error.

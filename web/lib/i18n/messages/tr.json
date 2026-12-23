@@ -7374,5 +7374,6 @@
   "factory.stopped.overCapWhy": "Bir çalıştırma {budget} tutarına kadar tutabilir, bu yüzden sonraki başlamıyor.",
   "factory.stopped.raiseCap": "Çalışma alanının sahibi sınırı (çalıştırma bütçesi × görev maliyet katı) şuradan yükseltir:",
   "factory.stopped.openSettings": "Fabrika ayarları",
-  "factory.stopped.raiseFirst": "Önce para sınırını yükseltin: şimdi yeniden denenen bir adım ilk çalıştırmasında durur."
+  "factory.stopped.raiseFirst": "Önce para sınırını yükseltin: şimdi yeniden denenen bir adım ilk çalıştırmasında durur.",
+  "factory.retryTask.overLimit": "Karmaşık görevin para sınırı bu çalıştırmayı durduruyor."
 }

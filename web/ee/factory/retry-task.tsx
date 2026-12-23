@@ -16,6 +16,7 @@
  * on every repository of the task), the right the server asks for a retry.
  */
 
+import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RotateCcwIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -26,6 +27,7 @@ import { ApiError } from "@/lib/api";
 import { factoryApi, type FactoryStatusDoc, type FactoryTaskDetail } from "@/lib/factory";
 import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
+import { cn } from "@/lib/utils";
 
 type From = "start" | "implement";
 
@@ -41,10 +43,15 @@ export async function retryAs(token: string, taskId: string, from: Retry) {
   return factoryWriteApi.retry(token, taskId, task.retry_from ?? "start");
 }
 
+/** The complex task's money limit refuses the run (402): not an error of
+ *  the click, a limit the owner raises in the factory's settings. */
+const overLimit = (err: Error) => (err instanceof ApiError ? err.status : 0) === 402;
+
 /** What a refused retry says: our sentence, and the server's own words. */
 function refusal(t: ReturnType<typeof useT>, err: Error): { title: string; detail?: string } {
   const code = err instanceof ApiError ? err.status : 0;
-  const title = code === 409 ? t("factory.retryTask.changed")
+  const title = code === 402 ? t("factory.retryTask.overLimit")
+    : code === 409 ? t("factory.retryTask.changed")
     : code === 403 ? t("factory.gates.noReview")
       : code === 404 || code === 405 ? t("factory.retryTask.unavailable")
         : t("factory.retryTask.failed");
@@ -58,10 +65,20 @@ function Refused({ error }: { error: Error | null }) {
   const t = useT();
   if (!error) return null;
   const { title, detail } = refusal(t, error);
+  const limit = overLimit(error);
   return (
-    <p role="alert" className="basis-full text-xs text-[var(--color-destructive)] [overflow-wrap:anywhere]">
+    <p
+      role="alert"
+      className={cn("basis-full text-xs [overflow-wrap:anywhere]",
+        limit ? "text-[var(--color-foreground)]" : "text-[var(--color-destructive)]")}
+    >
       {title}
       {detail && <span className="block text-[var(--color-muted-foreground)]">{detail}</span>}
+      {limit && (
+        <Link href="/factory?settings=1" className="mt-0.5 inline-block font-medium underline underline-offset-4">
+          {t("factory.stopped.openSettings")}
+        </Link>
+      )}
     </p>
   );
 }
@@ -74,6 +91,8 @@ function useRetry(taskId: string) {
     mutationFn: (from: Retry) => retryAs(token!, taskId, from),
     onSuccess: () => toast.success(t("factory.retryTask.done")),
     onError: (err) => {
+      // The limit is said under the button, with the way to raise it.
+      if (overLimit(err)) return;
       const { title, detail } = refusal(t, err);
       toast.error(title, detail ? { description: detail } : undefined);
     },

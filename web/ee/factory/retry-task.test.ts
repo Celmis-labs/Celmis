@@ -49,6 +49,13 @@ describe("retryAs", () => {
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
+  it("does not start over when the money limit refuses", async () => {
+    vi.spyOn(factoryApi, "task").mockResolvedValue(detail("implement"));
+    const retry = vi.spyOn(factoryWriteApi, "retry").mockRejectedValue(new ApiError(402, {}, "raise the run budget"));
+    await expect(retryAs("tok", "t", "where-it-can")).rejects.toMatchObject({ status: 402 });
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
   it("asks for the step it is given without reading the task", async () => {
     const read = vi.spyOn(factoryApi, "task");
     const retry = vi.spyOn(factoryWriteApi, "retry").mockResolvedValue(done);

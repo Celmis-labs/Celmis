@@ -7374,5 +7374,6 @@
   "factory.stopped.overCapWhy": "Uruchomienie może kosztować do {budget}, więc następne się nie zaczyna.",
   "factory.stopped.raiseCap": "Właściciel przestrzeni roboczej podnosi limit (budżet uruchomienia × krotność kosztu zadania) w",
   "factory.stopped.openSettings": "ustawieniach fabryki",
-  "factory.stopped.raiseFirst": "Najpierw podnieś limit kosztów: krok uruchomiony teraz ponownie zatrzyma się na pierwszym uruchomieniu."
+  "factory.stopped.raiseFirst": "Najpierw podnieś limit kosztów: krok uruchomiony teraz ponownie zatrzyma się na pierwszym uruchomieniu.",
+  "factory.retryTask.overLimit": "Limit kosztów złożonego zadania blokuje to uruchomienie."
 }
