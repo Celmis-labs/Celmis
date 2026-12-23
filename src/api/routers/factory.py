@@ -556,6 +556,9 @@ OVERVIEW_TASKS = 500
 #: What the licensed build adds to the overview (src/ee/factory/complex_routes.py
 #: registers its complex tasks here): ``hook(session, caller, tasks, runs, body)``.
 OVERVIEW_HOOKS: list[Any] = []
+#: What the licensed build adds to a task's page (src/ee/factory/complex_routes.py
+#: adds its open blockers): ``hook(session, caller, task, body)``.
+TASK_HOOKS: list[Any] = []
 
 
 def _item(task: Any, what: str, since: str | None, placement: str | None = None,
@@ -704,6 +707,12 @@ def get_task(
         bases = [a for a in artifacts if a.kind == "base"]
         body["budget"] = task_budget(runs, max(bases, key=lambda a: a.version, default=None))
         body["retry_from"] = retry_from(task, artifacts, approvals)
+        for hook in list(TASK_HOOKS):
+            try:
+                hook(s, caller, task, body)
+            except Exception:  # noqa: BLE001 — the page stands without what a hook adds
+                s.rollback()
+                logger.warning("factory_task_hook_failed", exc_info=True)
     body["can_review"] = may_review(caller, task.repo_slugs)
     return body
 
@@ -732,7 +741,7 @@ def get_run(
         return body
 
 
-__all__ = ["Caller", "ENTITLEMENT_ATTR", "Visible", "artifact_out", "attention_word", "caller_of",
+__all__ = ["TASK_HOOKS", "Caller", "ENTITLEMENT_ATTR", "Visible", "artifact_out", "attention_word", "caller_of",
            "evidence_out", "task_budget",
            "installation_repos", "iso", "latest_runs", "require_factory_access", "router", "task_out", "user_id_or_404",
            "uuid_or_404"]

@@ -52,6 +52,11 @@ class _Review:
     error_count: int = 0
     status: str = "completed"
     finished_at: datetime | None = datetime(2026, 12, 23, tzinfo=UTC)
+    #: What the task's page reads of a review run.
+    id: str = "review-1"
+    workspace_id: str = "wsid-a"
+    findings_count: int = 0
+    cost_usd: float = 0.0
 
 
 def _reviews(monkeypatch, **by_id: _Review) -> None:
@@ -75,6 +80,17 @@ def _hard_stop(w, task_id: str) -> str | None:
 
     with Session(w.engine) as s:
         return cx.hard_stop_of(s, s.get(FactoryTask, task_id))
+
+
+async def _page(w, task_id: str) -> dict:
+    import src.ee.factory.complex_routes  # noqa: F401 — the licensed build's hooks
+    from src.api.routers import factory as reads
+
+    if not any(getattr(r, "path", "") == f"{API}/tasks/{{task_id}}" for r in w.app.routes):
+        w.app.include_router(reads.router)
+    r = await w.client.get(f"{API}/tasks/{task_id}", headers=w.h("owner_a", "ws-a"))
+    assert r.status_code == 200, r.text
+    return r.json()
 
 
 async def _open(w, tmp) -> str:  # noqa: ANN001
@@ -111,6 +127,10 @@ async def test_checks_the_token_may_not_read_hold_the_pr_and_say_what_to_grant(t
 
         assert attention_word("pr_open", None, current.status_reason) == "needs_you"
         assert attention_word("pr_open", None, "") == "waiting"
+        page = await _page(w, task_id)
+        assert page["attention"] == "needs_you"
+        [shown] = page["blockers"]
+        assert "Actions: Read-only" in shown["owner"]["action"]
         [blocker] = [b for b in _blockers(w, task_id) if b.dedup_key.startswith("policy:")]
         assert "Actions: Read-only" in blocker.owner_action
 

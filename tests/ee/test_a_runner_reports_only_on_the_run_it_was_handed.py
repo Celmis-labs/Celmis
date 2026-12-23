@@ -653,3 +653,41 @@ async def test_a_runner_can_ask_who_it_is_without_changing_anything(fw) -> None:
                                 "max": PROTOCOL_SUPPORTED[1]}
     assert (await fw.client.get(f"{BASE}/whoami", headers=bearer("cfr_" + "x" * 40))
             ).status_code == 401
+
+
+async def test_a_runner_lists_the_tasks_that_need_a_person_or_run_on_its_machine(fw) -> None:
+    """`celmis runner tasks`: of the repositories the runner serves, the tasks
+    that need a person and those it ran, newest first, nothing else of them."""
+    from src.db.models import FactoryTask
+
+    _rid, token = await _local(fw)
+    mine = run_row(fw, add_run(fw)).task_id
+    await _claimed(fw, token)                       # this machine runs it
+
+    def task(status: str, reason: str = "", repos=(A_REPO,)) -> str:
+        run_id = add_run(fw, repos=repos, status="complete")
+        tid = run_row(fw, run_id).task_id
+        with Session(fw.engine) as s:
+            row = s.get(FactoryTask, tid)
+            row.status, row.status_reason = status, reason
+            s.commit()
+        return tid
+
+    plan = task("awaiting_plan_approval")
+    held = task("pr_open", "Celmis did not merge the PR: aco/app: CI failed on the PR's commit")
+    task("pr_open")                                  # an open PR nobody holds: not listed
+    task("awaiting_plan_approval", repos=(B_REPO,))  # not a repository it serves
+
+    r = await fw.client.get(f"{BASE}/tasks", headers=bearer(token))
+    assert r.status_code == 200, r.text
+    listed = {t["id"]: t for t in r.json()["tasks"]}
+    assert set(listed) == {mine, plan, held}
+    assert listed[held]["attention"] == "needs_you"
+    assert listed[held]["status_reason"].startswith("Celmis did not merge the PR")
+    assert listed[plan]["attention"] == "needs_you" and listed[mine]["attention"] == "running"
+    assert listed[mine]["placement"] == "local"
+    assert listed[plan]["url"].endswith(f"/factory/{plan}")
+    assert set(listed[plan]) == {"id", "title", "status", "attention", "status_reason",
+                                 "placement", "spent_usd", "url"}
+    assert (await fw.client.get(f"{BASE}/tasks", headers=bearer("cfr_" + "x" * 40))
+            ).status_code == 401

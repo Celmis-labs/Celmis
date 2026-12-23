@@ -59,6 +59,12 @@
   (`uv sync --locked` per uv project, requirements.txt, `npm ci`). An open PR whose task says
   why it waits is `needs_you` in the task list, not `waiting`.
 
+- **A runner lists the tasks that need its person.** `GET /api/factory/runner/tasks`, with the
+  runner's token, gives the tasks of its repositories that need a person or that it ran: title,
+  status, attention, reason, placement, money spent and the page's address, nothing else.
+- **A task's page names what holds it and what to do.** `GET /api/factory/tasks/{id}` carries
+  the task's open blockers (`blockers`), each with its owner's action.
+
 ### Changed
 
 - **The Software Factory is off unless the operator sets `CELMIS_FACTORY_ENABLED=true`.** Off

@@ -72,7 +72,21 @@ def _users() -> UserStore:
     return get_users()
 
 
+def _task_blockers(session, caller, task, body: dict[str, Any]) -> None:  # noqa: ANN001
+    """A task's page: its open blockers, each with what to do (``owner.action``).
+    A step's are those it raised; a plain task's are all of its own."""
+    from src.ee.factory import artefacts
+
+    root = artefacts.root_of(session, task)
+    rows = artefacts.of(session, root.id, kind="blocker", open_only=True)
+    if root.id != task.id:
+        rows = [r for r in rows if r.step_id == task.id or f":{task.id}:" in f":{r.dedup_key}:"]
+    body["blockers"] = [artefacts.artefact_out(r) for r in rows]
+
+
 reads.OVERVIEW_HOOKS[:] = [h for h in reads.OVERVIEW_HOOKS
                            if getattr(h, "__name__", "") != "_overview"] + [_overview]
+reads.TASK_HOOKS[:] = [h for h in reads.TASK_HOOKS
+                       if getattr(h, "__name__", "") != "_task_blockers"] + [_task_blockers]
 
 __all__ = ["router"]

@@ -251,6 +251,62 @@ def whoami(runner: svc.RunnerRef = Depends(current_runner),
         "protocol": {"spoken": protocol, "min": low, "max": high}}, headers=_NO_STORE)
 
 
+#: How many tasks ``GET /runner/tasks`` lists, and how many of the newest it reads.
+TASKS_LISTED = 50
+_TASKS_READ = 500
+#: The page's attention words as a runner's list says them.
+_TASK_ATTENTION = {"needs_you": "needs_you", "failed": "needs_you", "waiting": "waiting",
+                   "running": "running", "queued": "running", "done": "done"}
+
+
+@router.get("/tasks")
+def runner_tasks(request: Request, runner: svc.RunnerRef = Depends(current_runner),
+                 protocol: int = Depends(protocol_spoken)) -> JSONResponse:
+    """The tasks of the repositories this runner serves that need a person or
+    run on this machine, newest first, at most :data:`TASKS_LISTED`
+    (``celmis runner tasks``): id, title, status, attention, reason,
+    placement, money spent and the page's address; nothing else of the task.
+    Read-only, as whoami: no heartbeat, no claim."""
+    import sqlalchemy as sa
+
+    from src.api.routers.factory import attention_word
+    from src.config import get_settings
+    from src.db.models import FactoryRun, FactoryTask
+
+    serves = set(runner.repo_slugs)
+    base = ((get_settings().public_base_url or "").strip().rstrip("/")
+            or str(request.base_url).rstrip("/"))
+    out: list[dict] = []
+    with _session() as s:
+        tasks = [t for t in s.scalars(sa.select(FactoryTask).where(
+            FactoryTask.workspace_id == runner.workspace_id)
+            .order_by(FactoryTask.updated_at.desc()).limit(_TASKS_READ))
+            if serves & set(t.repo_slugs or [])]
+        runs: dict[str, list] = {}
+        ids = [t.id for t in tasks]
+        if ids:
+            for r in s.scalars(sa.select(FactoryRun).where(FactoryRun.task_id.in_(ids))):
+                runs.setdefault(r.task_id, []).append(r)
+        for t in tasks:
+            own = sorted(runs.get(t.id, []), key=lambda r: (str(r.created_at), r.attempt))
+            newest = own[-1] if own else None
+            word = _TASK_ATTENTION.get(attention_word(
+                t.status, newest.status if newest else None, t.status_reason or ""), "waiting")
+            here = any(r.runner_id == runner.id for r in own)
+            if word != "needs_you" and not here:
+                continue
+            out.append({
+                "id": t.id, "title": t.title, "status": t.status, "attention": word,
+                "status_reason": t.status_reason or "",
+                "placement": newest.placement if newest is not None else None,
+                "spent_usd": round(sum(float(r.spent_usd or 0) for r in own
+                                       if r.model_source != "subscription"), 4),
+                "url": f"{base}/factory/{t.id}"})
+            if len(out) >= TASKS_LISTED:
+                break
+    return JSONResponse(content={"tasks": out}, headers=_NO_STORE)
+
+
 # ─── a runner: claim, its own heartbeat ──────────────────────────────
 
 
