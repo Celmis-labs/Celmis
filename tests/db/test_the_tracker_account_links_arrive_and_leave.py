@@ -46,10 +46,10 @@ def _run(engine, direction: str) -> None:
         getattr(module, direction)()
 
 
-def test_it_follows_the_runner_protocol_revision() -> None:
+def test_it_follows_the_workspace_keyed_policy_revision() -> None:
     module = _migration()
     assert module.revision == REVISION
-    assert module.down_revision == "e5c1a9d47b23"
+    assert module.down_revision == "a8e2c6f4d1b9"
 
 
 def test_the_table_matches_the_model(engine) -> None:

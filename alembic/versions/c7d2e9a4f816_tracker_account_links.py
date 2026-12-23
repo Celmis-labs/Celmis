@@ -13,7 +13,7 @@ imported from the models. Idempotent both ways: the create and the drop are
 guarded by an inspection.
 
 Revision ID: c7d2e9a4f816
-Revises: e5c1a9d47b23
+Revises: a8e2c6f4d1b9
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "c7d2e9a4f816"
-down_revision: str | Sequence[str] | None = "e5c1a9d47b23"
+down_revision: str | Sequence[str] | None = "a8e2c6f4d1b9"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
