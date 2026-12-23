@@ -95,6 +95,9 @@
 - A task found implementing after its implementation was applied fails and
   says why (and can be tried again) instead of waiting for a run nobody
   makes.
+- The agent's `run_command` tool says it takes any command or shell line in
+  the sandbox; only a plain install command, given as its own argv, reaches
+  the registries.
 
 ### Changed
 

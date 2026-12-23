@@ -20,7 +20,7 @@ import pytest
 
 from src.factory import runner_work
 from src.factory import sandbox as sb
-from src.factory.acp_engine import RUN_COMMAND_TOOL_NAME
+from src.factory.acp_engine import RUN_COMMAND_TOOL_NAME, CommandAsk
 from src.factory.checks import PATH_PREFIX, PROXY_ENV
 from src.factory.engine_image import DENIED_TOOLS
 from src.factory.protocol import Claim, ModelSource, Placement, Stage, plan_sha256
@@ -317,3 +317,19 @@ def test_a_server_engine_gets_run_command_only_on_a_sandboxed_launcher(
     assert engine.session_meta["claudeCode"]["options"]["disallowedTools"] == list(DENIED_TOOLS)
     assert plain.command_tool is False and plain.commands is None
     assert "allowedTools" not in plain.session_meta["claudeCode"]["options"]
+
+
+@pytest.mark.parametrize("argv", [
+    ("npm", "test"), ("sh", "-c", "npm run build && npm test | tail -5"),
+    ("python", "scripts/gen.py"), ("bash", "./run-all.sh"), ("curl", "https://example.com"),
+])
+def test_any_command_of_a_writing_stage_runs_in_the_sandbox(argv: tuple[str, ...]) -> None:
+    # The sandbox is the bound (no key, no .git, no host files, offline but
+    # for installs), so what runs in it is not chosen from a list; a stage
+    # that only reads runs none.
+    policy = sb.sandbox_commands()
+    ask = {"command": argv[0], "args": argv[1:], "cwd": WORK}
+
+    assert policy(CommandAsk(**ask, read_only=False)) is True
+    assert policy(CommandAsk(**ask, read_only=True)) is False
+    assert not is_install(argv)     # offline: only a plain install opens the egress

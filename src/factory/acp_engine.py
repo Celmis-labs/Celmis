@@ -143,12 +143,14 @@ NO_TERMINAL = ("No terminal command runs here. Find files with your Glob and Gre
                "commands cannot work: read the files themselves.")
 #: ... and when its session serves run_command (src/factory/sandbox.py).
 SANDBOX_TERMINAL = (
-    "Run commands with your run_command tool (your shell tool is off): one at a time, in a "
+    "Run commands with your run_command tool (your shell tool is off): any command, or a "
+    "shell line as [\"sh\", \"-c\", \"...\"] (pipes, &&, scripts), one at a time, in a "
     "sandbox that gets a copy of your tree as it is when the command starts, without its .git "
     "directory (git commands cannot work), offline. Find and read files with your Glob, Grep "
-    "and Read tools. Install commands reach the package registries: `npm install`, `npm install <package>` "
+    "and Read tools. Only a plain install command reaches the package registries, given as "
+    "its own argv (not inside a shell line): `npm install`, `npm install <package>` "
     "(`-D` for a dev dependency), `npm ci`, `uv lock`, `uv sync`, `uv add <package>`; run "
-    "them in the project's directory. npm runs no package's install scripts there: when a "
+    "them with cwd set to the project's directory. npm runs no package's install scripts there: when a "
     "package needs its build step, run `npm rebuild` after the install (offline). "
     "Afterwards the package.json, package-lock.json, "
     "pyproject.toml and uv.lock they changed are copied into your tree. Nothing else a "

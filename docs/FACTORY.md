@@ -345,13 +345,16 @@ Each run container:
 **The agent's commands (implement).** The agent's container runs no command.
 Claude Code's shell tool is off there; an implement run's agent gets the
 runner's `run_command` tool instead (MCP served over the ACP connection, so
-nothing listens on a network). Each command runs in the run's sandbox: a
+nothing listens on a network). The tool takes any command, a shell line
+(`sh -c`) included: what bounds it is where it runs, not a list of
+commands. Each command runs in the run's sandbox: a
 second container, made at the first command, with the checks image and uid
 (30001), no forwarder and no model key in any environment. Before each
 command the agent's tree is copied over the sandbox's (what installs put in
 `node_modules`, `.venv` stays). It is offline, except an install command:
 `npm install`/`npm ci` or `uv lock`/`uv sync`/`uv add`, with plain package
-names only (no URL, path or git spec). While one runs, the egress proxy joins
+names only (no URL, path or git spec), given as its own argv: inside a shell
+line it runs offline. While one runs, the egress proxy joins
 the sandbox's network and lets through the registries of its allowlist; it
 leaves when the command exits. npm runs no package's install scripts then
 (`npm_config_ignore_scripts`); `npm rebuild` runs them afterwards, offline. After an install, the `package.json`,
