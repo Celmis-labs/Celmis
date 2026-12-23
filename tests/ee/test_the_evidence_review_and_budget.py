@@ -355,6 +355,44 @@ async def test_work_too_long_to_hand_on_stops_the_task_instead_of_starting_again
         assert "more than the next attempt can be handed (2 KB)" in row.status_reason
 
 
+async def test_the_work_so_far_outlives_a_run_that_was_lost(tmp_path, monkeypatch):
+    """A run handed the work so far that is lost (stale) hands back nothing:
+    the next one is handed what that one was. One that then starts from
+    nothing (handed nothing by a runner that could not take it) is weighed
+    against the work so far, and the larger goes on."""
+    from sqlalchemy.orm import Session
+
+    from src.db.models import FactoryRun
+
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        set_policy(w, max_attempts=5, task_cost_multiple=20)
+        task_id = await new_task(w)
+        sha = await to_plan_gate(w, task_id)
+        assert (await decide(w, task_id, "plan", "approve", sha256=sha)).status_code == 200
+        most = "".join(f"step_{n} = {n}\n" for n in range(50))
+        await work_on(w, await take(w), tmp_path, {"app.py": most}, outcome="error",
+                      summary="the run reached its budget of 1 USD")
+        tick(w)
+        lost = await take(w)
+        assert "+step_49 = 49" in lost["previous_work"]
+        await report(w, lost, outcome="lost", summary="",
+                     usage={"tokens_in": 0, "tokens_out": 0, "cost_usd": 0})
+        tick(w)
+        third = await take(w)
+        assert third["previous_work"] == lost["previous_work"]
+        # Taken by a runner that could not carry it: it starts from nothing.
+        with Session(w.engine) as s:
+            row = s.get(FactoryRun, third["run_id"])
+            row.claim_spec = {k: v for k, v in row.claim_spec.items() if k != "previous_work"}
+            s.commit()
+        (tmp_path / "c").mkdir()
+        await work_on(w, third, tmp_path / "c", {"app.py": "step_0 = 0\n"}, outcome="error",
+                      summary="the run reached its budget of 1 USD")
+        tick(w)
+        fourth = await take(w)
+        assert fourth["previous_work"] == lost["previous_work"]
+
+
 async def test_work_that_goes_on_past_its_run_budget_is_not_a_failed_attempt(tmp_path,
                                                                             monkeypatch):
     """Two implementations that stopped at their budget with new work are two
