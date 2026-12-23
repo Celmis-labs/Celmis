@@ -697,8 +697,12 @@ companion (local mode) and runs once one asks for work.
 
 **Why a task failed.** A task that fails says why on its page, and can be
 tried again (`POST /api/factory/tasks/{id}/retry`). Among the reasons:
-- "N of M attempts failed; the last (…): …": the policy's `max_attempts`
-  were used;
+- "N of M attempts failed: implement attempt 3: …; verify attempt 4: checks
+  failed: pytest": the policy's `max_attempts` were used, and the last three
+  failures say what each failed on. An implementation stopped at its run
+  budget that handed back new work is not one of them: the next run goes on
+  from that work (the overview shows it as budget step N), bounded by the
+  task's cost limit only;
 - "the runner stopped answering on N runs; the last (…): …": three runs went
   stale;
 - "the task has spent $X of its $Y limit, and another run's budget would pass

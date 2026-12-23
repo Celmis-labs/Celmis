@@ -567,7 +567,28 @@ def _item(task: Any, what: str, since: str | None, placement: str | None = None,
     parent = getattr(task, "parent_id", None)
     return {"task_id": task.id, "title": task.title, "parent_id": parent,
             "parent_title": (titles or {}).get(parent) if parent else None,
-            "what": what, "hard_stop": None, "placement": placement, "since": since}
+            "what": what, "hard_stop": None, "placement": placement, "since": since,
+            "budget_step": None}
+
+
+def budget_step(own: list[Any], run: Any) -> int | None:
+    """While an implementation goes on from work the ones before it handed
+    back at their run budget: how many did, so it is budget step N + 1 of
+    one piece of work and not a new attempt (src/ee/factory/pipeline.py
+    ``continuations``). None for any other run."""
+    from src.factory.model_key import budget_refused
+
+    if run.stage != "implement":
+        return None
+    earlier = sorted((r for r in own if r.stage == "implement" and r.attempt < run.attempt),
+                     key=lambda r: r.attempt)
+    steps = 0
+    for r in reversed(earlier):
+        if not (r.status == RunStatus.ERROR.value and budget_refused(r.status_reason or "")
+                and (r.result or {}).get("patches")):
+            break
+        steps += 1
+    return steps + 1 if steps else None
 
 
 #: A pending server run older than this, while no server runner of the
@@ -630,8 +651,9 @@ def overview_out(tasks: list[Any], runs: list[Any], now: datetime,
                                    newest.placement if newest is not None else None, titles))
         for r in own:
             if r.status in (RunStatus.ACTIVE.value, RunStatus.AWAITING_INPUT.value):
-                running.append(_item(t, r.stage, iso(r.started_at or r.created_at), r.placement,
-                                     titles))
+                running.append({**_item(t, r.stage, iso(r.started_at or r.created_at),
+                                        r.placement, titles),
+                                "budget_step": budget_step(own, r)})
         if t.status == TaskStatus.FAILED.value and _utc(t.updated_at).timestamp() >= since:
             blocked.append(_item(t, "failed_run", iso(t.updated_at), titles=titles))
         elif (t.status == TaskStatus.CANCELLED.value and getattr(t, "parent_id", None)

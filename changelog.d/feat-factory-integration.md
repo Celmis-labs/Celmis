@@ -122,6 +122,12 @@
 - A server run stops before its budget, not a step after it: once the cost it
   has spent plus a step as dear as its last would pass the run budget, the
   runner stops the engine and says both figures.
+- An implementation stopped at its run budget that handed back new work is a
+  budget step, not a failed attempt: the next run goes on from it, only the
+  task's cost limit bounds the steps, and the overview's running item says
+  which step it is (`budget_step`). A task that used its `max_attempts` names
+  what each of its last three failures failed on (the failed checks, why the
+  series did not apply, or why the run ended).
 
 ### Changed
 

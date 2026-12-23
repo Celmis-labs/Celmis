@@ -265,3 +265,47 @@ async def test_the_next_attempt_finishes_the_work_an_attempt_left_at_its_budget(
         tick(w)
         third = await take(w)
         assert not third.get("previous_work")
+
+
+async def test_work_that_goes_on_past_its_run_budget_is_not_a_failed_attempt(tmp_path,
+                                                                            monkeypatch):
+    """Two implementations that stopped at their budget with new work are two
+    budget steps of one piece of work: the third goes on from it, the
+    overview says which step runs, and only real failures count toward
+    max_attempts, each named in the reason the task failed."""
+    from src.api.routers import factory as reads
+
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        set_policy(w, max_attempts=2, run_budget_usd=1.0, task_cost_multiple=20)
+        task_id = await new_task(w)
+        sha = await to_plan_gate(w, task_id)
+        r = await decide(w, task_id, "plan", "approve", sha256=sha)
+        assert r.status_code == 200, r.text
+        for n, body in enumerate(("'half'", "'most'")):
+            claimed = await take(w)
+            assert claimed["stage"] == "implement"
+            (tmp_path / str(n)).mkdir()
+            await work_on(w, claimed, tmp_path / str(n),
+                          {"app.py": f"def fetch():\n    return {body}\n"},
+                          outcome="error", summary="the run reached its budget of 1 USD")
+            tick(w)
+        third = await take(w)
+        assert third["stage"] == "implement" and "return 'most'" in third["previous_work"]
+        assert task(w, task_id).status == "implementing"
+
+        w.app.include_router(reads.router)
+        r = await w.client.get(f"{API}/overview", headers=w.h("owner_a", "ws-a"))
+        assert r.status_code == 200, r.text
+        [running] = r.json()["running"]
+        assert running["what"] == "implement" and running["budget_step"] == 3
+
+        await report(w, third, outcome="error", summary="the engine crashed",
+                     usage={"tokens_in": 1, "tokens_out": 1, "cost_usd": 0.1})
+        tick(w)
+        await report(w, await take(w), outcome="error", summary="the engine stopped",
+                     usage={"tokens_in": 1, "tokens_out": 1, "cost_usd": 0.1})
+        tick(w)
+        row = task(w, task_id)
+        assert row.status == "failed"
+        assert row.status_reason == ("2 of 2 attempts failed: implement attempt 3: the engine "
+                                     "crashed; implement attempt 4: the engine stopped")

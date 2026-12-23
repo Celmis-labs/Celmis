@@ -76,6 +76,10 @@ export type OverviewItem = {
   hard_stop?: HardStop | null;
   placement?: FactoryRun["placement"];
   since: string;
+  /** running: an implementation that goes on from work the runs before it
+   *  handed back at their run budget is budget step N (2 or more), not a
+   *  new attempt; null otherwise. */
+  budget_step?: number | null;
   /** The caller holds review (or admin) on every repository of the task:
    *  the right its gates, a retry and a change request ask. */
   can_review?: boolean;

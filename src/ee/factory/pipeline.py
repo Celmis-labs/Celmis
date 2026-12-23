@@ -78,7 +78,11 @@ ATTEMPTS AND COST (§17.7 item 6, Q17.9)
 ---------------------------------------
 A run that ends in error, an implementation whose patches do not apply, and
 checks that fail are a failed attempt. The task makes a new run of the same
-stage until ``max_attempts`` attempts of the task failed, then it fails. A
+stage until ``max_attempts`` attempts of the task failed, then it fails, and
+says what each of the last ones failed on (:func:`what_failed`). An
+implementation that stopped at its run budget and handed back new work is a
+continuation, not a failed attempt (:func:`continuations`): the next run goes
+on from that work, and only the task's money limit bounds them. A
 run that goes stale (its runner stopped answering) is the machine's failure,
 not an attempt: the run is made again, and after :data:`MAX_STALE` of them the
 task fails. A check this place cannot run (its program is not installed)
@@ -403,9 +407,12 @@ def _failed_runs(session, task) -> list:  # noqa: ANN001
     not one (:data:`MAX_STALE`), nor checks that could not run."""
     failed = []
     baselines = _baseline_runs(session, task)
+    going_on = set(continuations(session, task))
     for run in _this_start(session, task):
         if run.id in baselines:
             continue        # the checks on the base: what they find is not the agent's
+        if run.id in going_on:
+            continue        # stopped at its budget with work the next run goes on from
         if run.status == R.ERROR.value:
             failed.append(run)
         elif run.status == R.COMPLETE.value and run.stage == Stage.IMPLEMENT.value:
@@ -416,6 +423,50 @@ def _failed_runs(session, task) -> list:  # noqa: ANN001
                 c.get("outcome") == "failed" for c in (run.result or {}).get("checks") or []):
             failed.append(run)
     return failed
+
+
+def _series_hashes(run) -> tuple[str, ...]:  # noqa: ANN001
+    return tuple(sorted(str(p.get("sha256") or "") for p in (run.result or {}).get("patches") or []
+                        if isinstance(p, dict)))
+
+
+def continuations(session, task) -> list:  # noqa: ANN001
+    """The implementations of this start that stopped at their run budget and
+    handed back work other than what they were handed: the next run goes on
+    from it (previous_work), so none is a failed attempt. The task's money
+    limit bounds how many there are; one that wrote nothing new is a failure."""
+    from src.factory.model_key import budget_refused
+
+    out, before = [], ()
+    for run in _this_start(session, task):
+        if run.stage != Stage.IMPLEMENT.value:
+            continue
+        hashes = _series_hashes(run)
+        if (run.status == R.ERROR.value and budget_refused(run.status_reason or "")
+                and hashes and hashes != before):
+            out.append(run.id)
+        before = hashes
+    return out
+
+
+def what_failed(session, run) -> str:  # noqa: ANN001
+    """What went wrong in one failed attempt, in a line: the checks that
+    failed, why the series did not become commits, or why the run ended."""
+    checks = [str(c.get("command") or "") for c in (run.result or {}).get("checks") or []
+              if isinstance(c, dict) and c.get("outcome") == "failed"]
+    if run.status == R.COMPLETE.value and checks:
+        return "checks failed: " + ", ".join(checks)[:300]
+    if run.status == R.COMPLETE.value and run.stage == Stage.IMPLEMENT.value:
+        ev = _patch_evidence(session, run.id)
+        reason = str(((ev.detail or {}) if ev is not None else {}).get("reason") or "")
+        if reason:
+            return f"the series did not become commits: {reason[:300]}"
+    why = run.status_reason or str((run.result or {}).get("summary") or "") or run.status
+    return why[:300]
+
+
+#: How many failed attempts the reason a task failed names, latest last.
+NAMED_FAILURES = 3
 
 
 def _spent(session, task) -> float:  # noqa: ANN001
@@ -744,12 +795,10 @@ def _next_run(session, task, stage: Stage, extra: dict[str, Any]) -> None:  # no
         return
     failed = _failed_runs(session, task)
     if len(failed) >= pol.max_attempts:
-        last = failed[-1]
-        same = [r for r in failed if r.stage == stage.value]
-        last = same[-1] if same else last
-        why = last.status_reason or str((last.result or {}).get("summary") or "") or last.status
-        _fail(session, task, f"{len(failed)} of {pol.max_attempts} attempts failed; the last "
-                             f"({last.stage} attempt {last.attempt}): {why}", expected=expected)
+        named = "; ".join(f"{r.stage} attempt {r.attempt}: {what_failed(session, r)}"
+                          for r in failed[-NAMED_FAILURES:])
+        _fail(session, task, f"{len(failed)} of {pol.max_attempts} attempts failed: {named}",
+              expected=expected)
         return
     base_row = _base_row(session, task)
     if base_row is not None and (base_row.structured or {}).get(

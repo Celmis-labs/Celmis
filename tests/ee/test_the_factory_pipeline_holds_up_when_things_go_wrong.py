@@ -462,7 +462,9 @@ async def test_the_failure_names_the_run_of_the_stage_that_failed(tmp_path, monk
         await report(w, await take(w), outcome="error", summary="the engine crashed twice")
         row = task(w, task_id)
         assert row.status == "failed"
-        assert "(implement attempt 2): the engine crashed twice" in row.status_reason
+        assert row.status_reason.endswith(
+            "implement attempt 1: the engine crashed once; "
+            "implement attempt 2: the engine crashed twice")
 
 
 # ─── the PR ──────────────────────────────────────────────────────────
