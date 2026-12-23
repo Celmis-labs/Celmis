@@ -1463,6 +1463,12 @@ def advance(session, task, *, heavy: bool = True, now: datetime | None = None) -
                 kick()
             return
         elif evidence.outcome != "failed" and not _checks_failed(session, task, latest):
+            # Applying moves the task out of implementing first, so a task
+            # still here with an applied series has lost its way: it fails
+            # with why (and can be tried again) rather than wait in silence.
+            _fail(session, task, f"implement attempt {latest.attempt} was applied, yet the "
+                                 "task is still implementing: there is no next step to take",
+                  expected=T.IMPLEMENTING)
             return
         # A series that did not apply, or whose checks did not pass, is a
         # failed attempt: on to the next run.

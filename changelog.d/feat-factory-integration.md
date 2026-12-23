@@ -92,6 +92,9 @@
 - The overview lists a cancelled step of a complex task still under way as
   blocked (`what: "cancelled_step"`): it holds the steps after it until it
   is tried again.
+- A task found implementing after its implementation was applied fails and
+  says why (and can be tried again) instead of waiting for a run nobody
+  makes.
 
 ### Changed
 

@@ -22,6 +22,7 @@ from tests.ee.factory_pipeline_support import (
     pipeline_world,
     remote_refs,
     report,
+    runs,
     take,
     task,
     tick,
@@ -109,3 +110,27 @@ async def test_a_task_started_again_after_its_implementation_gets_a_new_one(tmp_
         assert r.status_code == 200 and task(w, task_id).status == "implementing", r.text
         again = await take(w)
         assert again["stage"] == "implement" and again["run_id"] != first["run_id"]
+
+
+async def test_an_applied_task_left_implementing_fails_with_why(tmp_path, monkeypatch):
+    # Applying moves a task out of implementing first. One found implementing
+    # with its implementation applied has lost its way: it says so and can be
+    # tried again, instead of waiting for a run nobody makes.
+    from sqlalchemy.orm import Session
+
+    from src.db.models import FactoryTask
+    from src.factory.transitions import transition
+
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        task_id = await new_task(w)
+        await to_diff_gate(w, task_id, tmp_path)
+        with Session(w.engine) as s:
+            assert transition(s, FactoryTask, task_id, expected="awaiting_diff_review",
+                              target="implementing")
+            s.commit()
+        tick(w)
+
+        t = task(w, task_id)
+        assert t.status == "failed"
+        assert "was applied, yet the task is still implementing" in t.status_reason
+        assert [r.status for r in runs(w, task_id) if r.stage == "implement"] == ["complete"]
