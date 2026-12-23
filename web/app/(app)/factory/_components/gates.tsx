@@ -29,7 +29,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   factoryWriteApi, gateRefusal, openGate, planApproval, seenApproval, splitDocument,
-  type Gate, type GateBody,
+  type Gate, type GateBody, type GateVerb,
 } from "@/ee/factory/factory-api";
 import {
   latestArtifact, planSteps, revisionSection, useFactoryStatus, useRepoNames,
@@ -48,6 +48,16 @@ function useMayDecide(task: FactoryTaskDetail): boolean {
   return licensed && task.can_review === true;
 }
 
+/** A decision that takes a reason: sent back (the diff gate only: the
+ *  agent implements again with it) or rejected (the task is cancelled). */
+type Worded = "send-back" | "reject";
+
+const DONE_KEY: Record<GateVerb, string> = {
+  approve: "factory.gates.approved",
+  reject: "factory.gates.rejected",
+  "send-back": "factory.gates.sentBack",
+};
+
 function Decide({ task, gate, artifact, approval, rejectNote }: {
   task: FactoryTaskDetail;
   gate: Gate;
@@ -60,18 +70,19 @@ function Decide({ task, gate, artifact, approval, rejectNote }: {
   const token = useToken();
   const qc = useQueryClient();
   const may = useMayDecide(task);
-  const [rejecting, setRejecting] = useState(false);
+  const [worded, setWorded] = useState<Worded | null>(null);
   const [reason, setReason] = useState("");
   const readAgain = () => qc.invalidateQueries({ queryKey: ["factory-task", task.id] });
   const decide = useMutation({
-    mutationFn: ({ verb, body }: { verb: "approve" | "reject"; body: GateBody }) =>
+    mutationFn: ({ verb, body }: { verb: GateVerb; body: GateBody }) =>
       factoryWriteApi.decide(token!, task.id, gate, verb, body),
     onSuccess: (_task, { verb }) => {
-      toast.success(t(verb === "approve" ? "factory.gates.approved" : "factory.gates.rejected"));
-      setRejecting(false);
+      toast.success(t(DONE_KEY[verb]));
+      setWorded(null);
       setReason("");
       void readAgain();
       void qc.invalidateQueries({ queryKey: ["factory-tasks"] });
+      void qc.invalidateQueries({ queryKey: ["factory-overview"] });
     },
     onError: (err) => {
       const refused = gateRefusal(err);
@@ -85,6 +96,9 @@ function Decide({ task, gate, artifact, approval, rejectNote }: {
   });
 
   if (!may) return <Callout tone="info">{t("factory.gates.noReview")}</Callout>;
+  // Only a diff can be sent back; there, Reject says that it cancels the task.
+  const sendsBack = gate === "diff";
+  const sending = worded === "send-back";
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
@@ -96,35 +110,44 @@ function Decide({ task, gate, artifact, approval, rejectNote }: {
         >
           {t("factory.gates.approve")}
         </Button>
-        {!rejecting && (
-          <Button size="sm" variant="outline" disabled={decide.isPending} onClick={() => setRejecting(true)}>
-            {t("factory.gates.reject")}
+        {sendsBack && worded === null && (
+          <Button size="sm" variant="outline" disabled={decide.isPending} onClick={() => setWorded("send-back")}>
+            {t("factory.gates.sendBack")}
+          </Button>
+        )}
+        {worded === null && (
+          <Button size="sm" variant="outline" disabled={decide.isPending} onClick={() => setWorded("reject")}>
+            {t(sendsBack ? "factory.gates.rejectCancel" : "factory.gates.reject")}
           </Button>
         )}
       </div>
-      {rejecting && (
+      {worded !== null && (
         <div className="space-y-2">
-          <Label htmlFor={`reject-${gate}`}>{t("factory.gates.reasonLabel")}</Label>
+          <Label htmlFor={`${worded}-${gate}`}>
+            {t(sending ? "factory.gates.sendBackLabel" : "factory.gates.reasonLabel")}
+          </Label>
           <Textarea
-            id={`reject-${gate}`}
+            id={`${worded}-${gate}`}
             value={reason}
             maxLength={REASON_MAX}
             onChange={(e) => setReason(e.target.value)}
           />
-          <p className="text-xs text-[var(--color-muted-foreground)]">{rejectNote}</p>
+          <p className="text-xs text-[var(--color-muted-foreground)]">
+            {sending ? t("factory.gates.sendBackNote") : rejectNote}
+          </p>
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
-              variant="destructive"
+              variant={sending ? "default" : "destructive"}
               disabled={!reason.trim()}
-              loading={decide.isPending && decide.variables?.verb === "reject"}
+              loading={decide.isPending && decide.variables?.verb === worded}
               onClick={() => !decide.isPending && decide.mutate({
-                verb: "reject", body: { sha256: artifact.sha256, reason: reason.trim() },
+                verb: worded, body: { sha256: artifact.sha256, reason: reason.trim() },
               })}
             >
-              {t("factory.gates.rejectConfirm")}
+              {t(sending ? "factory.gates.sendBackConfirm" : "factory.gates.rejectConfirm")}
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => setRejecting(false)}>
+            <Button size="sm" variant="ghost" onClick={() => setWorded(null)}>
               {t("factory.gates.cancel")}
             </Button>
           </div>

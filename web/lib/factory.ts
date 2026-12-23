@@ -427,12 +427,17 @@ export function waitsForAnswers(task: Pick<FactoryTaskDetail, "status" | "runs" 
  *  task's end, and the diff gates' callout. */
 const REASON_SHOWN = new Set(["failed", "cancelled", "awaiting_patch_approval", "awaiting_diff_review"]);
 
+/** A task the server says is under way or finished: a reason it keeps from
+ *  before ("a person tried the task again") no longer holds it. */
+const NOT_HELD = new Set(["queued", "running", "working", "done"]);
+
 /** Why a task waits, while the server says something holds it
  *  (`status_reason`), with the fixes of its open blockers; null otherwise. */
-export function holdOf(task: Pick<FactoryTaskDetail, "status" | "status_reason" | "blockers">):
+export function holdOf(task: Pick<FactoryTaskDetail, "status" | "status_reason" | "blockers">
+  & Partial<Pick<FactoryTaskDetail, "attention">>):
   { reason: string; fixes: string[] } | null {
   const reason = (task.status_reason ?? "").trim();
-  if (!reason || REASON_SHOWN.has(task.status)) return null;
+  if (!reason || REASON_SHOWN.has(task.status) || NOT_HELD.has(task.attention ?? "")) return null;
   const fixes = (task.blockers ?? [])
     .filter((b) => b.state !== "resolved")
     .map((b) => (b.owner?.action ?? "").trim())

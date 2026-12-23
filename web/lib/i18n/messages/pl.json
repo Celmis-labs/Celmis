@@ -7343,7 +7343,7 @@
   "factory.retryTask.start": "Spróbuj ponownie",
   "factory.retryTask.implement": "Od implementacji (plan jest już zatwierdzony)",
   "factory.retryTask.done": "Uruchomiono ponownie.",
-  "factory.retryTask.changed": "Zadanie się zmieniło: nie jest już nieudane albo jego tekst zmienił się po zatwierdzeniu planu. Strona została wczytana ponownie.",
+  "factory.retryTask.changed": "Zadanie się zmieniło: nie jest już nieudane ani anulowane albo jego tekst zmienił się po zatwierdzeniu planu. Strona została wczytana ponownie.",
   "factory.retryTask.unavailable": "Ten serwer nie potrafi jeszcze ponownie uruchomić nieudanego zadania.",
   "factory.retryTask.failed": "Nie udało się ponownie uruchomić zadania.",
   "factory.retryTask.noReason": "Zadanie się nie powiodło.",
@@ -7354,5 +7354,11 @@
   "factory.deploy.mergeLine": "{repo}: scalono do {base} jako {sha}",
   "factory.deploy.revertLine": "{repo}: pull request cofający, scala go człowiek",
   "factory.hold.title": "Dlaczego czeka",
-  "factory.hold.fix": "Co zrobić:"
+  "factory.hold.fix": "Co zrobić:",
+  "factory.gates.sendBack": "Odeślij do poprawy",
+  "factory.gates.sendBackLabel": "Co zmienić",
+  "factory.gates.sendBackNote": "Agent ponownie realizuje zadanie według zatwierdzonego planu, z Twoim tekstem i zmianą, którą zrobił. Nic nie zostaje anulowane.",
+  "factory.gates.sendBackConfirm": "Odeślij z tym tekstem",
+  "factory.gates.sentBack": "Odesłano. Agent ponownie realizuje zadanie.",
+  "factory.gates.rejectCancel": "Odrzuć i anuluj zadanie"
 }

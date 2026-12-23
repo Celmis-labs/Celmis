@@ -7343,7 +7343,7 @@
   "factory.retryTask.start": "Reintentar",
   "factory.retryTask.implement": "Desde la implementación (el plan ya está aprobado)",
   "factory.retryTask.done": "Iniciada de nuevo.",
-  "factory.retryTask.changed": "La tarea cambió: ya no está fallida o su texto cambió desde que se aprobó el plan. Se volvió a leer la página.",
+  "factory.retryTask.changed": "La tarea cambió: ya no está fallida ni cancelada, o su texto cambió desde que se aprobó el plan. Se volvió a leer la página.",
   "factory.retryTask.unavailable": "Este servidor aún no puede volver a ejecutar una tarea fallida.",
   "factory.retryTask.failed": "No se pudo iniciar la tarea de nuevo.",
   "factory.retryTask.noReason": "La tarea falló.",
@@ -7354,5 +7354,11 @@
   "factory.deploy.mergeLine": "{repo}: fusionado en {base} como {sha}",
   "factory.deploy.revertLine": "{repo}: pull request de reversión, lo fusiona una persona",
   "factory.hold.title": "Por qué espera",
-  "factory.hold.fix": "Qué hacer:"
+  "factory.hold.fix": "Qué hacer:",
+  "factory.gates.sendBack": "Devolver",
+  "factory.gates.sendBackLabel": "Qué cambiar",
+  "factory.gates.sendBackNote": "El agente vuelve a implementar la tarea según el plan aprobado, con lo que usted escribió y el cambio que hizo. No se cancela nada.",
+  "factory.gates.sendBackConfirm": "Devolver con esto",
+  "factory.gates.sentBack": "Devuelta. El agente vuelve a implementar la tarea.",
+  "factory.gates.rejectCancel": "Rechazar y cancelar la tarea"
 }

@@ -7343,7 +7343,7 @@
   "factory.retryTask.start": "Réessayer",
   "factory.retryTask.implement": "Depuis l’implémentation (le plan est déjà approuvé)",
   "factory.retryTask.done": "Relancée.",
-  "factory.retryTask.changed": "La tâche a changé : elle n’est plus en échec, ou son texte a changé depuis l’approbation du plan. La page a été relue.",
+  "factory.retryTask.changed": "La tâche a changé : elle n’est plus en échec ni annulée, ou son texte a changé depuis l’approbation du plan. La page a été relue.",
   "factory.retryTask.unavailable": "Ce serveur ne peut pas encore relancer une tâche en échec.",
   "factory.retryTask.failed": "Impossible de relancer la tâche.",
   "factory.retryTask.noReason": "La tâche a échoué.",
@@ -7354,5 +7354,11 @@
   "factory.deploy.mergeLine": "{repo} : fusionné dans {base} en {sha}",
   "factory.deploy.revertLine": "{repo} : pull request d'annulation, à fusionner par une personne",
   "factory.hold.title": "Pourquoi elle attend",
-  "factory.hold.fix": "À faire :"
+  "factory.hold.fix": "À faire :",
+  "factory.gates.sendBack": "Renvoyer",
+  "factory.gates.sendBackLabel": "Ce qu’il faut changer",
+  "factory.gates.sendBackNote": "L’agent réalise à nouveau la tâche selon le plan approuvé, avec ce que vous avez écrit et la modification qu’il a faite. Rien n’est annulé.",
+  "factory.gates.sendBackConfirm": "Renvoyer avec ce texte",
+  "factory.gates.sentBack": "Renvoyée. L’agent réalise à nouveau la tâche.",
+  "factory.gates.rejectCancel": "Rejeter et annuler la tâche"
 }

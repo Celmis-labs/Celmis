@@ -144,6 +144,14 @@ describe("holdOf", () => {
     expect(holdOf({ status: "pr_open", status_reason: "  " })).toBeNull();
   });
 
+  it("is null while the task is under way or done, whatever reason it keeps", () => {
+    expect(holdOf({ status: "implementing", attention: "running", status_reason: "a person tried the task again" }))
+      .toBeNull();
+    expect(holdOf({ status: "new", attention: "queued", status_reason: "a person tried the task again" })).toBeNull();
+    expect(holdOf({ status: "merged", attention: "done", status_reason: held })).toBeNull();
+    expect(holdOf({ status: "pr_open", attention: "needs_you", status_reason: held })).not.toBeNull();
+  });
+
   it("is null where the reason is already shown", () => {
     for (const status of ["failed", "cancelled", "awaiting_patch_approval", "awaiting_diff_review"]) {
       expect(holdOf({ status, status_reason: held })).toBeNull();

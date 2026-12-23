@@ -342,7 +342,8 @@ function HoldNote({ task }: { task: FactoryTaskDetail }) {
 /** A task waiting at these opens on the Changes tab, where they are decided. */
 const CHANGES_GATES = ["awaiting_patch_approval", "awaiting_diff_review"];
 
-/** Why a task failed or was cancelled, in words, under its title. */
+/** Why a task failed or was cancelled, in words, under its title, with the
+ *  way to run it again (which shows itself only where it may). */
 function EndReason({ task, action }: { task: FactoryTaskDetail; action?: React.ReactNode }) {
   const t = useT();
   const failed = task.status === "failed";
@@ -351,7 +352,7 @@ function EndReason({ task, action }: { task: FactoryTaskDetail; action?: React.R
     <Callout tone={failed ? "danger" : "warning"} variant="soft">
       <div className="space-y-3">
         <p>{task.status_reason || t("factory.retryTask.noReason")}</p>
-        {failed && action}
+        {action}
       </div>
     </Callout>
   );

@@ -7343,7 +7343,7 @@
   "factory.retryTask.start": "Tentar novamente",
   "factory.retryTask.implement": "A partir da implementação (o plano já está aprovado)",
   "factory.retryTask.done": "Iniciada de novo.",
-  "factory.retryTask.changed": "A tarefa mudou: já não está falhada, ou o texto mudou desde que o plano foi aprovado. A página foi lida de novo.",
+  "factory.retryTask.changed": "A tarefa mudou: já não está falhada nem cancelada, ou o texto mudou desde que o plano foi aprovado. A página foi lida de novo.",
   "factory.retryTask.unavailable": "Este servidor ainda não consegue executar de novo uma tarefa falhada.",
   "factory.retryTask.failed": "Não foi possível iniciar a tarefa de novo.",
   "factory.retryTask.noReason": "A tarefa falhou.",
@@ -7354,5 +7354,11 @@
   "factory.deploy.mergeLine": "{repo}: mesclado em {base} como {sha}",
   "factory.deploy.revertLine": "{repo}: pull request de reversão, uma pessoa a mescla",
   "factory.hold.title": "Por que está aguardando",
-  "factory.hold.fix": "O que fazer:"
+  "factory.hold.fix": "O que fazer:",
+  "factory.gates.sendBack": "Devolver",
+  "factory.gates.sendBackLabel": "O que mudar",
+  "factory.gates.sendBackNote": "O agente implementa a tarefa de novo segundo o plano aprovado, com o que escreveu e a alteração que fez. Nada é cancelado.",
+  "factory.gates.sendBackConfirm": "Devolver com isto",
+  "factory.gates.sentBack": "Devolvida. O agente está a implementar a tarefa de novo.",
+  "factory.gates.rejectCancel": "Rejeitar e cancelar a tarefa"
 }

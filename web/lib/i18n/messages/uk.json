@@ -7343,7 +7343,7 @@
   "factory.retryTask.start": "Спробувати знову",
   "factory.retryTask.implement": "З реалізації (план уже затверджено)",
   "factory.retryTask.done": "Запущено знову.",
-  "factory.retryTask.changed": "Задача змінилася: вона вже не в стані помилки або її текст змінився після затвердження плану. Сторінку перечитано.",
+  "factory.retryTask.changed": "Задача змінилася: вона вже не в стані помилки чи скасування, або її текст змінився після затвердження плану. Сторінку перечитано.",
   "factory.retryTask.unavailable": "Цей сервер ще не вміє повторно запускати задачу, що не вдалася.",
   "factory.retryTask.failed": "Не вдалося запустити задачу знову.",
   "factory.retryTask.noReason": "Задача не вдалася.",
@@ -7354,5 +7354,11 @@
   "factory.deploy.mergeLine": "{repo}: злито в {base} як {sha}",
   "factory.deploy.revertLine": "{repo}: pull request на відкат, зливає людина",
   "factory.hold.title": "Чому задача чекає",
-  "factory.hold.fix": "Що зробити:"
+  "factory.hold.fix": "Що зробити:",
+  "factory.gates.sendBack": "Повернути на доопрацювання",
+  "factory.gates.sendBackLabel": "Що змінити",
+  "factory.gates.sendBackNote": "Агент знову реалізує задачу за затвердженим планом, отримавши ваш текст і зміну, яку він зробив. Нічого не скасовується.",
+  "factory.gates.sendBackConfirm": "Повернути з цим текстом",
+  "factory.gates.sentBack": "Повернуто. Агент реалізує задачу знову.",
+  "factory.gates.rejectCancel": "Відхилити й скасувати задачу"
 }

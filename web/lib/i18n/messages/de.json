@@ -7343,7 +7343,7 @@
   "factory.retryTask.start": "Erneut versuchen",
   "factory.retryTask.implement": "Ab der Umsetzung (der Plan ist bereits freigegeben)",
   "factory.retryTask.done": "Erneut gestartet.",
-  "factory.retryTask.changed": "Die Aufgabe hat sich geändert: Sie ist nicht mehr fehlgeschlagen, oder ihr Text hat sich seit der Freigabe des Plans geändert. Die Seite wurde neu geladen.",
+  "factory.retryTask.changed": "Die Aufgabe hat sich geändert: Sie ist nicht mehr fehlgeschlagen oder abgebrochen, oder ihr Text hat sich seit der Freigabe des Plans geändert. Die Seite wurde neu geladen.",
   "factory.retryTask.unavailable": "Dieser Server kann eine fehlgeschlagene Aufgabe noch nicht erneut starten.",
   "factory.retryTask.failed": "Die Aufgabe konnte nicht erneut gestartet werden.",
   "factory.retryTask.noReason": "Die Aufgabe ist fehlgeschlagen.",
@@ -7354,5 +7354,11 @@
   "factory.deploy.mergeLine": "{repo}: in {base} gemergt als {sha}",
   "factory.deploy.revertLine": "{repo}: Revert-Pull-Request, den eine Person mergt",
   "factory.hold.title": "Warum sie wartet",
-  "factory.hold.fix": "Was zu tun ist:"
+  "factory.hold.fix": "Was zu tun ist:",
+  "factory.gates.sendBack": "Zurückgeben",
+  "factory.gates.sendBackLabel": "Was zu ändern ist",
+  "factory.gates.sendBackNote": "Der Agent setzt die Aufgabe nach dem freigegebenen Plan erneut um, mit Ihrem Text und der Änderung, die er gemacht hat. Nichts wird abgebrochen.",
+  "factory.gates.sendBackConfirm": "Damit zurückgeben",
+  "factory.gates.sentBack": "Zurückgegeben. Der Agent setzt die Aufgabe erneut um.",
+  "factory.gates.rejectCancel": "Ablehnen und Aufgabe abbrechen"
 }

@@ -4,11 +4,13 @@
 // see LICENSING.md and ee/README.md in the repository root.
 
 /**
- * A failed task run again (`POST /api/factory/tasks/{id}/retry`): from the
- * start, which plans it again, or, while the server says the approved plan
- * still holds (`retry_from === "implement"`), from implementation. The server
- * answers 409 when the task is no longer failed or its text changed since the
- * plan was approved; the task is read again then.
+ * A failed or cancelled task run again (`POST /api/factory/tasks/{id}/retry`):
+ * from the start, which plans it again, or, while the server says the
+ * approved plan still holds (`retry_from === "implement"`), from
+ * implementation. A cancelled task is offered it only once the server says
+ * where it can start (`retry_from`): a cancelled step holds the steps after
+ * it. The server answers 409 when the task is no longer failed or cancelled,
+ * or its text changed since the plan was approved; the task is read again.
  *
  * Offered to who may decide the task's gates (`can_review`: review or admin
  * on every repository of the task), the right the server asks for a retry.
@@ -52,11 +54,17 @@ function useRetry(taskId: string) {
   });
 }
 
-/** Beside a failed task's error on its page. */
+/** May be run again: a failed task always (from the start at least), a
+ *  cancelled one where the server says it can start. */
+export function retryable(task: Pick<FactoryTaskDetail, "status" | "retry_from">): boolean {
+  return task.status === "failed" || (task.status === "cancelled" && !!task.retry_from);
+}
+
+/** Beside a failed or cancelled task's reason on its page. */
 export function RetryTask({ task, status }: { task: FactoryTaskDetail; status: FactoryStatusDoc }) {
   const t = useT();
   const retry = useRetry(task.id);
-  if (!status.licensed || task.can_review !== true || task.status !== "failed") return null;
+  if (!status.licensed || task.can_review !== true || !retryable(task)) return null;
   const pending = retry.isPending ? retry.variables : null;
   return (
     <div className="flex flex-wrap gap-2">
