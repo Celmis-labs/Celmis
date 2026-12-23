@@ -9,7 +9,7 @@ every hold at once, not the first."""
 
 from __future__ import annotations
 
-from src.ee.factory import deploy
+from src.ee.factory import deploy, pipeline
 from src.ee.factory.hosting import FailedCheck, log_excerpt
 from tests.ee.factory_pipeline_support import (
     PLAN,
@@ -90,6 +90,47 @@ async def test_a_failing_ci_at_l2_is_reworked_with_its_jobs_and_logs_then_merges
         poll(w)
         assert task(w, task_id).status == "merged"
         assert len(w.hosting.pulls) == 1                   # the same PR, reworked
+
+
+async def test_a_ci_log_with_nul_bytes_is_reworked_all_the_same(tmp_path, monkeypatch):
+    """A test that prints raw bytes puts NUL into its job's log, which no
+    text column takes: the rework is asked with them made visible."""
+    raw = FailedCheck("companion / test (macos-latest)", "https://git.example.test/job/9",
+                      "AssertionError: assert 'celmis-ead6' not in '\x04\x00\x00nfig=0x0\x00'")
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        set_policy(w, autonomy="L2", verify_commands=[TESTS])
+        _reviews(monkeypatch, **{"review-1": _Review()})
+        task_id = await _open(w, tmp_path)
+        w.hosting.ci, w.hosting.failed = "failure", [raw]
+
+        poll(w)
+        current = task(w, task_id)
+        assert current.status == "implementing", current.status_reason
+        asked = (await take(w))["changes_requested"]
+        assert "\x00" not in asked and "\ufffd\ufffd\ufffdnfig=0x0\ufffd" in asked
+        assert "\x00" not in artifact(w, task_id, "changes_requested").content
+
+
+async def test_a_rework_that_fails_poll_after_poll_is_handed_to_a_person(tmp_path,
+                                                                      monkeypatch):
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        set_policy(w, autonomy="L2", verify_commands=[TESTS])
+        _reviews(monkeypatch, **{"review-1": _Review()})
+        task_id = await _open(w, tmp_path)
+        w.hosting.ci, w.hosting.failed = "failure", [WINDOWS]
+
+        def broken(*_a, **_k):  # noqa: ANN002,ANN003,ANN202
+            raise ValueError("A string literal cannot contain NUL (0x00) characters.")
+
+        monkeypatch.setattr(deploy, "pr_rework", broken)
+        for _ in range(pipeline.MAX_REWORK_FAILURES - 1):
+            poll(w)
+            assert not task(w, task_id).status_reason.startswith(deploy.REWORK_FAILED)
+        poll(w)
+        row = task(w, task_id)
+        assert row.status == "pr_open"
+        assert row.status_reason.startswith(deploy.REWORK_FAILED)
+        assert "cannot contain NUL" in row.status_reason and w.hosting.merged == []
 
 
 async def test_a_job_still_running_is_waited_for_and_l0_leaves_it_to_a_person(

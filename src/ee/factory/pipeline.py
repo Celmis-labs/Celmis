@@ -164,7 +164,7 @@ import sqlalchemy as sa
 from src.ee.factory import deploy, runner_service
 from src.ee.factory import evidence as run_evidence
 from src.ee.factory import policy as policies
-from src.ee.factory.hosting import HostingError, RemoteRepo, get_hosting
+from src.ee.factory.hosting import HostingError, RemoteRepo, get_hosting, printable
 from src.factory import clones, gitops, patches, run_files
 from src.factory.protocol import (
     MAX_LONG_TEXT,
@@ -329,6 +329,10 @@ def _add_artifact(session, task, kind: str, content: str, structured: dict, auth
                   sha256: str | None = None):  # noqa: ANN202
     from src.db.models import FactoryArtifact
 
+    clean = printable(content)
+    if clean != content:
+        content, sha256 = clean, None
+    structured = printable(structured)
     latest = _latest_artifact(session, task.id, kind)
     row = FactoryArtifact(id=str(uuid.uuid4()), workspace_id=task.workspace_id, task_id=task.id,
                           kind=kind, version=(latest.version + 1) if latest else 1,
@@ -369,8 +373,8 @@ def _evidence(session, run, kind: str, title: str, outcome: str, source: str,
     from src.db.models import FactoryEvidence
 
     session.add(FactoryEvidence(id=str(uuid.uuid4()), workspace_id=run.workspace_id,
-                                run_id=run.id, kind=kind, title=title[:500], outcome=outcome,
-                                source=source, detail=detail))
+                                run_id=run.id, kind=kind, title=printable(title[:500]),
+                                outcome=outcome, source=source, detail=printable(detail)))
 
 
 def _base_row(session, task):  # noqa: ANN001,ANN202
@@ -503,7 +507,7 @@ def _move(session, task, expected, target, reason: str = "", *,  # noqa: ANN001
     from src.db.models import FactoryTask
 
     moved = transition(session, FactoryTask, task.id, expected=expected, target=target,
-                       values={"status_reason": reason[:500]},
+                       values={"status_reason": printable(reason[:500])},
                        where=step.where() if step is not None else ())
     if moved:
         session.flush()
@@ -517,7 +521,7 @@ def _emit(session, event: str, task, **data: Any) -> None:  # noqa: ANN001
     from src.ee.factory import artefacts
 
     try:
-        artefacts.emit(session, event, task, **data)
+        artefacts.emit(session, event, task, **printable(data))
         session.commit()
     except Exception:  # noqa: BLE001
         session.rollback()
@@ -604,7 +608,7 @@ def _audit(action: str, task, *, actor: str, actor_id: str | None = None, ip: st
 
         audit.record_action(action=action, actor=actor, actor_id=actor_id,
                             workspace_id=task.workspace_id, target=f"task:{task.id}", ip=ip,
-                            detail=detail or {})
+                            detail=printable(detail or {}))
     except Exception:  # noqa: BLE001 — the decision stands; the audit must not undo it
         logger.warning("factory_pipeline_audit_failed action=%s", action, exc_info=True)
 
@@ -2857,6 +2861,12 @@ def _pull_states(hosting, task, pulls: dict[str, dict[str, Any]]) -> dict[str, A
             for slug, p in pulls.items()}
 
 
+#: Polls in a row a PR's rework fails the same way before a person is told.
+MAX_REWORK_FAILURES = 3
+#: Per task, the last way its rework failed and how many polls in a row did.
+_REWORK_FAILURES: dict[str, tuple[str, int]] = {}
+
+
 def _follow_pr(session, hosting, task) -> bool:  # noqa: ANN001
     row = _latest_artifact(session, task.id, "pr")
     pulls = (row.structured or {}).get("repos") if row is not None else None
@@ -2875,11 +2885,25 @@ def _follow_pr(session, hosting, task) -> bool:  # noqa: ANN001
         try:
             if deploy.pr_rework(session, hosting, task, row,
                                 {slug: st.head_sha for slug, st in read.items()}):
+                _REWORK_FAILURES.pop(task.id, None)
                 return True
-        except Exception as exc:  # noqa: BLE001 — the next poll asks again
+            _REWORK_FAILURES.pop(task.id, None)
+            deploy._unheld(session, task, "rework_failed")
+        except Exception as exc:  # noqa: BLE001 — the next poll asks again, a few times
             session.rollback()
             logger.warning("factory_pr_rework_unread task=%s err=%s", task.id,
                            type(exc).__name__)
+            seen = _REWORK_FAILURES.get(task.id, (None, 0))
+            what = f"{type(exc).__name__}: {str(exc)[:200]}"
+            count = seen[1] + 1 if seen[0] == what else 1
+            _REWORK_FAILURES[task.id] = (what, count)
+            if count >= MAX_REWORK_FAILURES:
+                # Silence would leave the PR open for ever: a person is told.
+                session.refresh(task)
+                deploy._held(session, task, f"{deploy.REWORK_FAILED}{what} ({count} polls in a "
+                             "row); a person reads the PR's CI and asks for the change",
+                             rule="rework_failed")
+                return False
         if deploy.auto_merge(session, hosting, task, row,
                              {slug: st.head_sha for slug, st in read.items()}):
             session.refresh(task)

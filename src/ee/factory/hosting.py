@@ -39,7 +39,7 @@ import re
 import threading
 import urllib.parse
 from dataclasses import dataclass, field
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 logger = logging.getLogger(__name__)
 
@@ -190,6 +190,24 @@ _SAYS_WHY = re.compile(r"(?i)(\bnot ok\b|\berror\b|\bfail(ed|ure|s)?\b|exception
                        r"assert|\bE[A-Z]{3,}\b:|panic|##\[error\])")
 
 
+#: Control characters Postgres text and jsonb refuse (NUL) or no page shows:
+#: every C0 one but tab, newline and carriage return.
+_UNPRINTABLE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def printable(value: Any) -> Any:
+    """``value`` (a string, or a list or dict of them) with every control
+    character but tab and newlines as U+FFFD: a CI log or a tool's output
+    that holds a NUL would otherwise make the write that keeps it fail."""
+    if isinstance(value, str):
+        return _UNPRINTABLE.sub("\ufffd", value)
+    if isinstance(value, dict):
+        return {printable(k): printable(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return type(value)(printable(v) for v in value)
+    return value
+
+
 def log_excerpt(text: str, limit: int = EXCERPT_CHARS) -> str:
     """The lines of a CI log that say why it failed (``not ok``, errors,
     failures, tracebacks, each with the two lines after it), of its end:
@@ -202,7 +220,7 @@ def log_excerpt(text: str, limit: int = EXCERPT_CHARS) -> str:
             keep += [j for j in range(i, min(i + 3, len(lines))) if j not in keep[-3:]]
     picked = [lines[i] for i in dict.fromkeys(keep)] if keep else lines[-30:]
     out = "\n".join(picked[-40:])
-    return out[-limit:]
+    return printable(out[-limit:])
 
 
 def _latest_per_workflow(runs: list[dict]) -> list[dict]:

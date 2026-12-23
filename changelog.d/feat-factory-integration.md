@@ -149,6 +149,11 @@
 - Trying a step again while its complex task's money limit refuses the next
   run answers 402 with what was spent, from either start, instead of a retry
   that fails at once (or a 409 that sent the page to start from the plan).
+- A CI log or a tool's output with NUL or other control bytes no longer
+  stops a PR's rework: they are kept as U+FFFD in what Celmis writes. A
+  rework that fails the same way three polls in a row says so on the task
+  ("Celmis could not hand the PR back to the agent: …") instead of leaving
+  the PR open in silence.
 
 ### Changed
 

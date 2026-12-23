@@ -205,13 +205,17 @@ def _failed_names(hosting, remote, sha: str) -> str:  # noqa: ANN001
 
 #: The blockers a held PR raises, by the start of the task's reason; each
 #: holds while the task is PR_OPEN and its reason still starts so.
-HELD_RULES = {"auto_merge": MERGE_HELD, "conflict": CONFLICTS, "pr_rework": REWORKS_SPENT}
+#: A rework Celmis tried to start and could not, poll after poll.
+REWORK_FAILED = "Celmis could not hand the PR back to the agent: "
+HELD_RULES = {"auto_merge": MERGE_HELD, "conflict": CONFLICTS, "pr_rework": REWORKS_SPENT,
+              "rework_failed": REWORK_FAILED}
 
 
 def _held(session, task, reason: str, *, rule: str = "auto_merge", action: str = "") -> None:  # noqa: ANN001
     """The task says why its PR waits for a person, and the blocker holds it."""
     from src.ee.factory import pipeline as p
 
+    reason = p.printable(reason)
     if task.status_reason != reason[:500]:
         task.status_reason = reason[:500]
         session.commit()
