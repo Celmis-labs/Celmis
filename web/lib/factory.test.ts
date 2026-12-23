@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  attentionStatus, canCreateTask, factoryMode, planSteps, reposOf, revisionSection, waitsForAnswers, type FactoryStatusDoc,
+  attentionStatus, canCreateTask, factoryMode, holdOf, planSteps, reposOf, revisionSection, waitsForAnswers, type FactoryStatusDoc,
 } from "@/lib/factory";
 
 const base: FactoryStatusDoc = {
@@ -133,5 +133,39 @@ describe("reposOf", () => {
     expect(reposOf(art("{}"))).toBeNull();
     expect(reposOf(art("[1]"))).toBeNull();
     expect(reposOf(art("not json"))).toBeNull();
+  });
+});
+
+describe("holdOf", () => {
+  const held = "Celmis did not merge the PR: acme/api: the commit's CI checks could not be read (HTTP 403)";
+
+  it("is null while nothing holds the task", () => {
+    expect(holdOf({ status: "pr_open", status_reason: "" })).toBeNull();
+    expect(holdOf({ status: "pr_open", status_reason: "  " })).toBeNull();
+  });
+
+  it("is null where the reason is already shown", () => {
+    for (const status of ["failed", "cancelled", "awaiting_patch_approval", "awaiting_diff_review"]) {
+      expect(holdOf({ status, status_reason: held })).toBeNull();
+    }
+  });
+
+  it("gives the reason and each open blocker's fix once", () => {
+    const fix = "Give the git connection read access to the commits' CI";
+    expect(holdOf({
+      status: "pr_open",
+      status_reason: held,
+      blockers: [
+        { id: "a", title: "The policy refused: auto_merge", state: "open", owner: { action: fix } },
+        { id: "b", title: "Again", owner: { action: ` ${fix} ` } },
+        { id: "c", title: "Old", state: "resolved", owner: { action: "Rebase" } },
+        { id: "d", title: "No action", owner: null },
+      ],
+    })).toEqual({ reason: held, fixes: [fix] });
+  });
+
+  it("gives the reason alone when the server sends no blockers", () => {
+    expect(holdOf({ status: "awaiting_plan_approval", status_reason: "Celmis did not approve the plan on its own: x" }))
+      .toEqual({ reason: "Celmis did not approve the plan on its own: x", fixes: [] });
   });
 });

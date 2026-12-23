@@ -7352,5 +7352,7 @@
   "factory.deploy.done": "Nasazeno.",
   "factory.deploy.failed": "Nasazení selhalo.",
   "factory.deploy.mergeLine": "{repo}: sloučeno do {base} jako {sha}",
-  "factory.deploy.revertLine": "{repo}: pull request na vrácení, sloučí ho člověk"
+  "factory.deploy.revertLine": "{repo}: pull request na vrácení, sloučí ho člověk",
+  "factory.hold.title": "Proč čeká",
+  "factory.hold.fix": "Co udělat:"
 }

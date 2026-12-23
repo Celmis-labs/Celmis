@@ -7352,5 +7352,7 @@
   "factory.deploy.done": "Desplegado.",
   "factory.deploy.failed": "El despliegue falló.",
   "factory.deploy.mergeLine": "{repo}: fusionado en {base} como {sha}",
-  "factory.deploy.revertLine": "{repo}: pull request de reversión, lo fusiona una persona"
+  "factory.deploy.revertLine": "{repo}: pull request de reversión, lo fusiona una persona",
+  "factory.hold.title": "Por qué espera",
+  "factory.hold.fix": "Qué hacer:"
 }

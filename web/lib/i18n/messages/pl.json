@@ -7352,5 +7352,7 @@
   "factory.deploy.done": "Wdrożono.",
   "factory.deploy.failed": "Wdrożenie się nie powiodło.",
   "factory.deploy.mergeLine": "{repo}: scalono do {base} jako {sha}",
-  "factory.deploy.revertLine": "{repo}: pull request cofający, scala go człowiek"
+  "factory.deploy.revertLine": "{repo}: pull request cofający, scala go człowiek",
+  "factory.hold.title": "Dlaczego czeka",
+  "factory.hold.fix": "Co zrobić:"
 }

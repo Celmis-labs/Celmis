@@ -7352,5 +7352,7 @@
   "factory.deploy.done": "Gedeployd.",
   "factory.deploy.failed": "De deploy is mislukt.",
   "factory.deploy.mergeLine": "{repo}: gemerged in {base} als {sha}",
-  "factory.deploy.revertLine": "{repo}: revert-pull-request, door een persoon te mergen"
+  "factory.deploy.revertLine": "{repo}: revert-pull-request, door een persoon te mergen",
+  "factory.hold.title": "Waarom deze wacht",
+  "factory.hold.fix": "Wat te doen:"
 }

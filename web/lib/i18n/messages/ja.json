@@ -7352,5 +7352,7 @@
   "factory.deploy.done": "デプロイ済み。",
   "factory.deploy.failed": "デプロイに失敗しました。",
   "factory.deploy.mergeLine": "{repo}：{base} に {sha} としてマージ",
-  "factory.deploy.revertLine": "{repo}：取り消しのプルリクエスト（マージは人が行います）"
+  "factory.deploy.revertLine": "{repo}：取り消しのプルリクエスト（マージは人が行います）",
+  "factory.hold.title": "待機している理由",
+  "factory.hold.fix": "対応方法:"
 }

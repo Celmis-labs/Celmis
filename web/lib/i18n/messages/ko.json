@@ -7352,5 +7352,7 @@
   "factory.deploy.done": "배포됨.",
   "factory.deploy.failed": "배포에 실패했습니다.",
   "factory.deploy.mergeLine": "{repo}: {base}에 {sha}(으)로 병합",
-  "factory.deploy.revertLine": "{repo}: 되돌리기 풀 리퀘스트(병합은 사람이 함)"
+  "factory.deploy.revertLine": "{repo}: 되돌리기 풀 리퀘스트(병합은 사람이 함)",
+  "factory.hold.title": "대기 중인 이유",
+  "factory.hold.fix": "해야 할 일:"
 }

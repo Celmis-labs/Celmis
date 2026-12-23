@@ -14,7 +14,7 @@
 import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeftIcon, ExternalLinkIcon, ScrollTextIcon } from "lucide-react";
+import { ArrowLeftIcon, ExternalLinkIcon, OctagonAlertIcon, ScrollTextIcon } from "lucide-react";
 
 import { ComplexView } from "@/app/(app)/factory/_components/complex-view";
 import { ChangesTab, PlanGate, SpecGate } from "@/app/(app)/factory/_components/gates";
@@ -39,7 +39,7 @@ import { RetryTask } from "@/ee/factory/retry-task";
 import { StartOnMyMachine } from "@/ee/factory/start-on-my-machine";
 import { ApiError } from "@/lib/api";
 import {
-  agentRun, authorKind, factoryApi, latestArtifact, planSteps, reposOf, safeHref, usd, useRepoNames, waitsForAnswers,
+  agentRun, authorKind, factoryApi, holdOf, latestArtifact, planSteps, reposOf, safeHref, usd, useRepoNames, waitsForAnswers,
   type MergedRepo, type RevertPull,
   type FactoryStatusDoc, type FactoryTaskDetail,
 } from "@/lib/factory";
@@ -242,6 +242,7 @@ function TaskBody({ task: d, status }: { task: FactoryTaskDetail; status: Factor
       <WritebackNote artifacts={d.artifacts} />
       <EndReason task={d} action={<RetryTask task={d} status={status} />} />
       <DeployNote task={d} />
+      <HoldNote task={d} />
       {status.licensed && <AcceptTask task={d} status={status} />}
       {status.licensed && <EditTask task={d} status={status} />}
       {status.licensed && <StartOnMyMachine task={d} status={status} />}
@@ -309,6 +310,32 @@ function DeployNote({ task }: { task: FactoryTaskDetail }) {
         )}
       </div>
     </Callout>
+  );
+}
+
+/** Why a task waits while something holds it (a merge Celmis held, a
+ *  conflict, a plan it did not pass on its own), with what to do about it:
+ *  drawn like a hard stop. */
+function HoldNote({ task }: { task: FactoryTaskDetail }) {
+  const t = useT();
+  const hold = holdOf(task);
+  if (!hold) return null;
+  return (
+    <div
+      role="status"
+      className="flex gap-3 rounded-xl border border-[var(--color-attention)]/40 bg-[var(--color-attention-soft)] p-4"
+    >
+      <OctagonAlertIcon aria-hidden className="mt-0.5 size-5 shrink-0 text-[var(--color-attention)]" />
+      <div className="min-w-0 space-y-1 text-sm [overflow-wrap:anywhere]">
+        <p className="font-medium">{t("factory.hold.title")}</p>
+        <p>{hold.reason}</p>
+        {hold.fixes.map((fix) => (
+          <p key={fix}>
+            <span className="font-medium">{t("factory.hold.fix")}</span> {fix}
+          </p>
+        ))}
+      </div>
+    </div>
   );
 }
 

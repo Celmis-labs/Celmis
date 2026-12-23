@@ -7352,5 +7352,7 @@
   "factory.deploy.done": "Déployé.",
   "factory.deploy.failed": "Le déploiement a échoué.",
   "factory.deploy.mergeLine": "{repo} : fusionné dans {base} en {sha}",
-  "factory.deploy.revertLine": "{repo} : pull request d'annulation, à fusionner par une personne"
+  "factory.deploy.revertLine": "{repo} : pull request d'annulation, à fusionner par une personne",
+  "factory.hold.title": "Pourquoi elle attend",
+  "factory.hold.fix": "À faire :"
 }

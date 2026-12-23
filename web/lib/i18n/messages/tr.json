@@ -7352,5 +7352,7 @@
   "factory.deploy.done": "Dağıtıldı.",
   "factory.deploy.failed": "Dağıtım başarısız oldu.",
   "factory.deploy.mergeLine": "{repo}: {base} dalına {sha} olarak birleştirildi",
-  "factory.deploy.revertLine": "{repo}: geri alma pull request'i, bir kişi birleştirir"
+  "factory.deploy.revertLine": "{repo}: geri alma pull request'i, bir kişi birleştirir",
+  "factory.hold.title": "Neden bekliyor",
+  "factory.hold.fix": "Yapılacak:"
 }

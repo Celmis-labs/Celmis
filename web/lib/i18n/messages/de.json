@@ -7352,5 +7352,7 @@
   "factory.deploy.done": "Deployt.",
   "factory.deploy.failed": "Das Deployment ist fehlgeschlagen.",
   "factory.deploy.mergeLine": "{repo}: in {base} gemergt als {sha}",
-  "factory.deploy.revertLine": "{repo}: Revert-Pull-Request, den eine Person mergt"
+  "factory.deploy.revertLine": "{repo}: Revert-Pull-Request, den eine Person mergt",
+  "factory.hold.title": "Warum sie wartet",
+  "factory.hold.fix": "Was zu tun ist:"
 }
