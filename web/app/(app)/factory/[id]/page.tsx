@@ -385,17 +385,62 @@ function TaskTabs({ task, status }: { task: FactoryTaskDetail; status: FactorySt
         <EvidenceTab task={task} />
       </TabsContent>
       <TabsContent value="log">
-        <Card>
-          <CardContent>
-            <EmptyState
-              icon={ScrollTextIcon}
-              title={t("factory.log.title")}
-              description={t("factory.log.body")}
-            />
-          </CardContent>
-        </Card>
+        <RunsLog runs={task.runs} />
       </TabsContent>
     </Tabs>
+  );
+}
+
+/** The task's runs, newest first, each with a way to its own page: what the
+ *  agent did, when, where and at what cost. Until the pipeline starts one,
+ *  an empty state that says so. */
+function RunsLog({ runs }: { runs: FactoryTaskDetail["runs"] }) {
+  const t = useT();
+  if (runs.length === 0) {
+    return (
+      <Card>
+        <CardContent>
+          <EmptyState icon={ScrollTextIcon} title={t("factory.log.title")} description={t("factory.log.body")} />
+        </CardContent>
+      </Card>
+    );
+  }
+  return (
+    <Card>
+      <CardContent className="pt-4 sm:pt-5">
+        <ol className="divide-y divide-[var(--color-border)]">
+          {[...runs].reverse().map((r) => {
+            const when = r.started_at ?? r.created_at;
+            return (
+              <li key={r.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="flex flex-wrap items-center gap-2 font-medium">
+                    {t("factory.side.runLine", { stage: t(stageLabelKey(r.stage)), attempt: r.attempt })}
+                    <RunPill run={r} />
+                  </p>
+                  <p className="text-xs text-[var(--color-muted-foreground)]">
+                    {[
+                      t(r.placement === "server" ? "factory.placement.server" : "factory.placement.local"),
+                      when ? formatDateTime(when) : null,
+                      r.spent_usd > 0 ? usd(r.spent_usd) : null,
+                    ].filter(Boolean).join(" · ")}
+                  </p>
+                  {r.status_reason && (
+                    <p className="line-clamp-2 break-words text-xs text-[var(--color-muted-foreground)]">{r.status_reason}</p>
+                  )}
+                </div>
+                <Link
+                  href={`/factory/runs/${r.id}`}
+                  className="shrink-0 text-sm font-medium underline underline-offset-2"
+                >
+                  {t("factory.log.openRun")}
+                </Link>
+              </li>
+            );
+          })}
+        </ol>
+      </CardContent>
+    </Card>
   );
 }
 

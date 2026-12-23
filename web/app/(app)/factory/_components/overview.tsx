@@ -20,7 +20,7 @@ import { FloatingTooltip } from "@/components/ui/tooltip";
 import {
   AUTONOMY_KEY, HARD_STOP_KEY, PROGRESS_STAGES, STAGE_KEY, endStatus, hoursRange,
   stageIndex, whatKey,
-  type AutonomyLevel, type ComplexTaskSummary, type FactoryEta, type FactoryMoney,
+  type AutonomyLevel, type ComplexTaskSummary, type FactoryMoney,
   type FactoryOverview, type HardStop, type OverviewItem,
 } from "@/lib/factory-complex";
 import { usd } from "@/lib/factory";
@@ -210,7 +210,18 @@ export function AutonomyChip({ level }: { level: AutonomyLevel }) {
 /** "≈ 3–6 h, plus about 2 h waiting for people", or why there is no number. */
 /** The time to production; "stopped" while something stops the task until
  *  a person acts (the server sends no estimate then). */
-export function etaText(t: T, eta: FactoryEta | null, stopped?: ComplexTaskSummary["stopped"]): string {
+/** Stages a complex task does not leave: nothing is ahead of it to estimate,
+ *  and no limit is left to spend against. */
+const ENDED_STAGES = new Set(["done", "rolled_back", "cancelled"]);
+
+/** When the task reaches production. An ended task has no time ahead: "Done"
+ *  once it is there, a dash when it never will be, whatever `eta` says. */
+export function etaText(
+  t: T,
+  { eta, stopped, stage }: Pick<ComplexTaskSummary, "eta" | "stopped" | "stage">,
+): string {
+  if (stage === "done") return t(STAGE_KEY.done);
+  if (ENDED_STAGES.has(stage)) return "—";
   if (stopped) return t("factory.eta.stopped");
   if (!eta || eta.basis === "no_history" || eta.low_hours == null || eta.high_hours == null) {
     return eta && eta.gates_left > 0
@@ -224,8 +235,10 @@ export function etaText(t: T, eta: FactoryEta | null, stopped?: ComplexTaskSumma
     : t("factory.eta.range", { range });
 }
 
-export function moneyText(t: T, m: FactoryMoney): string {
-  return m.cap_usd != null
+/** What the task spent, against its limit while one still applies. An ended
+ *  task is held to none, so the sum stands alone. */
+export function moneyText(t: T, m: FactoryMoney, stage?: string): string {
+  return m.cap_usd != null && !(stage && ENDED_STAGES.has(stage))
     ? t("factory.money.ofCap", { spent: usd(m.spent_usd), cap: usd(m.cap_usd) })
     : usd(m.spent_usd);
 }
@@ -366,10 +379,10 @@ function ComplexRow({ task }: { task: ComplexTaskSummary }) {
             <p className="text-xs"><HardStopMark stop={task.hard_stop} /></p>
           )}
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-4">
-            <Fact label={t("factory.complex.eta")} value={etaText(t, task.eta, task.stopped)} />
+            <Fact label={t("factory.complex.eta")} value={etaText(t, task)} />
             <Fact
               label={t("factory.complex.spent")}
-              value={moneyText(t, task.money)}
+              value={moneyText(t, task.money, task.stage)}
               sub={task.money.subscription_usd
                 ? t("factory.overview.subscription", { amount: usd(task.money.subscription_usd) })
                 : undefined}
