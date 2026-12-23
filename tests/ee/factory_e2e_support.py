@@ -22,13 +22,30 @@ What is fake:
   the host maps it back to the bare repository on disk;
 * the runner: ``FakeRunner`` is the loop a runner runs (claim → working tree →
   engine → events in batches → heartbeat → result), written here because main
-  has no runner process yet.
+  has no runner process; the integration branch's runner (src/factory/runner.py)
+  starts its engine in a container, which no test here has;
+* the git host's API (integration): ``FakeHosting`` of
+  tests/ee/factory_pipeline_support.py over the same bare repository.
 
-What main does not have yet is driven by the harness and says so: no product
-code creates a run (``seed_run`` puts one in the queue), and the API does not
-take a server run's patch upload, so ``land_patches`` does the API's part with
-the product's own library. When the integration branch lands its pipeline,
-``HAS_PIPELINE`` turns on and the tests marked ``needs_integration`` run.
+One harness, two branches. What a branch has is detected (``HAS_*`` below),
+never assumed:
+
+* main has no pipeline: no product code creates a run (``seed_run`` puts one
+  in the queue), the API takes no patch upload (``land_patches`` does the API's
+  part with the product's own library), and a runner checks the host out
+  directly;
+* the factory's integration branch has the pipeline (``tick`` moves a task:
+  runs, gates, the series applied to ``refs/celmis``), a server run's data
+  plane (``FakeRunner`` fetches the run's bundle through the runner API and
+  uploads its series before it reports), stops that keep the work
+  (heartbeat ``stop``, the series handed back and pushed), the workspace's
+  switch and the operator's ``CELMIS_FACTORY_ENABLED``. ``e2e_world`` wires
+  what the pipeline needs there (a fake hosting over the same bare host, the
+  factory's clones and run files under ``tmp_path``, the wind-down's hook).
+
+The tests marked ``needs_integration`` run only where the pipeline is; an
+item a branch lacks is a strict xfail there (``gap``, or ``gap_unless`` for
+one the integration branch has).
 """
 
 from __future__ import annotations
@@ -36,6 +53,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import importlib.util
+import inspect
 import os
 import subprocess
 import sys
@@ -58,9 +76,52 @@ from tests.ee.factory_runner_support import (
 
 # ─── what this branch has ────────────────────────────────────────────
 
+
+def _has(module: str) -> bool:
+    try:
+        return importlib.util.find_spec(module) is not None
+    except ModuleNotFoundError:
+        return False
+
+
+def _module_has(module: str, name: str) -> bool:
+    return _has(module) and hasattr(importlib.import_module(module), name)
+
+
+def _settings_field(name: str) -> bool:
+    from src.config import Settings
+
+    return name in Settings.model_fields
+
+
+def _runner_api_has(route: str) -> bool:
+    from src.ee.factory.runner_api import router
+
+    return any(getattr(r, "path", "") == f"{BASE}{route}" for r in router.routes)
+
+
 #: The pipeline (tasks move by themselves, gates, pull requests) is on the
 #: integration branch, not on main.
-HAS_PIPELINE = importlib.util.find_spec("src.ee.factory.pipeline") is not None
+HAS_PIPELINE = _has("src.ee.factory.pipeline")
+#: A server run's data plane: its bundle fetched and its series uploaded
+#: through the runner API, under the run's lease (integration).
+HAS_DATA_PLANE = (_runner_api_has("/runs/{run_id}/bundles/{slug}")
+                  and _runner_api_has("/runs/{run_id}/patches/{slug}"))
+#: A held run asked to stop keeps its work: heartbeat ``stop``, the runner
+#: hands back its series, the instance pushes it (src/factory/stops.py).
+HAS_STOPS = _has("src.factory.stops")
+#: The workspace's own switch (``PUT /api/factory/switch``), which stops
+#: every run there; and the wind-down at the licence's end.
+HAS_WIND_DOWN = _has("src.ee.factory.winddown")
+#: The clarify stage: questions before the plan, a person's answers in the
+#: next plan claim.
+HAS_CLARIFY = _has("src.ee.factory.clarify")
+#: Tracker deliveries over HTTP into the factory's decision.
+HAS_TRACKER_WEBHOOKS = _has("src.ee.factory.tracker_webhooks")
+#: A trial paused, at once and everywhere, by a clock set back.
+HAS_TRIAL_PAUSE = _module_has("src.ee.factory.entitlement", "trial_problem")
+#: The operator's switch, ``CELMIS_FACTORY_ENABLED`` (src/config.py).
+HAS_FACTORY_SWITCH = _settings_field("factory_enabled")
 
 needs_integration = pytest.mark.skipif(
     not HAS_PIPELINE, reason="needs the factory pipeline of the integration branch")
@@ -74,9 +135,19 @@ def gap(reason: str, *, raises=None):  # noqa: ANN001, ANN201
     return pytest.mark.xfail(strict=True, reason=f"not implemented: {reason}", raises=raises)
 
 
+def gap_unless(implemented: bool, reason: str, *, raises=None):  # noqa: ANN001, ANN201
+    """:func:`gap` where ``implemented`` (a feature detected on this branch)
+    is False; an ordinary test where it is True. The test is written against
+    the branch that has the item, and must fail with ``raises`` where it is
+    missing."""
+    if implemented:
+        return lambda test: test
+    return gap(reason, raises=raises)
+
+
 API = "/api/factory"
-#: The operator's switch, planned: ``0`` (the default) will mount no factory
-#: route at all. The switch is on no branch yet.
+#: The operator's switch: off (the default) mounts no factory route at all.
+#: Read on the integration branch (``HAS_FACTORY_SWITCH``); main has none.
 FACTORY_SWITCH = "CELMIS_FACTORY_ENABLED"
 RUNNER = BASE
 FAKE_AGENT = Path(__file__).resolve().parents[1] / "fixtures" / "acp" / "fake_e2e_agent.py"
@@ -156,33 +227,78 @@ class FakeGitHost:
 # ─── the world ───────────────────────────────────────────────────────
 
 
+#: What turns the operator's switch off (it is off when unset, too).
+_SWITCH_OFF = frozenset({"0", "false", "no", "off", ""})
+
+
 @contextlib.asynccontextmanager
 async def e2e_world(tmp_path: Path, monkeypatch, features=("factory",),
                     switch: str | None = "1"):
     """``runner_world`` plus what an e2e run needs: the AGPL factory reads (task
     and run pages, as production mounts them), a fake git host, and the test
-    SafeGit (real git under the factory's rules, ``file`` allowed for the host)."""
+    SafeGit (real git under the factory's rules, ``file`` allowed for the host).
+
+    ``switch`` is the operator's ``CELMIS_FACTORY_ENABLED`` (None: unset). On
+    the integration branch the world itself sets it from its ``factory``
+    argument, so it is passed on there, and with it off the AGPL reads are
+    not mounted either, as production mounts them; main reads no switch.
+
+    Where the pipeline is, the world is also the pipeline's: a fake hosting
+    whose remote is the same bare host (``w.hosting``: pull requests,
+    reviews), the factory's clones and run files under ``tmp_path``, the
+    workspace's policy (the clarify stage off, the harness's engine on the
+    workspace's key), and the wind-down's result hook (production registers
+    it when its worker starts)."""
     from src.api.routers import factory as reads
     from src.factory import gitops
     from tests.factory._safe_git_for_tests import SubprocessSafeGit
 
-    # The operator's switch, planned: the switch is on no branch yet, so no
-    # code reads this variable and setting it changes nothing today.
+    on = (switch or "").strip().lower() not in _SWITCH_OFF
     if switch is None:
         monkeypatch.delenv(FACTORY_SWITCH, raising=False)
     else:
         monkeypatch.setenv(FACTORY_SWITCH, switch)
-    async with runner_world(tmp_path, monkeypatch, features=features) as w:
-        w.app.include_router(reads.router)
+    kwargs = {"factory": on} if "factory" in inspect.signature(runner_world).parameters else {}
+    async with runner_world(tmp_path, monkeypatch, features=features, **kwargs) as w:
+        if on or not HAS_FACTORY_SWITCH:
+            w.app.include_router(reads.router)
         w.host = FakeGitHost(tmp_path / "host")
         w.git = SubprocessSafeGit(extra_protocols=("file",))
         w.tmp = tmp_path
         previous = gitops.set_safe_git(w.git) if hasattr(gitops, "set_safe_git") else None
+        undo = _pipeline_parts(w, monkeypatch) if HAS_PIPELINE and on else None
         try:
             yield w
         finally:
+            if undo is not None:
+                undo()
             if hasattr(gitops, "set_safe_git"):
                 gitops.set_safe_git(previous)
+
+
+def _pipeline_parts(w, monkeypatch) -> Callable[[], None]:  # noqa: ANN001
+    """The integration branch's pipeline around the e2e world (see
+    :func:`e2e_world`); returns what puts it back."""
+    from src.ee.factory import hosting, winddown
+    from src.factory import clones, run_files
+    from tests.ee.factory_pipeline_support import FakeHosting, set_policy
+
+    monkeypatch.setattr(winddown, "_ENDING", None)
+    winddown.register_hooks()
+    w.hosting = FakeHosting(w.host.path, public_url=w.host.url)
+    previous = hosting.set_hosting(w.hosting)
+    run_files.set_root(w.tmp / "factory-runs")
+    clones.set_root(w.tmp / "factory-git")
+    # The harness's engine, on the workspace's key: one of the server's choices
+    # (``PUT /api/factory/engine``).
+    set_policy(w, engine=ENGINE, model_source="api_key")
+
+    def undo() -> None:
+        hosting.set_hosting(previous)
+        run_files.set_root(None)
+        clones.set_root(None)
+
+    return undo
 
 # ─── tasks and runs ──────────────────────────────────────────────────
 
@@ -196,14 +312,23 @@ async def create_task(w, who: str = "owner_a", ws: str = "ws-a", *, title: str =
 
 
 def claim_spec(w, placement: str, *, plan: str | None = None, allowed_paths=("**",),
-               repos=(REPO,), **over) -> dict[str, Any]:
+               repos=(REPO,), run_id: str | None = None, **over) -> dict[str, Any]:
     """What a run's claim says about its code: the fake host's base commit, by
-    bundle for a server runner, by the host's own remote for a local one."""
+    bundle for a server runner, by the host's own remote for a local one.
+
+    With the data plane (integration) and ``run_id``, the bundle is really
+    there: written to the run's files as the pipeline writes it, and named by
+    the runner API's route for it; otherwise the URL is only a name."""
     from src.factory.protocol import plan_sha256
 
-    where = ({"bundle_url": f"{RUNNER}/runs/bundle"} if placement == "server"
-             else {"remote_url": w.host.url})
-    out: dict[str, Any] = {"repos": [{"slug": r, "base_sha": w.host.base_sha, **where}
+    def where(slug: str) -> dict[str, str]:
+        if placement != "server":
+            return {"remote_url": w.host.url}
+        if HAS_DATA_PLANE and run_id is not None:
+            return {"bundle_url": write_bundle(w, run_id, slug)}
+        return {"bundle_url": f"{RUNNER}/runs/bundle"}
+
+    out: dict[str, Any] = {"repos": [{"slug": r, "base_sha": w.host.base_sha, **where(r)}
                                      for r in repos],
                            # The engine's prompt timeout: a stuck agent fails
                            # the test in two minutes, not ten.
@@ -215,6 +340,18 @@ def claim_spec(w, placement: str, *, plan: str | None = None, allowed_paths=("**
     return out
 
 
+def write_bundle(w, run_id: str, slug: str) -> str:
+    """The host's ``main`` as a `git bundle` among the run's files, where the
+    pipeline writes a server run's (integration); returns its route."""
+    from src.factory import run_files
+
+    def write(dest: Path) -> None:
+        sh(w.host.path, "bundle", "create", str(dest), "refs/heads/main")
+
+    run_files.put_with(run_id, f"bundle/{slug}", write)
+    return run_files.bundle_route(run_id, slug)
+
+
 def task_key(task_id: str) -> str:
     """The key a task's refs are named by when it has no tracker key, as the
     integration branch's pipeline makes it: ``T-<first 8 of the id>``."""
@@ -224,17 +361,27 @@ def task_key(task_id: str) -> str:
 def seed_run(w, task_id: str, *, stage: str = "plan", placement: str = "server",
              engine: str = ENGINE, model_source: str = "api_key", plan: str | None = None,
              budget_usd: float = 2.0, attempt: int = 1, ws: str = WS_A,
-             spec: dict | None = None, repos=(REPO,)) -> str:
-    """A pending run of ``task_id``: what the pipeline makes on the integration
-    branch, put in the queue directly on main."""
+             spec: dict | None = None, repos=(REPO,), started_by: str | None = "accountable",
+             ) -> str:
+    """A pending run of ``task_id``, put in the queue directly: on main nothing
+    else makes one; on the integration branch it is a run of a task the
+    pipeline never started (its task stays ``new``), so nothing but the test
+    moves it. A server run's bundle is written as the pipeline writes it.
+
+    A local run is "started on my machine" by a person, and a local runner
+    takes only the runs its owner started. Where the model records who
+    (``started_by_user_id``, the integration branch), the starter is the
+    task's accountable person unless ``started_by`` names another
+    (a ``rbac_world`` cast name) or is None."""
     from src.db.models import FactoryRun, FactoryTask
     from src.factory.patches import attempt_ref
 
+    run_id = str(uuid.uuid4())
     with Session(w.engine) as s:
         task = s.get(FactoryTask, task_id)
         assert task is not None, task_id
         run = FactoryRun(
-            id=str(uuid.uuid4()), workspace_id=ws, task_id=task_id, stage=stage,
+            id=run_id, workspace_id=ws, task_id=task_id, stage=stage,
             attempt=attempt, placement=placement, engine=engine, model_source=model_source,
             status="pending", repo_slugs=list(repos), budget_usd=budget_usd,
             branch=(attempt_ref(task_key(task_id), attempt, as_branch=True)
@@ -243,7 +390,10 @@ def seed_run(w, task_id: str, *, stage: str = "plan", placement: str = "server",
             # task page orders runs by it.
             created_at=datetime.now(UTC),
             claim_spec=spec if spec is not None else claim_spec(
-                w, placement, plan=plan, repos=repos))
+                w, placement, plan=plan, repos=repos, run_id=run_id))
+        if placement == "local" and hasattr(FactoryRun, "started_by_user_id") and started_by:
+            run.started_by_user_id = (task.accountable_user_id if started_by == "accountable"
+                                      else w.uid(started_by))
         s.add(run)
         s.commit()
         return run.id
@@ -316,11 +466,21 @@ class Worked:
     result_status: int
     workdir: Path | None = None
     patch: tuple[Any, bytes] | None = None
+    #: What the heartbeat that stopped the engine said (``{"action": "stop",
+    #: "message": …}``), if one did.
+    told: dict[str, Any] | None = None
+    #: The engine's whole environment, as the runner started it.
+    env: dict[str, str] | None = None
 
 
 class FakeRunner:
     """A runner over HTTP: what ``analyzer runner`` (local) or the server
-    runner does with a claim, in-process. ``token`` is a ``cfr_`` runner token."""
+    runner does with a claim, in-process. ``token`` is a ``cfr_`` runner token.
+
+    Its code comes from where the branch serves it: with the data plane
+    (integration) a server run's bundle is fetched through the runner API
+    and its series uploaded there before the result names it; on main the
+    host is checked out directly and the series only named."""
 
     def __init__(self, w, token: str, *, engines=(ENGINE,), batch: int = 5) -> None:
         self.w = w
@@ -332,10 +492,20 @@ class FakeRunner:
         self.seq: dict[str, int] = {}
         #: Runs the server ended (404 or 409 on events or heartbeat).
         self.ended: set[str] = set()
+        #: Runs whose code came from their bundle through the runner API.
+        self.fetched: list[str] = []
+        #: Runs whose series was uploaded through the runner API.
+        self.uploaded: list[str] = []
 
     @property
     def headers(self) -> dict[str, str]:
         return bearer(self.token)
+
+    def leased(self, lease: str) -> dict[str, str]:
+        """The headers of a call on a run's data plane (integration)."""
+        from src.factory.protocol import LEASE_HEADER
+
+        return {**self.headers, LEASE_HEADER: lease}
 
     async def claim(self, nonce: str | None = None):
         return await self.w.client.post(
@@ -369,6 +539,37 @@ class FakeRunner:
             assert r.status_code == 200, r.text
         return r
 
+    async def checkout(self, claim, workdir: Path) -> Path:  # noqa: ANN001
+        """The claim's first repository at its base: from the run's bundle
+        through the runner API where the branch serves one, else from the
+        host directly (a local runner always: it has its own remote)."""
+        repo = claim.repos[0]
+        served = f"{RUNNER}/runs/{claim.run_id}/bundles/"
+        if HAS_DATA_PLANE and (repo.bundle_url or "").startswith(served):
+            r = await self.w.client.get(repo.bundle_url, headers=self.leased(claim.lease))
+            assert r.status_code == 200, (r.status_code, r.text)
+            bundle = self.w.tmp / f"bundle-{claim.run_id}"
+            bundle.write_bytes(r.content)
+            workdir.mkdir()
+            sh(workdir, "init", "-q", "-b", "work")
+            sh(workdir, "fetch", "-q", str(bundle), "+refs/*:refs/bundle/*")
+            sh(workdir, "checkout", "-q", "--detach", repo.base_sha)
+            self.fetched.append(claim.run_id)
+            return workdir
+        return self.w.host.checkout(workdir, repo.base_sha)
+
+    async def upload(self, claim, patch) -> None:  # noqa: ANN001
+        """A server run's series, sent where the result's PatchFile names it
+        (integration: ``PUT …/patches/{slug}`` under the lease)."""
+        from src.factory import run_files
+
+        meta, data = patch
+        r = await self.w.client.put(run_files.patch_route(claim.run_id, meta.repo_slug),
+                                    content=data, headers=self.leased(claim.lease))
+        assert r.status_code == 200, (r.status_code, r.text)
+        assert r.json()["sha256"] == meta.sha256
+        self.uploaded.append(claim.run_id)
+
     async def work(self, engine_for: Callable[[Any], Any], *, answer: Answerer | None = None,
                    finish: bool = True,
                    env_for: Callable[[Any, Path], dict[str, str]] | None = None) -> Worked:
@@ -376,9 +577,11 @@ class FakeRunner:
         builds the engine's whole environment (default: PATH, HOME, LC_ALL).
 
         A heartbeat that says ``stop``, or any refused one, stops the engine
-        and the run is reported ``cancelled``. When the server has ended the
-        run itself (404/409 on events or heartbeat) there is nothing to report
-        to: no result is posted and ``result_status`` is 0."""
+        and the run is reported ``cancelled``; where held runs are stopped so
+        that their work is kept (integration), a stopped implementation hands
+        back the series of what the agent wrote so far. When the server has
+        ended the run itself (404/409 on events or heartbeat) there is nothing
+        to report to: no result is posted and ``result_status`` is 0."""
         from src.factory.engines import EngineStart
         from src.factory.protocol import Claim, EventType
 
@@ -386,9 +589,8 @@ class FakeRunner:
         assert r.status_code == 200, f"no run to claim: {r.status_code} {r.text}"
         claim = Claim.model_validate(r.json())
         run_id = claim.run_id
-        workdir = self.w.tmp / f"work-{claim.run_id}"
         repo = claim.repos[0]
-        self.w.host.checkout(workdir, repo.base_sha)
+        workdir = await self.checkout(claim, self.w.tmp / f"work-{claim.run_id}")
         home = self.w.tmp / f"home-{claim.run_id}"
         home.mkdir()
         env = (env_for(claim, home) if env_for is not None
@@ -397,6 +599,7 @@ class FakeRunner:
         seen: list[Any] = []
         pending: list[Any] = []
         stopped = False
+        told: dict[str, Any] | None = None
 
         async def halt() -> None:
             nonlocal stopped
@@ -405,6 +608,7 @@ class FakeRunner:
                 await session.stop()
 
         async def flush() -> None:
+            nonlocal told
             if run_id in self.ended:
                 pending.clear()
                 return
@@ -416,6 +620,7 @@ class FakeRunner:
                     return
             hb = await self.heartbeat(run_id, claim.lease)
             if hb.status_code != 200 or hb.json().get("action", "continue") == "stop":
+                told = hb.json() if hb.status_code == 200 else None
                 await halt()
 
         try:
@@ -442,17 +647,49 @@ class FakeRunner:
         outcome = "cancelled" if stopped or ended else "complete"
         summary = messages.strip()[-2000:] or "the engine said nothing"
         if ended:
-            return Worked(run_id, claim, outcome, summary, messages, seen, {}, 0, workdir)
+            return Worked(run_id, claim, outcome, summary, messages, seen, {}, 0, workdir,
+                          told=told, env=env)
         patch = None
-        if claim.stage == "implement" and outcome == "complete":
+        hand_back = told is not None and HAS_STOPS
+        if claim.stage == "implement" and (outcome == "complete" or hand_back):
             patch = commit_and_series(workdir, repo.base_sha, repo.slug)
+        if patch is not None and str(claim.placement) == "server" and HAS_DATA_PLANE:
+            await self.upload(claim, patch)
         body = _result_body(claim, outcome, summary, cost, patch, self.w)
         if not finish:
             return Worked(run_id, claim, outcome, summary, messages, seen, body, 0,
-                          workdir, patch)
+                          workdir, patch, told=told, env=env)
         res = await self.post(run_id, "result", body)
         return Worked(run_id, claim, outcome, summary, messages, seen, body,
-                      res.status_code, workdir, patch)
+                      res.status_code, workdir, patch, told=told, env=env)
+
+    async def check(self) -> Worked:
+        """Claim a VERIFY run and run its commands itself, in order, on the
+        commit its bundle holds (the system's checks, no agent), then report
+        each as the contract says (integration)."""
+        from src.factory.protocol import Claim
+
+        r = await self.claim()
+        assert r.status_code == 200, f"no run to claim: {r.status_code} {r.text}"
+        claim = Claim.model_validate(r.json())
+        assert claim.stage == "verify", claim.stage
+        tree = await self.checkout(claim, self.w.tmp / f"check-{claim.run_id}")
+        checks = []
+        for command in claim.verify_commands:
+            proc = subprocess.run(["/bin/sh", "-c", command], cwd=tree, capture_output=True,
+                                  env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"}, check=False,
+                                  timeout=60)
+            checks.append({"kind": "check", "command": command,
+                           "outcome": "passed" if proc.returncode == 0 else "failed",
+                           "exit_code": proc.returncode,
+                           "output": (proc.stdout + proc.stderr).decode()[-2000:]})
+        passed = sum(c["outcome"] == "passed" for c in checks)
+        body = {"placement": "server", "lease": claim.lease, "outcome": "complete",
+                "summary": f"{passed} of {len(checks)} passed", "checks": checks,
+                "usage": {"tokens_in": 0, "tokens_out": 0, "cost_usd": 0}}
+        res = await self.post(claim.run_id, "result", body)
+        return Worked(claim.run_id, claim, "complete", body["summary"], "", [], body,
+                      res.status_code, tree)
 
 
 #: What the runner API answers for a run that is not this runner's any more
@@ -513,8 +750,11 @@ def land_patches(w, worked: Worked, *, key: str | None = None, attempt: int = 1,
                  approval=None) -> list[str]:
     """What the API does with a server run's patch series: bot commits in its
     own bare clone, pushed to ``refs/celmis/<key>-a<N>`` on the host, verified
-    there. ``key`` defaults to the task's (:func:`task_key`). On main nothing calls this after a result (no upload route); the
-    harness calls the product's library itself. Raises ``ProtectedChange``
+    there. ``key`` defaults to the task's (:func:`task_key`). On main the API
+    takes no upload, so nothing does this after a result; on the integration
+    branch the series is uploaded, but only the pipeline applies one, and a
+    seeded run's task is not the pipeline's. So for a seeded run the harness
+    calls the product's library itself, on both. Raises ``ProtectedChange``
     for paths a person must approve first."""
     from src.factory.patches import attempt_ref, build_commits, push_commits
 
@@ -531,6 +771,98 @@ def land_patches(w, worked: Worked, *, key: str | None = None, attempt: int = 1,
     push_commits(bare, w.host.file_url, ref, shas[-1], None,
                  schemes=frozenset({"https", "ssh", "file"}), git=w.git)
     return shas
+
+def protected_reason(path: str) -> str:
+    """The first reason the product gives for holding a change to ``path``
+    (``patches.protected``): each branch words it its own way."""
+    from src.factory.patches import FileChange, protected
+
+    [item] = protected([FileChange(path=path)])
+    return item.reasons[0]
+
+# ─── the pipeline (integration) ──────────────────────────────────────
+
+
+def tick(w) -> None:
+    """One step of the pipeline's worker over every task (integration): what
+    makes the next run, applies a series, opens the pull request. Nothing on
+    main, where no product code moves a task (so a test that waits on it
+    finds nothing to claim)."""
+    if not HAS_PIPELINE:
+        return
+    from src.ee.factory import pipeline
+
+    with Session(w.engine) as s:
+        pipeline.tick(s)
+
+
+def artifact(w, task_id: str, kind: str):  # noqa: ANN201
+    """The task's latest artifact of ``kind`` (a plan, a diff, a
+    clarification), or None."""
+    import sqlalchemy as sa
+
+    from src.db.models import FactoryArtifact
+
+    with Session(w.engine) as s:
+        found = s.scalars(sa.select(FactoryArtifact).where(
+            FactoryArtifact.task_id == task_id, FactoryArtifact.kind == kind)
+            .order_by(FactoryArtifact.version.desc())).first()
+        if found is not None:
+            s.expunge(found)
+        return found
+
+
+def task_row(w, task_id: str):  # noqa: ANN201
+    from src.db.models import FactoryTask
+
+    return row(w, FactoryTask, task_id)
+
+
+def runs_of(w, task_id: str) -> list:
+    """The task's runs, oldest first."""
+    import sqlalchemy as sa
+
+    from src.db.models import FactoryRun
+
+    with Session(w.engine) as s:
+        rows = list(s.scalars(sa.select(FactoryRun).where(FactoryRun.task_id == task_id)
+                              .order_by(FactoryRun.created_at, FactoryRun.id)))
+        for r in rows:
+            s.expunge(r)
+        return rows
+
+
+async def decide(w, task_id: str, gate: str, verb: str, who: str = "owner_a", **body):  # noqa: ANN201
+    """A person at a gate: ``POST /api/factory/tasks/{id}/{gate}/{verb}``."""
+    return await w.client.post(f"{API}/tasks/{task_id}/{gate}/{verb}", json=body,
+                               headers=w.h(who, "ws-a"))
+
+
+#: The files the e2e plan changes: what a person approves it with (the fake
+#: agent's plan names no ``## Files`` section of its own).
+PLAN_PATHS = ["README.md", "src/feature.py"]
+
+
+async def to_plan_gate(w, runner: FakeRunner, task_id: str, scenario: str = "plan") -> str:
+    """The pipeline makes the task's plan run, ``runner`` works it with the
+    fake agent, and the plan waits for a person; returns its sha256. On main
+    no run is made, so the claim finds nothing (AssertionError)."""
+    tick(w)
+    planned = await runner.work(make_engine(scenario))
+    assert planned.result_status == 200, planned.result
+    plan = artifact(w, task_id, "plan")
+    assert plan is not None, "no plan was kept"
+    assert task_row(w, task_id).status == "awaiting_plan_approval", task_row(w, task_id).status
+    return plan.sha256
+
+
+async def to_implementing(w, runner: FakeRunner, task_id: str) -> str:
+    """The plan approved with :data:`PLAN_PATHS`; returns the plan's sha256."""
+    sha = await to_plan_gate(w, runner, task_id)
+    r = await decide(w, task_id, "plan", "approve", sha256=sha, allowed_paths=PLAN_PATHS)
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "implementing", r.json()
+    return sha
 
 # ─── people, licence and clock ───────────────────────────────────────
 

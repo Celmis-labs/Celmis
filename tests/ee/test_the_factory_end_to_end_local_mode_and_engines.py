@@ -13,7 +13,9 @@ assigned to the host the claim names.
 For the engines, the engine is the product's own (``engine_for`` with its
 spec from the terms table, its environment from ``model_setup`` and
 ``engine_env``); only the program it starts is the fake agent, standing in for
-``codex-acp``, ``agy acp`` and the rest.
+``codex-acp``, ``agy acp`` and the rest. Where a claim carries the run's model
+endpoint (integration: the forwarder and a key made for the run), the engine
+is set up from the claim, as the server runner sets it up.
 
 Not here (category C): the browser sign-in of ``analyzer runner login`` and
 the token in the OS key store (LM1), the first-run and check-command
@@ -25,11 +27,13 @@ and real engine binaries against real vendors (E1).
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import importlib
 import importlib.util
 import json
 import sys
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from sqlalchemy.orm import Session
@@ -46,6 +50,7 @@ from tests.ee.factory_e2e_support import (
     create_task,
     e2e_world,
     gap,
+    gap_unless,
     grant_access,
     land_patches,
     make_engine,
@@ -55,7 +60,7 @@ from tests.ee.factory_e2e_support import (
     seed_run,
     task_key,
 )
-from tests.ee.factory_runner_support import server_runner
+from tests.ee.factory_runner_support import WS_A, server_runner
 
 PLAN = "1. Change README.md to say hello to the world.\n2. Add src/feature.py."
 #: What a runner's own environment may hold and no engine may see.
@@ -100,15 +105,29 @@ def product_engine(scenario: str, **options):  # noqa: ANN201
     return for_claim
 
 
+def claim_endpoint(claim):  # noqa: ANN001, ANN201
+    """The model endpoint the claim itself carries (integration: a server run
+    on an API key or a local model gets the forwarder, its own key and its
+    model), as the server runner reads it; None when it carries none."""
+    if not getattr(claim, "model_key", None):
+        return None
+    from src.factory.runner_work import endpoint_from_claim
+
+    return endpoint_from_claim(claim)
+
+
 def product_env(endpoint):  # noqa: ANN001, ANN201
     """The engine's whole environment as the product builds it for a claim:
-    ``model_setup`` (the proxy and the run's key, or nothing for a
-    subscription) over ``engine_env``'s allowlist of the runner's own."""
+    ``model_setup`` over ``engine_env``'s allowlist of the runner's own. The
+    endpoint is the claim's own where it carries one (integration), else
+    ``endpoint``, the proxy and key the test names for the run (main, and a
+    local run); nothing for a subscription."""
     from src.factory.engine_registry import ModelEndpoint, engine_env, model_setup
 
-    ep = ModelEndpoint(*endpoint) if endpoint else None
+    given = ModelEndpoint(*endpoint) if endpoint else None
 
     def env_for(claim, home):  # noqa: ANN001, ANN202
+        ep = claim_endpoint(claim) or given
         setup = model_setup(claim.engine, claim.placement, claim.model_source, ep, home)
         env_for.setup = setup
         return engine_env(home, setup)
@@ -116,9 +135,55 @@ def product_env(endpoint):  # noqa: ANN001, ANN201
     return env_for
 
 
+def _said(worked, word: str) -> list[str]:  # noqa: ANN001
+    line = next(t for t in worked.messages.splitlines() if t.startswith(f"{word} "))
+    return json.loads(line[len(word) + 1:])
+
+
 def reported_env(worked) -> list[str]:  # noqa: ANN001
-    line = next(t for t in worked.messages.splitlines() if t.startswith("ENV "))
-    return json.loads(line[len("ENV "):])
+    return _said(worked, "ENV")
+
+
+def short_hash(value: str) -> str:
+    """What the fake agent says of each value it was started with."""
+    return hashlib.sha256(value.encode()).hexdigest()[:16]
+
+
+def workspace_own_key() -> str:
+    """The provider key the runner world stores for each workspace
+    (integration: tests/llm/litellm_fake.py), which no claim or engine may
+    hold: the run's key stands for it on LiteLLM."""
+    import inspect
+
+    from tests.llm import litellm_fake
+
+    return inspect.signature(litellm_fake.give_workspace_a_key).parameters["key"].default
+
+
+def serve_a_local_model(monkeypatch) -> None:  # noqa: ANN001
+    """What a server run on a local model needs on the integration branch: the
+    workspace's agent profile on an OpenAI-compatible server (its owner's LLM
+    settings) on a host the operator lists in CELMIS_FACTORY_MODEL_HOSTS (a
+    LAN address); otherwise the run is refused its key and cancelled
+    (``model_key.NOT_LOCAL``). Main mints no key, so it needs nothing."""
+    if importlib.util.find_spec("src.factory.model_key") is None:
+        return
+    from src.api.routers.llm import (
+        _load_workspace_config,
+        _save_workspace_config,
+        workspace_config_lock,
+    )
+    from src.factory import model_key
+    from src.llm import litellm_proxy
+
+    monkeypatch.setenv(model_key.ENV_MODEL_HOSTS, "ollama.lan")
+    monkeypatch.setattr(litellm_proxy, "_resolve", lambda host, port: ["10.0.0.7"])
+    with workspace_config_lock(WS_A):
+        blob = _load_workspace_config(WS_A)
+        blob["profiles"] = {**(blob.get("profiles") or {}), "agent": {
+            "provider": "openai_compatible", "model": "qwen3-coder",
+            "base_url": "http://ollama.lan:11434/v1"}}
+        _save_workspace_config(blob, updated_by="test", workspace_id=WS_A)
 
 # ─── LM1: a device registers as a local runner ───────────────────────
 
@@ -378,9 +443,9 @@ async def test_a_local_claim_loads_user_settings_by_default_and_a_server_one_non
         assert "a server runner loads no settings files" in row.status_reason
 
 
-@gap("no runner engine starts Claude Code on a developer's machine: engine_for "
-     "refuses it (NotAnAcpEngine) and nothing launches `claude -p` with the "
-     "claim's setting sources", raises=NotAnAcpEngine)
+@gap("no runner engine starts Claude Code on a developer's machine, on either branch: "
+     "engine_for refuses it (NotAnAcpEngine: locally it keeps its own `claude -p` path) and "
+     "nothing launches `claude -p` with the claim's setting sources", raises=NotAnAcpEngine)
 async def test_a_local_claude_code_run_starts_claude_with_user_settings_only(
         tmp_path, monkeypatch):
     """LM4 and E1 (Claude Code locally on a subscription): the companion is
@@ -438,14 +503,21 @@ async def test_each_engine_the_terms_allow_is_handed_its_run_and_completes_a_sma
     subscription) completes a plan; the run page names the engine and source.
     The engine sees the setup's variables and none of the runner's secrets.
 
+    Where the claim carries the run's model endpoint (integration: a server
+    run gets the forwarder and a key made for it), the engine is set up from
+    the claim: it holds that key, and never the workspace's own provider key.
     Where the model forwarder does not serve the cell (integration: a server
     run on an API key of an engine whose model API it does not pass), the run
-    is handed to no runner and is cancelled with that reason instead."""
+    is handed to no runner and is cancelled with that reason instead. A
+    server run on a local model is set up as the product expects there
+    (:func:`serve_a_local_model`)."""
     from src.factory.protocol import Placement
 
     for name, value in RUNNER_SECRETS.items():
         monkeypatch.setenv(name, value)
     async with e2e_world(tmp_path, monkeypatch) as w:
+        if (placement, source) == ("server", "local_model"):
+            serve_a_local_model(monkeypatch)
         task_id = (await create_task(w)).json()["id"]
         token = (server_runner(w)[1] if placement == "server"
                  else (await register_local(w, "owner_a"))[1])
@@ -483,6 +555,18 @@ async def test_each_engine_the_terms_allow_is_handed_its_run_and_completes_a_sma
             assert env.setup.env, "the engine is pointed at the proxy with the run's key"
         for value in RUNNER_SECRETS.values():
             assert value not in worked.messages
+        if claim_endpoint(worked.claim) is not None:
+            # The run's own key is in what the engine was started with (a
+            # variable, or a config the engine reads from one), and the
+            # engine got exactly that value; the workspace's key is nowhere.
+            key, own = worked.claim.model_key, workspace_own_key()
+            carrying = [v for v in worked.env.values() if key in v]
+            assert carrying or any(key in t for t in env.setup.files.values()), env.setup
+            hashes = set(_said(worked, "HASHES"))
+            assert all(short_hash(v) in hashes for v in carrying), "the run's key reached it"
+            assert own not in worked.claim.model_dump_json()
+            assert own not in json.dumps(worked.env) + json.dumps(env.setup.files)
+            assert short_hash(own) not in hashes
 
         page = (await w.client.get(f"{API}/runs/{run_id}", headers=w.h("owner_a", "ws-a"))).json()
         assert (page["status"], page["engine"], page["placement"], page["model_source"]) == (
@@ -629,11 +713,21 @@ async def test_a_subscription_run_on_the_server_cannot_even_be_queued(tmp_path, 
         assert page.json()["runs"] == []
 
 
+#: A pending server run on an engine no fresh server runner offers: the
+#: integration branch cancels it with this reason (main leaves it pending).
+ENGINE_NOT_OFFERED = getattr(importlib.import_module("src.ee.factory.runner_service"),
+                             "ENGINE_NOT_OFFERED", None)
+
+
 async def test_a_run_for_an_engine_the_runner_lacks_waits_for_one_that_has_it(
         tmp_path, monkeypatch):
-    """E1: a runner without the run's engine is handed nothing and the run
-    stays pending, uncancelled; so does a run on an engine this build does not
-    know (a newer replica may). A runner with the engine is handed it."""
+    """E1: a runner without the run's engine is handed nothing; a run on an
+    engine this build does not know stays pending, uncancelled (a newer
+    replica may know it). A run on a known engine: on main it waits, pending,
+    for a runner that has it; on the integration branch, once a server runner
+    has offered its engines, a server run on an engine none of them offers is
+    cancelled with ENGINE_NOT_OFFERED rather than held for ever. A runner
+    with the engine is handed the task's run."""
     async with e2e_world(tmp_path, monkeypatch) as w:
         task_id = (await create_task(w)).json()["id"]
         unknown_task = (await create_task(w, title="Newer engine")).json()["id"]
@@ -643,29 +737,52 @@ async def test_a_run_for_an_engine_the_runner_lacks_waits_for_one_that_has_it(
         for engines in (["codex"], ["some-future-agent"], []):
             got = await FakeRunner(w, token, engines=engines).claim()
             assert got.status_code == 204, (engines, got.text)
-        for rid in (run_id, newer):
-            row = run_row(w, rid)
-            assert (row.status, row.status_reason, row.runner_id) == ("pending", "", None), rid
-        assert not actions(w, "factory.run_cancelled")
+        row = run_row(w, newer)
+        assert (row.status, row.status_reason, row.runner_id) == ("pending", "", None)
+        row = run_row(w, run_id)
+        if ENGINE_NOT_OFFERED is not None:
+            reason = ENGINE_NOT_OFFERED.format(engine=ENGINE)
+            assert (row.status, row.status_reason, row.runner_id) == ("cancelled", reason, None)
+            [cancelled] = actions(w, "factory.run_cancelled")
+            assert (cancelled["target"], cancelled["detail"]["reason"]) == (
+                f"run:{run_id}", reason)
+            run_id = seed_run(w, task_id, attempt=2)
+        else:
+            assert (row.status, row.status_reason, row.runner_id) == ("pending", "", None)
+            assert not actions(w, "factory.run_cancelled")
 
         worked = await FakeRunner(w, token, engines=["codex", ENGINE]).work(make_engine("plan"))
         assert worked.run_id == run_id and worked.result_status == 200, worked.result
         assert run_row(w, newer).status == "pending"
 
 
-@gap("no quality note for local models: the engines table, the claim and the "
-     "factory pages carry none", raises=AssertionError)
-async def test_the_quality_note_for_local_models_is_shown(tmp_path, monkeypatch):
-    """E1: a run on a local model says, where a person reads it, that local
-    models do less well than the vendors' own."""
-    from src.factory.engines import ENGINES
+#: The quality note the UI shows beside a run on a local model (integration:
+#: ``LocalModelNote``), in English; "" where the UI has none.
+WEB = Path(__file__).resolve().parents[2] / "web"
+_EN = WEB / "lib" / "i18n" / "messages" / "en.json"
+QUALITY_NOTE = (json.loads(_EN.read_text()).get("factory.localModel.body", "")
+                if _EN.is_file() else "")
 
-    note = getattr(ENGINES["opencode"], "quality_note", "") or ""
+
+@gap_unless(bool(QUALITY_NOTE), "no quality note for local models: the engines table, the "
+            "claim, the factory pages and the UI carry none", raises=AssertionError)
+async def test_the_quality_note_for_local_models_is_shown(tmp_path, monkeypatch):
+    """E1 (integration): a run on a local model says, where a person reads
+    it, that local models do less well than frontier ones. The note is the
+    UI's (``LocalModelNote`` on the task and run pages), shown for a run whose
+    ``model_source`` the API gives as ``local_model``; no Python test renders
+    a page, so the test reads what the API gives and the pages that show it."""
+    assert QUALITY_NOTE, "the UI has no quality note for local models"
     async with e2e_world(tmp_path, monkeypatch) as w:
         task_id = (await create_task(w)).json()["id"]
         run_id = seed_run(w, task_id, model_source="local_model")
-        page = (await w.client.get(f"{API}/runs/{run_id}", headers=w.h("owner_a", "ws-a"))).json()
-        status = (await w.client.get(f"{API}/status", headers=w.h("owner_a", "ws-a"))).json()
-    shown = json.dumps([page, status])
-    assert note, "the engines table has no quality note for local models"
-    assert note in shown
+        h = w.h("owner_a", "ws-a")
+        run = (await w.client.get(f"{API}/runs/{run_id}", headers=h)).json()
+        task = (await w.client.get(f"{API}/tasks/{task_id}", headers=h)).json()
+    assert run["model_source"] == "local_model"
+    assert [r["model_source"] for r in task["runs"]] == ["local_model"]
+    note = (WEB / "app" / "(app)" / "factory" / "_components" / "parts.tsx").read_text()
+    assert 'model_source === "local_model"' in note and "factory.localModel.body" in note
+    for page in ("[id]/page.tsx", "runs/[runId]/page.tsx"):
+        assert "<LocalModelNote" in (WEB / "app" / "(app)" / "factory" / page).read_text(), page
+    assert "weaker than frontier models" in QUALITY_NOTE

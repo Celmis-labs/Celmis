@@ -12,6 +12,11 @@ revocation goes through ``PUT``/``DELETE /api/factory/access/{id}`` and is read
 back in the audit spy (``w.audit``), in the pages, and in what a runner is
 answered.
 
+What a revocation does to a run on a server runner differs: main cancels it
+at once; the integration branch asks it to stop and pushes the work it hands
+back (A3). A tracker trigger (A4) reaches a task only on the integration
+branch, through the Jira route; on main it is a strict xfail.
+
 Not here (no browser): the explanation a person without access sees in the UI.
 """
 
@@ -23,13 +28,15 @@ from sqlalchemy.orm import Session
 from tests.ee.factory_e2e_support import (
     API,
     ENGINE,
+    HAS_STOPS,
+    HAS_TRACKER_WEBHOOKS,
     REPO,
     RUNNER,
     FakeRunner,
     claim_spec,
     create_task,
     e2e_world,
-    gap,
+    gap_unless,
     grant_access,
     make_engine,
     needs_integration,
@@ -37,6 +44,9 @@ from tests.ee.factory_e2e_support import (
     revoke_access,
     run_row,
     seed_run,
+    task_key,
+    task_row,
+    to_implementing,
 )
 from tests.ee.factory_runner_support import WS_A, WS_B, add_run, server_runner
 
@@ -275,9 +285,15 @@ async def test_the_superadmin_gives_and_takes_access_in_any_workspace(tmp_path, 
 async def test_revoking_a_grant_stops_the_persons_running_work_and_revokes_their_runners(
         tmp_path, monkeypatch):
     """A3: member_a has a run on their laptop and another of their tasks on the
-    server runner. The owner revokes: both runs are cancelled with the reason,
-    their tokens revoked; the laptop's runner token opens nothing, the server
-    runner is told its run is over; each cancellation is audited."""
+    server runner. The owner revokes: the laptop's runner is revoked with its
+    token, its run cancelled with the reason (it could report nothing); the
+    run tokens of both are revoked; each change is audited.
+
+    The server's run: on main it is cancelled at once and its runner told the
+    run is over (409). Where held runs are stopped so their work is kept
+    (integration, src/factory/stops.py), it stays active, its runner's next
+    heartbeat says ``stop`` with the reason, and it ends cancelled with that
+    reason once the runner hands it back."""
     from src.factory.access import ACCESS_ENDED
 
     async with e2e_world(tmp_path, monkeypatch) as w:
@@ -295,9 +311,9 @@ async def test_revoking_a_grant_stops_the_persons_running_work_and_revokes_their
         assert run_row(w, on_laptop).status == "active"
 
         assert (await revoke_access(w, "member_a")).status_code == 204
+        row = run_row(w, on_laptop)
+        assert (row.status, row.status_reason) == ("cancelled", ACCESS_ENDED)
         for run_id in (on_laptop, on_server):
-            row = run_row(w, run_id)
-            assert (row.status, row.status_reason) == ("cancelled", ACCESS_ENDED), run_id
             assert run_tokens_revoked(w, run_id) == [True], run_id
         assert runner_revoked(w, runner_id)
 
@@ -307,16 +323,33 @@ async def test_revoking_a_grant_stops_the_persons_running_work_and_revokes_their
             "summary": "stopped"})
         assert late.status_code == 401
         assert (await laptop.claim()).status_code == 401
-        told = await server.heartbeat(on_server, server_lease)
-        assert told.status_code == 409
-        assert told.json()["detail"] == {"message": "the run is over", "status": "cancelled"}
 
         [taken] = actions(w, "factory.access_revoked")
         assert taken["actor_id"] == w.uid("owner_a")
         assert taken["detail"]["runner_ids"] == [runner_id]
-        assert sorted(taken["detail"]["run_ids"]) == sorted([on_laptop, on_server])
+        told = await server.heartbeat(on_server, server_lease)
+        if HAS_STOPS:
+            assert run_row(w, on_server).status == "active", "asked to stop, not cut off"
+            assert taken["detail"]["run_ids"] == [on_laptop]
+            assert taken["detail"]["stopping_run_ids"] == [on_server]
+            assert told.status_code == 200, told.text
+            assert told.json() == {"action": "stop", "message": ACCESS_ENDED}
+            handed = await server.post(on_server, "result", {
+                "placement": "server", "lease": server_lease, "outcome": "complete",
+                "summary": "planned", "patches": []})
+            assert handed.status_code == 200, handed.text
+            cancelled_by_owner = {f"run:{on_laptop}"}
+        else:
+            assert sorted(taken["detail"]["run_ids"]) == sorted([on_laptop, on_server])
+            assert told.status_code == 409
+            assert told.json()["detail"] == {"message": "the run is over", "status": "cancelled"}
+            cancelled_by_owner = {f"run:{on_laptop}", f"run:{on_server}"}
+        row = run_row(w, on_server)
+        assert (row.status, row.status_reason) == ("cancelled", ACCESS_ENDED), (
+            "whatever the runner says, a stopped run ends cancelled")
+
         cancelled = {a["target"]: a for a in actions(w, "factory.run_cancelled")}
-        assert set(cancelled) == {f"run:{on_laptop}", f"run:{on_server}"}
+        assert set(cancelled) == cancelled_by_owner
         for a in cancelled.values():
             assert a["actor_id"] == w.uid("owner_a")
             assert a["detail"]["reason"] == ACCESS_ENDED
@@ -324,72 +357,139 @@ async def test_revoking_a_grant_stops_the_persons_running_work_and_revokes_their
         assert page.json()["runs"][0]["status_reason"] == ACCESS_ENDED
 
 
-@gap("revoking a grant revokes the runner at once (401): the run is not told to "
-     "stop and cannot push the work it has done", raises=AssertionError)
+@gap_unless(HAS_STOPS, "revoking a grant cancels the running work at once: the runner is "
+            "not told to stop and cannot hand back the work it has done",
+            raises=AssertionError)
 async def test_revoking_a_grant_stops_the_running_work_with_its_work_pushed(
         tmp_path, monkeypatch):
-    """A3: the plan wants the running work stopped WITH its work pushed: the
-    laptop's runner is told to stop, pushes its branch and reports, and only then
-    is its token worthless."""
+    """A3: the running work is stopped WITH its work pushed. member_a's task is
+    being implemented on the server runner (the pipeline made its runs; the
+    agent has written its change and waits on a question) when the owner
+    revokes member_a: the runner's next heartbeat says stop with the reason,
+    it hands back the series of what the agent wrote, and the instance pushes
+    it as bot commits to the attempt's refs/celmis ref (no branch, no pull
+    request); the run and the task end cancelled with a reason that names
+    the ref.
+
+    Integration only: a run on the person's OWN runner is cancelled at once,
+    since its runner is revoked with the grant; so it is a server run here."""
+    from src.factory.access import ACCESS_ENDED
+
     async with e2e_world(tmp_path, monkeypatch) as w:
         reads_the_repo(w, "member_a")
         assert (await grant_access(w, "member_a")).status_code == 204
         task_id = (await create_task(w, "member_a")).json()["id"]
-        _, token = await register_local(w, "member_a")
-        laptop = FakeRunner(w, token)
-        run_id = seed_run(w, task_id, placement="local", stage="implement", plan=PLAN)
-        lease = (await laptop.claim()).json()["lease"]
+        runner = FakeRunner(w, server_runner(w)[1])
+        await to_implementing(w, runner, task_id)
 
-        assert (await revoke_access(w, "member_a")).status_code == 204
-        told = await laptop.heartbeat(run_id, lease)
-        assert told.status_code == 200 and told.json()["action"] == "stop", told.text
-        branch = run_row(w, run_id).branch
-        done = await laptop.post(run_id, "result", {
-            "placement": "local", "lease": lease, "outcome": "cancelled", "summary": "stopped",
-            "pushed": [{"repo_slug": REPO, "branch": branch, "head_sha": w.host.base_sha}]})
-        assert done.status_code == 200, done.text
-        assert run_row(w, run_id).result.get("pushed")
+        async def revoke_meanwhile(run_id, event):  # noqa: ANN001
+            assert (await revoke_access(w, "member_a")).status_code == 204
+            return "allow"
+
+        stopped = await runner.work(make_engine("halfway"), answer=revoke_meanwhile)
+        assert stopped.claim.stage == "implement"
+        assert stopped.told == {"action": "stop", "message": ACCESS_ENDED}
+        assert stopped.outcome == "cancelled" and stopped.result_status == 200, stopped.result
+        assert stopped.patch is not None and stopped.run_id in runner.uploaded
+        [taken] = actions(w, "factory.access_revoked")
+        assert taken["detail"]["stopping_run_ids"] == [stopped.run_id]
+
+        ref = f"refs/celmis/{task_key(task_id)}-a1"
+        head = w.host.refs()[ref]
+        assert w.host.show(head, "README.md") == "hello world\n"
+        assert f"refs/heads/celmis/{task_key(task_id)}-a1" not in w.host.refs()
+        assert w.hosting.pulls == []
+        row = run_row(w, stopped.run_id)
+        assert row.status == "cancelled"
+        assert row.status_reason.startswith(ACCESS_ENDED) and ref in row.status_reason
+        task = task_row(w, task_id)
+        assert task.status == "cancelled" and ref in task.status_reason
 
 # ─── A4: a tracker trigger ───────────────────────────────────────────
 
 
-@gap("no product path turns a tracker delivery into a task: there is no tracker "
-     "webhook route, and TrackerDelivery is never written", raises=AssertionError)
+@gap_unless(HAS_TRACKER_WEBHOOKS, "no product path turns a tracker delivery into a task: "
+            "there is no tracker webhook route, and TrackerDelivery is never written",
+            raises=AssertionError)
 async def test_a_tracker_trigger_by_a_linked_person_without_the_grant_starts_no_task(
         tmp_path, monkeypatch):
-    """A4: the issue is labelled by a person linked to member_a, who has no grant:
-    the delivery is verified (the adapter reads it as a trigger) but starts no
-    task; the same label from a linked person with the grant does."""
+    """A4 (integration): the workspace's Jira connection delivers to the
+    factory's own route; the issue is assigned to the bot by a person linked
+    to member_a, who has no grant: the delivery is verified with the
+    connection's secret and decided, but starts no task, and says why. The
+    same trigger, delivered again once the owner gave member_a the grant,
+    starts the task, with member_a accountable."""
+    assert HAS_TRACKER_WEBHOOKS, "no tracker webhook route"
+    import functools
+    import json
+    from pathlib import Path
+
     import sqlalchemy as sa
 
     from src.db.models import FactoryTask
-    from src.factory.issues_github import GitHubIssueAdapter
-    from src.factory.trackers import TriggerKind
-    from tests.factory.tracker_support import GITHUB_SECRET, delivery, refusing_client
+    from src.ee.factory import tracker_connections, triggers
+    from src.factory import tracker_links
+    from src.factory.trackers import TrackerSource
+    from src.sync import jira_instance
+    from tests.factory.jira_fake import (
+        BOT,
+        CLOUD,
+        MEMBER,
+        SECRET,
+        TOKEN,
+        FakeIssue,
+        FakeJira,
+        adf,
+        cloud_user,
+    )
 
-    alice = "9000002"
-    headers, body = delivery("github", "issue_labelled")
-    adapter = GitHubIssueAdapter(http=refusing_client(), webhook_secret=GITHUB_SECRET,
-                                 bot_account_id="9000001", bot_login="celmis-bot",
-                                 is_member={alice}, repository_ids=("700001",))
-    signal = adapter.verify_webhook(headers, body)
-    assert signal is not None and signal.trigger is TriggerKind.LABELLED
-    assert signal.actor_id == alice
+    recorded = Path(__file__).resolve().parents[1] / "fixtures" / "trackers" / "jira" / "cloud"
+    headers = json.loads((recorded / "assigned_to_bot.headers.json").read_text())
+    body = (recorded / "assigned_to_bot.json").read_bytes()
+    # The test's Jira site is not a real one: it resolves to a public address.
+    monkeypatch.setattr(jira_instance, "check_addresses", lambda host, port: ("203.0.113.7",))
+    jira = FakeJira("3")
+    jira.add(FakeIssue(id="10042", key="FAC-7",
+                       description=adf("Export of invoices times out after 30 s."),
+                       creator=cloud_user(MEMBER, "Member One"),
+                       assignee=cloud_user(BOT, "Celmis Bot"), comments=[]))
+    monkeypatch.setattr(tracker_connections, "adapter_for", functools.partial(
+        tracker_connections.adapter_for, http=jira.client()))
 
     async with e2e_world(tmp_path, monkeypatch) as w:
-        hook = f"{API}/trackers/github/webhook"
+        # The connection's token and secret are kept in the credential store,
+        # encrypted: a real one (the world's stand-in holds LLM keys only).
+        from cryptography.fernet import Fernet
+
+        from src.credentials.store import CredentialStore
+
+        vault = CredentialStore(tmp_path / "credentials.db", Fernet.generate_key())
+        monkeypatch.setattr("src.credentials.get_credential_store", lambda: vault)
+        tracker_connections.save(WS_A, "jira_cloud", {
+            "base_url": CLOUD.base_url, "bot_account_id": BOT, "email": "bot@example.test",
+            "token": TOKEN, "webhook_secret": SECRET, "repo_slugs": [REPO]},
+            by=w.uid("owner_a"))
+        reads_the_repo(w, "member_a")
+        with Session(w.engine) as s:
+            tracker_links.link_account(
+                s, workspace_id=WS_A, source=TrackerSource.JIRA_CLOUD.value, site=CLOUD.host,
+                account_id=MEMBER, user_id=w.uid("member_a"), by=w.uid("owner_a"))
+            s.commit()
+        hook = f"/webhook/factory/jira_cloud/{WS_A}"
 
         def tasks() -> list:
             with Session(w.engine) as s:
-                return list(s.scalars(sa.select(FactoryTask.id).where(
-                    FactoryTask.source == "github_issue")))
+                return list(s.execute(sa.select(FactoryTask.id, FactoryTask.accountable_user_id)
+                                      .where(FactoryTask.source == "jira_cloud")))
 
         r = await w.client.post(hook, headers=headers, content=body)
-        assert r.status_code == 202, r.text
+        assert r.status_code == 200, r.text
+        assert (r.json()["status"], r.json()["reason"]) == ("ignored", triggers.NO_ACCESS), r.json()
         assert tasks() == [], "no grant, no task"
         assert (await grant_access(w, "member_a")).status_code == 204
-        redelivered = {**headers, "X-GitHub-Delivery": "6a1b0000-0000-4000-8000-0000000000f4"}
-        r = await w.client.post(hook, headers=redelivered, content=body)
-        assert r.status_code == 202, r.text
-        assert len(tasks()) == 1, "with the grant, the same trigger starts the task"
-
+        again = {**headers, "X-Atlassian-Webhook-Identifier": "1000000000004"}
+        r = await w.client.post(hook, headers=again, content=body)
+        assert r.status_code == 200, r.text
+        assert r.json()["status"] == "started", r.json()
+        [(_, accountable)] = tasks()
+        assert accountable == w.uid("member_a"), "with the grant, the same trigger starts it"

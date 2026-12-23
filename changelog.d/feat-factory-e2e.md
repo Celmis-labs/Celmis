@@ -6,6 +6,9 @@
   git host, and a fake runner claims, streams events, heartbeats and reports. The scenarios are
   section 4 of the release test plan: licence and trial, access, server mode (plan, implement,
   bot commits on `refs/celmis`, protected paths held until approved), local runners and the
-  engine matrix. Items not implemented yet are strict xfails that name what is missing; items of
-  the factory's integration branch are skipped on `main`. The harness runs with
-  `CELMIS_FACTORY_ENABLED=1`; the off case is an xfail until that switch lands.
+  engine matrix. The same harness runs on the factory's integration branch, detecting what it
+  has: there the pipeline moves the tasks, the runner fetches its bundle and uploads its series
+  through the runner API, engines are set up from the run's own model key, and stopped work is
+  pushed. Items one branch lacks are strict xfails there that name what is missing; items
+  neither has stay strict xfails on both. The harness runs with `CELMIS_FACTORY_ENABLED=1`;
+  the off case holds on the integration branch and is a strict xfail on `main`.

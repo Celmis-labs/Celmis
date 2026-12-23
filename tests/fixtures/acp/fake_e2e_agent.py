@@ -9,14 +9,22 @@ harness starts through the real AcpEngine. The scenario is the first argument:
     protected  as implement, and also writes .github/workflows/ci.yml and
                .gitattributes (paths a person must approve before any push)
     env        says the names of the environment variables it was started with
-               (``ENV`` and a JSON list), then a plan
+               (``ENV`` and a JSON list) and a short hash of each value
+               (``HASHES``, so a test sees which value reached it without
+               the value in any event), then a plan
     ask        asks permission to run a command and says which answer came
+    halfway    writes what ``implement`` writes, then asks permission (the
+               runner may be told to stop while it waits), then says it is done
+    questions  a clarify run's answer: what it read, then two ``Q:`` lines
+    echo       says the prompt it was given (``PROMPT`` and a JSON string),
+               then a plan
     budget     reports a cost far above any budget, then waits to be cancelled
 
 Scenario names follow tests/fixtures/acp/fake_runner_agent.py on the runner
 branch, so the harness can move to either agent without changing its tests.
 """
 
+import hashlib
 import json
 import os
 import sys
@@ -25,8 +33,10 @@ SCENARIO = sys.argv[1] if len(sys.argv) > 1 else "plan"
 PLAN = "1. Change README.md to say hello to the world.\n2. Add src/feature.py."
 SUMMARY = "Changed README.md and added src/feature.py."
 
+QUESTIONS = "I read README.md.\n\nQ: Which README, the root one?\nQ: Keep its title?\n"
+
 _next_id = 0
-_session = {"id": "sess-e2e", "cwd": ""}
+_session = {"id": "sess-e2e", "cwd": "", "prompt": ""}
 
 
 def send(message):
@@ -108,8 +118,34 @@ def protected():
     ))
 
 
+def short_hash(value):
+    return hashlib.sha256(value.encode()).hexdigest()[:16]
+
+
 def env():
     say("ENV " + json.dumps(sorted(os.environ)) + "\n")
+    say("HASHES " + json.dumps(sorted(short_hash(v) for v in os.environ.values())) + "\n")
+    say(PLAN)
+    return "end_turn"
+
+
+def halfway():
+    write("README.md", "hello world\n")
+    write(os.path.join("src", "feature.py"), "def feature():\n    return 42\n")
+    cost(0.02)
+    ask()
+    say(SUMMARY)
+    return "end_turn"
+
+
+def questions():
+    call("fs/read_text_file", {"path": os.path.join(_session["cwd"], "README.md")})
+    say(QUESTIONS)
+    return "end_turn"
+
+
+def echo():
+    say("PROMPT " + json.dumps(_session["prompt"]) + "\n")
     say(PLAN)
     return "end_turn"
 
@@ -133,7 +169,8 @@ def budget():
 
 
 SCENARIOS = {"plan": plan, "implement": implement, "protected": protected, "env": env,
-             "ask": ask, "budget": budget}
+             "ask": ask, "halfway": halfway, "questions": questions, "echo": echo,
+             "budget": budget}
 
 
 def main():
@@ -148,6 +185,9 @@ def main():
             _session["cwd"] = params["cwd"]
             send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": _session["id"]}})
         elif method == "session/prompt":
+            _session["prompt"] = "".join(
+                str(block.get("text") or "") for block in params.get("prompt") or []
+                if isinstance(block, dict))
             reason = SCENARIOS[SCENARIO]()
             send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": reason}})
         elif method == "session/cancel":

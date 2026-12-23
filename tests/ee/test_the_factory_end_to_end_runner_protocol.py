@@ -4,7 +4,8 @@
 ACP engine running a fake agent) and a fake git host around the real routes.
 
 A manual task, a plan run, an implement run whose patch becomes bot commits on
-the host, a run that waits for a person, a run that goes silent, and a runner
+the host (its code fetched as a bundle and its series uploaded through the
+runner API where the branch serves them: integration), a run that waits for a person, a run that goes silent, and a runner
 that is revoked mid-run. Each step is read back through the pages a person
 reads (``GET /api/factory/tasks/{id}``, ``/runs/{id}``).
 """
@@ -17,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from tests.ee.factory_e2e_support import (
     API,
+    HAS_DATA_PLANE,
     RUNNER,
     FakeRunner,
     create_task,
@@ -66,6 +68,10 @@ async def test_a_manual_task_is_planned_then_implemented_onto_a_celmis_ref(tmp_p
         patch, _ = done.patch
         assert patch.commits == 1
         assert done.result["patches"][0]["sha256"] == patch.sha256
+        # Where the runner API serves a server run's code (integration), the
+        # runner fetched the bundle and uploaded the series it names there.
+        assert runner.fetched == ([plan_run, impl_run] if HAS_DATA_PLANE else [])
+        assert runner.uploaded == ([impl_run] if HAS_DATA_PLANE else [])
 
         shas = land_patches(w, done)
         refs = w.host.celmis_refs()

@@ -11,6 +11,10 @@ through the runner API under the trial. What a person sees is read back
 through the AGPL status and task pages; what a runner sees, through the
 runner routes.
 
+The integration branch also stops held work before a trial ends, with the
+work pushed (L4, its wind-down), and pauses a running trial at once for a
+clock set back (L5); on main those two are strict xfails.
+
 Not here (no browser, no real clock): the Factory section's empty state and
 the "buy the module" page are UI; the tests pin the API they read.
 """
@@ -24,17 +28,22 @@ import pytest
 
 from tests.ee.factory_e2e_support import (
     API,
+    HAS_TRIAL_PAUSE,
+    HAS_WIND_DOWN,
     REPO,
     RUNNER,
     FakeRunner,
     create_task,
     e2e_world,
-    gap,
+    gap_unless,
     lapse,
     make_engine,
     no_tasks,
     run_row,
     seed_run,
+    task_key,
+    task_row,
+    to_implementing,
 )
 from tests.ee.factory_runner_support import server_runner
 from tests.ee.licensing import mint_test_license, mint_test_trial, trust_test_trial_key
@@ -254,28 +263,56 @@ async def test_a_trial_refuses_its_third_task_and_after_it_ends_only_reading_is_
         assert body["expires_at"] is not None
 
 
-@gap("a trial that runs out stops nothing: the runner routes refuse the run's "
-     "heartbeat and result, so its work cannot be pushed", raises=AssertionError)
+@gap_unless(HAS_WIND_DOWN, "a trial that runs out stops nothing: the runner routes refuse "
+            "the run's heartbeat and result, so its work cannot be pushed",
+            raises=AssertionError)
 async def test_work_running_when_a_trial_ends_is_stopped_with_its_work_pushed(
         tmp_path, monkeypatch):
-    """L4: the run a runner holds when the trial ends is told to stop and may
-    still hand its result back, so its work is pushed rather than lost."""
+    """L4 (integration): in the window before the trial's end the wind-down
+    asks every held run to stop. The runner holding the task's implementation
+    (the agent has written its change and waits on a question) is told so at
+    its next heartbeat, hands back the series of what the agent wrote, and the
+    instance pushes it to the attempt's refs/celmis ref (no pull request);
+    the run and its task end cancelled with a reason that names the ref. Once
+    the trial has ended, the runner's claim is refused."""
     trust_test_trial_key(monkeypatch)
     async with e2e_world(tmp_path, monkeypatch, features=()) as w:
         await on_a_trial(w)
         task_id = (await create_task(w)).json()["id"]
-        _, token = server_runner(w)
-        run_id = seed_run(w, task_id, stage="implement", plan=PLAN)
-        runner = FakeRunner(w, token)
-        lease = (await runner.claim()).json()["lease"]
+        runner = FakeRunner(w, server_runner(w)[1])
+        await to_implementing(w, runner, task_id)
+
+        async def the_end_nears(run_id, event):  # noqa: ANN001
+            from sqlalchemy.orm import Session
+
+            from src.ee import runtime
+            from src.ee.factory import winddown
+
+            rt = runtime(w.app)
+            state, end = winddown.licence_state(rt)
+            assert state == "live" and end is not None
+            with Session(w.engine) as s:
+                done = winddown.tick(s, rt, now=end - timedelta(minutes=5))
+            assert run_id in done["asked"]
+            return "allow"
+
+        stopped = await runner.work(make_engine("halfway"), answer=the_end_nears)
+        assert stopped.told["action"] == "stop", stopped.told
+        reason = stopped.told["message"]
+        assert reason.startswith("the Software Factory licence ends at"), reason
+        assert stopped.result_status == 200, stopped.result
+        ref = f"refs/celmis/{task_key(task_id)}-a1"
+        assert w.host.show(w.host.refs()[ref], "README.md") == "hello world\n"
+        assert w.hosting.pulls == []
+        row = run_row(w, stopped.run_id)
+        assert row.status == "cancelled" and ref in row.status_reason
+        assert reason in row.status_reason
+        task = task_row(w, task_id)
+        assert task.status == "cancelled" and ref in task.status_reason
+
         lapse(w)
-        hb = await runner.heartbeat(run_id, lease)
-        assert hb.status_code == 200 and hb.json()["action"] == "stop"
-        res = await runner.post(run_id, "result", {
-            "placement": "server", "lease": lease, "outcome": "cancelled",
-            "summary": "stopped: the trial ended", "patches": []})
-        assert res.status_code == 200, res.text
-        assert run_row(w, run_id).status == "cancelled"
+        refused = await runner.claim()
+        assert (refused.status_code, refused.json()["detail"]) == (403, TRIAL_EXPIRED)
 
 
 # ─── L5: a clock set back ────────────────────────────────────────────
@@ -315,26 +352,36 @@ async def test_a_clock_set_back_more_than_a_day_stops_the_trial_and_less_does_no
         assert (await create_task(w, title="Clock put right")).status_code == 201
 
 
-@gap("the clock is checked only when a task is created and when the licence is "
-     "loaded: the status and the runner routes keep a trial on with the clock behind",
-     raises=AssertionError)
+@gap_unless(HAS_TRIAL_PAUSE, "the clock is checked only when a task is created and when the "
+            "licence is loaded: the status and the runner routes keep a trial on with the clock "
+            "behind", raises=AssertionError)
 async def test_a_clock_set_back_more_than_a_day_turns_the_running_trial_off(
         tmp_path, monkeypatch):
-    """L5: with the clock more than a day behind, the trial in force is off at
-    once, not only for new tasks: status says so and a runner's claim is refused."""
+    """L5 (integration): with the clock more than a day behind, the trial in
+    force is paused at once, not only for new tasks: the status says so (not
+    ended), and a runner's claim is refused. A process trusts a clock it found
+    in order for a minute; the test lets that minute pass."""
     from src.ee import installation
 
     trust_test_trial_key(monkeypatch)
     async with e2e_world(tmp_path, monkeypatch, features=()) as w:
         await on_a_trial(w)
         task_id = (await create_task(w)).json()["id"]
-        seed_run(w, task_id, stage="plan")
+        run_id = seed_run(w, task_id, stage="plan")
         _, token = server_runner(w)
         clock = Clock()
         monkeypatch.setattr(installation, "_now", clock)
         clock.now = clock.real - timedelta(days=3)
-        assert (await status(w))["licensed"] is False
-        assert (await FakeRunner(w, token).claim()).status_code == 403
+        if HAS_TRIAL_PAUSE:
+            from src.ee.factory import entitlement
+
+            entitlement.forget_clock()
+        body = await status(w)
+        assert body["licensed"] is False and body["ended"] is False, body
+        refused = await FakeRunner(w, token).claim()
+        assert refused.status_code == 403, refused.text
+        assert "clock" in refused.json()["detail"], refused.json()
+        assert run_row(w, run_id).status == "pending", "paused, not ended: nothing is cancelled"
 
 
 # ─── L6: a paid key for another module beside an ended trial ─────────
