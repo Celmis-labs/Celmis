@@ -115,24 +115,25 @@ def test_the_api_is_told_the_url_litellm_itself_signs_in_with() -> None:
     assert "LITELLM_DB_PASSWORD" not in api and "LITELLM_DB_USER" not in api
 
 
-def test_while_litellm_signs_in_as_the_main_role_server_runs_are_refused(monkeypatch) -> None:
-    """On this compose file as it stands, the proxy's URL names POSTGRES_USER,
-    so the api's check refuses; it passes once that URL names a role of the
-    proxy's own with a password of its own."""
+def test_until_litellm_has_a_password_of_its_own_server_runs_are_refused(monkeypatch) -> None:
+    """On this compose file the proxy signs in as its own role `litellm`, with
+    LITELLM_DB_PASSWORD, or POSTGRES_PASSWORD while that is empty. The api's
+    check refuses the fallback and passes a password of the role's own."""
     from src.factory import model_key
 
-    def expand(value: str) -> str:
-        return (value.replace("${POSTGRES_USER:-analyzer}", "analyzer")
+    def expand(value: str, own: str) -> str:
+        return (value.replace("${LITELLM_DB_PASSWORD:-${POSTGRES_PASSWORD}}", own or "p" * 48)
+                .replace("${POSTGRES_USER:-analyzer}", "analyzer")
                 .replace("${POSTGRES_PASSWORD}", "p" * 48)
                 .replace("${LITELLM_DB:-litellm}", "litellm"))
 
     monkeypatch.setenv("POSTGRES_USER", "analyzer")
     monkeypatch.setenv("POSTGRES_PASSWORD", "p" * 48)
-    url = expand(SERVICES["litellm"]["environment"]["DATABASE_URL"])
-    monkeypatch.setenv("LITELLM_DATABASE_URL", url)
+    template = SERVICES["litellm"]["environment"]["DATABASE_URL"]
+    assert template.startswith("postgresql://litellm:")
+    monkeypatch.setenv("LITELLM_DATABASE_URL", expand(template, ""))
     assert model_key.litellm_role_problem() == model_key.NO_LITELLM_ROLE
-    monkeypatch.setenv("LITELLM_DATABASE_URL",
-                       f"postgresql://litellm:{'l' * 48}@postgres:5432/litellm")
+    monkeypatch.setenv("LITELLM_DATABASE_URL", expand(template, "l" * 48))
     assert model_key.litellm_role_problem() is None
 
 
