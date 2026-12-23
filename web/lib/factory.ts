@@ -369,6 +369,14 @@ export function runStatus(word: string): RunStatus {
 }
 
 /** The newest version of an artifact kind, or undefined. */
+/** The agent asked questions and waits for a person's answers: the latest
+ *  run is a finished clarify run and its clarification has questions. */
+export function waitsForAnswers(task: Pick<FactoryTaskDetail, "status" | "runs" | "artifacts">): boolean {
+  const latest = task.runs.length > 0 ? task.runs[task.runs.length - 1] : undefined;
+  return task.status === "clarifying" && latest?.stage === "clarify" && latest.status === "complete"
+    && (latestArtifact(task.artifacts, "clarification")?.questions?.length ?? 0) > 0;
+}
+
 export function latestArtifact(
   artifacts: readonly FactoryArtifact[],
   kind: string,

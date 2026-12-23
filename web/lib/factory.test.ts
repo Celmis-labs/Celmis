@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  attentionStatus, canCreateTask, factoryMode, planSteps, type FactoryStatusDoc,
+  attentionStatus, canCreateTask, factoryMode, planSteps, waitsForAnswers, type FactoryStatusDoc,
 } from "@/lib/factory";
 
 const base: FactoryStatusDoc = {
@@ -87,5 +87,21 @@ describe("planSteps", () => {
   });
   it("gives an empty list for a split with no steps, so approval stays off", () => {
     expect(planSteps({ decompose: true })).toEqual({ steps: [], docs: null });
+  });
+});
+
+describe("waitsForAnswers", () => {
+  const asked = {
+    status: "clarifying",
+    runs: [{ stage: "clarify", status: "complete" }],
+    artifacts: [{ kind: "clarification", version: 1, questions: ["Which repo?"] }],
+  } as unknown as Parameters<typeof waitsForAnswers>[0];
+  it("is true once a finished clarify run asked questions", () => {
+    expect(waitsForAnswers(asked)).toBe(true);
+  });
+  it("is false while the clarify run still runs, or asked nothing", () => {
+    expect(waitsForAnswers({ ...asked, runs: [{ stage: "clarify", status: "running" }] } as never)).toBe(false);
+    expect(waitsForAnswers({ ...asked, artifacts: [{ kind: "clarification", version: 1, questions: [] }] } as never)).toBe(false);
+    expect(waitsForAnswers({ ...asked, status: "specifying" } as never)).toBe(false);
   });
 });

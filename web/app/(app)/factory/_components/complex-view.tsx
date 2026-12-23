@@ -10,7 +10,7 @@
  * the research, the decisions in full and the log are a tab away.
  */
 
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeftIcon, ArrowRightIcon, HandIcon } from "lucide-react";
 
@@ -38,17 +38,41 @@ import { cn } from "@/lib/utils";
 /** Lines of each rail list shown before "Show all". */
 const RAIL_LIMIT = 3;
 
-export function ComplexView({ task, log, ownGate }: {
+/** A link of the page to itself (a blocker's "answer the questions" on the
+ *  task that asks them) goes to the task's own decision on the Overview tab
+ *  instead of reloading the page. */
+const Here = createContext<{ href: string; jump: () => void } | null>(null);
+
+const OWN_GATE = "own-gate";
+
+export function ComplexView({ task, log, ownGate, ownWait }: {
   task: ComplexTaskDetail;
   /** The task's own run history, drawn in the Log tab. */
   log?: React.ReactNode;
-  /** The task's own decision while it waits for a person (its spec or its
-   *  steps), first on the Overview tab. */
+  /** The task's own decision while it waits for a person (its questions, its
+   *  spec or its steps), with its form, first on the Overview tab. */
   ownGate?: React.ReactNode;
+  /** What that decision is, in words ("Answer the questions"). */
+  ownWait?: string | null;
 }) {
   const t = useT();
   const adrs = task.artefacts.filter((a) => a.kind === "adr");
   const [tab, setTab] = useState("overview");
+  // A jump to the task's own decision: the Overview tab opens on it.
+  const [toGate, setToGate] = useState(0);
+  useEffect(() => {
+    if (tab !== "overview" || toGate === 0) return;
+    const el = document.getElementById(OWN_GATE);
+    el?.scrollIntoView({ block: "start", behavior: "smooth" });
+    el?.focus({ preventScroll: true });
+  }, [tab, toGate]);
+  const here = {
+    href: `/factory/${encodeURIComponent(task.id)}`,
+    jump: () => {
+      setTab("overview");
+      setToGate((n) => n + 1);
+    },
+  };
   // An ADR chosen in the rail: the Decisions tab opens on it.
   const [adr, setAdr] = useState<string | null>(null);
   useEffect(() => {
@@ -64,88 +88,129 @@ export function ComplexView({ task, log, ownGate }: {
   return (
     // Room at the bottom for the assistant's round button, which floats over
     // the page's lower right corner.
-    <PageShell width="wide" className="pb-24 sm:pb-24">
-      <Link
-        href="/factory"
-        className="inline-flex items-center gap-1 text-sm text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]"
-      >
-        <ArrowLeftIcon aria-hidden className="size-4" />
-        {t("factory.back")}
-      </Link>
-      <PageHeader
-        title={task.title}
-        badge={
-          <span className="inline-flex flex-wrap items-center gap-2">
-            <StageBadge stage={task.stage} />
-            <AutonomyChip level={task.autonomy} />
-          </span>
-        }
-        description={task.goal}
-      />
+    <Here.Provider value={ownGate ? here : null}>
+      <PageShell width="wide" className="pb-24 sm:pb-24">
+        <Link
+          href="/factory"
+          className="inline-flex items-center gap-1 text-sm text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]"
+        >
+          <ArrowLeftIcon aria-hidden className="size-4" />
+          {t("factory.back")}
+        </Link>
+        <PageHeader
+          title={task.title}
+          badge={
+            <span className="inline-flex flex-wrap items-center gap-2">
+              <StageBadge stage={task.stage} />
+              <AutonomyChip level={task.autonomy} />
+            </span>
+          }
+        />
+        {task.goal && <Goal text={task.goal} />}
 
-      <Card>
-        <CardContent className="space-y-4 pt-4 sm:pt-5">
-          <StageTrack task={task} labels />
-          {task.hard_stop && <p className="text-xs"><HardStopMark stop={task.hard_stop} /></p>}
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-4">
-            <Fact label={t("factory.complex.eta")} value={etaText(t, task.eta)} />
-            <Fact
-              label={t("factory.complex.spent")}
-              value={moneyText(t, task.money)}
-              sub={task.money.subscription_usd
-                ? t("factory.overview.subscription", { amount: usd(task.money.subscription_usd) })
-                : undefined}
-            />
-            <Fact
-              label={t("factory.complex.steps")}
-              value={task.steps_total > 0
-                ? t("factory.complex.stepsOf", { done: task.steps_done, total: task.steps_total })
-                : "—"}
-            />
-            <Fact label={t("factory.complex.autonomy")} value={t(AUTONOMY_KEY[task.autonomy])} />
-          </dl>
-        </CardContent>
-      </Card>
+        <Card>
+          <CardContent className="space-y-4 pt-4 sm:pt-5">
+            <StageTrack task={task} labels />
+            {task.hard_stop && <p className="text-xs"><HardStopMark stop={task.hard_stop} /></p>}
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-4">
+              <Fact label={t("factory.complex.eta")} value={etaText(t, task.eta)} />
+              <Fact
+                label={t("factory.complex.spent")}
+                value={moneyText(t, task.money)}
+                sub={task.money.subscription_usd
+                  ? t("factory.overview.subscription", { amount: usd(task.money.subscription_usd) })
+                  : undefined}
+              />
+              <Fact
+                label={t("factory.complex.steps")}
+                value={task.steps_total > 0
+                  ? t("factory.complex.stepsOf", { done: task.steps_done, total: task.steps_total })
+                  : "—"}
+              />
+              <Fact label={t("factory.complex.autonomy")} value={t(AUTONOMY_KEY[task.autonomy])} />
+            </dl>
+          </CardContent>
+        </Card>
 
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-        <Tabs value={tab} onValueChange={setTab} className="min-w-0 flex-1">
-          {/* Left like every tab row; on a phone it scrolls sideways
-              rather than cutting the last tab off. */}
-          <TabsList aria-label={t("factory.complex.tabs")} className="max-w-full self-start justify-start overflow-x-auto">
-            <TabsTrigger value="overview">{t("factory.complex.tabOverview")}</TabsTrigger>
-            <TabsTrigger value="research">{t("factory.complex.tabResearch")}</TabsTrigger>
-            <TabsTrigger value="decisions">{t("factory.complex.tabDecisions", { count: adrs.length })}</TabsTrigger>
-            <TabsTrigger value="log">{t("factory.complex.tabLog")}</TabsTrigger>
-          </TabsList>
-          <TabsContent value="overview" className="space-y-4">
-            {ownGate}
-            <NextForYou task={task} />
-            <NowCard task={task} />
-            <Steps task={task} />
-          </TabsContent>
-          <TabsContent value="research" className="space-y-4">
-            <MarkdownCard title={t("factory.complex.contextBrief")} text={task.context_brief} />
-            <MarkdownCard title={t("factory.complex.researchNote")} text={task.research_note} />
-          </TabsContent>
-          <TabsContent value="decisions" className="space-y-3">
-            {adrs.length === 0
-              ? <EmptyCard text={t("factory.complex.noDecisions")} />
-              : adrs.map((a) => <AdrCard key={a.id} adr={a} />)}
-          </TabsContent>
-          <TabsContent value="log">
-            {log ?? <EmptyCard text={t("factory.complex.noLog")} />}
-          </TabsContent>
-        </Tabs>
-        <Rail artefacts={task.artefacts} onOpenAdr={openAdr} />
-      </div>
-    </PageShell>
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+          <Tabs value={tab} onValueChange={setTab} className="min-w-0 flex-1">
+            {/* Left like every tab row; on a phone it scrolls sideways
+                rather than cutting the last tab off. */}
+            <TabsList aria-label={t("factory.complex.tabs")} className="max-w-full self-start justify-start overflow-x-auto">
+              <TabsTrigger value="overview">{t("factory.complex.tabOverview")}</TabsTrigger>
+              <TabsTrigger value="research">{t("factory.complex.tabResearch")}</TabsTrigger>
+              <TabsTrigger value="decisions">{t("factory.complex.tabDecisions", { count: adrs.length })}</TabsTrigger>
+              <TabsTrigger value="log">{t("factory.complex.tabLog")}</TabsTrigger>
+            </TabsList>
+            <TabsContent value="overview" className="space-y-4">
+              <NextForYou task={task} own={!!ownGate} />
+              {ownGate && (
+                <div id={OWN_GATE} tabIndex={-1} className="scroll-mt-20 space-y-4 focus:outline-none">
+                  {ownGate}
+                </div>
+              )}
+              <NowCard task={task} ownWait={ownWait} />
+              <Steps task={task} />
+            </TabsContent>
+            <TabsContent value="research" className="space-y-4">
+              <MarkdownCard title={t("factory.complex.contextBrief")} text={task.context_brief} />
+              <MarkdownCard title={t("factory.complex.researchNote")} text={task.research_note} />
+            </TabsContent>
+            <TabsContent value="decisions" className="space-y-3">
+              {adrs.length === 0
+                ? <EmptyCard text={t("factory.complex.noDecisions")} />
+                : adrs.map((a) => <AdrCard key={a.id} adr={a} />)}
+            </TabsContent>
+            <TabsContent value="log">
+              {log ?? <EmptyCard text={t("factory.complex.noLog")} />}
+            </TabsContent>
+          </Tabs>
+          <Rail artefacts={task.artefacts} onOpenAdr={openAdr} />
+        </div>
+      </PageShell>
+    </Here.Provider>
   );
 }
 
-function NextForYou({ task }: { task: ComplexTaskDetail }) {
+/** The task's goal as the markdown it was written in, a few lines of it
+ *  until asked for all. */
+function Goal({ text }: { text: string }) {
+  const t = useT();
+  const [all, setAll] = useState(false);
+  const long = text.length > GOAL_LONG || text.split("\n").length > GOAL_LINES;
+  return (
+    <div className="-mt-2 space-y-1">
+      <div className={cn(
+        "text-sm text-[var(--color-muted-foreground)] [overflow-wrap:anywhere]",
+        long && !all && "max-h-[4.5rem] overflow-hidden [mask-image:linear-gradient(to_bottom,black_60%,transparent)]",
+      )}>
+        <Markdown text={text} images="alt" baseLevel={3} />
+      </div>
+      {long && (
+        <button
+          type="button"
+          aria-expanded={all}
+          onClick={() => setAll((v) => !v)}
+          className="rounded-sm text-xs text-[var(--color-primary)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
+        >
+          {all ? t("factory.complex.showFewer") : t("factory.complex.goalMore")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** A goal longer than this is folded to its first lines. */
+const GOAL_LONG = 240;
+const GOAL_LINES = 3;
+
+/** `own`: the decision is the task's own and its form follows right under
+ *  this line, so there is nothing to open. */
+function NextForYou({ task, own }: { task: ComplexTaskDetail; own: boolean }) {
   const t = useT();
   const gate = task.next_gate;
   if (!gate) return null;
+  const here = own && gate.task_id === task.id;
   const key = whatKey("needs_you", gate.what);
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--color-attention)]/40 bg-[var(--color-attention-soft)] p-4">
@@ -158,22 +223,29 @@ function NextForYou({ task }: { task: ComplexTaskDetail }) {
         </p>
         {gate.hard_stop && <p className="mt-1 text-xs"><HardStopMark stop={gate.hard_stop} /></p>}
       </div>
-      <Link href={`/factory/${encodeURIComponent(gate.task_id)}`} className={buttonVariants({ size: "sm" })}>
-        {t("factory.complex.open")}
-        <ArrowRightIcon aria-hidden className="size-4" />
-      </Link>
+      {!here && (
+        <Link href={`/factory/${encodeURIComponent(gate.task_id)}`} className={buttonVariants({ size: "sm" })}>
+          {t("factory.complex.open")}
+          <ArrowRightIcon aria-hidden className="size-4" />
+        </Link>
+      )}
     </div>
   );
 }
 
-function NowCard({ task }: { task: ComplexTaskDetail }) {
+/** What runs now; when nothing does because a person is next, says so. */
+function NowCard({ task, ownWait }: { task: ComplexTaskDetail; ownWait?: string | null }) {
   const t = useT();
+  const gateKey = task.next_gate ? whatKey("needs_you", task.next_gate.what) : null;
+  const waits = ownWait ?? (task.next_gate ? (gateKey ? t(gateKey) : task.next_gate.title) : null);
   return (
     <Card>
       <CardHeader><CardTitle>{t("factory.complex.now")}</CardTitle></CardHeader>
       <CardContent>
         {task.now.length === 0 ? (
-          <p className="text-sm text-[var(--color-muted-foreground)]">{t("factory.complex.nothingRuns")}</p>
+          <p className="text-sm text-[var(--color-muted-foreground)]">
+            {waits ? t("factory.complex.waitingForYou", { what: waits }) : t("factory.complex.nothingRuns")}
+          </p>
         ) : (
           <ul className="divide-y divide-[var(--color-border)]">
             {task.now.map((item) => (
@@ -387,11 +459,23 @@ function OwnerLine({ owner }: { owner: NonNullable<ComplexArtefact["owner"]> }) 
   const who = owner.name || t(owner.kind === "agent"
     ? "factory.complex.ownerAgent"
     : owner.kind === "system" ? "factory.complex.ownerSystem" : "factory.complex.ownerPerson");
+  const here = useContext(Here);
   const href = owner.link && (owner.link.startsWith("/") || /^https?:\/\//i.test(owner.link)) ? owner.link : null;
+  const self = !!here && !!href && href.split(/[?#]/)[0].replace(/\/$/, "") === here.href;
   const action = owner.action
-    ? (href
-      ? <Link href={href} className="text-[var(--color-primary)] underline-offset-4 hover:underline">{owner.action}</Link>
-      : owner.action)
+    ? (self
+      ? (
+        <button
+          type="button"
+          onClick={here!.jump}
+          className="rounded-sm text-left text-[var(--color-primary)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
+        >
+          {owner.action}
+        </button>
+      )
+      : href
+        ? <Link href={href} className="text-[var(--color-primary)] underline-offset-4 hover:underline">{owner.action}</Link>
+        : owner.action)
     : null;
   return (
     <p className="mt-0.5 text-xs">

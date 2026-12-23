@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { endedWith, factoryWriteApi } from "@/ee/factory/factory-api";
-import { latestArtifact, type FactoryStatusDoc, type FactoryTaskDetail } from "@/lib/factory";
+import { latestArtifact, waitsForAnswers, type FactoryStatusDoc, type FactoryTaskDetail } from "@/lib/factory";
 import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
 
@@ -52,10 +52,7 @@ export function ClarifyAnswers({ task, status }: { task: FactoryTaskDetail; stat
     onError: (err) => toast.error(err.message || t("factory.loop.failed")),
   });
 
-  const latest = task.runs.length > 0 ? task.runs[task.runs.length - 1] : undefined;
-  const waiting = task.status === "clarifying" && latest?.stage === "clarify"
-    && latest.status === "complete";
-  if (!waiting || !status.has_access || !clarification || questions.length === 0) return null;
+  if (!waitsForAnswers(task) || !status.has_access || !clarification) return null;
   const ready = answers.some((a) => a?.trim());
   const notes = clarifyNotes(clarification.content);
   return (

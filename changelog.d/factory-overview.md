@@ -17,7 +17,11 @@
   needs you next, what runs now and the steps in the order they merge. The
   research and the decisions (ADRs) are a tab away, and the task's own gates
   and runs are under Log. A rail keeps decisions, blockers (with who takes
-  the next step), nuances and docs, a few lines each.
+  the next step), nuances and docs, a few lines each. When the task itself
+  waits for you (the agent's questions, its spec, its steps), the form comes
+  first on the overview, "Now" says what it waits for, and the blocker's link
+  leads to it. The goal reads as the markdown it was written in, folded when
+  long.
 - **A complex task starts from the New task form and is decided in two
   places.** A box on the form makes the task complex: it runs through a
   spec and steps to a verified deploy. The spec (context, research,
