@@ -8,7 +8,7 @@ Free for up to five people; [published prices](https://celmis.app/pricing/) abov
 
 [**Website**](https://celmis.app) · [Documentation](https://celmis.app/docs/) · [Pricing](https://celmis.app/pricing/) · [Quick start](#quick-start) · [What's new](#whats-new-in-v3) · [Results](#results)
 
-![licence](https://img.shields.io/badge/licence-AGPLv3-0E5537) ![release](https://img.shields.io/github/v/release/Celmis-labs/Celmis?color=3DBE83) ![MCP tools](https://img.shields.io/badge/MCP%20tools-64-C08A3E) ![languages](https://img.shields.io/badge/languages%20parsed-24-0E5537)
+![licence](https://img.shields.io/badge/licence-AGPLv3%20or%20commercial-0E5537) ![release](https://img.shields.io/github/v/release/Celmis-labs/Celmis?color=3DBE83) ![MCP tools](https://img.shields.io/badge/MCP%20tools-64-C08A3E) ![languages](https://img.shields.io/badge/languages%20parsed-24-0E5537)
 
 ![One question answered across two repositories, with citations in both](docs/images/ask-the-code-cross-repo.png)
 
@@ -26,7 +26,12 @@ and every tool reads that same index:
   party can verify;
 - **fix** what an alert or a finding points at: an embedded Claude Code session on
   *your own* Claude account edits the code and the runner opens a pull request (220 seconds on
-  one measured finding). A person reviews and merges; Celmis never merges or deploys.
+  one measured finding). A person reviews and merges;
+- **build** with the Software Factory (3.4): a task goes in, an agent researches it, writes
+  the design decisions, splits it into steps and opens a pull request for each, with the
+  checks and a Celmis review attached. You choose how far it goes alone: at `L0` a person
+  approves every gate, at `L2` it merges on green CI and a clean review. Off by default;
+  a free trial covers 14 days and 2 tasks.
 
 It is built for the team that ships the code and answers for it in production. Instead
 of a separate tool for each of those jobs, each with its own access rules and its own
@@ -54,7 +59,8 @@ so.
 | **Codebase and MCP** | 64 tools over one MCP endpoint (`/mcp/`), with the compact code-reading set a coding assistant needs among them, a Claude Code plugin, and versioned knowledge packs of the skills your team already explains out loud. [MCP](#connect-claude-code-and-other-mcp-clients) · [Packs](docs/CODEBASE.md) |
 | **Pull-request review** | Agents read the diff and name the other repositories that call a changed route or function, with file and line. Talk to it with `@celmis`, teach it with `remember`, and it stays quiet when there is nothing to say. [Review](#pull-request-review) |
 | **Evidence** | Dependency audit, CycloneDX SBOM and an evidence pack whose manifest a third party recomputes. [SBOM and evidence](#dependencies-sbom-and-the-evidence-pack) |
-| **Fix from here** | An alert or a dependency finding becomes an embedded session, then a branch, then a pull request. A human reviews and merges; Celmis never merges. [Fix from here](#fix-from-here) · [Alerts](#alerts-and-fixing-from-a-phone) |
+| **Fix from here** | An alert or a dependency finding becomes an embedded session, then a branch, then a pull request. A human reviews and merges; this path never merges. [Fix from here](#fix-from-here) · [Alerts](#alerts-and-fixing-from-a-phone) |
+| **Software Factory** | A complex task becomes research, written decisions (ADRs), steps with dependencies and a pull request per step. Three autonomy levels and a money cap per task; it merged every step of its first real job, a VS Code extension, for $15.81. [Factory guide](https://celmis.app/software-factory-issue-to-merged-pr/) · [Operator runbook](docs/FACTORY.md) |
 | **Access you can defend** | Repositories are closed by default, MCP tokens are issued per person, every call is audited, secrets are withheld at the source, and a repository can be shared with another workspace for a fixed time. [Who can see what](#who-can-see-what) · [Sharing](docs/SHARING.md) |
 
 ## Install
@@ -73,7 +79,10 @@ Qdrant are bundled; about 4 GB of RAM. Details in [Quick start](#quick-start).
 **Free for up to five people.** The official build admits up to five people without a
 licence; a licence lifts that. Team is $15 per seat a month, Business is $29, both
 billed yearly, from six seats. Every plan is the same self-hosted installation, and the
-licence is an offline key.
+licence is an offline key. **Every paid licence is also a
+[commercial licence](COMMERCIAL-LICENSE.md)**: you use Celmis instead of under the AGPL
+and keep your changes private. The Software Factory has a free trial (14 days, 2 tasks,
+1 repository).
 [Pricing](https://celmis.app/pricing/) ·
 [how it compares](https://celmis.app/compare/) ·
 [what is licensed](LICENSING.md)
@@ -111,6 +120,7 @@ Most installations update as they always did. Check this list first; the
 
 ## What's new in v3
 
+- **Software Factory (3.4).** A task, or an issue from GitHub, GitLab, Jira or Linear, goes through research, ADRs and steps to pull requests that carry their checks and a Celmis review; autonomy `L0`–`L2` and a money cap per task. Off unless `CELMIS_FACTORY_ENABLED=true`. [Guide](https://celmis.app/software-factory-issue-to-merged-pr/) · [docs/FACTORY.md](docs/FACTORY.md)
 - **Review that earns its comments.** Findings below your comment level never reach the pull request; a review with nothing to say stays quiet, and approves the pull request only when the repository turns on `approve_when_clean`. Comments are the problem, the reason and the fix, in the repository's language (3.1).
 - **A reviewer you can talk to.** `@celmis` commands and questions in the thread, `remember` rules, learning from what the team dismisses, incremental review of each push, Jira acceptance criteria checked in the summary (2.3).
 - **Knowledge packs.** Versioned skills, API examples and checklists per workspace, readable in the app and by coding assistants through `brief` and `skills`; `celmis-pack` publishes them (3.0).
@@ -1278,12 +1288,15 @@ whose name contains `.ee.`, is covered by [LICENSE_EE](LICENSE_EE) instead.
 [LICENSING.md](LICENSING.md) states the boundary in full — `LICENSE` itself is
 the unmodified AGPL text, because a licence file with a preamble in front of
 it is not recognised as that licence.
-Three enterprise features live behind it today — single sign-on (OIDC /
-Keycloak), review analytics, and making a repository share (the rest of
-[sharing](docs/SHARING.md) is AGPL), in `src/ee/` and `web/ee/`, switched on by an
-offline licence key (see [ee/README.md](ee/README.md)). The boundary was drawn
+Four enterprise features live behind it today — single sign-on (OIDC /
+Keycloak), review analytics, making a repository share (the rest of
+[sharing](docs/SHARING.md) is AGPL) and the Software Factory, in `src/ee/` and
+`web/ee/`, switched on by an offline licence key (see [ee/README.md](ee/README.md)). The boundary was drawn
 before the first tag because adding it afterwards means re-asking every
 contributor who has already sent work under an unqualified AGPL.
+
+Every paid licence also comes with the [Celmis Commercial Licence](COMMERCIAL-LICENSE.md),
+so a company that pays can use the whole of Celmis instead of under the AGPL.
 
 Everything else shipped here is AGPL, including the parts that look commercial: the
 audit console, usage and spend, compliance checks, installation metrics.

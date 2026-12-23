@@ -2,10 +2,16 @@
 
 Celmis is **AGPL-3.0-or-later**, with one exception drawn by path.
 
+**Dual licence.** Every paid licence also comes with the
+[Celmis Commercial Licence](COMMERCIAL-LICENSE.md): a company that pays may use
+Celmis under those terms instead of the AGPL, keep its changes private and skip
+the AGPL's network clause. Without a paid licence, the AGPL and `LICENSE_EE`
+below apply as written.
+
 The official build, run without a licence, admits up to five people (see
 "Seats" below); a licence lifts that.
 Prices for a licence are published at
-<https://celmis-labs.github.io/pricing/>.
+<https://celmis.app/pricing/>.
 
 The full, unmodified licence text is in [`LICENSE`](LICENSE). The terms for
 the excepted files are in [`LICENSE_EE`](LICENSE_EE). This file explains the
@@ -33,8 +39,9 @@ exception.
     is kept and none can drift out of date. The line was drawn before any
     product code lived behind it, because adding it later would mean
     re-asking every contributor who had already sent work under an
-    unqualified AGPL. It now covers single sign-on, review analytics and the
-    making of repository shares, in `src/ee/`, `web/ee/` and `tests/ee/`.
+    unqualified AGPL. It now covers single sign-on, review analytics, the
+    making of repository shares and the Software Factory, in `src/ee/`,
+    `web/ee/` and `tests/ee/`.
 
     Everything else in this repository — `src/`, `web/` and `tests/` outside
     their `ee/` directories, `scripts/` and the deployment files — is
