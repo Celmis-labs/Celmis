@@ -1143,9 +1143,11 @@ def release_unheld(session, runner: RunnerRef, holding: list[str],
 
 def heartbeat(session, runner: RunnerRef, run_id: str, lease: str,
               now: datetime | None = None) -> Control:
-    """Keep the lease. TODO(factory pipeline): a person's answer to a question
-    of the agent comes back here as ``Control(action="steer", message=…)``;
-    nothing stores such answers yet, so the answer is always "continue"."""
+    """Keep the lease, and answer ``stop`` (with why) when the run is to stop
+    and hand back what it did (src/ee/factory/stops.py: access ended, the
+    factory switched off, the licence ending, the tracker's text changed),
+    else ``continue``. ``steer`` is not answered: nothing stores a person's
+    answer to a running agent."""
     from src.db.models import FactoryRun
 
     now = now or datetime.now(UTC)
