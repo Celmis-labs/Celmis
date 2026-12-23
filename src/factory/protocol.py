@@ -285,6 +285,10 @@ class ClaimIn(_Strict):
     #: refused, so no runner depends on a lost answer being lost for good.
     #: Kept only as a hash.
     nonce: str = Field(max_length=MAX_NONCE, repr=False, pattern=r"^[A-Za-z0-9_-]{16,128}$")
+    #: Only runs of these stages (a server runner's checks slot takes
+    #: ``verify`` alone, so checks never wait behind an implementation);
+    #: empty for every stage.
+    stages: list[Stage] = Field(default_factory=list, max_length=10)
 
 
 def _remote_without_credentials(url: str) -> None:

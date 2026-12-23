@@ -336,7 +336,8 @@ async def claim_run(
     def attempt():  # noqa: ANN202
         with _session() as s:
             claim = svc.try_claim(s, runner, list(payload.engines), nonce=payload.nonce,
-                                  protocol=protocol)
+                                  protocol=protocol,
+                                  stages=[st.value for st in payload.stages])
             return None if claim is None else claim_json(claim, protocol)
 
     deadline = time.monotonic() + wait

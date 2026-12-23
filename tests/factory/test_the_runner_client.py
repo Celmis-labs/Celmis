@@ -36,6 +36,7 @@ from src.factory.runner import (
     refuse_project_env,
     refuse_secrets,
     settings_from_env,
+    slots_from_env,
     state_is_held,
 )
 from src.factory.runner_client import (
@@ -621,3 +622,48 @@ def test_the_client_needs_only_the_protocol_and_httpx_to_import():
     top = {n.module for n in tree.body if isinstance(n, ast.ImportFrom) and n.module}
     top |= {a.name for n in tree.body if isinstance(n, ast.Import) for a in n.names}
     assert {m for m in top if m.startswith("src")} == {"src.factory.protocol"}
+
+
+def _token_file(tmp_path: Path, name: str, token: str) -> str:
+    path = tmp_path / "secret" / name
+    path.parent.mkdir(exist_ok=True, mode=0o700)
+    path.write_text(token + "\n")
+    path.chmod(0o600)
+    return str(path)
+
+
+def test_each_token_file_is_a_slot_and_the_checks_slot_takes_verify_only(tmp_path):
+    env = _env(tmp_path)
+    second = _token_file(tmp_path, "second", "cfr_" + "s" * 40)
+    checks = _token_file(tmp_path, "checks", "cfr_" + "c" * 40)
+    env["CELMIS_RUNNER_TOKEN_FILE"] += f", {second}"
+    env["CELMIS_RUNNER_CHECKS_TOKEN_FILE"] = checks
+    first, other, verify = slots_from_env(env)
+    assert (first.token, first.stages) == (TOKEN, ())
+    assert other.token == "cfr_" + "s" * 40 and other.stages == ()
+    assert verify.token == "cfr_" + "c" * 40 and verify.stages == ("verify",)
+    assert other.state_dir == first.state_dir / "slot-1"
+    assert verify.state_dir == first.state_dir / "checks"
+    assert stat.S_IMODE(verify.state_dir.stat().st_mode) == 0o700
+    assert first.work_dir == other.work_dir == verify.work_dir
+    assert slots_from_env(_env(tmp_path)) == [settings_from_env(_env(tmp_path))]
+
+
+def test_two_slots_with_one_runner_s_token_are_refused(tmp_path):
+    env = _env(tmp_path)
+    env["CELMIS_RUNNER_CHECKS_TOKEN_FILE"] = env["CELMIS_RUNNER_TOKEN_FILE"]
+    with pytest.raises(StartRefused, match="server runner of its own"):
+        slots_from_env(env)
+
+
+async def test_the_checks_slot_asks_for_verify_runs_only(tmp_path):
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(204)
+
+    client = _client(tmp_path, handler)
+    assert await client.claim(["claude-code"], ["verify"]) is None
+    assert await client.claim(["claude-code"]) is None
+    assert seen[0]["stages"] == ["verify"] and "stages" not in seen[1]

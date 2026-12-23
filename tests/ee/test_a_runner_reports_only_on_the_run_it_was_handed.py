@@ -696,3 +696,21 @@ async def test_a_runner_lists_the_tasks_that_need_a_person_or_run_on_its_machine
                                  "placement", "spent_usd", "url"}
     assert (await fw.client.get(f"{BASE}/tasks", headers=bearer("cfr_" + "x" * 40))
             ).status_code == 401
+
+
+async def test_a_checks_slot_takes_verify_runs_only(tmp_path, monkeypatch):
+    # A server runner's checks slot asks for verify runs alone: an
+    # implementation or a plan waiting is left for the general slots.
+    from tests.ee.factory_pipeline_support import new_task, pipeline_world, tick
+
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        await new_task(w)
+        tick(w)                                       # a plan run waits
+        body = {"engines": ["claude-code"], "nonce": "n" * 32, "stages": ["verify"]}
+        r = await w.client.post(f"{BASE}/claim?wait=0", json=body,
+                                headers=bearer(w.runner_token))
+        assert r.status_code == 204, r.text
+        r = await w.client.post(f"{BASE}/claim?wait=0",
+                                json={**body, "stages": [], "nonce": "m" * 32},
+                                headers=bearer(w.runner_token))
+        assert r.status_code == 200 and r.json()["stage"] == "plan", r.text

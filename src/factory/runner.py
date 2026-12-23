@@ -38,8 +38,16 @@ own allowlist (src/factory/engine_registry.py) and container keep from it.
 One process to a state directory: it holds an exclusive lock on
 ``<state>/lock`` while it runs, so two runners never share a claim nonce.
 
-One claim at a time, by ONE task: a claim long-polls, the run it hands out is
-worked to its end (src/factory/runner_work.py), then the next claim goes out.
+One claim at a time a slot, by ONE task: a claim long-polls, the run it hands
+out is worked to its end (src/factory/runner_work.py), then the next claim
+goes out. A slot is one server runner (its own token, its own state
+directory: the instance holds one run per runner). :data:`ENV_TOKEN_FILE`
+names one token file or several, comma-separated, one general slot each;
+:data:`ENV_CHECKS_TOKEN_FILE` adds a slot that takes verify runs only, so the
+checks never wait behind an implementation. Each run takes engine-host
+containers (an implementation two: the agent and its sandbox; a verify
+one), so ``CELMIS_ENGINE_MAX_RUNS`` is set to at least twice the general
+slots plus the checks slot.
 SIGTERM and SIGINT stop the claim in flight (its nonce is kept for the next
 start) or the run in hand (reported as cancelled), then the process exits.
 """
@@ -54,7 +62,7 @@ import os
 import re
 import signal
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -77,6 +85,7 @@ ENV_TOKEN_FILE = "CELMIS_RUNNER_TOKEN_FILE"
 ENV_STATE_DIR = "CELMIS_RUNNER_STATE_DIR"
 ENV_WORK_DIR = "CELMIS_RUNNER_WORK_DIR"
 ENV_ENGINES = "CELMIS_RUNNER_ENGINES"
+ENV_CHECKS_TOKEN_FILE = "CELMIS_RUNNER_CHECKS_TOKEN_FILE"
 
 #: Variables a server runner never holds, each with what it would open.
 FORBIDDEN_ENV: Mapping[str, str] = {
@@ -224,6 +233,8 @@ class RunnerSettings:
     work_dir: Path
     engines: tuple[str, ...]
     claim_wait: int = CLAIM_WAIT_SECONDS
+    #: The stages this slot takes (the checks slot: verify); empty for all.
+    stages: tuple[str, ...] = ()
 
 
 def _server_engines() -> set[str]:
@@ -254,8 +265,32 @@ def settings_from_env(env: Mapping[str, str]) -> RunnerSettings:
     if state == work or state.is_relative_to(work) or work.is_relative_to(state):
         raise StartRefused("the state directory and the work directory are apart: no run "
                            "may reach the runner's own state")
-    token = read_token(Path(env[ENV_TOKEN_FILE].strip()))
+    files = [f.strip() for f in env[ENV_TOKEN_FILE].split(",") if f.strip()]
+    token = read_token(Path(files[0]))
     return RunnerSettings(url=url, token=token, state_dir=state, work_dir=work, engines=engines)
+
+
+def slots_from_env(env: Mapping[str, str]) -> list[RunnerSettings]:
+    """Every slot the environment names: one per token file of
+    :data:`ENV_TOKEN_FILE` (the first in the state directory itself, the
+    others in ``slot-<n>`` under it), and the checks slot of
+    :data:`ENV_CHECKS_TOKEN_FILE` (``checks``), each its own server runner."""
+    first = settings_from_env(env)
+    files = [f.strip() for f in env[ENV_TOKEN_FILE].split(",") if f.strip()]
+    slots = [first]
+    for n, file in enumerate(files[1:], start=1):
+        slots.append(replace(first, token=read_token(Path(file)),
+                             state_dir=_private_dir(first.state_dir / f"slot-{n}",
+                                                    ENV_STATE_DIR)))
+    checks = env.get(ENV_CHECKS_TOKEN_FILE, "").strip()
+    if checks:
+        slots.append(replace(first, token=read_token(Path(checks)),
+                             state_dir=_private_dir(first.state_dir / "checks", ENV_STATE_DIR),
+                             stages=(Stage.VERIFY.value,)))
+    if len({s.token for s in slots}) != len(slots):
+        raise StartRefused("each slot is a server runner of its own: give each token file "
+                           "another runner's token (analyzer factory add-server-runner)")
+    return slots
 
 
 def engine_host_client(env: Mapping[str, str]) -> EngineHostClient:
@@ -323,7 +358,8 @@ async def _serve(settings: RunnerSettings, cfg: WorkConfig, http: httpx.AsyncCli
     failures = 0
     try:
         while not cfg.stopping.is_set():
-            claiming = asyncio.create_task(client.claim(list(settings.engines)))
+            claiming = asyncio.create_task(client.claim(list(settings.engines),
+                                                        list(settings.stages)))
             stopping = asyncio.create_task(cfg.stopping.wait())
             await asyncio.wait({claiming, stopping}, return_when=asyncio.FIRST_COMPLETED)
             stopping.cancel()
@@ -373,7 +409,7 @@ def main(env: Mapping[str, str] | None = None) -> int:
                         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
     env = os.environ if env is None else env
     try:
-        settings = settings_from_env(env)
+        slots = slots_from_env(env)
         refuse_project_env()
         if not gitops.is_wired():
             raise StartRefused(
@@ -395,14 +431,17 @@ def main(env: Mapping[str, str] | None = None) -> int:
     async def run() -> None:
         try:
             await check_engine_host(client)
-            cfg = WorkConfig(work_dir=settings.work_dir, launcher=container_launcher(client),
+            cfg = WorkConfig(work_dir=slots[0].work_dir, launcher=container_launcher(client),
                              sandbox=container_sandbox(client))
             loop = asyncio.get_running_loop()
             for sig in (signal.SIGTERM, signal.SIGINT):
                 # Only the main thread takes signals (a test runs this in another).
                 with contextlib.suppress(RuntimeError):
                     loop.add_signal_handler(sig, cfg.stopping.set)
-            await serve(settings, cfg=cfg)
+            logger.info("factory_runner_slots general=%d checks=%d",
+                        sum(1 for s in slots if not s.stages),
+                        sum(1 for s in slots if s.stages))
+            await asyncio.gather(*(serve(slot, cfg=cfg) for slot in slots))
         finally:
             await client.aclose()
 
@@ -419,6 +458,7 @@ def main(env: Mapping[str, str] | None = None) -> int:
 
 __all__ = [
     "ALLOWED_ENV",
+    "ENV_CHECKS_TOKEN_FILE",
     "FORBIDDEN_ENV",
     "PROJECT_ENV_FILE",
     "SECRET_NAME",
@@ -435,4 +475,5 @@ __all__ = [
     "refuse_secrets",
     "serve",
     "settings_from_env",
+    "slots_from_env",
 ]

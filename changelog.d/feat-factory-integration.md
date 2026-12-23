@@ -114,6 +114,11 @@
 - A model that refuses a temperature saying which one it takes ("Only
   temperature=1 is supported") is sent no other value after that one
   refusal, so a review's agents no longer pay a refused call per value.
+- The server runner takes one run per token it is given: a checks slot
+  (`CELMIS_RUNNER_CHECKS_TOKEN_FILE`) takes verify runs only, so checks never
+  wait behind an implementation, and more token files in
+  `CELMIS_RUNNER_TOKEN_FILE` (comma-separated) are more general slots. A claim
+  may name the `stages` it takes. Compose's `CELMIS_ENGINE_MAX_RUNS` is `3`.
 
 ### Changed
 

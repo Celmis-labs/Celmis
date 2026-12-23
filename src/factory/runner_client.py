@@ -233,12 +233,15 @@ class RunnerClient:
 
     # ── claim and the runner's own heartbeat ──────────────────────
 
-    async def claim(self, engines: list[str]) -> Claim | None:
-        """At most one run. The nonce is kept until a 200 or a 204 arrives;
-        a transport error is raised with it kept, for the caller to retry."""
+    async def claim(self, engines: list[str], stages: list[str] | None = None) -> Claim | None:
+        """At most one run (of ``stages`` only, when given). The nonce is kept
+        until a 200 or a 204 arrives; a transport error is raised with it
+        kept, for the caller to retry."""
         nonce = self.nonces.current()
-        r = await self._post("/claim", {"engines": list(engines), "nonce": nonce},
-                             params={"wait": self.claim_wait})
+        body: dict = {"engines": list(engines), "nonce": nonce}
+        if stages:
+            body["stages"] = list(stages)
+        r = await self._post("/claim", body, params={"wait": self.claim_wait})
         if r.status_code == 204:
             self.nonces.clear()
             return None

@@ -310,7 +310,7 @@ The runner refuses to start if its environment holds anything secret-shaped:
 | `CELMIS_ENGINE_IMAGE` | `celmis-engine:local` | the image every run container is made from (§4, step 6) |
 | `CELMIS_DOCKER_GID` | `0` | the group that owns `/var/run/docker.sock` (`stat -c %g /var/run/docker.sock`, often the `docker` group). Wrong, engine-host says so and exits, and the runner, which starts only once engine-host is healthy, never starts |
 | `CELMIS_EGRESS_PROXY_IMAGE` | `celmis-egress-proxy:local` | the egress proxy's image (§4, step 6) |
-| `CELMIS_ENGINE_MAX_RUNS` | `2` | run containers at once |
+| `CELMIS_ENGINE_MAX_RUNS` | `3` | run containers at once (an implementation takes two, a verify one) |
 | `CELMIS_ENGINE_MAX_RUN_SECONDS` | `14400` | a run container is removed after this long, whatever it is doing |
 | `CELMIS_ENGINE_MEMORY_MB` / `_CPUS` / `_PIDS` | `2048` / `1.0` / `512` | limits of each run container |
 | `CELMIS_ENGINE_MAX_TREE_MB` | `1024` | the largest working tree a run may carry |
@@ -477,6 +477,30 @@ Hardening:
 
    The token file must exist before step 8. Compose does not create it, and
    `up` fails without it.
+
+   **Runs at once.** The instance holds one run per runner, so the runner
+   process takes one run per token it is given. A checks slot
+   (`CELMIS_RUNNER_CHECKS_TOKEN_FILE`) takes verify runs only, so the checks
+   never wait behind an implementation; more general slots are more token
+   files in `CELMIS_RUNNER_TOKEN_FILE`, comma-separated. Each token is a
+   runner of its own (one more `add-server-runner` each, same workspace).
+   An implementation takes two engine-host containers (the agent and its
+   sandbox) and a verify one, so set `CELMIS_ENGINE_MAX_RUNS` to at least
+   twice the general slots plus the checks slot (the default, `3`, fits one
+   of each). The checks slot, as an override file:
+
+   ```yaml
+   # docker-compose.override.yml
+   services:
+     factory-runner:
+       environment:
+         CELMIS_RUNNER_CHECKS_TOKEN_FILE: /run/celmis/runner-checks-token
+       volumes:
+         - type: bind
+           source: ./secrets/factory-runner-checks.token
+           target: /run/celmis/runner-checks-token
+           read_only: true
+   ```
 8. **Profiles.** Set `COMPOSE_PROFILES=gateway,factory` in `.env`, then run
    `docker compose up -d`. Check that `docker compose ps factory-runner`
    shows it running.

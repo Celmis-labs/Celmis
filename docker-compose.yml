@@ -1152,7 +1152,7 @@ services:
       CELMIS_ENGINE_MEMORY_MB: "${CELMIS_ENGINE_MEMORY_MB:-2048}"
       CELMIS_ENGINE_CPUS: "${CELMIS_ENGINE_CPUS:-1.0}"
       CELMIS_ENGINE_PIDS: "${CELMIS_ENGINE_PIDS:-512}"
-      CELMIS_ENGINE_MAX_RUNS: "${CELMIS_ENGINE_MAX_RUNS:-2}"
+      CELMIS_ENGINE_MAX_RUNS: "${CELMIS_ENGINE_MAX_RUNS:-3}"
       CELMIS_ENGINE_MAX_RUN_SECONDS: "${CELMIS_ENGINE_MAX_RUN_SECONDS:-14400}"
       # A worktree crosses in as a tar spooled in /tmp below, twice over (as
       # sent, then re-owned to the engine's uid), one tree at a time. A tar

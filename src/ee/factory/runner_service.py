@@ -918,12 +918,15 @@ def redeliver(session, runner: RunnerRef, run, nonce: str, now: datetime) -> Cla
 
 
 def try_claim(session, runner: RunnerRef, engines_ready: list[str], *, nonce: str = "",
-              now: datetime | None = None, protocol: int = PROTOCOL_VERSION) -> Claim | None:
+              now: datetime | None = None, protocol: int = PROTOCOL_VERSION,
+              stages: list[str] | None = None) -> Claim | None:
     """Take at most one pending run for ``runner`` and return its Claim with
     the lease and the run's MCP token, or None when there is none to take.
 
     ``nonce`` names this claim; a retry of it with the same nonce, after the
-    answer was lost, is handed the run again (:func:`redeliver`).
+    answer was lost, is handed the run again (:func:`redeliver`). ``stages``,
+    when given, takes only runs of those stages (a server runner's checks
+    slot: ``verify``).
 
     The rules that do not depend on the runner are in the query (workspace,
     placement, the terms' engine × model source cells, an accountable person
@@ -966,6 +969,8 @@ def try_claim(session, runner: RunnerRef, engines_ready: list[str], *, nonce: st
                    FactoryTask.accountable_user_id.is_not(None), _is_member()))
     if runner.placement == Placement.LOCAL.value:
         base = base.where(FactoryRun.started_by_user_id == runner.owner_user_id)
+    if stages:
+        base = base.where(FactoryRun.stage.in_(list(stages)))   # a checks slot
     # Every attempt reads from the oldest pending run again: runs are not
     # made in (created_at, id) order, so a position kept between attempts
     # would pass over a takeable run that sorts before it.
