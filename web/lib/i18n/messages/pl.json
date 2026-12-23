@@ -7364,5 +7364,14 @@
   "factory.blocker.cancelled_step": "Krok anulowany: kolejne kroki czekają",
   "factory.blocker.no_server_runner": "Czeka na runner serwera: żaden nie działa",
   "factory.blocker.noRunnerHint": "Administrator serwera uruchamia go tak:",
-  "factory.progress.budgetStep": "kontynuuje (krok budżetu {n})"
+  "factory.progress.budgetStep": "kontynuuje (krok budżetu {n})",
+  "factory.gate.step_failed": "Krok się nie powiódł: spróbuj ponownie",
+  "factory.eta.stopped": "Zatrzymane: czeka na Ciebie",
+  "factory.complex.stoppedAt": "Zatrzymane na etapie {stage}",
+  "factory.stopped.stepFailed": "Krok {n} się nie powiódł:",
+  "factory.stopped.stepCancelled": "Krok {n} został anulowany:",
+  "factory.stopped.overCap": "Ponad limitem kosztów zadania: {spent} z {cap}.",
+  "factory.stopped.overCapWhy": "Uruchomienie może kosztować do {budget}, więc następne się nie zaczyna.",
+  "factory.stopped.raiseCap": "Właściciel przestrzeni roboczej podnosi limit (budżet uruchomienia × krotność kosztu zadania) w",
+  "factory.stopped.openSettings": "ustawieniach fabryki"
 }

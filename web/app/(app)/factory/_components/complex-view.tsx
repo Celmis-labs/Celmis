@@ -12,7 +12,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeftIcon, ArrowRightIcon, HandIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, HandIcon, OctagonAlertIcon } from "lucide-react";
 
 import {
   AutonomyChip, Fact, HardStopMark, NowLine, StageBadge, StageTrack, etaText, moneyText,
@@ -45,8 +45,11 @@ const Here = createContext<{ href: string; jump: () => void } | null>(null);
 
 const OWN_GATE = "own-gate";
 
-export function ComplexView({ task, log, ownGate, ownWait }: {
+export function ComplexView({ task, log, ownGate, ownWait, retryStep }: {
   task: ComplexTaskDetail;
+  /** The way to run a stopped step again, from the task's page (it decides
+   *  who may); none, and the banner only says why the task waits. */
+  retryStep?: (stepId: string) => React.ReactNode;
   /** The task's own run history, drawn in the Log tab. */
   log?: React.ReactNode;
   /** The task's own decision while it waits for a person (its questions, its
@@ -102,19 +105,20 @@ export function ComplexView({ task, log, ownGate, ownWait }: {
           title={task.title}
           badge={
             <span className="inline-flex flex-wrap items-center gap-2">
-              <StageBadge stage={task.stage} />
+              <StageBadge stage={task.stage} stopped={!!task.stopped} />
               <AutonomyChip level={task.autonomy} />
             </span>
           }
         />
         {task.goal && <Goal text={task.goal} />}
+        {task.stopped && <StoppedNote stopped={task.stopped} retryStep={retryStep} />}
 
         <Card>
           <CardContent className="space-y-4 pt-4 sm:pt-5">
             <StageTrack task={task} labels />
             {task.hard_stop && <p className="text-xs"><HardStopMark stop={task.hard_stop} /></p>}
             <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-4">
-              <Fact label={t("factory.complex.eta")} value={etaText(t, task.eta)} />
+              <Fact label={t("factory.complex.eta")} value={etaText(t, task.eta, task.stopped)} />
               <Fact
                 label={t("factory.complex.spent")}
                 value={moneyText(t, task.money)}
@@ -387,6 +391,62 @@ function SourceLabel({ source }: { source: NonNullable<ComplexArtefact["source"]
   return href
     ? <a href={href} target="_blank" rel="noreferrer" className="text-[var(--color-primary)] underline-offset-4 hover:underline">{text}</a>
     : <span>{text}</span>;
+}
+
+/** Why a complex task stopped and what a person does about it: each step
+ *  that failed or was cancelled, with its reason and a way to run it again,
+ *  and a money limit that refuses the next run. Drawn like a hard stop. */
+function StoppedNote({ stopped, retryStep }: {
+  stopped: NonNullable<ComplexTaskDetail["stopped"]>;
+  retryStep?: (stepId: string) => React.ReactNode;
+}) {
+  const t = useT();
+  const retry = stopped.actions.includes("retry_step") ? retryStep : undefined;
+  return (
+    <div
+      role="status"
+      className="flex gap-3 rounded-xl border border-[var(--color-attention)]/40 bg-[var(--color-attention-soft)] p-4"
+    >
+      <OctagonAlertIcon aria-hidden className="mt-0.5 size-5 shrink-0 text-[var(--color-attention)]" />
+      <div className="min-w-0 flex-1 space-y-3 text-sm [overflow-wrap:anywhere]">
+        <p className="font-medium">{t("factory.hold.title")}</p>
+        {stopped.steps.map((s, i) => (
+          <div key={s.task_id} className="space-y-1">
+            <p>
+              <span className="font-medium">
+                {t(s.status === "cancelled" ? "factory.stopped.stepCancelled" : "factory.stopped.stepFailed",
+                  { n: s.index ?? i + 1 })}
+              </span>{" "}
+              <Link href={`/factory/${encodeURIComponent(s.task_id)}`} className="underline-offset-4 hover:underline">
+                {s.title}
+              </Link>
+            </p>
+            {s.stop && <p className="text-xs"><HardStopMark stop={s.stop} /></p>}
+            {s.reason && <p className="text-xs text-[var(--color-muted-foreground)]">{s.reason}</p>}
+            {retry && <div className="pt-1">{retry(s.task_id)}</div>}
+          </div>
+        ))}
+        {stopped.over_cap && (
+          <div className="space-y-1">
+            <p>
+              <span className="font-medium">
+                {t("factory.stopped.overCap", { spent: usd(stopped.spent_usd), cap: usd(stopped.cap_usd) })}
+              </span>{" "}
+              {t("factory.stopped.overCapWhy", { budget: usd(stopped.run_budget_usd) })}
+            </p>
+            {stopped.actions.includes("raise_cap") && (
+              <p className="text-xs">
+                {t("factory.stopped.raiseCap")}{" "}
+                <Link href="/factory?settings=1" className="font-medium underline underline-offset-4">
+                  {t("factory.stopped.openSettings")}
+                </Link>
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
 
 /** An artefact that is history: a resolved blocker, an ADR another one

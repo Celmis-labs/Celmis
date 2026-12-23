@@ -7364,5 +7364,14 @@
   "factory.blocker.cancelled_step": "Paso cancelado: los pasos siguientes esperan",
   "factory.blocker.no_server_runner": "Esperando un runner del servidor: no hay ninguno en marcha",
   "factory.blocker.noRunnerHint": "Un administrador del servidor inicia uno:",
-  "factory.progress.budgetStep": "continúa (paso de presupuesto {n})"
+  "factory.progress.budgetStep": "continúa (paso de presupuesto {n})",
+  "factory.gate.step_failed": "Un paso falló: vuelva a intentarlo",
+  "factory.eta.stopped": "Detenida: espera su acción",
+  "factory.complex.stoppedAt": "Detenida en {stage}",
+  "factory.stopped.stepFailed": "El paso {n} falló:",
+  "factory.stopped.stepCancelled": "El paso {n} se canceló:",
+  "factory.stopped.overCap": "Por encima del límite de gasto de la tarea: {spent} de {cap}.",
+  "factory.stopped.overCapWhy": "Una ejecución puede costar hasta {budget}, así que la siguiente no empieza.",
+  "factory.stopped.raiseCap": "El propietario del espacio de trabajo sube el límite (presupuesto por ejecución × múltiplo de coste de la tarea) en los",
+  "factory.stopped.openSettings": "ajustes de la fábrica"
 }

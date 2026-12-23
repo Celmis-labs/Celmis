@@ -7364,5 +7364,14 @@
   "factory.blocker.cancelled_step": "Schritt abgebrochen: die folgenden Schritte warten",
   "factory.blocker.no_server_runner": "Wartet auf einen Server-Runner: keiner läuft",
   "factory.blocker.noRunnerHint": "Ein Administrator des Servers startet einen:",
-  "factory.progress.budgetStep": "geht weiter (Budgetschritt {n})"
+  "factory.progress.budgetStep": "geht weiter (Budgetschritt {n})",
+  "factory.gate.step_failed": "Ein Schritt ist fehlgeschlagen: erneut versuchen",
+  "factory.eta.stopped": "Angehalten: wartet auf Sie",
+  "factory.complex.stoppedAt": "Angehalten bei {stage}",
+  "factory.stopped.stepFailed": "Schritt {n} ist fehlgeschlagen:",
+  "factory.stopped.stepCancelled": "Schritt {n} wurde abgebrochen:",
+  "factory.stopped.overCap": "Über dem Geldlimit der Aufgabe: {spent} von {cap}.",
+  "factory.stopped.overCapWhy": "Ein Lauf kann bis zu {budget} kosten, daher startet der nächste nicht.",
+  "factory.stopped.raiseCap": "Der Eigentümer des Arbeitsbereichs erhöht das Limit (Laufbudget × Kostenfaktor der Aufgabe) in den",
+  "factory.stopped.openSettings": "Factory-Einstellungen"
 }

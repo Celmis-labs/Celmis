@@ -7364,5 +7364,14 @@
   "factory.blocker.cancelled_step": "Passaggio annullato: i passaggi successivi attendono",
   "factory.blocker.no_server_runner": "In attesa di un runner del server: nessuno è attivo",
   "factory.blocker.noRunnerHint": "Un amministratore del server ne avvia uno:",
-  "factory.progress.budgetStep": "prosegue (passo di budget {n})"
+  "factory.progress.budgetStep": "prosegue (passo di budget {n})",
+  "factory.gate.step_failed": "Un passaggio è fallito: riprovalo",
+  "factory.eta.stopped": "Ferma: attende te",
+  "factory.complex.stoppedAt": "Ferma a {stage}",
+  "factory.stopped.stepFailed": "Il passaggio {n} è fallito:",
+  "factory.stopped.stepCancelled": "Il passaggio {n} è stato annullato:",
+  "factory.stopped.overCap": "Oltre il limite di spesa dell’attività: {spent} su {cap}.",
+  "factory.stopped.overCapWhy": "Un’esecuzione può costare fino a {budget}, quindi la successiva non parte.",
+  "factory.stopped.raiseCap": "Il proprietario dello spazio di lavoro alza il limite (budget per esecuzione × multiplo di costo dell’attività) nelle",
+  "factory.stopped.openSettings": "impostazioni della factory"
 }

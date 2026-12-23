@@ -7364,5 +7364,14 @@
   "factory.blocker.cancelled_step": "Adım iptal edildi: sonraki adımlar bekliyor",
   "factory.blocker.no_server_runner": "Sunucu çalıştırıcısı bekleniyor: hiçbiri çalışmıyor",
   "factory.blocker.noRunnerHint": "Sunucunun yöneticisi birini şöyle başlatır:",
-  "factory.progress.budgetStep": "devam ediyor (bütçe adımı {n})"
+  "factory.progress.budgetStep": "devam ediyor (bütçe adımı {n})",
+  "factory.gate.step_failed": "Bir adım başarısız oldu: yeniden deneyin",
+  "factory.eta.stopped": "Durdu: sizi bekliyor",
+  "factory.complex.stoppedAt": "{stage} aşamasında durdu",
+  "factory.stopped.stepFailed": "{n}. adım başarısız oldu:",
+  "factory.stopped.stepCancelled": "{n}. adım iptal edildi:",
+  "factory.stopped.overCap": "Görevin para sınırının üstünde: {spent} / {cap}.",
+  "factory.stopped.overCapWhy": "Bir çalıştırma {budget} tutarına kadar tutabilir, bu yüzden sonraki başlamıyor.",
+  "factory.stopped.raiseCap": "Çalışma alanının sahibi sınırı (çalıştırma bütçesi × görev maliyet katı) şuradan yükseltir:",
+  "factory.stopped.openSettings": "Fabrika ayarları"
 }

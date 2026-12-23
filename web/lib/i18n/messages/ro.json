@@ -7364,5 +7364,14 @@
   "factory.blocker.cancelled_step": "Pas anulat: pașii următori așteaptă",
   "factory.blocker.no_server_runner": "Așteaptă un runner de server: niciunul nu rulează",
   "factory.blocker.noRunnerHint": "Un administrator al serverului pornește unul:",
-  "factory.progress.budgetStep": "continuă (pasul de buget {n})"
+  "factory.progress.budgetStep": "continuă (pasul de buget {n})",
+  "factory.gate.step_failed": "Un pas a eșuat: încercați din nou",
+  "factory.eta.stopped": "Oprită: vă așteaptă",
+  "factory.complex.stoppedAt": "Oprită la {stage}",
+  "factory.stopped.stepFailed": "Pasul {n} a eșuat:",
+  "factory.stopped.stepCancelled": "Pasul {n} a fost anulat:",
+  "factory.stopped.overCap": "Peste limita de cost a sarcinii: {spent} din {cap}.",
+  "factory.stopped.overCapWhy": "O rulare poate costa până la {budget}, așa că următoarea nu pornește.",
+  "factory.stopped.raiseCap": "Proprietarul spațiului de lucru mărește limita (bugetul rulării × multiplul de cost al sarcinii) în",
+  "factory.stopped.openSettings": "setările fabricii"
 }
