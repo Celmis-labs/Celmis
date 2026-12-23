@@ -124,7 +124,7 @@ On the api, in `.env`, all of these (each is explained in §2):
 CELMIS_FACTORY_ENABLED=true
 COMPOSE_PROFILES=gateway,factory
 CELMIS_FACTORY_FORWARDER_URL=http://factory-forwarder:4100
-# LiteLLM's own Postgres password: 16+ characters, not POSTGRES_PASSWORD.
+# LiteLLM's own Postgres password. ./scripts/init-env.sh fills it.
 LITELLM_DB_PASSWORD=<generated>
 # The group that owns the Docker socket: stat -c %g /var/run/docker.sock
 CELMIS_DOCKER_GID=<gid>
@@ -133,8 +133,8 @@ CELMIS_FACTORY_RUNNER_ENGINES=claude-code,opencode
 ```
 
 Then, in this order: a licence that grants `factory`; the gateway, with
-LiteLLM signing in to Postgres as its own role (§4 step 3, a manual step for
-now); the workspace's own provider key on Connections; the two local images
+a password for LiteLLM's own Postgres role, which `litellm-init` makes (§4
+step 3); the workspace's own provider key on Connections; the two local images
 (§4 step 6); a server runner token **for the workspace the tasks are in**
 (§4 step 7); `docker compose up -d`; grant people access. Each missing piece
 answers with a sentence that names it.
@@ -264,19 +264,19 @@ CELMIS_FACTORY_FORWARDER_URL=http://factory-forwarder:4100
 # exact host or a subdomain of one. Empty: public https servers only.
 CELMIS_FACTORY_MODEL_HOSTS=
 
-# The password of LiteLLM's own Postgres role: at least 16 characters, and not
-# POSTGRES_PASSWORD. Compose reads it nowhere by itself: §4 step 3 puts it in
-# the URL LiteLLM signs in with. Generate it with: openssl rand -hex 24
+# The password of LiteLLM's own Postgres role, which litellm-init makes: at
+# least 16 characters, and not POSTGRES_PASSWORD. ./scripts/init-env.sh fills
+# it when it is empty (or: openssl rand -hex 24).
 LITELLM_DB_PASSWORD=<generated>
 ```
 
 The api does not read `LITELLM_DB_PASSWORD`. It reads `LITELLM_DATABASE_URL`,
 which compose sets to the very value of the `litellm` service's
-`DATABASE_URL` (one YAML anchor). A server run is refused unless that URL's
-user is neither `POSTGRES_USER` nor `postgres`, and its password is at least
-16 characters and not `POSTGRES_PASSWORD`. Stock compose builds that URL from
-`POSTGRES_USER` and `POSTGRES_PASSWORD`, so without §4 step 3 every server
-run is refused.
+`DATABASE_URL` (one YAML anchor): the role `litellm` with that password. A
+server run is refused unless that URL's user is neither `POSTGRES_USER` nor
+`postgres`, and its password is at least 16 characters and not
+`POSTGRES_PASSWORD`. So with `LITELLM_DB_PASSWORD` empty, when the role falls
+back to `POSTGRES_PASSWORD`, every server run is refused.
 
 ### For the server runner
 
@@ -387,78 +387,23 @@ Hardening:
    `GET /api/factory/status` answers `licensed: true`.
 2. **Gateway.** Turn on the LiteLLM gateway first (docs/LITELLM_GATEWAY.md).
    Server runs reach models only through it.
-3. **LiteLLM's own Postgres role (a manual step, until a release creates the
-   role itself).** Set `LITELLM_DB_PASSWORD` (§2), then make a role `litellm`
-   with that password that owns LiteLLM's database (`LITELLM_DB`, default
-   `litellm`), and point LiteLLM at it.
+3. **LiteLLM's own Postgres role.** There is nothing to do by hand. On each
+   start of the gateway, `litellm-init` makes the role `litellm` (it can
+   sign in, and nothing more), gives it LiteLLM's database (`LITELLM_DB`,
+   default `litellm`), and hands it everything in that database that another
+   role still owns. It does this on a new install and on one where LiteLLM
+   has already run as the main role. Starting it again changes nothing.
 
-   Make the role, as the main role (`POSTGRES_USER`), with the password typed
-   in where it says so:
+   The role's password is `LITELLM_DB_PASSWORD`. If `.env` has no value for
+   it, run `./scripts/init-env.sh`, which fills only empty values, then
+   `docker compose up -d litellm-init litellm api`. Until then the role's
+   password is `POSTGRES_PASSWORD`, and every server run is refused with the
+   LiteLLM role reason (§8).
 
-   ```bash
-   docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres' <<'SQL'
-   CREATE ROLE litellm LOGIN PASSWORD '<LITELLM_DB_PASSWORD>';
-   ALTER DATABASE litellm OWNER TO litellm;
-   SQL
-   ```
-
-   If LiteLLM has already run on that database as the main role, its tables,
-   views and types belong to the main role. Hand them over as well, in that
-   database:
-
-   ```bash
-   docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d litellm' <<'SQL'
-   DO $$
-   DECLARE r record;
-   BEGIN
-     FOR r IN
-       SELECT format('ALTER TABLE public.%I OWNER TO litellm', tablename) AS q
-         FROM pg_tables WHERE schemaname = 'public'
-       UNION ALL
-       SELECT format('ALTER VIEW public.%I OWNER TO litellm', viewname)
-         FROM pg_views WHERE schemaname = 'public'
-       UNION ALL
-       SELECT format('ALTER MATERIALIZED VIEW public.%I OWNER TO litellm', matviewname)
-         FROM pg_matviews WHERE schemaname = 'public'
-       UNION ALL
-       SELECT format('ALTER TYPE public.%I OWNER TO litellm', t.typname)
-         FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
-         WHERE n.nspname = 'public' AND t.typtype = 'e'
-     LOOP
-       EXECUTE r.q;
-     END LOOP;
-   END $$;
-   SQL
-   ```
-
-   Then point both URLs at the role. In `docker-compose.yml` the `litellm`
-   service's `DATABASE_URL` is a YAML anchor that the api's
-   `LITELLM_DATABASE_URL` repeats, both built from `POSTGRES_USER` and
-   `POSTGRES_PASSWORD`. Anchors do not reach across files, so an override
-   file must set both, to the same value:
-
-   ```yaml
-   # docker-compose.override.yml
-   services:
-     litellm:
-       environment:
-         DATABASE_URL: "postgresql://litellm:${LITELLM_DB_PASSWORD}@postgres:5432/${LITELLM_DB:-litellm}"
-     api:
-       environment:
-         LITELLM_DATABASE_URL: "postgresql://litellm:${LITELLM_DB_PASSWORD}@postgres:5432/${LITELLM_DB:-litellm}"
-   ```
-
-   Compose reads `docker-compose.override.yml` by itself only when no `-f`
-   is given; where compose is started with `-f docker-compose.yml`
-   (scripts/deploy-on-server.sh does), add `-f docker-compose.override.yml`
-   after it. Editing the anchor's line in `docker-compose.yml` changes both
-   at once instead, but an update of the file undoes it. If you run LiteLLM
-   outside this compose file, set the api's `LITELLM_DATABASE_URL` to the
-   exact URL the proxy signs in with.
-
-   Recreate both: `docker compose up -d litellm api`. A server run is refused
-   with the LiteLLM role reason (§8) while either URL still names the main
-   role.
+   If you run LiteLLM outside this compose file, give it a role of its own
+   (neither `POSTGRES_USER` nor `postgres`, with a password of 16 or more
+   characters that is not `POSTGRES_PASSWORD`). Then set the api's
+   `LITELLM_DATABASE_URL` to the exact URL the proxy signs in with.
 4. **The workspace's own provider key.** Add it on the Connections page. A
    server run never spends the operator's environment key. Without the
    workspace's own key, the run is cancelled (§8).
@@ -703,7 +648,7 @@ cancelled with its reason, shown on the run page. It is not left waiting.
 | the instance has no LiteLLM gateway (LITELLM_PROXY_URL, LITELLM_MASTER_KEY): … | turn the gateway on |
 | the instance has no model forwarder for server runs (CELMIS_FACTORY_FORWARDER_URL, the factory-forwarder service) | set the forwarder's URL |
 | CELMIS_FACTORY_FORWARDER_URL is not the model forwarder's root: http(s)://host[:port], no path (no /v1), no credentials, query or fragment | fix the URL |
-| LiteLLM does not sign in to Postgres as a role of its own (LITELLM_DATABASE_URL, the proxy's DATABASE_URL, names neither POSTGRES_USER nor postgres and has a password of its own, LITELLM_DB_PASSWORD, not POSTGRES_PASSWORD): … | §4 step 3 |
+| LiteLLM does not sign in to Postgres as a role of its own (LITELLM_DATABASE_URL, the proxy's DATABASE_URL, names neither POSTGRES_USER nor postgres and has a password of its own, LITELLM_DB_PASSWORD, not POSTGRES_PASSWORD): … | set `LITELLM_DB_PASSWORD` (`./scripts/init-env.sh`), then §4 step 3 |
 | the workspace has no {provider} key of its own: … | add the workspace's provider key on the Connections page |
 | the run has no budget, so its model key could spend nothing | the run's budget is 0. A server run's budget is the policy's run budget, default 5 USD; set it in Factory → Settings or with `PUT /api/factory/policy` `{"run_budget_usd": 5}`, which refuses 0 |
 | … on the server needs an API the model forwarder does not pass … | use claude-code, opencode or grok-build on the server |
