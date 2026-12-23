@@ -15,11 +15,13 @@ from __future__ import annotations
 
 from tests.ee.factory_pipeline_support import (
     API,
+    PLAN,
     artifact,
     decide,
     new_task,
     pipeline_world,
     remote_refs,
+    report,
     take,
     task,
     tick,
@@ -77,3 +79,33 @@ async def test_a_diff_sent_back_starts_its_implementation_from_it_with_the_reaso
         assert r.status_code == 200 and r.json()["status"] == "implementing", r.text
         third = await take(w)
         assert third.get("changes_requested") is None and third.get("previous_work") is None
+
+
+async def test_a_task_started_again_after_its_implementation_gets_a_new_one(tmp_path,
+                                                                            monkeypatch):
+    # As a step rebuilt after its PR conflicted: back to NEW with a finished,
+    # applied implementation behind it. That run is of the earlier start; the
+    # new start's approved plan gets an implementation of its own.
+    from sqlalchemy.orm import Session
+
+    from src.db.models import FactoryTask
+    from src.factory.transitions import transition
+
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        task_id = await new_task(w)
+        first = await to_diff_gate(w, task_id, tmp_path)
+        with Session(w.engine) as s:
+            assert transition(s, FactoryTask, task_id, expected="awaiting_diff_review",
+                              target="cancelled")
+            assert transition(s, FactoryTask, task_id, expected="cancelled", target="new")
+            s.commit()
+        tick(w)
+        await report(w, await take(w), summary=PLAN)
+        assert task(w, task_id).status == "awaiting_plan_approval"
+
+        plan = artifact(w, task_id, "plan")
+        r = await decide(w, task_id, "plan", "approve", sha256=plan.sha256)
+
+        assert r.status_code == 200 and task(w, task_id).status == "implementing", r.text
+        again = await take(w)
+        assert again["stage"] == "implement" and again["run_id"] != first["run_id"]
