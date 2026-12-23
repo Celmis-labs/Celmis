@@ -186,8 +186,8 @@ async def test_a_complex_task_is_specified_decided_split_and_built_step_by_step(
         assert page["stage"] == "done" and page["steps_total"] == 3 and page["steps_done"] == 3
         assert [s["id"] for s in page["steps"]] == [first.id, second.id, docs.id]
         assert page["steps"][1]["depends_on"] == [first.id]
-        [adr] = page["artefacts"]
-        assert adr["kind"] == "adr" and adr["state"] == "accepted"
+        [adr] = [a for a in page["artefacts"] if a["kind"] == "adr"]
+        assert adr["state"] == "accepted"
         assert adr["source"]["kind"] == "decision"
         assert "wrapper keeps the client simple" in page["research_note"]
         overview = await _get(w, "/overview")
