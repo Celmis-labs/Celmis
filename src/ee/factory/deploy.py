@@ -21,9 +21,10 @@ the merge waits for that review and that head's CI. The draft is marked
 ready and merged with the head it was checked at, so a commit pushed
 meanwhile is never merged unread.
 
-**A PR whose CI fails.** At L1 and L2 the agent reworks it (:func:`ci_rework`),
-told which jobs failed and what their logs say, at most the policy's
-``max_attempts`` times a task; then it waits for a person. A held PR's reason
+**A PR whose CI fails, or whose review finds errors.** At L1 and L2 the agent
+reworks it (:func:`pr_rework`), told which jobs failed and what their logs
+say and the blocking findings, at most the policy's ``max_attempts`` times a
+task; then it waits for a person. A held PR's reason
 says every hold at once.
 
 **A PR that no longer merges.** At L1 and L2 a step of a complex task whose
@@ -81,10 +82,15 @@ REBUILT = (f"{CONFLICTS} (a change merged there first): Celmis closed it and sta
 MAX_REBUILDS = 2
 #: How often Celmis asks for a review of one head that came back skipped.
 MAX_REVIEW_ASKS = 3
-#: How a task's reason starts while its PR's CI fails and Celmis's own
-#: reworks of it (at L1 and L2, at most the policy's max_attempts) are spent.
-CI_HELD = "the PR's CI fails and Celmis's reworks did not fix it: "
-CI_REWORK = "the PR's CI failed: Celmis asked the agent to fix it"
+#: How a task's reason starts while Celmis's own reworks of its PR (at L1 and
+#: L2, for a failed CI or blocking review findings, at most the policy's
+#: max_attempts) are spent and the PR still fails, and while one runs.
+REWORKS_SPENT = "Celmis's reworks did not fix the PR: "
+REWORK_ASKED = "Celmis asked the agent to fix the PR: "
+#: The finding severities a rework answers (what holds an L2 merge), and how
+#: many findings of a repository it names.
+BLOCKING_SEVERITIES = frozenset({"critical", "error"})
+MAX_FINDINGS = 15
 
 
 # ─── auto-merge ──────────────────────────────────────────────────────
@@ -194,7 +200,7 @@ def _failed_names(hosting, remote, sha: str) -> str:  # noqa: ANN001
 
 #: The blockers a held PR raises, by the start of the task's reason; each
 #: holds while the task is PR_OPEN and its reason still starts so.
-HELD_RULES = {"auto_merge": MERGE_HELD, "conflict": CONFLICTS, "ci_failed": CI_HELD}
+HELD_RULES = {"auto_merge": MERGE_HELD, "conflict": CONFLICTS, "pr_rework": REWORKS_SPENT}
 
 
 def _held(session, task, reason: str, *, rule: str = "auto_merge", action: str = "") -> None:  # noqa: ANN001
@@ -333,12 +339,49 @@ def auto_merge(session, hosting, task, row, heads: dict[str, str] | None = None)
     return True
 
 
-def ci_rework(session, hosting, task, row, now_heads: dict[str, str] | None = None) -> bool:  # noqa: ANN001
-    """At L1 and L2, an open PR whose CI failed on its head is reworked by the
-    agent, told which jobs failed and what their logs say, at most the
-    policy's ``max_attempts`` times a task; past that the PR waits for a
-    person (:data:`CI_HELD`). True when the rework started (the task is
-    implementing)."""
+def _blocking_findings(row) -> tuple[dict[str, list[dict]], bool]:  # noqa: ANN001
+    """The critical and error findings of each repository's finished Celmis
+    review of the PR's head, and whether a review still runs."""
+    from src.api.review_runs import get_review_run_store
+
+    store = get_review_run_store()
+    found: dict[str, list[dict]] = {}
+    running = False
+    for slug, pull in sorted(((row.structured or {}).get("repos") or {}).items()):
+        review_id = pull.get("review_run_id")
+        run = store.get(str(review_id)) if review_id else None
+        if run is None:
+            continue
+        if run.finished_at is None:
+            running = True
+            continue
+        if not (int(run.critical or 0) or int(run.error_count or 0)):
+            continue
+        items = [f for f in store.findings_of(str(review_id)) or []
+                 if str(f.get("severity") or "").lower() in BLOCKING_SEVERITIES]
+        found[slug] = items or [{"title": f"{int(run.critical or 0)} critical and "
+                                          f"{int(run.error_count or 0)} error finding(s)"}]
+    return found, running
+
+
+def _finding_line(slug: str, f: dict) -> str:
+    where = str(f.get("file_path") or "")
+    if where and f.get("line"):
+        where += f":{f['line']}"
+    head = f"- {slug}: {where} [{f.get('severity') or 'error'}] " if where else f"- {slug}: "
+    text = head + str(f.get("title") or "").strip()
+    fix = str(f.get("suggestion") or "").strip()
+    return text + (f"\n  Fix: {fix[:600]}" if fix else "")
+
+
+def pr_rework(session, hosting, task, row, now_heads: dict[str, str] | None = None) -> bool:  # noqa: ANN001
+    """At L1 and L2, an open PR whose CI failed on its head, or whose Celmis
+    review found critical or error findings, is reworked by the agent, told
+    the failed jobs and what their logs say and the findings (where, what, the
+    fix), at most the policy's ``max_attempts`` times a task; past that the
+    PR waits for a person (:data:`REWORKS_SPENT`). A CI still running is
+    waited for, so one rework answers it all. True when the rework started
+    (the task is implementing)."""
     from src.ee.factory import pipeline as p
 
     pol = policies.for_workspace(session, task.workspace_id)
@@ -350,54 +393,75 @@ def ci_rework(session, hosting, task, row, now_heads: dict[str, str] | None = No
     heads = {slug: str(pull.get("head_sha") or "") for slug, pull in sorted(pulls.items())}
     if now_heads and any(sha and sha != heads.get(slug) for slug, sha in now_heads.items()):
         return False        # pushed to outside Celmis: recorded first (auto_merge), then read
-    done = p._artifacts(session, task.id, "ci_rework")
+    done = p._artifacts(session, task.id, "pr_rework")
     if done and (done[-1].structured or {}).get("heads") == heads:
         return False        # this head was reworked already
     failed: dict[str, list] = {}
     for slug, sha in heads.items():
         remote = hosting.remote(task.workspace_id, slug)
-        if hosting.checks_state(remote, sha) != "failure":
+        state = hosting.checks_state(remote, sha)
+        if state == "pending":
+            return False    # a job still runs: what it says is waited for too
+        if state != "failure":
             continue
         found = hosting.failed_checks(remote, sha)
         if found is None:
-            return False    # a job still runs: its failure is waited for too
+            return False
         failed[slug] = found or []
-    if not failed:
-        _unheld(session, task, "ci_failed")
+    findings, _running = _blocking_findings(row)
+    if not failed and not findings:
+        _unheld(session, task, "pr_rework")
         return False
-    names = ", ".join(f"{slug}: {f.name}" for slug, found in failed.items() for f in found) or (
-        ", ".join(failed))
+    what = [w for w in (
+        "its CI failed (" + ", ".join(f"{slug}: {f.name}" for slug, found in failed.items()
+                                      for f in found or []) + ")" if failed else "",
+        f"the Celmis review found {sum(len(v) for v in findings.values())} blocking "
+        "finding(s)" if findings else "") if w]
+    said = "; ".join(what).replace(" ()", "")
     if len(done) >= pol.max_attempts:
-        if pol.autonomy != "L2":    # at L2 the merge's own hold names the failing jobs
-            _held(session, task, f"{CI_HELD}{len(done)} rework(s); failing: {names}",
-                  rule="ci_failed")
+        if pol.autonomy != "L2":    # at L2 the merge's own hold says it
+            _held(session, task, f"{REWORKS_SPENT}{len(done)} rework(s); {said}",
+                  rule="pr_rework")
         return False
-    lines = ["The repository's CI failed on the pull request's commit. Fix the change so "
-             "every CI job passes. The jobs run on each platform the CI configuration names "
-             "(.github/workflows, .gitlab-ci.yml): Windows, macOS and Linux alike, so mind "
-             "paths, line endings, file locks and the shell.", ""]
-    for slug, found in failed.items():
-        for f in found or []:
-            lines += [f"Failed: {slug}: {f.name}" + (f" ({f.url})" if f.url else "")]
-            if f.excerpt:
-                lines += ["```", f.excerpt, "```"]
-        if not found:
-            lines += [f"Failed: {slug}: a CI check (its name and log could not be read)"]
-    body = "\n".join(lines)[:p.MAX_TEXT]
-    p._add_artifact(session, task, "changes_requested", body, {"pr_id": row.id, "by": "ci"},
+    lines: list[str] = []
+    if failed:
+        lines += ["The repository's CI failed on the pull request's commit. Fix the change so "
+                  "every CI job passes. The jobs run on each platform the CI configuration "
+                  "names (.github/workflows, .gitlab-ci.yml): Windows, macOS and Linux alike, "
+                  "so mind paths, line endings, file locks and the shell.", ""]
+        for slug, found in failed.items():
+            for f in found or []:
+                lines += [f"Failed: {slug}: {f.name}" + (f" ({f.url})" if f.url else "")]
+                if f.excerpt:
+                    lines += ["```", f.excerpt, "```"]
+            if not found:
+                lines += [f"Failed: {slug}: a CI check (its name and log could not be read)"]
+        lines += [""]
+    if findings:
+        lines += ["The Celmis review of the pull request found these blocking findings. Fix "
+                  "each (a vulnerable dependency: raise it to a fixed version, with an "
+                  "override for a transitive one, and update the lock file with an install "
+                  "command):", ""]
+        lines += [_finding_line(slug, f) for slug, items in findings.items()
+                  for f in items[:MAX_FINDINGS]]
+    body = "\n".join(lines).strip()[:p.MAX_TEXT]
+    p._add_artifact(session, task, "changes_requested", body, {"pr_id": row.id, "by": "celmis"},
                     author="celmis")
-    p._add_artifact(session, task, "ci_rework", names[:2000],
-                    {"heads": heads, "failed": {slug: [f.name for f in found or []]
-                                                for slug, found in failed.items()}},
+    p._add_artifact(session, task, "pr_rework", said[:2000],
+                    {"heads": heads,
+                     "failed": {slug: [f.name for f in found or []]
+                                for slug, found in failed.items()},
+                     "findings": {slug: len(items) for slug, items in findings.items()}},
                     author="celmis")
-    if not (p._move(session, task, T.PR_OPEN, T.CHANGES_REQUESTED, CI_REWORK)
-            and p._move(session, task, T.CHANGES_REQUESTED, T.IMPLEMENTING, CI_REWORK)):
+    reason = f"{REWORK_ASKED}{said}"[:500]
+    if not (p._move(session, task, T.PR_OPEN, T.CHANGES_REQUESTED, reason)
+            and p._move(session, task, T.CHANGES_REQUESTED, T.IMPLEMENTING, reason)):
         session.rollback()
         return False
     session.commit()
-    p._audit("factory.ci_rework", task, actor="celmis",
-             detail={"attempt": len(done) + 1, "failed": names[:500]})
-    logger.info("factory_ci_rework task=%s attempt=%d", task.id, len(done) + 1)
+    p._audit("factory.pr_rework", task, actor="celmis",
+             detail={"attempt": len(done) + 1, "why": said[:500]})
+    logger.info("factory_pr_rework task=%s attempt=%d", task.id, len(done) + 1)
     p.advance(session, task, heavy=False)
     return True
 

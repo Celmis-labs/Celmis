@@ -57,12 +57,18 @@ class _Review:
     workspace_id: str = "wsid-a"
     findings_count: int = 0
     cost_usd: float = 0.0
+    #: What the review stored of its findings (ReviewRunStore.findings_of).
+    findings: tuple = ()
 
 
 def _reviews(monkeypatch, **by_id: _Review) -> None:
     class Store:
         def get(self, review_id: str):  # noqa: ANN202
             return by_id.get(review_id)
+
+        def findings_of(self, review_id: str):  # noqa: ANN202
+            found = by_id.get(review_id)
+            return list(found.findings) if found is not None else None
 
     monkeypatch.setattr("src.api.review_runs.get_review_run_store", lambda: Store())
 
@@ -454,6 +460,45 @@ async def test_a_diff_that_rests_on_something_unchecked_waits_for_a_person(tmp_p
         assert current.status_reason.startswith(pipeline.UNVERIFIED)
         assert "check it against Celmis" in current.status_reason
         assert _hard_stop(w, task_id) == "policy"
+
+
+async def test_what_only_the_pr_s_ci_can_check_opens_the_pr_and_the_ci_decides(
+        tmp_path, monkeypatch):
+    # Code for another OS than the one the run had: the agent says the PR's CI
+    # checks it, so the diff goes on, and the merge waits for that CI.
+    from sqlalchemy import select as sel
+
+    from src.db.models import FactoryEvidence
+
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        _reviews(monkeypatch, **{"review-1": _Review()})
+        task_id = await _planned(w, PLAN.replace("## Files", "## Verify\n\n- uv run pytest\n\n"
+                                                 "## Files"))
+        claimed = await take(w)
+        await work_on(w, claimed, tmp_path, {"app.py": "def fetch():\n    return 2\n"},
+                      summary="Changed the fetch.\n\nUnverified: the Windows path handling; "
+                              "this run had only Linux (CI: test (windows-latest)).")
+        tick(w)
+        await pass_checks(w, task_id)
+        assert task(w, task_id).status == "pr_open", task(w, task_id).status_reason
+        with Session(w.engine) as s:
+            said = s.scalars(sel(FactoryEvidence).where(
+                FactoryEvidence.run_id == claimed["run_id"],
+                FactoryEvidence.kind == "unverified")).one()
+            assert "Windows path handling" in said.detail["said"]
+        w.hosting.ci = "pending"
+        poll(w)
+        assert task(w, task_id).status == "pr_open" and w.hosting.merged == []
+        w.hosting.ci = "success"
+        poll(w)
+        assert task(w, task_id).status == "merged"
+
+
+def test_only_a_line_that_names_the_ci_moves_the_hold_to_the_merge() -> None:
+    assert pipeline.unverified_by_ci("Windows paths (CI: test (windows-latest))")
+    assert pipeline.unverified_by_ci("macOS case matching (ci: macos-latest).")
+    assert not pipeline.unverified_by_ci("the tasks answer; check it against Celmis")
+    assert not pipeline.unverified_by_ci("(CI: windows) but also the vendor's API, by hand")
 
 
 def test_the_implementation_is_asked_to_say_what_it_could_not_check() -> None:

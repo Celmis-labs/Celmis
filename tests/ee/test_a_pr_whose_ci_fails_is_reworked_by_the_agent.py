@@ -1,7 +1,7 @@
 # Celmis Enterprise Edition tests. Licensed under LICENSE_EE, not the AGPL —
 # see LICENSING.md and ee/README.md in the repository root.
-"""An open PR whose CI fails is fixed without a person at L1 and L2
-(src/ee/factory/deploy.py ``ci_rework``): the agent reworks the PR, told
+"""An open PR whose CI fails, or whose Celmis review finds errors, is fixed
+without a person at L1 and L2 (src/ee/factory/deploy.py ``pr_rework``): the agent reworks the PR, told
 which jobs failed and what their logs say; a job still running is waited
 for; past the policy's max_attempts the PR waits for a person, its reason
 naming the failing jobs. At L0 a person decides. A held PR's reason names
@@ -72,8 +72,8 @@ async def test_a_failing_ci_at_l2_is_reworked_with_its_jobs_and_logs_then_merges
         poll(w)
         current = task(w, task_id)
         assert current.status == "implementing", current.status_reason
-        assert current.status_reason == deploy.CI_REWORK
-        assert [a for a in w.audit if a["action"] == "factory.ci_rework"]
+        assert current.status_reason.startswith(deploy.REWORK_ASKED)
+        assert [a for a in w.audit if a["action"] == "factory.pr_rework"]
         claimed = await take(w)
         assert claimed["stage"] == "implement" and claimed["rework"] is True
         asked = claimed["changes_requested"]
@@ -104,7 +104,7 @@ async def test_a_job_still_running_is_waited_for_and_l0_leaves_it_to_a_person(
         w.hosting.failed = [WINDOWS]
         poll(w)
         assert task(w, task_id).status == "pr_open"
-        assert not [a for a in w.audit if a["action"] == "factory.ci_rework"]
+        assert not [a for a in w.audit if a["action"] == "factory.pr_rework"]
 
 
 async def test_past_max_attempts_the_pr_waits_for_a_person_naming_the_jobs(
@@ -124,10 +124,10 @@ async def test_past_max_attempts_the_pr_waits_for_a_person_naming_the_jobs(
         poll(w)
         current = task(w, task_id)
         assert current.status == "pr_open"
-        assert current.status_reason.startswith(deploy.CI_HELD)
+        assert current.status_reason.startswith(deploy.REWORKS_SPENT)
         assert "1 rework(s)" in current.status_reason
         assert "CI / test (windows-latest)" in current.status_reason
-        assert len([a for a in w.audit if a["action"] == "factory.ci_rework"]) == 1
+        assert len([a for a in w.audit if a["action"] == "factory.pr_rework"]) == 1
         w.hosting.ci = "success"
         poll(w)
         assert task(w, task_id).status_reason == ""           # green again: nothing holds
@@ -158,3 +158,41 @@ def test_a_log_excerpt_is_the_lines_that_say_why():
                                 "ok 14 - fine"]
     assert log_excerpt("\n".join(f"line {i}" for i in range(100))).splitlines()[0] == "line 70"
     assert len(log_excerpt("error\n" * 5000)) <= 2500
+
+
+async def test_blocking_review_findings_at_l2_are_reworked_with_where_what_and_the_fix(
+        tmp_path, monkeypatch):
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        set_policy(w, autonomy="L2", verify_commands=[TESTS])
+        cve = {"file_path": "editors/vscode/package-lock.json", "line": 120,
+               "severity": "error", "title": "domutils 3.2.2 has GHSA-42h4-gpjh-8xhf",
+               "suggestion": "Raise domutils to 4.1.0 with an npm override."}
+        note = {"file_path": "app.py", "line": 1, "severity": "warning", "title": "naming"}
+        _reviews(monkeypatch, **{"review-1": _Review(error_count=1, findings=(cve, note))})
+        task_id = await _open(w, tmp_path)
+        poll(w)
+        current = task(w, task_id)
+        assert current.status == "implementing", current.status_reason
+        assert "1 blocking finding(s)" in current.status_reason
+        asked = (await take(w))["changes_requested"]
+        assert "editors/vscode/package-lock.json:120 [error] domutils 3.2.2" in asked
+        assert "Fix: Raise domutils to 4.1.0 with an npm override." in asked
+        assert "naming" not in asked                  # a warning holds nothing
+        assert "CI failed" not in asked and w.hosting.merged == []
+
+
+async def test_a_red_ci_and_review_errors_are_one_rework_once_the_ci_is_done(
+        tmp_path, monkeypatch):
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        set_policy(w, autonomy="L1", verify_commands=[TESTS])
+        cve = {"file_path": "package.json", "severity": "critical", "title": "a CVE"}
+        _reviews(monkeypatch, **{"review-1": _Review(critical=1, findings=(cve,))})
+        task_id = await _open(w, tmp_path)
+        w.hosting.ci = "pending"
+        poll(w)
+        assert task(w, task_id).status == "pr_open"       # the CI is waited for
+        w.hosting.ci, w.hosting.failed = "failure", [WINDOWS]
+        poll(w)
+        assert task(w, task_id).status == "implementing"
+        asked = (await take(w))["changes_requested"]
+        assert "CI / test (windows-latest)" in asked and "a CVE" in asked

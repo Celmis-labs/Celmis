@@ -101,10 +101,14 @@
 - The overview lists a server run that has waited over two minutes while no
   server runner of the workspace has been heard from for five as blocked
   (`what: "no_server_runner"`); it runs once a runner is up.
-- At L1 and L2 an open PR whose CI fails is reworked by the agent, told the
-  failed jobs (with their platform) and the lines of their logs that say
-  why, at most the policy's `max_attempts` times; then it waits for a
-  person, its reason naming the failing jobs. A held PR's reason names
+- At L1 and L2 an open PR whose CI fails, or whose Celmis review finds
+  critical or error findings, is reworked by the agent, told the failed jobs
+  (with their platform) and the lines of their logs that say why and each
+  finding's file, line and fix, at most the policy's `max_attempts` times;
+  then it waits for a person, its reason saying what still fails.
+- An `Unverified:` line that ends `(CI: <jobs>)` (what only the PR's CI can
+  check, such as code for another OS) no longer holds the diff where the
+  policy lifts the gate: the PR opens and its CI decides. A held PR's reason names
   every hold, not the first; an implementation is told the CI runs its
   change on every platform it names.
 

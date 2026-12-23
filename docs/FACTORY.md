@@ -86,12 +86,16 @@ workflows (GitHub: the Workflows permission, read and write; a classic
 token's `workflow` scope); without it the push is refused and the task says
 so.
 
-**A PR whose CI fails.** At `L1` and `L2` the PR poll hands a failed CI back
-to the agent: a rework of the same PR, told each failed job (a matrix job
-names its platform) and the lines of its log that say why, at most the
-policy's `max_attempts` times; then the PR waits for a person, its reason
-naming the failing jobs (docs/factory-complex-tasks.md). At `L0` a person
-decides.
+**A PR whose CI fails, or whose review finds errors.** At `L1` and `L2` the PR
+poll hands it back to the agent: a rework of the same PR, told each failed
+job (a matrix job names its platform) with the lines of its log that say
+why, and each critical or error finding of the Celmis review with its file,
+line and fix, at most the policy's `max_attempts` times; then the PR waits
+for a person, its reason saying what still fails
+(docs/factory-complex-tasks.md). At `L0` a person decides. An agent that
+could not check something the PR's CI checks (code for another OS) says so
+with `(CI: <jobs>)` at the end of its `Unverified:` line: the diff goes on and
+the CI decides.
 
 ## Quick start (server mode)
 

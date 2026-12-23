@@ -129,7 +129,10 @@ UNFINISHED_FORMAT = ("If you could not finish the work the plan asks for (a file
                      f"line `{UNFINISHED_PREFIX} <what is missing, and why>`. If the change "
                      "relies on something you could not check (the shape of another service's "
                      "answer, a behaviour you could not run), end it with a line "
-                     f"`{UNVERIFIED_PREFIX} <what, and how a person checks it>`.")
+                     f"`{UNVERIFIED_PREFIX} <what, and how a person checks it>`. When the "
+                     "repository's CI on the pull request checks it (a job on a platform you "
+                     "could not run here), end that line with `(CI: <those jobs or "
+                     "platforms>)`: the pull request then opens, and its CI decides.")
 #: Comments a person sends on one plan, at most.
 MAX_PLAN_COMMENTS = 50
 MAX_SHORT = 500

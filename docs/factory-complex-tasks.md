@@ -166,7 +166,12 @@ waits for a person whatever the autonomy, its reason starting "the agent
 says the work is not finished: " (`hard_stop` `policy`). One whose change
 rests on something it could not check ends it with `Unverified: <what, and
 how a person checks it>`, and its diff waits the same way, the reason
-starting "the agent says part of the change is unverified: ". A server
+starting "the agent says part of the change is unverified: ". When the PR's
+CI checks it (a job on a platform the run did not have), the line ends
+`(CI: <those jobs or platforms>)`: where the policy lifts the diff gate the
+diff then goes on (an `unverified` evidence row keeps the line), the PR
+opens, and its CI decides: L2 merges only on green, and a red CI is reworked
+(below). A server
 implementation stopped at its run budget hands back what it wrote, and the
 next attempt's claim carries it (`previous_work`, runner protocol 4) to
 finish rather than start again; a step's implementation gets its complex
@@ -196,23 +201,26 @@ commit's statuses ("Commit statuses: Read-only"); a combined status of
 the workspace to L2 answers `warnings`, one per repository whose CI the
 connection may not read.
 
-At L1 and L2 an open PR whose CI failed on its head (no job of it still
-running) is reworked without a person: the poll asks the agent for changes on
-the PR as a person's request for changes would (`changes_requested` by `ci`,
-a `ci_rework` artifact with the heads and the failed jobs), naming each
-failed job (a matrix job names its platform, `test (windows-latest)`) and
-the lines of its log that say why (`not ok`, errors, tracebacks; GitHub's job
-logs are followed only to its own storage; a log not read says the steps
-that failed). The task's reason is "the PR's CI failed: Celmis asked the agent
-to fix it", audited `factory.ci_rework`. The rework goes through the
-implementation's checks and gates as any other and updates the same PR. A
-head is reworked once; after the policy's `max_attempts` reworks the PR
-waits for a person: at L1 its reason starts "the PR's CI fails and Celmis's
-reworks did not fix it: " and names the failing jobs (a
-`policy:<task>:ci_failed` blocker holds while it stands); at L2 the merge's
-hold names them. At L0 a failing CI waits for a person. Every implementation
-is told that the CI runs its change on each platform the CI configuration
-names.
+At L1 and L2 an open PR whose CI failed on its head, or whose Celmis review
+of that head found critical or error findings, is reworked without a person
+(a CI still running is waited for, so one rework answers both): the poll
+asks the agent for changes on the PR as a person's request for changes would
+(`changes_requested` by `celmis`, a `pr_rework` artifact with the heads, the
+failed jobs and the count of findings). It names each failed job (a matrix
+job names its platform, `test (windows-latest)`) with the lines of its log
+that say why (`not ok`, errors, tracebacks; GitHub's job logs are followed
+only to its own storage; a log not read says the steps that failed), and
+each blocking finding with its file and line, title and fix (a vulnerable
+dependency: raise it, with an override for a transitive one, and update the
+lock file with an install command). The task's reason starts "Celmis asked
+the agent to fix the PR: " and says why, audited `factory.pr_rework`. The
+rework goes through the implementation's checks and gates as any other,
+updates the same PR and gets a new review. A head is reworked once; after
+the policy's `max_attempts` reworks the PR waits for a person: at L1 its
+reason starts "Celmis's reworks did not fix the PR: " and says what still
+fails (a `policy:<task>:pr_rework` blocker holds while it stands); at L2 the
+merge's hold says it. At L0 a person decides. Every implementation is told
+that the CI runs its change on each platform the CI configuration names.
 
 Every poll reads each PR's head first. A head that moved since the PR was
 recorded (someone pushed to the branch) is recorded in a new `pr` artifact

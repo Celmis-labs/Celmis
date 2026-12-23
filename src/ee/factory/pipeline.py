@@ -2232,6 +2232,18 @@ def unverified(run) -> str:  # noqa: ANN001
     return _said(run, UNVERIFIED_PREFIX)
 
 
+#: An ``Unverified:`` line the PR's CI settles: it ends ``(CI: <jobs>)``.
+_BY_CI = re.compile(r"\(\s*CI\s*:\s*(?:[^()]|\([^()]*\))+\)\s*\.?\s*$", re.IGNORECASE)
+
+
+def unverified_by_ci(said: str) -> bool:
+    """The agent says the PR's CI checks what it could not (a job on a
+    platform it could not run): the diff goes on where the policy lifts the
+    gate, and the merge waits for that CI (L2 merges only on green, a red one
+    is reworked)."""
+    return bool(_BY_CI.search(said))
+
+
 def _gate_reason(session, task, run, pol: policies.Policy, outside_any: dict,  # noqa: ANN001
                  *, protected_seen: bool, step: _Step, ci: list[str] = ()) -> str:
     """Why this diff waits for a person although the policy may lift the
@@ -2245,8 +2257,11 @@ def _gate_reason(session, task, run, pol: policies.Policy, outside_any: dict,  #
     if said:
         return f"{UNFINISHED}{said}"[:500]
     said = unverified(run)
-    if said:
+    if said and not unverified_by_ci(said):
         return f"{UNVERIFIED}{said}"[:500]
+    if said:
+        _evidence(session, run, "unverified", "What the agent could not check; the PR's CI "
+                  "checks it", "not_run", "agent", {"said": said[:2000]})
     if pol.diff_gate:
         return ""
     if ci:
@@ -2775,12 +2790,12 @@ def _follow_pr(session, hosting, task) -> bool:  # noqa: ANN001
             return deploy.rebuild(session, hosting, task, row, conflicted)
         deploy.no_conflict(session, task)
         try:
-            if deploy.ci_rework(session, hosting, task, row,
+            if deploy.pr_rework(session, hosting, task, row,
                                 {slug: st.head_sha for slug, st in read.items()}):
                 return True
         except Exception as exc:  # noqa: BLE001 — the next poll asks again
             session.rollback()
-            logger.warning("factory_ci_rework_unread task=%s err=%s", task.id,
+            logger.warning("factory_pr_rework_unread task=%s err=%s", task.id,
                            type(exc).__name__)
         if deploy.auto_merge(session, hosting, task, row,
                              {slug: st.head_sha for slug, st in read.items()}):
@@ -3109,7 +3124,7 @@ __all__ = [
     "advance", "apply_series", "approve_diff", "approve_plan", "approve_protected", "broad",
     "check_path", "claim_and_apply", "kick", "on_run_finished", "placement_of", "plan_paths",
     "poll_factory_prs", "publish", "register_hooks", "reject", "reject_plan", "send_back",
-    "set_placement",
+    "set_placement", "unverified_by_ci",
     "start_task", "start_worker",
     "stop_worker", "task_key", "tick", "tidy_run_files",
 ]

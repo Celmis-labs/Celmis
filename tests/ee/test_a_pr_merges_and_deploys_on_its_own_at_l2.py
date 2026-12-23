@@ -44,6 +44,9 @@ def _reviews(monkeypatch, **by_id: _Review) -> None:
         def get(self, review_id: str):  # noqa: ANN202
             return by_id.get(review_id)
 
+        def findings_of(self, review_id: str) -> list:
+            return []
+
     monkeypatch.setattr("src.api.review_runs.get_review_run_store", lambda: Store())
 
 
@@ -123,25 +126,26 @@ async def test_at_l2_a_failed_deploy_opens_a_revert_pr_and_fails_the_task(tmp_pa
 
 
 async def test_a_hard_stop_keeps_the_pr_for_a_person_at_l2(tmp_path, monkeypatch):
-    """A review with an error finding, or no review at all: no merge, and a
-    blocker says why. A red CI is no merge either: the agent reworks the PR
+    """A review that did not finish, or no review at all: no merge, and a
+    blocker says why. A red CI, or a review's error findings, are no merge
+    either: the agent reworks the PR
     (tests/ee/test_a_pr_whose_ci_fails_is_reworked_by_the_agent.py)."""
     async with pipeline_world(tmp_path, monkeypatch) as w:
         set_policy(w, autonomy="L2", verify_commands=[TESTS])
-        _reviews(monkeypatch, **{"review-1": _Review(error_count=1)})
+        _reviews(monkeypatch, **{"review-1": _Review(status="error")})
         task_id = await new_task(w)
         await _open(w, task_id, tmp_path)
         poll(w)
         assert task(w, task_id).status == "pr_open" and w.hosting.merged == []
         [blocker] = [b for b in _blockers(w, task_id) if b.dedup_key.startswith("policy:")]
-        assert "1 error finding" in blocker.summary
+        assert "did not finish" in blocker.summary
 
         _reviews(monkeypatch, **{"review-1": _Review()})
         w.hosting.ci = "failure"
         poll(w)
         current = task(w, task_id)
         assert current.status == "implementing" and w.hosting.merged == []
-        assert current.status_reason == deploy.CI_REWORK
+        assert current.status_reason.startswith(deploy.REWORK_ASKED)
 
 
 async def test_below_l2_nothing_merges_but_the_deploy_is_still_followed(tmp_path,
