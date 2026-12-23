@@ -23,7 +23,7 @@
 import { Suspense, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { PlusIcon } from "lucide-react";
+import { EllipsisIcon, PlusIcon } from "lucide-react";
 
 import {
   FactoryGate, LicenceBanner, Shell, TrialStrip,
@@ -43,6 +43,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { canCreateTask, type FactoryStatusDoc } from "@/lib/factory";
 import { useFactoryOverview } from "@/lib/factory-complex";
 import { useT } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 
 export default function FactoryPage() {
   // useSearchParams needs a Suspense boundary on a statically rendered page.
@@ -60,6 +61,10 @@ function Overview({ status }: { status: FactoryStatusDoc }) {
   const params = useSearchParams();
   const overview = useFactoryOverview();
   const [creating, setCreating] = useState(false);
+  // On a phone the settings-like actions fold behind "⋯" so the work comes
+  // first. They stay mounted (hidden, not removed): a dialog one of them has
+  // open lives on.
+  const [more, setMore] = useState(false);
   // The button that opened the dialog gets focus back when it closes.
   const opener = useRef<HTMLButtonElement | null>(null);
   const openNew = (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -82,15 +87,31 @@ function Overview({ status }: { status: FactoryStatusDoc }) {
     <Shell
       badge={overview.data?.autonomy ? <AutonomyChip level={overview.data.autonomy} /> : undefined}
       actions={
-        <div className="flex flex-wrap items-center gap-2">
-          <TrackerSettings status={status} />
-          {status.can_grant && status.licensed && (
-            <SettingsDialog><EngineChoice status={status} /></SettingsDialog>
-          )}
-          <WorkspaceSwitch status={status} />
-          <Link href="/factory/runners" className={buttonVariants({ variant: "outline" })}>
-            {t("factory.runner.list.title")}
-          </Link>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button
+            variant="outline"
+            size="icon"
+            className="sm:hidden"
+            aria-expanded={more}
+            aria-controls="factory-more-actions"
+            aria-label={t("ui.frame.header.moreActions")}
+            onClick={() => setMore((v) => !v)}
+          >
+            <EllipsisIcon aria-hidden className="size-4" />
+          </Button>
+          <div
+            id="factory-more-actions"
+            className={cn("flex flex-wrap items-center justify-end gap-2 max-sm:order-last max-sm:w-full", !more && "max-sm:hidden")}
+          >
+            <TrackerSettings status={status} />
+            {status.can_grant && status.licensed && (
+              <SettingsDialog><EngineChoice status={status} /></SettingsDialog>
+            )}
+            <WorkspaceSwitch status={status} />
+            <Link href="/factory/runners" className={buttonVariants({ variant: "outline" })}>
+              {t("factory.runner.list.title")}
+            </Link>
+          </div>
           {canCreate && (
             <Button onClick={openNew}>
               <PlusIcon aria-hidden className="size-4" />
