@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  attentionStatus, canCreateTask, factoryMode, planSteps, waitsForAnswers, type FactoryStatusDoc,
+  attentionStatus, canCreateTask, factoryMode, planSteps, revisionSection, waitsForAnswers, type FactoryStatusDoc,
 } from "@/lib/factory";
 
 const base: FactoryStatusDoc = {
@@ -103,5 +103,21 @@ describe("waitsForAnswers", () => {
     expect(waitsForAnswers({ ...asked, runs: [{ stage: "clarify", status: "running" }] } as never)).toBe(false);
     expect(waitsForAnswers({ ...asked, artifacts: [{ kind: "clarification", version: 1, questions: [] }] } as never)).toBe(false);
     expect(waitsForAnswers({ ...asked, status: "specifying" } as never)).toBe(false);
+  });
+});
+
+describe("revisionSection", () => {
+  it("leaves a first spec whole", () => {
+    expect(revisionSection("## Context\nA")).toEqual({ changes: null, rest: "## Context\nA" });
+  });
+  it("takes the changes after review apart, up to the next heading of its level", () => {
+    const md = "## Changes after review\n- moved X\n### detail\nmore\n## Context\nA";
+    expect(revisionSection(md)).toEqual({
+      changes: "## Changes after review\n- moved X\n### detail\nmore",
+      rest: "## Context\nA",
+    });
+  });
+  it("runs to the end when no heading follows", () => {
+    expect(revisionSection("# Spec\n## What changed\nY")).toEqual({ changes: "## What changed\nY", rest: "# Spec" });
   });
 });

@@ -412,8 +412,12 @@ function RailList({ title, empty, items, onOpen }: {
   const t = useT();
   const [all, setAll] = useState(false);
   const shown = all ? items : items.slice(0, RAIL_LIMIT);
+  // One person with one next step for every line (the ADRs of a spec that
+  // waits): said once above the list, not on each line.
+  const shared = sharedOwner(items);
   return (
     <DetailRailSection title={items.length > 0 ? `${title} · ${items.length}` : title}>
+      {shared && <OwnerLine owner={shared} />}
       {items.length === 0 ? (
         <p className="text-xs text-[var(--color-muted-foreground)]">{empty}</p>
       ) : (
@@ -434,7 +438,7 @@ function RailList({ title, empty, items, onOpen }: {
                 </p>
               )}
               {a.summary && <p className="mt-0.5 text-xs text-[var(--color-muted-foreground)]">{a.summary}</p>}
-              {a.owner && <OwnerLine owner={a.owner} />}
+              {a.owner && !shared && <OwnerLine owner={a.owner} />}
               {a.source && <p className="mt-0.5 text-2xs text-[var(--color-muted-foreground)]"><SourceLabel source={a.source} /></p>}
             </li>
           ))}
@@ -451,6 +455,16 @@ function RailList({ title, empty, items, onOpen }: {
       )}
     </DetailRailSection>
   );
+}
+
+/** The owner every line of a list shares, when there are two lines or more
+ *  and all of them name the same person, step and link. */
+function sharedOwner(items: ComplexArtefact[]): ComplexArtefact["owner"] | null {
+  if (items.length < 2) return null;
+  const key = (o: ComplexArtefact["owner"]) =>
+    o ? JSON.stringify([o.kind, o.user_id ?? null, o.name ?? null, o.action ?? null, o.link ?? null]) : null;
+  const first = key(items[0].owner);
+  return first && items.every((a) => key(a.owner) === first) ? items[0].owner! : null;
 }
 
 /** "Next step: approve the plan · Kostiantyn", a link when it has one. */

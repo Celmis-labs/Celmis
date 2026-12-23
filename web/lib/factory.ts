@@ -369,6 +369,25 @@ export function runStatus(word: string): RunStatus {
 }
 
 /** The newest version of an artifact kind, or undefined. */
+/** The heading a spec written again after review starts its changes with. */
+const REVISION_HEADING = /^(#{1,3})\s+(changes after review|what changed)\b.*$/im;
+
+/** A spec's "Changes after review" section, apart from the rest of it: from
+ *  its heading to the next heading of the same level or higher. */
+export function revisionSection(md: string): { changes: string | null; rest: string } {
+  const m = REVISION_HEADING.exec(md);
+  if (!m) return { changes: null, rest: md };
+  const start = m.index;
+  const level = m[1].length;
+  const after = md.slice(start + m[0].length);
+  const next = new RegExp(`^#{1,${level}}\\s`, "m").exec(after);
+  const end = next ? start + m[0].length + next.index : md.length;
+  return {
+    changes: md.slice(start, end).trim(),
+    rest: (md.slice(0, start) + md.slice(end)).trim(),
+  };
+}
+
 /** The agent asked questions and waits for a person's answers: the latest
  *  run is a finished clarify run and its clarification has questions. */
 export function waitsForAnswers(task: Pick<FactoryTaskDetail, "status" | "runs" | "artifacts">): boolean {

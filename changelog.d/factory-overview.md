@@ -22,6 +22,10 @@
   first on the overview, "Now" says what it waits for, and the blocker's link
   leads to it. The goal reads as the markdown it was written in, folded when
   long.
+  Approve and Reject stay at the bottom of the window while a long spec or
+  list of steps is read; a spec written again after review leads with its
+  "Changes after review", marked; and a list in the rail whose lines share
+  one next step says it once.
 - **A complex task starts from the New task form and is decided in two
   places.** A box on the form makes the task complex: it runs through a
   spec and steps to a verified deploy. The spec (context, research,
