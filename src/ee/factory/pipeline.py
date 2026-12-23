@@ -2616,7 +2616,9 @@ def install_git() -> None:
 def register_hooks() -> None:
     """Hear of each run's result as it is stored (idempotent). Done when the
     worker starts, never at import: with the factory off nothing is
-    registered."""
+    registered. The artefact rules register as they are imported."""
+    from src.ee.factory import artefact_rules  # noqa: F401
+
     runner_service.on_result(on_run_finished)
 
 

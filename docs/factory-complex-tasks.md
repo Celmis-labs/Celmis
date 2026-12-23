@@ -47,8 +47,9 @@ Celmis never holds deploy credentials: it only reads the deploy.
     on `owner_user_id`;
   - `source_label`, `source_href`; `resolved_at`, `resolved_by`.
 - Dedup keys: `run_failed:<task>`, `question:<artifact id>`,
-  `policy:<run>:<rule>`, `dep_unmerged:<task>`, `budget:<scope>`, a
-  nuance's `artefacts.nuance_key(text)`, `adr:<n>`, `doc:<repo>:<path>`.
+  `policy:<run>:<rule>`, `dep_unmerged:<task>`, `budget:<scope>:<task>`,
+  `deploy:<environment>`, a nuance's `artefacts.nuance_key(text)`, `adr:<n>`,
+  `adr_change:<adr>:<task>`, `doc:<repo>:<path>`.
 
 ## 3. Hooks (for the artefact rules)
 
