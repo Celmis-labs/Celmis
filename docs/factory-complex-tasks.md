@@ -6,9 +6,13 @@ fields, the stages through to a merged complex task (src/ee/factory/complex.py),
 autonomy at the spec, steps and step-plan gates, the complex route, and the
 way past the PR (src/ee/factory/deploy.py): auto-merge at L2, deploy tracking
 and the revert PR, and the ETA (src/ee/factory/eta.py): p50 to p80 of the
-workspace's own stage times over the runs a task still needs, the median
-wait at a gate times the gates left, and `no_history` while a stage has
-fewer than three runs behind it.
+workspace's own stage times (of complex tasks' steps once there are three
+of a stage, since a step outweighs the usual task) over the runs a task
+still needs, the median
+wait at a gate times the gates left (each step not merged counts its plan,
+its diff and its merge at L0, its merge at L1), and `no_history` while a
+stage has fewer than three runs behind it on every placement together (with
+fewer where the task runs, its runs everywhere count).
 
 The page side of the contract is `web/lib/factory-complex.ts` (from the
 redesign): `FactoryOverview`, `ComplexTaskSummary`, `ComplexTaskDetail`,

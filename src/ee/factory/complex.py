@@ -660,7 +660,8 @@ def summary(session, task, *, people, runs: list | None = None) -> dict[str, Any
         "repo_slugs": list(task.repo_slugs or []),
         "steps_total": len(made), "steps_done": len(own),
         "eta": eta.estimate(session, task, made, placement=_placement(runs),
-                            gates_left=_gates_left(task, made, pol.autonomy),
+                            gates_left=_gates_left(task, made, pol.autonomy,
+                                                  diff_gate=pol.diff_gate),
                             level=pol.autonomy),
         "money": {"spent_usd": round(sum(float(r.spent_usd or 0) for r in runs
                                          if r.model_source != "subscription"), 4),
@@ -708,23 +709,30 @@ def _asks(session, task) -> bool:  # noqa: ANN001
     return answered is None or (answered.structured or {}).get("clarification_id") != asked.id
 
 
-def _gates_left(task, made: list, level: str) -> int:  # noqa: ANN001
-    """Decisions a person still makes on the way: the spec (L0, L1), the
-    steps (L0), each step's plan (L0), and its diff and merge (L0) or its
-    merge (L1); none at L2."""
+def _gates_left(task, made: list, level: str, *, diff_gate: bool = True) -> int:  # noqa: ANN001
+    """Decisions a person still makes on the way, one for each gate: the spec
+    (L0, L1) and the steps (L0) of the task; of each step not merged, its plan
+    (L0), its diff (L0, unless the policy pushes before the diff review) and
+    its merge (L0, L1). None at L2."""
+    if level == "L2":
+        return 0
     before = {T.NEW.value, T.CLARIFYING.value, T.SPECIFYING.value, T.AWAITING_SPEC_APPROVAL.value}
+    unplanned = {T.NEW.value, T.NEEDS_TRIAGE.value, T.AWAITING_TASK_APPROVAL.value,
+                 T.CLARIFYING.value, T.SPECIFYING.value, T.PLANNING.value,
+                 T.AWAITING_PLAN_APPROVAL.value}
     left = 0
-    if task.status in before and level != "L2":
+    if task.status in before:
         left += 1
     if task.status in before | {T.PLANNING.value, T.AWAITING_PLAN_APPROVAL.value} and level == "L0":
         left += 1
     for s in made:
-        if s.status in DONE or level == "L2":
-            continue    # at L2 nothing of a step waits for a person
-        if level == "L0" and s.status in {T.NEW.value, T.CLARIFYING.value, T.PLANNING.value,
-                                          T.AWAITING_PLAN_APPROVAL.value}:
+        if s.status in DONE or s.status == T.CANCELLED.value:
+            continue
+        if level == "L0" and s.status in unplanned:
             left += 1   # its plan
-        left += 1       # its diff and merge (L0), its merge (L1)
+        if level == "L0" and diff_gate and s.status != T.PR_OPEN.value:
+            left += 1   # its diff
+        left += 1       # its merge
     return left
 
 
