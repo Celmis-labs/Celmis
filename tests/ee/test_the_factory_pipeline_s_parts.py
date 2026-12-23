@@ -443,3 +443,23 @@ def test_ci_the_token_may_read_neither_way_is_a_permission_to_grant(monkeypatch)
     assert "403" in product.checks_readable(_repo("github"))
     product, _ = _github_ci(monkeypatch, check_runs=403)
     assert product.checks_readable(_repo("github")) == ""
+
+
+def test_the_factory_asks_for_a_review_of_the_whole_pr(monkeypatch):
+    """An incremental review skips a push of merge commits only; a merge that
+    resolved a conflict changes code, so the factory's review is never one."""
+    from types import SimpleNamespace
+
+    from src.ee.factory import hosting
+
+    asked: list = []
+
+    def enqueue(provider, repo, number, **kw):  # noqa: ANN001,ANN202
+        asked.append(kw["request"])
+        return SimpleNamespace(status="queued", run_id="r-1", payload={})
+
+    monkeypatch.setattr("src.review.dispatch.enqueue_review_run", enqueue)
+    assert hosting.ProductHosting().request_review(_repo("github"), 7, workspace_id="wsid-a",
+                                                   user_id="u") == "r-1"
+    [request] = asked
+    assert request.scope == "full"

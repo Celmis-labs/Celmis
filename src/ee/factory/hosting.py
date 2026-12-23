@@ -363,9 +363,13 @@ class ProductHosting:
                        user_id: str) -> str | None:
         from src.automation.actions_reviews import run_review_inline
         from src.review.dispatch import enqueue_review_run
+        from src.review.scope import ReviewRequest
 
+        # Always the whole PR: an incremental review skips a push of merge
+        # commits only, and a merge that resolved a conflict changes code.
         queued = enqueue_review_run(repo.provider, repo.full_name, int(number), user_id=user_id,
-                                    workspace_id=workspace_id, source="factory")
+                                    workspace_id=workspace_id, source="factory",
+                                    request=ReviewRequest(trigger="manual", scope="full"))
         if queued.status == "inline":
             threading.Thread(target=run_review_inline, args=(queued.payload,),
                              name="factory-review", daemon=True).start()

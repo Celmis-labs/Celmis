@@ -186,7 +186,11 @@ Every poll reads each PR's head first. A head that moved since the PR was
 recorded (someone pushed to the branch) is recorded in a new `pr` artifact
 with `moved_from`, the files the host says the PR changes now (held to the
 same protected paths and CI files) and a Celmis review of that head; the
-merge waits for that review and that head's CI. The draft is marked ready
+merge waits for that review and that head's CI. The factory's review is
+always of the whole PR (an incremental one skips a push of merge commits
+only, and a merge that resolved a conflict changes code); a review that comes
+back skipped is asked for again, at most three times a head, and is never
+taken as a pass: after that the PR waits for a person, said why. The draft is marked ready
 and merged at the head it was checked at (squash on GitHub).
 
 At every level, a merged task follows the deploy of its merge commit as the

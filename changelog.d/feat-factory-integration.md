@@ -46,7 +46,9 @@
   GitHub a token without "Checks" (every fine-grained token) has the commit's Actions runs read
   instead, with "Actions: Read-only". Moving the workspace to L2 warns of each repository whose
   CI cannot be read. A PR whose head someone pushed is merged only at that head, after a Celmis
-  review of it and its CI, its files held to the hard stops. At L1 and L2 a step's PR that
+  review of it and its CI, its files held to the hard stops. The factory's review is always of
+  the whole PR, so a pushed merge that resolved a conflict is reviewed; a skipped review is
+  asked for again (three times a head) and never counts as a pass. At L1 and L2 a step's PR that
   conflicts with its base is closed and the step starts again from the new base, at most
   twice; any other conflict waits for a person.
 - **At L2 an ordinary task's plan passes on its own, when a check runs its tests.** The plan

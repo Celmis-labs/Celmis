@@ -74,6 +74,8 @@ REBUILT = (f"{CONFLICTS} (a change merged there first): Celmis closed it and sta
            "step again from the new base")
 #: How often a step's PR is rebuilt on a new base before a person resolves it.
 MAX_REBUILDS = 2
+#: How often Celmis asks for a review of one head that came back skipped.
+MAX_REVIEW_ASKS = 3
 
 
 # ─── auto-merge ──────────────────────────────────────────────────────
@@ -93,6 +95,9 @@ def _review_holds(row) -> str:  # noqa: ANN001
             return f"{slug}: the PR has no Celmis review"
         if found.finished_at is None:
             return WAIT
+        if found.status == "skipped":
+            return (f"{slug}: the Celmis review was skipped {MAX_REVIEW_ASKS} times on the "
+                    "PR's head; ask for one on the PR, or merge it yourself")
         if found.status not in ("done", "completed", "complete", "success", "finished"):
             return f"{slug}: the Celmis review did not finish ({found.status})"
         if int(found.critical or 0) or int(found.error_count or 0):
@@ -191,6 +196,48 @@ def _unheld(session, task, *rules: str) -> None:  # noqa: ANN001
         session.commit()
 
 
+def _ask_review(hosting, task, slug: str, number: int) -> str | None:  # noqa: ANN001
+    try:
+        return hosting.request_review(hosting.remote(task.workspace_id, slug), number,
+                                      workspace_id=task.workspace_id,
+                                      user_id=task.accountable_user_id or "default")
+    except Exception as exc:  # noqa: BLE001 — without a review the merge waits for one
+        logger.warning("factory_review_not_queued task=%s err=%s", task.id, type(exc).__name__)
+        return None
+
+
+def _skipped_reviews(session, hosting, task, row) -> bool:  # noqa: ANN001
+    """A Celmis review of the PR's head that came back skipped (a review of
+    the same PR was already running, a gate said no) is asked for again, at
+    most :data:`MAX_REVIEW_ASKS` times a head; a skip is never a pass. True
+    when one was asked for (the merge waits for it)."""
+    from src.api.review_runs import get_review_run_store
+    from src.ee.factory import pipeline as p
+
+    pulls = dict((row.structured or {}).get("repos") or {})
+    asks = dict((row.structured or {}).get("review_asks") or {})
+    store = get_review_run_store()
+    again = []
+    for slug, pull in sorted(pulls.items()):
+        review_id = pull.get("review_run_id")
+        found = store.get(str(review_id)) if review_id else None
+        if found is not None and found.status == "skipped" and int(asks.get(slug, 0)) < (
+                MAX_REVIEW_ASKS - 1):
+            again.append(slug)
+    if not again:
+        return False
+    for slug in again:
+        pulls[slug] = {**pulls[slug],
+                       "review_run_id": _ask_review(hosting, task, slug, int(pulls[slug]["number"]))}
+        asks[slug] = int(asks.get(slug, 0)) + 1
+    p._add_artifact(session, task, "pr", json.dumps(pulls, sort_keys=True),
+                    {**(row.structured or {}), "repos": pulls, "review_asks": asks},
+                    author="celmis")
+    session.commit()
+    logger.info("factory_review_asked_again task=%s repos=%s", task.id, again)
+    return True
+
+
 def _moved_heads(session, hosting, task, row, heads: dict[str, str]) -> bool:  # noqa: ANN001
     """A head that moved outside Celmis since the PR was recorded: record it,
     with the files the PR changes now and a Celmis review of it. True when
@@ -206,18 +253,12 @@ def _moved_heads(session, hosting, task, row, heads: dict[str, str]) -> bool:  #
     for slug in pulls:
         remote = hosting.remote(task.workspace_id, slug)
         files[slug] = hosting.pull_files(remote, int(pulls[slug]["number"]))
+    asks = dict((row.structured or {}).get("review_asks") or {})
     for slug, sha in moved.items():
-        remote = hosting.remote(task.workspace_id, slug)
-        try:
-            review = hosting.request_review(remote, int(pulls[slug]["number"]),
-                                            workspace_id=task.workspace_id,
-                                            user_id=task.accountable_user_id or "default")
-        except Exception as exc:  # noqa: BLE001 — without a review the merge waits for one
-            logger.warning("factory_review_not_queued task=%s err=%s", task.id,
-                           type(exc).__name__)
-            review = None
+        review = _ask_review(hosting, task, slug, int(pulls[slug]["number"]))
         pulls[slug] = {**pulls[slug], "head_sha": sha, "review_run_id": review}
-    structured = {**(row.structured or {}), "repos": pulls, "files": files,
+        asks.pop(slug, None)            # a new head: its review is asked for afresh
+    structured = {**(row.structured or {}), "repos": pulls, "files": files, "review_asks": asks,
                   "moved_from": {slug: (row.structured or {})["repos"][slug].get("head_sha")
                                  for slug in moved}}
     p._add_artifact(session, task, "pr", json.dumps(pulls, sort_keys=True), structured,
@@ -238,7 +279,8 @@ def auto_merge(session, hosting, task, row, heads: dict[str, str] | None = None)
     if pol.autonomy != "L2" or task.status != T.PR_OPEN.value or not pulls:
         return False
     try:
-        if heads and _moved_heads(session, hosting, task, row, heads):
+        if (heads and _moved_heads(session, hosting, task, row, heads)) or _skipped_reviews(
+                session, hosting, task, row):
             _unheld(session, task, "auto_merge")
             return False
         why = (_change_holds(session, task, row, pol) or _review_holds(row)

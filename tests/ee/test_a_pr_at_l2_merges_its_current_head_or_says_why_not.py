@@ -381,3 +381,23 @@ def test_a_compile_a_lint_or_a_look_is_not_a_test() -> None:
         assert runs_tests(command), command
     assert docs_only(["README.md", "docs/a.png"]) and not docs_only(["README.md", "app.py"])
     assert not docs_only([])
+
+
+async def test_a_skipped_review_is_asked_for_again_and_never_passes(tmp_path, monkeypatch):
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        set_policy(w, autonomy="L2", verify_commands=[TESTS])
+        _reviews(monkeypatch, **{"review-1": _Review()})
+        task_id = await _open(w, tmp_path)
+        _reviews(monkeypatch, **{"review-1": _Review(status="skipped")})
+        for _ in range(deploy.MAX_REVIEW_ASKS - 1):
+            poll(w)
+            assert w.hosting.merged == [] and task(w, task_id).status_reason == ""
+        assert w.hosting.reviews == [1] * deploy.MAX_REVIEW_ASKS
+        poll(w)                                     # asked enough: a person's now
+        current = task(w, task_id)
+        assert w.hosting.merged == [] and w.hosting.reviews == [1] * deploy.MAX_REVIEW_ASKS
+        assert f"skipped {deploy.MAX_REVIEW_ASKS} times" in current.status_reason
+
+        _reviews(monkeypatch, **{"review-1": _Review()})
+        poll(w)
+        assert task(w, task_id).status == "merged"
