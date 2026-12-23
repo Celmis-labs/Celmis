@@ -6,7 +6,7 @@
 From the workspace's own history of the last :data:`HISTORY_DAYS` days:
 
 * each stage's run time (claimed to finished), by stage and placement, of the
-  runs that completed: p50 is the range's low end, p80 its high end, summed
+  runs that completed, of complex tasks' steps when there are enough of them: p50 is the range's low end, p80 its high end, summed
   over the runs the task still needs (a step not planned yet needs a plan, an
   implementation and its checks; a task not decomposed yet needs as many
   steps as the workspace's complex tasks had, at the median);
@@ -14,8 +14,10 @@ From the workspace's own history of the last :data:`HISTORY_DAYS` days:
   it), at the median, times the gates still ahead: ``people_hours``, apart
   from the range.
 
-A stage with fewer than :data:`MIN_SAMPLES` runs behind it leaves the whole
-estimate ``no_history``: a number from two runs would read as a promise.
+A stage with fewer than :data:`MIN_SAMPLES` runs where the task runs is
+counted from its runs on every placement; with fewer than that in all, the
+whole estimate is ``no_history``: a number from two runs would read as a
+promise.
 """
 
 from __future__ import annotations
@@ -66,19 +68,23 @@ def history(session, workspace_id: str, now: datetime | None = None) -> dict[str
     now = now or datetime.now(UTC)
     since = now - timedelta(days=HISTORY_DAYS)
     stages: dict[str, list[float]] = {}
+    step_stages: dict[str, list[float]] = {}
     rows = session.execute(sa.select(FactoryRun.stage, FactoryRun.placement,
                                      FactoryRun.claimed_at, FactoryRun.started_at,
-                                     FactoryRun.finished_at)
+                                     FactoryRun.finished_at, FactoryTask.parent_id)
+                           .join(FactoryTask, FactoryTask.id == FactoryRun.task_id)
                            .where(FactoryRun.workspace_id == workspace_id,
                                   FactoryRun.status == "complete",
                                   FactoryRun.created_at >= since))
-    for stage, placement, claimed, started, finished in rows:
+    for stage, placement, claimed, started, finished, parent in rows:
         begun = claimed or started
         if begun is None or finished is None:
             continue
         hours = (_utc(finished) - _utc(begun)).total_seconds() / 3600
         if hours >= 0:
             stages.setdefault(f"{stage}/{placement}", []).append(hours)
+            if parent is not None:
+                step_stages.setdefault(f"{stage}/{placement}", []).append(hours)
     waits: list[float] = []
     decided = session.execute(sa.select(FactoryApproval.decided_at, FactoryArtifact.created_at)
                               .join(FactoryArtifact,
@@ -93,9 +99,24 @@ def history(session, workspace_id: str, now: datetime | None = None) -> dict[str
         sa.select(sa.func.count(FactoryTask.id)).where(
             FactoryTask.workspace_id == workspace_id, FactoryTask.parent_id.is_not(None),
             FactoryTask.created_at >= since).group_by(FactoryTask.parent_id))]
-    found = {"stages": stages, "waits": waits, "steps": counts}
+    found = {"stages": stages, "step_stages": step_stages, "waits": waits, "steps": counts}
     _cache[workspace_id] = (time.monotonic(), found)
     return found
+
+
+def _times(past: dict[str, Any], stage: str, where: str) -> list[float]:
+    """The stage's run times: of complex tasks' steps if there are
+    :data:`MIN_SAMPLES` of them (a step is bigger than the workspace's usual
+    task), else of every task; where the task runs, or, with too few there,
+    wherever the stage ran."""
+    for pool in (past.get("step_stages") or {}, past["stages"]):
+        times = pool.get(f"{stage}/{where}") or []
+        if len(times) < MIN_SAMPLES:
+            times = [h for key, hours in pool.items() if key.split("/", 1)[0] == stage
+                     for h in hours]
+        if len(times) >= MIN_SAMPLES:
+            return times
+    return []
 
 
 def _runs_left(task, made: list, steps_typical: int) -> list[str]:  # noqa: ANN001
@@ -134,7 +155,7 @@ def estimate(session, task, made: list, *, placement: str, gates_left: int,  # n
     for stage in left:
         # A VERIFY run is always the server's; the other stages run where the task does.
         where = "server" if stage == Stage.VERIFY.value else placement
-        times = past["stages"].get(f"{stage}/{where}") or []
+        times = _times(past, stage, where)
         if len(times) < MIN_SAMPLES:
             return out
         low += _quantile(times, 0.5)
