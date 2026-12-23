@@ -91,6 +91,9 @@ export function RetryTask({ task, status }: { task: FactoryTaskDetail; status: F
         <Button
           size="sm"
           variant="outline"
+          // The longest label of the row: on a phone it wraps inside the
+          // error box instead of widening the page.
+          className="h-auto min-h-11 max-w-full whitespace-normal py-2 text-left sm:h-auto sm:min-h-8 sm:py-1.5"
           loading={pending === "implement"}
           disabled={retry.isPending}
           onClick={() => retry.mutate("implement")}
