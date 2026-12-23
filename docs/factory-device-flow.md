@@ -5,14 +5,16 @@ Server side: `src/ee/factory/device_flow.py`. The routes exist only while the
 instance runs the factory (`CELMIS_FACTORY_ENABLED=1`) and a licence grants
 `factory`; otherwise every path below answers 404.
 
-Every request from the companion carries `Celmis-Runner-Protocol: 2`. If it
+Every request from the companion carries `Celmis-Runner-Protocol: 3`. If it
 is missing or unsupported, the answer is 426 with
-`{"detail": {"message": …, "supported": {"min": 1, "max": 2}}}`. A
-companion that speaks 1 still works: its claims leave out the fields version
-2 added (`context`, `spec`, `decompose`, `changes_requested`), and a run that
-needs one of them (a complex task's spec or steps, a rework of an open pull
-request) waits for an updated companion, its reason "your companion needs an
-update to take this run". Every answer
+`{"detail": {"message": …, "supported": {"min": 1, "max": 3}}}`. An older
+companion still works: a claim leaves out the fields its version lacks
+(version 2 added `context`, `spec`, `decompose`, `changes_requested`,
+`reviewed`; version 3 lets `spec`, `plan` and `previous_plan`, and a
+result's `summary`, run to 100 000 characters), and a run that needs one (a
+complex task's spec or steps, a rework, a spec past 16 000 characters) waits
+for an updated companion, its reason "your companion needs an update to take
+this run". Every answer
 here says `Cache-Control: no-store`. Errors are FastAPI's
 `{"detail": "…sentence…"}`.
 
@@ -107,7 +109,7 @@ unsupported protocol. It changes nothing (no heartbeat).
 ## 6. Logout: the runner revokes itself
 
 `POST /api/factory/runner/revoke`, no body, with `Authorization: Bearer cfr_…`
-and `Celmis-Runner-Protocol: 2`. 204: the runner can claim nothing more and
+and `Celmis-Runner-Protocol: 3`. 204: the runner can claim nothing more and
 the runs it holds are cancelled (audited as `factory.runner_revoked`, by the
 runner itself). 401: the token was already revoked or is no runner token.
 `celmis runner logout` calls it, then deletes the token from the key store;

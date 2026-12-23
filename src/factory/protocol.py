@@ -71,6 +71,9 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 
 #: Ceilings. A tail of output is for a person to read, not a log archive.
 MAX_TEXT = 16_000
+#: A spec, a plan and the summary a run reports them in: a complex task's
+#: spec runs past MAX_TEXT, and a step built from a cut one builds blind.
+MAX_LONG_TEXT = 100_000
 #: What a plan must end with, so the pipeline can read the change's file
 #: boundary from it (src/ee/factory/pipeline.py ``plan_paths``). The plan
 #: stage's prompt asks for it (src/factory/acp_engine.py ``default_prompt``).
@@ -124,8 +127,8 @@ MAX_NONCE = 128
 #: before the token, so a request without a valid token still learns the
 #: supported range: it is not a secret, and an old client is told to update
 #: rather than that its token is wrong.
-PROTOCOL_VERSION = 2
-PROTOCOL_SUPPORTED = (1, 2)
+PROTOCOL_VERSION = 3
+PROTOCOL_SUPPORTED = (1, 3)
 #: The claim fields a version added, and the version. A runner that speaks an
 #: older one is sent a claim without them (:func:`claim_json`: its Claim
 #: forbids fields it does not know), and is not handed a run that needs one
@@ -135,6 +138,9 @@ PROTOCOL_SUPPORTED = (1, 2)
 CLAIM_FIELDS_SINCE: dict[str, int] = {
     "context": 2, "spec": 2, "decompose": 2, "changes_requested": 2, "reviewed": 2,
 }
+#: The claim fields a version let run past MAX_TEXT, and the version.
+#: Version 3: a long spec, plan or previous plan.
+LONG_FIELDS_SINCE: dict[str, int] = {"spec": 3, "plan": 3, "previous_plan": 3}
 #: Why a run waits when every runner that could take it speaks an older protocol.
 UPDATE_NEEDED = "your companion needs an update to take this run"
 PROTOCOL_HEADER = "Celmis-Runner-Protocol"
@@ -153,6 +159,7 @@ BRANCH_PREFIX = "celmis/"
 
 Short = Annotated[str, Field(max_length=MAX_SHORT)]
 Text = Annotated[str, Field(max_length=MAX_TEXT)]
+LongText = Annotated[str, Field(max_length=MAX_LONG_TEXT)]
 Sha = Annotated[str, Field(pattern=r"^[0-9a-f]{40}$|^[0-9a-f]{64}$")]
 Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 #: 128 bits or more, url-safe base64 (secrets.token_urlsafe(16) gives 22 chars).
@@ -341,11 +348,11 @@ class Claim(_Strict):
     #: out work whose snapshot moved on.
     snapshot_hash: Sha256 | None = None
     #: The approved plan (markdown) and its hash, for IMPLEMENT and VERIFY.
-    plan: Text | None = None
+    plan: LongText | None = None
     plan_sha256: Sha256 | None = None
     #: PLAN only: the plan a person sent back, and their comments on it, all
     #: of them in one batch: the new plan answers them together.
-    previous_plan: Text | None = None
+    previous_plan: LongText | None = None
     plan_comments: list[PlanComment] = Field(default_factory=list, max_length=MAX_PLAN_COMMENTS)
     #: SPEC (and a complex task's PLAN): what Celmis's own index says about
     #: the repositories (their architecture, the symbols the task names),
@@ -353,7 +360,7 @@ class Claim(_Strict):
     context: Text | None = None
     #: PLAN of a complex task or of one of its steps: the approved
     #: specification (its research and ADRs).
-    spec: Text | None = None
+    spec: LongText | None = None
     #: PLAN of a complex task: split it into steps (STEPS_FORMAT) instead of
     #: planning one change.
     decompose: bool = False
@@ -562,7 +569,7 @@ class _Result(_Strict):
     #: died with it); the run ends stale at once, as the lease sweeper would
     #: end it later, and is not one of the task's attempts.
     outcome: Literal["complete", "error", "cancelled", "lost"]
-    summary: Text = ""
+    summary: LongText = ""
     usage: Usage = Field(default_factory=Usage)
     #: Gotchas the agent ran into, one short line each ("a fresh worktree has
     #: no .venv"): kept as a complex task's nuances, deduplicated.
@@ -682,6 +689,8 @@ __all__ = [
     "Claim",
     "CHANGES_HEADING",
     "CLAIM_FIELDS_SINCE",
+    "LONG_FIELDS_SINCE",
+    "MAX_LONG_TEXT",
     "UPDATE_NEEDED",
     "claim_json",
     "protocol_needed",
@@ -718,7 +727,9 @@ def protocol_needed(fields: dict[str, Any]) -> int:
     the newest version among the fields it sets (a field at its default,
     empty or false, is not sent to a runner that does not know it)."""
     return max([CLAIM_FIELDS_SINCE[k] for k, v in fields.items()
-                if k in CLAIM_FIELDS_SINCE and v not in (None, False, "", [], {})],
+                if k in CLAIM_FIELDS_SINCE and v not in (None, False, "", [], {})]
+               + [LONG_FIELDS_SINCE[k] for k, v in fields.items()
+                  if k in LONG_FIELDS_SINCE and isinstance(v, str) and len(v) > MAX_TEXT],
                default=PROTOCOL_SUPPORTED[0])
 
 

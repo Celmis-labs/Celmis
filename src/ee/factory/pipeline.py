@@ -163,6 +163,7 @@ from src.ee.factory import policy as policies
 from src.ee.factory.hosting import HostingError, RemoteRepo, get_hosting
 from src.factory import clones, gitops, patches, run_files
 from src.factory.protocol import (
+    MAX_LONG_TEXT,
     MAX_PLAN_COMMENTS,
     MAX_SHORT,
     MAX_TEXT,
@@ -908,7 +909,7 @@ def _plain_plan_extra(session, task) -> dict[str, Any]:  # noqa: ANN001
     if plan is None or (plan.structured or {}).get("run_id") not in {
             r.id for r in _this_start(session, task)}:
         return extra        # no plan since the task's latest start
-    extra["previous_plan"] = plan.content[:MAX_TEXT]
+    extra["previous_plan"] = plan.content[:MAX_LONG_TEXT]
     sent_back = session.scalars(sa.select(FactoryApproval).where(
         FactoryApproval.task_id == task.id, FactoryApproval.artifact_id == plan.id,
         FactoryApproval.gate == "plan", FactoryApproval.decision == "changes_requested")

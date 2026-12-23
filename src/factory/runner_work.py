@@ -99,6 +99,7 @@ from src.factory.engines import Engine, EngineNotAllowed, EngineSession, EngineS
 from src.factory.gitops import GitFailed, SafeGit, get_safe_git, run_checked
 from src.factory.patches import MAX_SERIES_BYTES
 from src.factory.protocol import (
+    MAX_LONG_TEXT,
     MAX_TEXT,
     CheckResult,
     Claim,
@@ -536,7 +537,7 @@ class _Run:
 
     def result(self, outcome: str, summary: str, patches: list[PatchFile] | None = None, *,
                checks: list[CheckResult] | None = None) -> ServerResult:
-        return ServerResult(lease=self.claim.lease, outcome=outcome, summary=_cut(summary),
+        return ServerResult(lease=self.claim.lease, outcome=outcome, summary=_cut(summary, MAX_LONG_TEXT),
                             usage=Usage(cost_usd=min(self.outcome.cost, 1_000_000)),
                             patches=patches or [], checks=checks or [])
 

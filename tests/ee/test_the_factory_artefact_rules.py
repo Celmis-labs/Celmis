@@ -136,15 +136,24 @@ async def test_a_failed_task_waits_for_a_person_until_it_runs_again(w):
         assert _open(s, root_id) == {}
 
 
-async def test_a_step_waits_for_its_dependency_until_that_merges(w):
+async def test_a_step_waits_for_another_task_until_that_merges(w):
+    """A task outside the step's own complex task is a blocker until it
+    merges; a sibling step is the plan's order, shown on the steps."""
     from src.db.models import FactoryTask
 
     root_id, step_id = await _root_and_step(w)
     with Session(w.engine) as s:
         root, step = _get(s, root_id), _get(s, step_id)
+        sibling = FactoryTask(workspace_id=root.workspace_id, source="manual",
+                              external_id=f"sibling-{root_id}", title="A sibling",
+                              parent_id=root_id, repo_slugs=root.repo_slugs, status="pr_open")
+        s.add(sibling)
+        s.flush()
+        artefacts.emit(s, "waiting_on", step, waiting_on=[sibling])
+        assert _open(s, root_id) == {}
         first = FactoryTask(workspace_id=root.workspace_id, source="manual",
                             external_id=f"first-{root_id}", title="Schema first",
-                            parent_id=root_id, repo_slugs=root.repo_slugs, status="pr_open")
+                            repo_slugs=root.repo_slugs, status="pr_open")
         s.add(first)
         s.flush()
         artefacts.emit(s, "waiting_on", step, waiting_on=[first])
@@ -155,6 +164,7 @@ async def test_a_step_waits_for_its_dependency_until_that_merges(w):
 
         first.status = "merged"
         artefacts.emit(s, "merged", first, pr={})
+        artefacts.reconcile(s, step)        # what the PR poll does for every open blocker
         assert _open(s, root_id) == {}
 
 

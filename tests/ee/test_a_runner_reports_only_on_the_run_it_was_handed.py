@@ -638,14 +638,14 @@ async def test_a_claim_without_a_nonce_is_refused(fw) -> None:
 async def test_a_runner_can_ask_who_it_is_without_changing_anything(fw) -> None:
     """`celmis runner doctor` and the desktop app's "connected": the token's
     runner and the protocol range, 401 for a token no live runner holds."""
-    from src.factory.protocol import PROTOCOL_SUPPORTED
+    from src.factory.protocol import PROTOCOL_SUPPORTED, PROTOCOL_VERSION
 
     rid, token = await _local(fw)
     r = await fw.client.get(f"{BASE}/whoami", headers=bearer(token))
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["runner_id"] == rid and body["placement"] == "local"
-    assert body["protocol"] == {"spoken": 2, "min": PROTOCOL_SUPPORTED[0],
+    assert body["protocol"] == {"spoken": PROTOCOL_VERSION, "min": PROTOCOL_SUPPORTED[0],
                                 "max": PROTOCOL_SUPPORTED[1]}
     assert (await fw.client.get(f"{BASE}/whoami", headers=bearer("cfr_" + "x" * 40))
             ).status_code == 401

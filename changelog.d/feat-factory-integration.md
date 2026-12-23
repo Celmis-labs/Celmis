@@ -131,6 +131,9 @@
 - A complex task's context brings the notes of Celmis's vault closest to the task, and its summary carries the task's money limit (`money.cap_usd`).
 - `GET /api/factory/runner/whoami`: the runner behind a token and the protocol range, changing nothing, for `celmis runner doctor` and the desktop app.
 
+- The runner protocol is version 3: a spec, a plan and a run's summary travel whole up to 100 000 characters, so a step is never built from a cut spec; an older companion is not handed a run whose spec or plan is longer.
+- A step's order is shown on the steps, not as blockers ("Waits for … to merge" only for a task outside the complex task); each step in the complex page carries its `task_id` and `index`.
+
 ### Tests
 
 - **A factory task reaches a merged PR through the real runner and engine-host.** The API over

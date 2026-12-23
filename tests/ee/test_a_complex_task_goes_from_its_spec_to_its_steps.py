@@ -297,3 +297,24 @@ async def test_a_spec_s_blockers_hold_until_the_spec_is_decided_and_old_adrs_go(
             assert rows[f"spec:{task_id}:1"].resolved_at is not None
         [item] = (await _get(w, "/overview"))["complex"]
         assert item["money"]["cap_usd"] == 25.0
+
+
+async def test_a_long_spec_reaches_the_plan_whole(tmp_path, monkeypatch):
+    """A spec past 16k characters is neither cut where the run reports it nor
+    where the next run is handed it: a step built from a cut spec builds blind."""
+    from src.factory.protocol import MAX_TEXT, protocol_needed
+
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        task_id = await _new_complex(w)
+        tick(w)
+        long_spec = SPEC + "\n" + "\n".join(f"Detail {i}: " + "x" * 80 for i in range(350))
+        assert len(long_spec) > 30_000
+        await report(w, await take(w), summary=long_spec)
+        spec = artifact(w, task_id, "spec")
+        assert spec.content == long_spec
+        r = await decide(w, task_id, "spec", "approve", sha256=spec.sha256)
+        assert r.status_code == 200, r.text
+        plan = await take(w)
+        assert plan["stage"] == "plan" and plan["spec"] == long_spec
+        assert protocol_needed({"spec": long_spec}) == 3
+        assert protocol_needed({"spec": "x" * MAX_TEXT}) == 2

@@ -187,9 +187,10 @@ def budget_exhausted(session, task, *, scope: str, spent: float, limit: float,  
 
 @artefacts.on("waiting_on")
 def waiting_on(session, task, *, waiting_on, **_: Any) -> None:  # noqa: ANN001
+    root = artefacts.root_of(session, task)
     for dep in waiting_on or []:
-        if dep.status in MERGED:
-            continue
+        if dep.status in MERGED or (dep.parent_id and dep.parent_id == root.id):
+            continue    # merged, or a sibling step: the plan's order, not a blocker
         artefacts.upsert(
             session, task, "blocker", f"dep_unmerged:{dep.id}",
             title=f"Waits for “{dep.title}” to merge",
@@ -297,6 +298,8 @@ def _budget_holds(session, root, row) -> bool:  # noqa: ANN001
 @artefacts.checks("dep_unmerged")
 def _dep_holds(session, root, row) -> bool:  # noqa: ANN001
     dep = _get_task(session, _rest(row))
+    if dep is not None and dep.parent_id and dep.parent_id == root.id:
+        return False    # a sibling step: the plan's order, shown on the steps
     return dep is not None and dep.status not in MERGED
 
 

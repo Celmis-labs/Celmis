@@ -35,7 +35,7 @@ import sqlalchemy as sa
 
 from src.ee.factory import artefacts
 from src.ee.factory import policy as policies
-from src.factory.protocol import MAX_PLAN_COMMENTS, MAX_TEXT, Stage
+from src.factory.protocol import MAX_LONG_TEXT, MAX_PLAN_COMMENTS, MAX_TEXT, Stage
 from src.factory.states import TaskStatus
 
 logger = logging.getLogger(__name__)
@@ -198,6 +198,16 @@ def docs_step(task, made: list[dict[str, Any]]) -> dict[str, Any]:  # noqa: ANN0
 # ─── Celmis's own index, for the spec run ────────────────────────────
 
 
+def _whole(text: str, what: str) -> str:
+    """``text`` for a claim: whole up to MAX_LONG_TEXT; past it, cut with a
+    line that says so, so the agent knows what it did not get."""
+    if len(text) <= MAX_LONG_TEXT:
+        return text
+    note = (f"\n\n(The {what} is cut here: {MAX_LONG_TEXT - 200} of {len(text)} characters. "
+            "Read the rest on the task's page before you rely on what is missing.)")
+    return text[:MAX_LONG_TEXT - 200] + note
+
+
 def _names(text: str) -> list[str]:
     seen: list[str] = []
     for m in _NAME.finditer(text):
@@ -310,7 +320,7 @@ def spec_extra(session, task) -> dict[str, Any]:  # noqa: ANN001
     spec = p._latest_artifact(session, task.id, "spec")
     if spec is not None and (spec.structured or {}).get("run_id") in {
             r.id for r in p._this_start(session, task)}:
-        extra["previous_plan"] = spec.content[:MAX_TEXT]
+        extra["previous_plan"] = _whole(spec.content, "specification")
         comments = _sent_back(session, task, spec, gate="spec")
         if comments:
             extra["plan_comments"] = comments[:MAX_PLAN_COMMENTS]
@@ -355,7 +365,7 @@ def plan_extra(session, task, extra: dict[str, Any]) -> dict[str, Any]:  # noqa:
         return extra
     spec = approved_spec(session, task)
     if spec is not None:
-        extra["spec"] = spec.content[:MAX_TEXT]
+        extra["spec"] = _whole(spec.content, "specification")
     if is_complex(task):
         extra["decompose"] = True
         context = p._latest_artifact(session, task.id, "context")
@@ -549,10 +559,8 @@ def _approve_steps(session, task, plan, *, user_id: str) -> None:  # noqa: ANN00
         raise p.GateRefused(409, "the task moved on while its steps were approved")
     session.commit()
     logger.info("factory_steps_made task=%s steps=%d", task.id, len(every))
-    for child in steps_of(session, task):
-        if child.depends_on:
-            p._emit(session, "waiting_on", child,
-                    waiting_on=[session.get(FactoryTask, d) for d in child.depends_on])
+    # A step's order is shown on the steps (their depends_on), not as blockers:
+    # waiting for an earlier step is the plan, not something stuck.
     p.kick()
 
 
@@ -662,6 +670,12 @@ def summary(session, task, *, people, runs: list | None = None) -> dict[str, Any
     }
 
 
+def _step_number(step) -> int | None:  # noqa: ANN001
+    """The step's number in its task's decomposition (``<parent>:step:<n>``)."""
+    _, _, n = str(step.external_id or "").rpartition(":step:")
+    return int(n) if n.isdigit() else None
+
+
 def _cap(session, task, pol) -> float:  # noqa: ANN001
     """The task's money limit: the one its start recorded, else the policy's."""
     from src.ee.factory import pipeline as p
@@ -717,6 +731,7 @@ def detail(session, task, *, people, task_out, latest_runs) -> dict[str, Any]:  
     body["steps"] = [{**{k: v for k, v in task_out(s, latest.get(s.id), people).items()
                          if k in ("id", "title", "status", "attention", "status_reason",
                                   "repo_slugs", "latest_run")},
+                      "task_id": s.id, "index": _step_number(s),
                       "depends_on": list(s.depends_on or [])} for s in made]
     by_id = {t.id: t for t in [task, *made]}
     now = []
