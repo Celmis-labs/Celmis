@@ -33,7 +33,7 @@ from typing import Any
 
 import sqlalchemy as sa
 
-from src.ee.factory import artefacts
+from src.ee.factory import artefacts, eta
 from src.ee.factory import policy as policies
 from src.factory.protocol import MAX_LONG_TEXT, MAX_PLAN_COMMENTS, MAX_TEXT, Stage
 from src.factory.states import TaskStatus
@@ -659,7 +659,9 @@ def summary(session, task, *, people, runs: list | None = None) -> dict[str, Any
         "accountable_user": people.get(task.accountable_user_id),
         "repo_slugs": list(task.repo_slugs or []),
         "steps_total": len(made), "steps_done": len(own),
-        "eta": {"basis": "no_history", "gates_left": _gates_left(task, made, pol.autonomy)},
+        "eta": eta.estimate(session, task, made, placement=_placement(runs),
+                            gates_left=_gates_left(task, made, pol.autonomy),
+                            level=pol.autonomy),
         "money": {"spent_usd": round(sum(float(r.spent_usd or 0) for r in runs
                                          if r.model_source != "subscription"), 4),
                   "cap_usd": _cap(session, task, pol),
@@ -668,6 +670,14 @@ def summary(session, task, *, people, runs: list | None = None) -> dict[str, Any
         "blockers": len(blockers), "needs_you": waiting, "hard_stop": None, "deploy": None,
         "last_activity_at": last.isoformat() if last is not None else None,
     }
+
+
+def _placement(runs: list) -> str:
+    """Where the task's work runs: its newest run's placement (VERIFY is
+    always the server's, so it says nothing), else the server."""
+    own = [r for r in runs if r.stage != Stage.VERIFY.value and r.created_at is not None]
+    newest = max(own, key=lambda r: (r.created_at.replace(tzinfo=None), r.id), default=None)
+    return newest.placement if newest is not None else "server"
 
 
 def _step_number(step) -> int | None:  # noqa: ANN001
@@ -700,7 +710,8 @@ def _asks(session, task) -> bool:  # noqa: ANN001
 
 def _gates_left(task, made: list, level: str) -> int:  # noqa: ANN001
     """Decisions a person still makes on the way: the spec (L0, L1), the
-    steps (L0), and each step's plan (L0) and diff (every level)."""
+    steps (L0), each step's plan (L0), and its diff and merge (L0) or its
+    merge (L1); none at L2."""
     before = {T.NEW.value, T.CLARIFYING.value, T.SPECIFYING.value, T.AWAITING_SPEC_APPROVAL.value}
     left = 0
     if task.status in before and level != "L2":
@@ -708,13 +719,12 @@ def _gates_left(task, made: list, level: str) -> int:  # noqa: ANN001
     if task.status in before | {T.PLANNING.value, T.AWAITING_PLAN_APPROVAL.value} and level == "L0":
         left += 1
     for s in made:
-        if s.status in DONE:
-            continue
+        if s.status in DONE or level == "L2":
+            continue    # at L2 nothing of a step waits for a person
         if level == "L0" and s.status in {T.NEW.value, T.CLARIFYING.value, T.PLANNING.value,
                                           T.AWAITING_PLAN_APPROVAL.value}:
-            left += 1
-        if s.status not in {T.PR_OPEN.value}:
-            left += 1
+            left += 1   # its plan
+        left += 1       # its diff and merge (L0), its merge (L1)
     return left
 
 
