@@ -101,7 +101,9 @@ _TASK_MOVES: dict[TaskStatus, frozenset[TaskStatus]] = {
                             T.AWAITING_PATCH_APPROVAL, T.AWAITING_DIFF_REVIEW}),
     T.AWAITING_PATCH_APPROVAL: frozenset({T.VERIFYING}),
     T.AWAITING_DIFF_REVIEW: frozenset({T.VERIFYING}),
-    T.PR_OPEN: frozenset({T.MERGED, T.CHANGES_REQUESTED}),
+    # A step's PR that no longer merges into its base (a sibling merged
+    # first) is closed and the step starts again from the new base.
+    T.PR_OPEN: frozenset({T.MERGED, T.CHANGES_REQUESTED, T.NEW}),
     # Review asks for a fix inside the plan (IMPLEMENTING) or a different one (PLANNING).
     T.CHANGES_REQUESTED: frozenset({T.IMPLEMENTING, T.PLANNING}),
     T.MERGED: frozenset({T.MEASURING, T.NEW}),

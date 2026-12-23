@@ -22,7 +22,10 @@ stops every run at once").
                               back to its default. Every key is checked as
                               the policy reads it, and one that is unknown or
                               out of range refuses the whole change (422). The
-                              engine has its own route above
+                              engine has its own route above. A move to L2
+                              answers ``warnings`` too: each repository whose
+                              git connection may not read CI checks, which
+                              the merge at L2 waits on
 
 Only the workspace's owner or the superadmin (the people who give access,
 ``src.factory.access.can_grant``). Each real change is in the audit log with
@@ -154,6 +157,33 @@ def get_policy(caller: Caller = Depends(require_grantor)) -> dict[str, Any]:
         return _policy_out(policy.for_workspace(s, caller.workspace_id))
 
 
+#: How many repositories a move to L2 reads the permissions of.
+_L2_REPOS = 20
+
+
+def _l2_warnings(workspace_id: str) -> list[str]:
+    """What keeps a merge at L2 from happening on its own, read now on each of
+    the workspace's repositories: a git connection that may not read CI checks."""
+    from src.api.auto_review import get_auto_review_store
+    from src.ee.factory import deploy
+    from src.ee.factory.hosting import HostingError, get_hosting
+
+    hosting = get_hosting()
+    out: list[str] = []
+    for cfg in list(get_auto_review_store().list_for_workspace(workspace_id))[:_L2_REPOS]:
+        name = getattr(cfg, "full_name", None) or cfg.repo_slug
+        try:
+            lacks = hosting.checks_readable(hosting.remote(workspace_id, cfg.repo_slug))
+        except HostingError as exc:
+            lacks = str(exc)
+        except Exception as exc:  # noqa: BLE001 — a warning, never a refusal
+            lacks = type(exc).__name__
+        if lacks:
+            out.append(f"{name}: {deploy.CHECKS_UNREADABLE} ({lacks}). "
+                       f"{deploy.CHECKS_UNREADABLE_FIX}.")
+    return out
+
+
 @router.put("/policy")
 def set_policy(payload: dict[str, Any], request: Request,
                caller: Caller = Depends(require_grantor)) -> dict[str, Any]:
@@ -187,6 +217,8 @@ def set_policy(payload: dict[str, Any], request: Request,
         row.policy, row.updated_by, row.updated_at = doc, caller.user.id, datetime.now(UTC)
         s.commit()
         out = _policy_out(policy.from_document(doc))
+    if changed.get("autonomy") == "L2":
+        out["warnings"] = _l2_warnings(caller.workspace_id)
     if changed:
         record_action(
             action="factory.policy_set", actor=caller.user.email, actor_id=caller.user.id,

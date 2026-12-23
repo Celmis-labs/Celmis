@@ -380,3 +380,66 @@ def test_the_secrets_check_passes_only_on_what_the_provider_answers(monkeypatch)
     assert product.secrets_check(gl).passed is True
     answers["/groups/grp/variables"] = httpx.Response(200, json=[{"key": "T", "protected": False}])
     assert product.secrets_check(gl).passed is False
+
+
+def _github_ci(monkeypatch, *, check_runs: int = 200, actions: int = 200, status: int = 200,
+               workflow_runs: list | None = None, statuses: list | None = None):  # noqa: ANN202
+    import httpx
+
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        asked.append(path)
+        if path.endswith("/check-runs"):
+            return httpx.Response(check_runs, json={"check_runs": []})
+        if path.endswith("/actions/runs"):
+            assert request.url.params["head_sha"] == "a" * 40 or "main" in str(request.url)
+            return httpx.Response(actions, json={"workflow_runs": workflow_runs or []})
+        if path.endswith("/status"):
+            return httpx.Response(status, json={"state": "pending", "statuses": statuses or []})
+        return httpx.Response(200, json={"default_branch": "main"})
+
+    return _product(monkeypatch, handler), asked
+
+
+def test_a_token_that_may_not_read_check_runs_reads_the_commit_s_actions_runs(monkeypatch):
+    """A fine-grained GitHub token has no Checks permission: the latest run of
+    each workflow is read instead, with the commit's own statuses."""
+    runs = [{"id": 1, "workflow_id": 7, "run_attempt": 1, "status": "completed",
+             "conclusion": "failure"},
+            {"id": 1, "workflow_id": 7, "run_attempt": 2, "status": "completed",
+             "conclusion": "success"},
+            {"id": 2, "workflow_id": 8, "run_attempt": 1, "status": "in_progress",
+             "conclusion": None}]
+    product, asked = _github_ci(monkeypatch, check_runs=403, workflow_runs=runs)
+    assert product.checks_state(_repo("github"), "a" * 40) == "pending"
+    assert any(p.endswith("/actions/runs") for p in asked)
+    runs[2].update(status="completed", conclusion="success")
+    product, _ = _github_ci(monkeypatch, check_runs=403, workflow_runs=runs)
+    assert product.checks_state(_repo("github"), "a" * 40) == "success"
+    product, _ = _github_ci(monkeypatch, check_runs=403, workflow_runs=runs,
+                            statuses=[{"state": "failure"}])
+    assert product.checks_state(_repo("github"), "a" * 40) == "failure"
+
+
+def test_a_combined_pending_status_with_no_status_is_no_ci(monkeypatch):
+    product, _ = _github_ci(monkeypatch)
+    assert product.checks_state(_repo("github"), "a" * 40) == "none"
+
+
+def test_ci_the_token_may_read_neither_way_is_a_permission_to_grant(monkeypatch):
+    import pytest
+
+    from src.ee.factory.hosting import ChecksUnreadable
+
+    product, _ = _github_ci(monkeypatch, check_runs=403, actions=403)
+    with pytest.raises(ChecksUnreadable, match="403"):
+        product.checks_state(_repo("github"), "a" * 40)
+    product, _ = _github_ci(monkeypatch, status=403)
+    with pytest.raises(ChecksUnreadable):
+        product.checks_state(_repo("github"), "a" * 40)
+    product, _ = _github_ci(monkeypatch, check_runs=403, actions=403)
+    assert "403" in product.checks_readable(_repo("github"))
+    product, _ = _github_ci(monkeypatch, check_runs=403)
+    assert product.checks_readable(_repo("github")) == ""

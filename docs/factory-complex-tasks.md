@@ -45,9 +45,19 @@ What the steps share:
   not merged yet planned first goes back to `new`: the sibling joins its
   `depends_on`, its `status_reason` says which steps and files, and it starts
   again (a new base, a new plan) once those steps merged, so the two PRs
-  never conflict. The older plan goes first; the step's number breaks a tie.
+  never conflict. The older plan goes first; the step's number breaks a tie;
+  a sibling that itself waits for this step is never waited for. A step's PR
+  that conflicts with its base all the same (a file its plan did not name) is,
+  at L1 and L2, closed, and the step starts again from the new base
+  (`status_reason` says so, a `rebuild` artifact records the PR), at most
+  twice; after that, and for any task that is not a step, the conflict waits
+  for a person (`status_reason` starts "the PR no longer merges into its
+  base", a `policy:<task>:conflict` blocker that goes once the PR merges
+  cleanly again).
 - **Money.** The complex task's limit (`run_budget_usd * task_cost_multiple`,
-  recorded at its start) holds it and its steps together: every run of a step
+  the policy's now while the task runs, so a limit raised in Settings holds
+  its next run; the one its last run was held to once it ended) holds it and
+  its steps together: every run of a step
   since the complex task's start counts, a run on a person's own subscription
   none. A step's run that would pass the limit is not made: the step fails,
   one `budget:complex task:<task>` blocker holds while a step it stopped is
@@ -143,8 +153,24 @@ At L2 an open PR merges on the PR poll when the commit's CI is green on the
 git host, the Celmis review finished with no critical and no error finding,
 no protected path or CI file changed and the money limit holds. CI running or
 a review not finished is waited for; anything else leaves the PR for a
-person, said why. The draft is marked ready and merged at the head it was
-checked at (squash on GitHub).
+person: the task's `status_reason` starts "Celmis did not merge the PR: " and
+says why, its `hard_stop` is `policy` (or the stop the reason names), and a
+`policy:<task>:auto_merge` blocker holds while that reason stands. CI the git
+connection may not read is such a stop, and its blocker says what to grant:
+on GitHub, check runs are read with "Checks: Read-only" (a GitHub App's) or,
+failing that, the commit's Actions runs with "Actions: Read-only" (what a
+fine-grained token has), the latest run of each workflow, together with the
+commit's statuses ("Commit statuses: Read-only"); a combined status of
+`pending` with no status in it is no CI. `PUT /api/factory/policy` that moves
+the workspace to L2 answers `warnings`, one per repository whose CI the
+connection may not read.
+
+Every poll reads each PR's head first. A head that moved since the PR was
+recorded (someone pushed to the branch) is recorded in a new `pr` artifact
+with `moved_from`, the files the host says the PR changes now (held to the
+same protected paths and CI files) and a Celmis review of that head; the
+merge waits for that review and that head's CI. The draft is marked ready
+and merged at the head it was checked at (squash on GitHub).
 
 At every level, a merged task follows the deploy of its merge commit as the
 repository's own CD reports it (GitHub Deployments, GitLab deployments):

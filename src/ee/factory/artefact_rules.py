@@ -349,11 +349,15 @@ def _policy_holds(session, root, row) -> bool:  # noqa: ANN001
     """Until the task runs again after the refusal, or ends."""
     from src.db.models import FactoryRun
     from src.ee.factory import pipeline
+    from src.ee.factory.deploy import HELD_RULES
 
-    where = _rest(row).split(":", 1)[0]
+    where, _, rule = _rest(row).partition(":")
     run = session.get(FactoryRun, where)
     if run is None:  # refused before any run, or the merge refused: while the task waits
         task = _get_task(session, where)
+        if task is not None and rule in HELD_RULES:     # while the task still says why
+            return (task.status == "pr_open"
+                    and (task.status_reason or "").startswith(HELD_RULES[rule]))
         return task is not None and task.status in ("failed", "pr_open")
     task = _get_task(session, run.task_id)
     if task is None or task.status in ("cancelled", *MERGED):

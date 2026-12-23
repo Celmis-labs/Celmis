@@ -116,7 +116,7 @@ def test_the_whole_transition_table_is_a_decision() -> None:
                       "implementing", "planning", "pr_open"],
         "awaiting_patch_approval": ["cancelled", "failed", "verifying"],
         "awaiting_diff_review": ["cancelled", "failed", "verifying"],
-        "pr_open": ["cancelled", "changes_requested", "failed", "merged"],
+        "pr_open": ["cancelled", "changes_requested", "failed", "merged", "new"],
         "changes_requested": ["cancelled", "failed", "implementing", "planning"],
         "merged": ["measuring", "new"],
         "measuring": ["cancelled", "failed", "measured", "new"],

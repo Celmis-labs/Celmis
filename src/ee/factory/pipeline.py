@@ -2027,6 +2027,7 @@ STOPS: tuple[tuple[str, str], ...] = (
     ("the series changed protected paths", "protected_path"),
     ("the pushed branch changes protected paths", "protected_path"),
     ("files that run in CI changed", "ci_file"),
+    ("protected paths changed", "protected_path"),
     ("the secrets check did not pass", "secret"),
 )
 #: How a reason ends when the money limit refused the next run.
@@ -2038,7 +2039,12 @@ SECRETS_UNREADABLE_FIX = ("Give the git connection read access to the repository
 
 
 def stop_of(reason: str) -> str | None:
-    """The hard stop a gate reason or a failure names, if it names one."""
+    """The hard stop a gate reason or a failure names, if it names one; a PR
+    Celmis held back from the merge at L2 is one (a policy's, unless it names
+    a stop of its own)."""
+    if reason.startswith(deploy.MERGE_HELD):
+        rest = reason[len(deploy.MERGE_HELD):]
+        return next((kind for start, kind in STOPS if start in rest), "policy")
     for start, kind in STOPS:
         if reason.startswith(start):
             return kind
@@ -2571,19 +2577,36 @@ def _reconcile_blockers(session) -> None:  # noqa: ANN001
             logger.warning("factory_blockers_unreconciled task=%s", root_id, exc_info=True)
 
 
+def _pull_states(hosting, task, pulls: dict[str, dict[str, Any]]) -> dict[str, Any]:  # noqa: ANN001
+    return {slug: hosting.pull_state(hosting.remote(task.workspace_id, slug), int(p["number"]))
+            for slug, p in pulls.items()}
+
+
 def _follow_pr(session, hosting, task) -> bool:  # noqa: ANN001
     row = _latest_artifact(session, task.id, "pr")
     pulls = (row.structured or {}).get("repos") if row is not None else None
     if not pulls or (row.structured or {}).get("partial"):
         return False
-    if task.status == T.PR_OPEN.value and deploy.auto_merge(session, hosting, task, row):
-        session.refresh(task)
     try:
-        states = [hosting.pull_state(hosting.remote(task.workspace_id, slug), int(p["number"]))
-                  .state for slug, p in pulls.items()]
+        read = _pull_states(hosting, task, pulls)
     except Exception as exc:  # noqa: BLE001 — the next poll asks again
         logger.warning("factory_pr_poll_failed task=%s err=%s", task.id, type(exc).__name__)
         return False
+    if task.status == T.PR_OPEN.value and all(st.state == "open" for st in read.values()):
+        conflicted = [slug for slug, st in read.items() if st.conflicts]
+        if conflicted:
+            return deploy.rebuild(session, hosting, task, row, conflicted)
+        deploy.no_conflict(session, task)
+        if deploy.auto_merge(session, hosting, task, row,
+                             {slug: st.head_sha for slug, st in read.items()}):
+            session.refresh(task)
+            try:
+                read = _pull_states(hosting, task, pulls)
+            except Exception as exc:  # noqa: BLE001 — the next poll asks again
+                logger.warning("factory_pr_poll_failed task=%s err=%s", task.id,
+                               type(exc).__name__)
+                return False
+    states = [st.state for st in read.values()]
     if all(s == "merged" for s in states):
         target, reason = T.MERGED, ""
     elif any(s == "closed" for s in states):

@@ -52,6 +52,15 @@ class HostingError(RuntimeError):
     carries a credential or a response body."""
 
 
+class ChecksUnreadable(HostingError):
+    """The git connection may not read a commit's CI checks (HTTP 401, 403 or
+    404): a person gives the token the permission, waiting does not help."""
+
+
+#: The HTTP answers that say the token lacks a permission, not that the host is down.
+_NO_PERMISSION = frozenset({401, 403, 404})
+
+
 @dataclass(frozen=True)
 class RemoteRepo:
     workspace_id: str
@@ -93,6 +102,8 @@ class PullState:
     head_sha: str = ""
     #: The commit the merge made on the base branch (a merged PR only).
     merge_sha: str = ""
+    #: An open PR that no longer merges into its base without a conflict.
+    conflicts: bool = False
 
 
 #: What a commit's CI says, all of it together (:meth:`Hosting.checks_state`).
@@ -133,6 +144,12 @@ class Hosting(Protocol):
 
     def checks_state(self, repo: RemoteRepo, sha: str) -> ChecksState: ...
 
+    def checks_readable(self, repo: RemoteRepo) -> str: ...
+
+    def pull_files(self, repo: RemoteRepo, number: int) -> list[str]: ...
+
+    def close_pull(self, repo: RemoteRepo, number: int) -> None: ...
+
     def merge_pull(self, repo: RemoteRepo, number: int, *, sha: str) -> str: ...
 
     def deployments(self, repo: RemoteRepo, sha: str) -> list[Deploy]: ...
@@ -143,6 +160,19 @@ class Hosting(Protocol):
 
 #: GitHub check-run conclusions that are not a failure.
 _CHECK_OK = frozenset({"success", "neutral", "skipped"})
+
+
+def _latest_per_workflow(runs: list[dict]) -> list[dict]:
+    """Of a commit's Actions runs, the latest of each workflow (a re-run
+    replaces the run it repeats)."""
+    latest: dict[object, dict] = {}
+    for run in runs:
+        key = run.get("workflow_id") or run.get("name") or run.get("id")
+        seen = latest.get(key)
+        if seen is None or (int(run.get("run_attempt") or 1), int(run.get("id") or 0)) > (
+                int(seen.get("run_attempt") or 1), int(seen.get("id") or 0)):
+            latest[key] = run
+    return list(latest.values())
 
 
 class ProductHosting:
@@ -308,7 +338,9 @@ class ProductHosting:
                              "open" if data.get("state") == "open" else "closed")
                     return PullState(state, str((data.get("head") or {}).get("sha") or ""),
                                      str(data.get("merge_commit_sha") or "")
-                                     if state == "merged" else "")
+                                     if state == "merged" else "",
+                                     conflicts=state == "open" and data.get("mergeable") is False
+                                     and data.get("mergeable_state") == "dirty")
             else:
                 r = client.get(f"{repo.api_base}/projects/{self._project(repo)}"
                                f"/merge_requests/{int(number)}", headers=self._headers(repo))
@@ -320,7 +352,10 @@ class ProductHosting:
                     return PullState(state, str(data.get("sha") or ""),
                                      str(data.get("merge_commit_sha")
                                          or data.get("squash_commit_sha") or "")
-                                     if state == "merged" else "")
+                                     if state == "merged" else "",
+                                     conflicts=state == "open" and bool(
+                                         data.get("has_conflicts")
+                                         or data.get("detailed_merge_status") == "conflict"))
         raise HostingError(f"{repo.provider} did not answer about the pull request "
                            f"(HTTP {r.status_code})")
 
@@ -339,23 +374,44 @@ class ProductHosting:
 
     def checks_state(self, repo: RemoteRepo, sha: str) -> ChecksState:
         """Every check run and commit status of ``sha`` together: failure when
-        one failed, pending while one runs, none when there are none."""
+        one failed, pending while one runs, none when there are none. On
+        GitHub a token that may not read check runs (a fine-grained token has
+        no such permission; only a GitHub App does) is read through the
+        Actions runs of the commit instead, the latest run of each workflow."""
         with self._client(repo) as client:
             if repo.provider == "github":
                 base = f"{repo.api_base}/repos/{repo.full_name}/commits/{sha}"
                 runs = client.get(f"{base}/check-runs", headers=self._headers(repo),
                                   params={"per_page": 100})
                 status = client.get(f"{base}/status", headers=self._headers(repo))
-                if runs.status_code != 200 or status.status_code != 200:
+                checks = (runs.json() or {}).get("check_runs") if runs.status_code == 200 else None
+                code = str(runs.status_code)
+                if runs.status_code in _NO_PERMISSION:
+                    actions = client.get(f"{repo.api_base}/repos/{repo.full_name}/actions/runs",
+                                         headers=self._headers(repo),
+                                         params={"head_sha": sha, "per_page": 100})
+                    code = f"{runs.status_code}, Actions {actions.status_code}"
+                    if actions.status_code == 200:
+                        checks = _latest_per_workflow(
+                            (actions.json() or {}).get("workflow_runs") or [])
+                    elif actions.status_code not in _NO_PERMISSION:
+                        checks = None
+                        code = ""
+                    else:
+                        raise ChecksUnreadable(f"HTTP {code}/{status.status_code}")
+                if status.status_code in _NO_PERMISSION:
+                    raise ChecksUnreadable(f"HTTP {code}/{status.status_code}")
+                if checks is None or status.status_code != 200:
                     raise HostingError(f"github did not answer about the commit's checks "
                                        f"(HTTP {runs.status_code}/{status.status_code})")
                 states = []
-                for run in (runs.json() or {}).get("check_runs") or []:
+                for run in checks or []:
                     if run.get("status") != "completed":
                         states.append("pending")
                     else:
                         states.append("success" if run.get("conclusion") in _CHECK_OK
                                       else "failure")
+                # Only the statuses themselves: a combined "pending" with none is none.
                 for st in (status.json() or {}).get("statuses") or []:
                     raw = st.get("state")
                     states.append("success" if raw == "success" else
@@ -363,6 +419,8 @@ class ProductHosting:
             else:
                 r = client.get(f"{repo.api_base}/projects/{self._project(repo)}/pipelines",
                                headers=self._headers(repo), params={"sha": sha, "per_page": 1})
+                if r.status_code in _NO_PERMISSION:
+                    raise ChecksUnreadable(f"HTTP {r.status_code}")
                 if r.status_code != 200:
                     raise HostingError(f"gitlab did not answer about the commit's pipelines "
                                        f"(HTTP {r.status_code})")
@@ -375,6 +433,70 @@ class ProductHosting:
         if "failure" in states:
             return "failure"
         return "pending" if "pending" in states else "success"
+
+    def checks_readable(self, repo: RemoteRepo) -> str:
+        """"" when the git connection may read the CI checks of the default
+        branch's head, else what it lacks (HTTP …): what a merge at L2 reads."""
+        with self._client(repo) as client:
+            if repo.provider == "github":
+                info = client.get(f"{repo.api_base}/repos/{repo.full_name}",
+                                  headers=self._headers(repo))
+                branch = repo.branch or str((info.json() or {}).get("default_branch") or "")
+                if info.status_code != 200 or not branch:
+                    return f"the repository could not be read (HTTP {info.status_code})"
+                head = urllib.parse.quote(branch, safe="")
+            else:
+                head = repo.branch or "HEAD"
+        try:
+            self.checks_state(repo, head)
+        except ChecksUnreadable as exc:
+            return str(exc)
+        except HostingError as exc:
+            return str(exc)
+        return ""
+
+    def pull_files(self, repo: RemoteRepo, number: int) -> list[str]:
+        """Every path the PR changes, against its base (a renamed file both
+        ways), as the host reports it now."""
+        out: list[str] = []
+        with self._client(repo) as client:
+            for page in range(1, 31):
+                if repo.provider == "github":
+                    r = client.get(f"{repo.api_base}/repos/{repo.full_name}/pulls/{int(number)}"
+                                   "/files", headers=self._headers(repo),
+                                   params={"per_page": 100, "page": page})
+                    old, new = "previous_filename", "filename"
+                else:
+                    r = client.get(f"{repo.api_base}/projects/{self._project(repo)}"
+                                   f"/merge_requests/{int(number)}/diffs",
+                                   headers=self._headers(repo),
+                                   params={"per_page": 100, "page": page})
+                    old, new = "old_path", "new_path"
+                if r.status_code != 200:
+                    raise HostingError(f"{repo.provider} did not answer about the pull "
+                                       f"request's files (HTTP {r.status_code})")
+                items = r.json() or []
+                for f in items:
+                    for path in (f.get(old), f.get(new)):
+                        if path and str(path) not in out:
+                            out.append(str(path))
+                if len(items) < 100:
+                    return out
+        raise HostingError("the pull request changes more files than Celmis reads")
+
+    def close_pull(self, repo: RemoteRepo, number: int) -> None:
+        """Close the PR without merging it."""
+        with self._client(repo) as client:
+            if repo.provider == "github":
+                r = client.patch(f"{repo.api_base}/repos/{repo.full_name}/pulls/{int(number)}",
+                                 headers=self._headers(repo), json={"state": "closed"})
+            else:
+                r = client.put(f"{repo.api_base}/projects/{self._project(repo)}"
+                               f"/merge_requests/{int(number)}", headers=self._headers(repo),
+                               json={"state_event": "close"})
+            if r.status_code != 200:
+                raise HostingError(f"{repo.provider} did not close the pull request "
+                                   f"(HTTP {r.status_code})")
 
     def merge_pull(self, repo: RemoteRepo, number: int, *, sha: str) -> str:
         """Mark the draft ready and merge it while its head is still ``sha``;
@@ -509,5 +631,5 @@ def set_hosting(hosting: Hosting | None) -> Hosting | None:
     return previous
 
 
-__all__ = ["ChecksState", "Deploy", "HostingError", "Hosting", "ProductHosting", "PullRef",
+__all__ = ["ChecksState", "ChecksUnreadable", "Deploy", "HostingError", "Hosting", "ProductHosting", "PullRef",
            "PullState", "RemoteRepo", "SecretsCheck", "get_hosting", "set_hosting"]

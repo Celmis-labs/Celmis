@@ -597,6 +597,22 @@ def _overlap(mine: list[str], theirs: list[str]) -> list[str]:
                    if a == b or p._matches(a, b) or p._matches(b, a)})
 
 
+def _waits_on(steps: list, step, target_id: str) -> bool:  # noqa: ANN001
+    """``step`` waits, through the steps it depends on, for ``target_id``."""
+    by_id = {s.id: s for s in steps}
+    seen: set[str] = set()
+    todo = list(step.depends_on or [])
+    while todo:
+        dep = todo.pop()
+        if dep == target_id:
+            return True
+        if dep in seen or dep not in by_id:
+            continue
+        seen.add(dep)
+        todo.extend(by_id[dep].depends_on or [])
+    return False
+
+
 def _waits_for_overlap(session, task, plan, paths: list[str]) -> bool:  # noqa: ANN001
     """A step whose plan changes files that a sibling not merged yet planned
     to change first starts again once that sibling merged: from the new base,
@@ -609,9 +625,11 @@ def _waits_for_overlap(session, task, plan, paths: list[str]) -> bool:  # noqa: 
     parent = p._parent(session, task)
     mine = (p._utc(plan.created_at), task.external_id or "")
     first: list[tuple[Any, list[str]]] = []
-    for sib in steps_of(session, parent) if parent is not None else []:
+    siblings = list(steps_of(session, parent)) if parent is not None else []
+    for sib in siblings:
         if (sib.id == task.id or sib.id in (task.depends_on or [])
-                or sib.status in DONE | {T.FAILED.value, T.CANCELLED.value}):
+                or sib.status in DONE | {T.FAILED.value, T.CANCELLED.value}
+                or _waits_on(siblings, sib, task.id)):
             continue
         theirs = p._latest_artifact(session, sib.id, "plan")
         if theirs is None or (p._utc(theirs.created_at), sib.external_id or "") >= mine:
@@ -727,7 +745,8 @@ def summary(session, task, *, people, runs: list | None = None) -> dict[str, Any
 def hard_stop_of(session, task) -> str | None:  # noqa: ANN001
     """The hard stop ``task`` waits at, as the pages name it
     (``HardStop``): protected paths before a push, a diff the policy would
-    let through held all the same, or a money limit that refused a run."""
+    let through held all the same, a money limit that refused a run, or a PR
+    Celmis held back from the merge at L2."""
     from src.ee.factory import pipeline as p
 
     if task.status == T.AWAITING_PATCH_APPROVAL.value:
@@ -736,7 +755,7 @@ def hard_stop_of(session, task) -> str | None:  # noqa: ANN001
         diff = p._latest_artifact(session, task.id, "diff")
         reason = str((diff.structured or {}).get("gate_reason") or "") if diff else ""
         return p.stop_of(reason) if reason else None
-    if task.status == T.FAILED.value:
+    if task.status in (T.FAILED.value, T.PR_OPEN.value):
         return p.stop_of(task.status_reason or "")
     return None
 
@@ -756,9 +775,13 @@ def _step_number(step) -> int | None:  # noqa: ANN001
 
 
 def _cap(session, task, pol) -> float:  # noqa: ANN001
-    """The task's money limit: the one its start recorded, else the policy's."""
+    """The task's money limit: while it runs, the policy's now (what its next
+    run is held to, raised or lowered); once it ended, the one its last run
+    was held to."""
     from src.ee.factory import pipeline as p
 
+    if task.status not in DONE | {T.FAILED.value, T.CANCELLED.value}:
+        return float(pol.task_cost_limit_usd)
     base = p._base_row(session, task)
     recorded = (base.structured or {}).get("task_cost_limit_usd") if base is not None else None
     return float(recorded if recorded is not None else pol.task_cost_limit_usd)

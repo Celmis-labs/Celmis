@@ -40,6 +40,16 @@
 - **A complex task's steps share files, money and checks safely.** A step whose plan changes files a sibling not merged yet planned first waits for that sibling's merge and starts again from the new base, so side-by-side steps never open conflicting PRs. The complex task's money limit now holds it and its steps together and stops a step's run that would pass it. A step's checks include those of the steps already merged. What holds a task whatever the autonomy (protected paths, CI files, the secrets check, files outside the plan, the money limit) is named as `hard_stop` on the complex task, its steps and the overview; a secrets check that could not read the secrets says what to grant.
 - `GET /api/factory/runner/whoami` adds `repo_names`, the runner's repositories as `owner/name`.
 
+- **At L2 a PR that does not merge on its own says why, and a step whose PR conflicts starts
+  again by itself.** A PR Celmis holds back from the merge gives its task a reason and a
+  blocker; CI the git connection may not read is one, with the permission to grant, and on
+  GitHub a token without "Checks" (every fine-grained token) has the commit's Actions runs read
+  instead, with "Actions: Read-only". Moving the workspace to L2 warns of each repository whose
+  CI cannot be read. A PR whose head someone pushed is merged only at that head, after a Celmis
+  review of it and its CI, its files held to the hard stops. At L1 and L2 a step's PR that
+  conflicts with its base is closed and the step starts again from the new base, at most
+  twice; any other conflict waits for a person.
+
 ### Changed
 
 - **The Software Factory is off unless the operator sets `CELMIS_FACTORY_ENABLED=true`.** Off
@@ -142,6 +152,10 @@
 - A complex task's ETA is a range from the workspace's own history: p50 to p80 of each stage's run time over the runs the task and its steps still need, plus the usual wait for people at the gates left (none at L2); no number until every stage has three runs behind it, counted where the task runs or, with fewer there, everywhere, and from complex tasks' steps alone once there are three of a stage, since a step outweighs the workspace's usual task. Each gate ahead counts on its own: a step not merged waits for its plan, its diff and its merge at L0, for its merge at L1.
 
 ### Tests
+- A PR held at L2 by CI that cannot be read, a moved head, a conflict of a step or of a plain
+  task, the Actions-runs fallback and a raised money limit are tested
+  (`tests/ee/test_a_pr_at_l2_merges_its_current_head_or_says_why_not.py`,
+  `tests/ee/test_the_factory_pipeline_s_parts.py`).
 
 - **A factory task reaches a merged PR through the real runner and engine-host.** The API over
   ASGI, the pipeline's ticks, `serve(once)` of the runner, engine-host in the process on a fake

@@ -12,10 +12,19 @@ these hold, read on each PR poll (``pipeline.poll_factory_prs``):
 * the task's money limit holds.
 
 CI still running, or a review not finished, is waited for. Anything else is a
-hard stop: the PR stays for a person, told why, and the artefact rules keep
-it as a blocker (``policy_denied``). The draft is marked ready and merged
-with the head it was checked at, so a commit pushed meanwhile is never merged
-unread.
+hard stop: the PR stays for a person, the task's reason says why (CI checks
+the token may not read, with the permission it needs), and the artefact
+rules keep it as a blocker (``policy_denied``). Every poll reads the PR's
+head first: a head that moved since the PR was recorded (a person's push) is
+recorded, its files read from the host and a Celmis review asked for it, and
+the merge waits for that review and that head's CI. The draft is marked
+ready and merged with the head it was checked at, so a commit pushed
+meanwhile is never merged unread.
+
+**A PR that no longer merges.** At L1 and L2 a step of a complex task whose
+PR conflicts with its base (a sibling merged first) is rebuilt: Celmis
+closes the PR and the step starts again from the new base, at most
+:data:`MAX_REBUILDS` times. Any other task's conflict waits for a person.
 
 **The deploy.** Celmis never deploys and holds no deploy credential: it reads
 what the repository's own CD reports for the merge commit (GitHub
@@ -53,6 +62,18 @@ AUTO_MERGED = "merged by Celmis at autonomy L2: CI green, the Celmis review clea
 DEPLOYING = "the merge is being deployed"
 DEPLOYED = "the merge was deployed"
 NO_STEP_DEPLOY_FAILED = "a step's deploy failed"
+#: How a task's reason starts while Celmis holds its PR back from the merge.
+MERGE_HELD = "Celmis did not merge the PR: "
+CHECKS_UNREADABLE = "the commit's CI checks could not be read"
+CHECKS_UNREADABLE_FIX = ("Give the git connection read access to the commits' CI (on GitHub, "
+                         "the token needs \"Actions: Read-only\" and \"Commit statuses: "
+                         "Read-only\" on the repository, or a GitHub App \"Checks: Read-only\"; "
+                         "on GitLab, the read_api scope), or merge the PR yourself")
+CONFLICTS = "the PR no longer merges into its base"
+REBUILT = (f"{CONFLICTS} (a change merged there first): Celmis closed it and starts the "
+           "step again from the new base")
+#: How often a step's PR is rebuilt on a new base before a person resolves it.
+MAX_REBUILDS = 2
 
 
 # ─── auto-merge ──────────────────────────────────────────────────────
@@ -82,12 +103,18 @@ def _review_holds(row) -> str:  # noqa: ANN001
 
 def _change_holds(session, task, row, pol: policies.Policy) -> str:  # noqa: ANN001
     """Why the change itself keeps the PR from merging: protected paths, CI
-    files, the money limit."""
+    files, the money limit. The files are the diff's, or, once the head moved
+    outside Celmis, what the host says the PR changes."""
     from src.ee.factory import pipeline as p
 
-    run_id = (row.structured or {}).get("run_id")
-    diff = p._artifact_for_run(session, task.id, "diff", run_id) if run_id else None
-    repos = dict((diff.structured or {}).get("repos") or {}) if diff is not None else {}
+    moved = (row.structured or {}).get("files")
+    if isinstance(moved, dict):
+        repos = {slug: {"files": [["M", path] for path in paths]}
+                 for slug, paths in moved.items()}
+    else:
+        run_id = (row.structured or {}).get("run_id")
+        diff = p._artifact_for_run(session, task.id, "diff", run_id) if run_id else None
+        repos = dict((diff.structured or {}).get("repos") or {}) if diff is not None else {}
     if not repos:
         return "the PR's diff is not recorded"
     ci = run_evidence.ci_files(repos)
@@ -105,9 +132,14 @@ def _change_holds(session, task, row, pol: policies.Policy) -> str:  # noqa: ANN
 
 
 def _ci_holds(hosting, task, pulls: dict[str, dict[str, Any]]) -> str:  # noqa: ANN001
+    from src.ee.factory.hosting import ChecksUnreadable
+
     for slug, pull in sorted(pulls.items()):
-        state = hosting.checks_state(hosting.remote(task.workspace_id, slug),
-                                     str(pull["head_sha"]))
+        try:
+            state = hosting.checks_state(hosting.remote(task.workspace_id, slug),
+                                         str(pull["head_sha"]))
+        except ChecksUnreadable as exc:
+            return f"{slug}: {CHECKS_UNREADABLE} ({exc})"
         if state == "pending":
             return WAIT
         if state == "none":
@@ -117,9 +149,69 @@ def _ci_holds(hosting, task, pulls: dict[str, dict[str, Any]]) -> str:  # noqa: 
     return ""
 
 
-def auto_merge(session, hosting, task, row) -> bool:  # noqa: ANN001
-    """At L2, merge the task's open PRs when nothing holds them. True when
-    they were merged (the task moves to MERGED on the same poll)."""
+#: The blockers a held PR raises, by the start of the task's reason; each
+#: holds while the task is PR_OPEN and its reason still starts so.
+HELD_RULES = {"auto_merge": MERGE_HELD, "conflict": CONFLICTS}
+
+
+def _held(session, task, reason: str, *, rule: str = "auto_merge", action: str = "") -> None:  # noqa: ANN001
+    """The task says why its PR waits for a person, and the blocker holds it."""
+    from src.ee.factory import pipeline as p
+
+    if task.status_reason != reason[:500]:
+        task.status_reason = reason[:500]
+        session.commit()
+    p._emit(session, "policy_denied", task, run=None, rule=rule, detail=reason[:2000],
+            action=action)
+
+
+def _unheld(session, task, *rules: str) -> None:  # noqa: ANN001
+    """Nothing of ``rules`` holds the PR any more."""
+    if any((task.status_reason or "").startswith(HELD_RULES[r]) for r in rules):
+        task.status_reason = ""
+        session.commit()
+
+
+def _moved_heads(session, hosting, task, row, heads: dict[str, str]) -> bool:  # noqa: ANN001
+    """A head that moved outside Celmis since the PR was recorded: record it,
+    with the files the PR changes now and a Celmis review of it. True when
+    one moved (the merge waits for that review and that head's CI)."""
+    from src.ee.factory import pipeline as p
+
+    pulls = dict((row.structured or {}).get("repos") or {})
+    moved = {slug: sha for slug, sha in heads.items()
+             if sha and slug in pulls and sha != pulls[slug].get("head_sha")}
+    if not moved:
+        return False
+    files = dict((row.structured or {}).get("files") or {})
+    for slug in pulls:
+        remote = hosting.remote(task.workspace_id, slug)
+        files[slug] = hosting.pull_files(remote, int(pulls[slug]["number"]))
+    for slug, sha in moved.items():
+        remote = hosting.remote(task.workspace_id, slug)
+        try:
+            review = hosting.request_review(remote, int(pulls[slug]["number"]),
+                                            workspace_id=task.workspace_id,
+                                            user_id=task.accountable_user_id or "default")
+        except Exception as exc:  # noqa: BLE001 — without a review the merge waits for one
+            logger.warning("factory_review_not_queued task=%s err=%s", task.id,
+                           type(exc).__name__)
+            review = None
+        pulls[slug] = {**pulls[slug], "head_sha": sha, "review_run_id": review}
+    structured = {**(row.structured or {}), "repos": pulls, "files": files,
+                  "moved_from": {slug: (row.structured or {})["repos"][slug].get("head_sha")
+                                 for slug in moved}}
+    p._add_artifact(session, task, "pr", json.dumps(pulls, sort_keys=True), structured,
+                    author="celmis")
+    session.commit()
+    logger.info("factory_pr_head_moved task=%s repos=%s", task.id, sorted(moved))
+    return True
+
+
+def auto_merge(session, hosting, task, row, heads: dict[str, str] | None = None) -> bool:  # noqa: ANN001
+    """At L2, merge the task's open PRs when nothing holds them, at ``heads``
+    (each PR's head now, as the poll read it). True when they were merged
+    (the task moves to MERGED on the same poll)."""
     from src.ee.factory import pipeline as p
 
     pol = policies.for_workspace(session, task.workspace_id)
@@ -127,16 +219,21 @@ def auto_merge(session, hosting, task, row) -> bool:  # noqa: ANN001
     if pol.autonomy != "L2" or task.status != T.PR_OPEN.value or not pulls:
         return False
     try:
+        if heads and _moved_heads(session, hosting, task, row, heads):
+            _unheld(session, task, "auto_merge")
+            return False
         why = (_change_holds(session, task, row, pol) or _review_holds(row)
                or _ci_holds(hosting, task, pulls))
     except Exception as exc:  # noqa: BLE001 — the next poll asks again
+        session.rollback()
         logger.warning("factory_auto_merge_unread task=%s err=%s", task.id, type(exc).__name__)
         return False
     if why == WAIT:
+        _unheld(session, task, "auto_merge")
         return False
     if why:
-        p._emit(session, "policy_denied", task, run=None, rule="auto_merge",
-                detail=f"Celmis did not merge the PR: {why}"[:2000])
+        _held(session, task, f"{MERGE_HELD}{why}",
+              action=CHECKS_UNREADABLE_FIX if CHECKS_UNREADABLE in why else "")
         return False
     merged: dict[str, str] = {}
     try:
@@ -150,6 +247,51 @@ def auto_merge(session, hosting, task, row) -> bool:  # noqa: ANN001
         return False
     p._audit("factory.auto_merged", task, actor="celmis", detail={"merges": merged})
     logger.info("factory_auto_merged task=%s repos=%s", task.id, sorted(merged))
+    return True
+
+
+def no_conflict(session, task) -> None:  # noqa: ANN001
+    """The PR merges into its base again (a person resolved it)."""
+    _unheld(session, task, "conflict")
+
+
+def rebuild(session, hosting, task, row, conflicted: list[str]) -> bool:  # noqa: ANN001
+    """An open PR that conflicts with its base: a step of a complex task at
+    L1 or L2 starts again from the new base (its PR closed), at most
+    :data:`MAX_REBUILDS` times; any other task, or a step past that, waits
+    for a person, told why. True when the step started again."""
+    from src.ee.factory import complex as cx
+    from src.ee.factory import pipeline as p
+
+    pol = policies.for_workspace(session, task.workspace_id)
+    where = ", ".join(sorted(conflicted))
+    done = len(p._artifacts(session, task.id, "rebuild"))
+    if pol.autonomy == "L0" or not cx.is_step(task) or done >= MAX_REBUILDS:
+        tried = (f"; Celmis started it again from a new base {done} time(s) already"
+                 if done else "")
+        _held(session, task, f"{CONFLICTS} ({where}){tried}", rule="conflict",
+              action="Resolve the conflict on the PR, or cancel the task")
+        return False
+    pulls = (row.structured or {}).get("repos") or {}
+    try:
+        for slug, pull in sorted(pulls.items()):
+            hosting.close_pull(hosting.remote(task.workspace_id, slug), int(pull["number"]))
+    except Exception as exc:  # noqa: BLE001 — the next poll asks again
+        logger.warning("factory_rebuild_not_closed task=%s err=%s", task.id, type(exc).__name__)
+        return False
+    p._add_artifact(session, task, "rebuild", json.dumps({"pr_id": row.id, "repos": conflicted}),
+                    {"pr_id": row.id, "repos": sorted(conflicted),
+                     "pulls": {s: pull.get("url") for s, pull in pulls.items()}},
+                    author="celmis")
+    if not p._move(session, task, T.PR_OPEN, T.NEW, REBUILT):
+        session.rollback()
+        return False
+    session.commit()
+    p._audit("factory.step_rebuilt", task, actor="celmis",
+             detail={"closed": {s: pull.get("url") for s, pull in pulls.items()},
+                     "repos": sorted(conflicted)})
+    logger.info("factory_step_rebuilt task=%s repos=%s", task.id, sorted(conflicted))
+    p.kick()
     return True
 
 
@@ -299,5 +441,6 @@ def follow_parent(session, task) -> bool:  # noqa: ANN001
     return True
 
 
-__all__ = ["AUTO_MERGED", "DEPLOY_WAIT_HOURS", "auto_merge", "follow_deploy", "follow_parent",
-           "record_merge"]
+__all__ = ["AUTO_MERGED", "CHECKS_UNREADABLE", "CHECKS_UNREADABLE_FIX", "CONFLICTS",
+           "DEPLOY_WAIT_HOURS", "MAX_REBUILDS", "MERGE_HELD", "REBUILT", "auto_merge",
+           "follow_deploy", "follow_parent", "no_conflict", "rebuild", "record_merge"]

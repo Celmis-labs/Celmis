@@ -70,6 +70,14 @@ class FakeHosting:
     deploys: dict[str, list] = field(default_factory=dict)
     merged: list[tuple[int, str]] = field(default_factory=list)
     reverts: list[dict] = field(default_factory=list)
+    #: A PR's head now, when something outside Celmis pushed to it, and the
+    #: files the host says it changes; the PRs that conflict with their base;
+    #: the PRs Celmis closed; what a check of the token's permissions answers.
+    heads: dict[int, str] = field(default_factory=dict)
+    files: dict[int, list[str]] = field(default_factory=dict)
+    conflicts: set[int] = field(default_factory=set)
+    closed: list[int] = field(default_factory=list)
+    checks_unreadable: str = ""
 
     def remote(self, workspace_id: str, slug: str) -> RemoteRepo:
         return RemoteRepo(workspace_id=workspace_id, slug=slug, provider="github",
@@ -105,10 +113,26 @@ class FakeHosting:
 
     def pull_state(self, repo: RemoteRepo, number: int) -> PullState:
         state = self.states[number]
-        return PullState(state, merge_sha=f"{number:040x}" if state == "merged" else "")  # type: ignore[arg-type]
+        return PullState(state, self.heads.get(number, ""),  # type: ignore[arg-type]
+                         merge_sha=f"{number:040x}" if state == "merged" else "",
+                         conflicts=state == "open" and number in self.conflicts)
 
     def checks_state(self, repo: RemoteRepo, sha: str) -> str:
+        if self.checks_unreadable:
+            from src.ee.factory.hosting import ChecksUnreadable
+
+            raise ChecksUnreadable(self.checks_unreadable)
         return self.ci
+
+    def checks_readable(self, repo: RemoteRepo) -> str:
+        return self.checks_unreadable
+
+    def pull_files(self, repo: RemoteRepo, number: int) -> list[str]:
+        return list(self.files.get(number, []))
+
+    def close_pull(self, repo: RemoteRepo, number: int) -> None:
+        self.closed.append(number)
+        self.states[number] = "closed"
 
     def merge_pull(self, repo: RemoteRepo, number: int, *, sha: str) -> str:
         self.merged.append((number, sha))
