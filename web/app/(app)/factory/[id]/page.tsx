@@ -213,11 +213,11 @@ function TaskView({ id, status }: { id: string; status: FactoryStatusDoc }) {
         log={<div className="space-y-4"><TaskBody task={d} status={status} /></div>}
         ownGate={<OwnGate task={d} status={status} />}
         ownWait={ownWait}
-        // A stopped step runs again from implementation while its plan
-        // holds, else from the start; offered to who decides the task's
-        // gates (the server asks the same right of the step).
+        // A stopped step runs again where the server says it can (its
+        // retry_from); offered to who decides the task's gates (a step's
+        // repositories are among the task's).
         retryStep={(stepId) => (
-          <RetryButton taskId={stepId} canReview={d.can_review} status={status} from="implement-or-start" />
+          <RetryButton taskId={stepId} canReview={d.can_review} status={status} from="where-it-can" />
         )}
       />
     );

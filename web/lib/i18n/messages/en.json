@@ -7373,5 +7373,7 @@
   "factory.stopped.overCap": "Over the task's money limit: {spent} of {cap}.",
   "factory.stopped.overCapWhy": "A run may cost up to {budget}, so the next one does not start.",
   "factory.stopped.raiseCap": "The workspace owner raises the limit (the run budget times the task cost multiple) in",
-  "factory.stopped.openSettings": "Factory settings"
+  "factory.stopped.openSettings": "Factory settings",
+  "factory.stopped.raiseFirst": "Raise the money limit first: a step tried again now would stop at its first run.",
+  "factory.retryTask.overLimit": "The complex task's money limit stops this run."
 }

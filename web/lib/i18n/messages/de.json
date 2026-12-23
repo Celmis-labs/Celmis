@@ -7373,5 +7373,7 @@
   "factory.stopped.overCap": "Über dem Geldlimit der Aufgabe: {spent} von {cap}.",
   "factory.stopped.overCapWhy": "Ein Lauf kann bis zu {budget} kosten, daher startet der nächste nicht.",
   "factory.stopped.raiseCap": "Der Eigentümer des Arbeitsbereichs erhöht das Limit (Laufbudget × Kostenfaktor der Aufgabe) in den",
-  "factory.stopped.openSettings": "Factory-Einstellungen"
+  "factory.stopped.openSettings": "Factory-Einstellungen",
+  "factory.stopped.raiseFirst": "Erhöhen Sie zuerst das Geldlimit: Ein jetzt erneut versuchter Schritt hielte bei seinem ersten Lauf an.",
+  "factory.retryTask.overLimit": "Das Geldlimit der komplexen Aufgabe hält diesen Lauf an."
 }

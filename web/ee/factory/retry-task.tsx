@@ -16,6 +16,7 @@
  * on every repository of the task), the right the server asks for a retry.
  */
 
+import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RotateCcwIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -23,25 +24,63 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { factoryWriteApi } from "@/ee/factory/factory-api";
 import { ApiError } from "@/lib/api";
-import type { FactoryStatusDoc, FactoryTaskDetail } from "@/lib/factory";
+import { factoryApi, type FactoryStatusDoc, type FactoryTaskDetail } from "@/lib/factory";
 import { useT } from "@/lib/i18n";
 import { useToken } from "@/lib/use-token";
+import { cn } from "@/lib/utils";
 
 type From = "start" | "implement";
 
-/** `implement` while the approved plan still holds, else `start`: the server
- *  answers 409 to an implementation it cannot take, and `start` is tried
- *  then. For a line of the overview, which does not carry `retry_from`. */
-type Retry = From | "implement-or-start";
+/** `where-it-can`: where the server says the task can start again (its
+ *  `retry_from`, read first), for a line that does not carry it (the
+ *  overview, a stopped complex task's banner). One POST: a refusal is shown,
+ *  never answered by a start that plans (and pays) again. */
+type Retry = From | "where-it-can";
 
 export async function retryAs(token: string, taskId: string, from: Retry) {
-  if (from !== "implement-or-start") return factoryWriteApi.retry(token, taskId, from);
-  try {
-    return await factoryWriteApi.retry(token, taskId, "implement");
-  } catch (err) {
-    if (err instanceof ApiError && err.status === 409) return factoryWriteApi.retry(token, taskId, "start");
-    throw err;
-  }
+  if (from !== "where-it-can") return factoryWriteApi.retry(token, taskId, from);
+  const task = await factoryApi.task(token, taskId);
+  return factoryWriteApi.retry(token, taskId, task.retry_from ?? "start");
+}
+
+/** The complex task's money limit refuses the run (402): not an error of
+ *  the click, a limit the owner raises in the factory's settings. */
+const overLimit = (err: Error) => (err instanceof ApiError ? err.status : 0) === 402;
+
+/** What a refused retry says: our sentence, and the server's own words. */
+function refusal(t: ReturnType<typeof useT>, err: Error): { title: string; detail?: string } {
+  const code = err instanceof ApiError ? err.status : 0;
+  const title = code === 402 ? t("factory.retryTask.overLimit")
+    : code === 409 ? t("factory.retryTask.changed")
+    : code === 403 ? t("factory.gates.noReview")
+      : code === 404 || code === 405 ? t("factory.retryTask.unavailable")
+        : t("factory.retryTask.failed");
+  const detail = err.message && err.message !== title ? err.message : undefined;
+  return { title, detail };
+}
+
+/** A refusal under the button as well as in a toast: a toast goes by, and
+ *  a click that did nothing must say so where it was made. */
+function Refused({ error }: { error: Error | null }) {
+  const t = useT();
+  if (!error) return null;
+  const { title, detail } = refusal(t, error);
+  const limit = overLimit(error);
+  return (
+    <p
+      role="alert"
+      className={cn("basis-full text-xs [overflow-wrap:anywhere]",
+        limit ? "text-[var(--color-foreground)]" : "text-[var(--color-destructive)]")}
+    >
+      {title}
+      {detail && <span className="block text-[var(--color-muted-foreground)]">{detail}</span>}
+      {limit && (
+        <Link href="/factory?settings=1" className="mt-0.5 inline-block font-medium underline underline-offset-4">
+          {t("factory.stopped.openSettings")}
+        </Link>
+      )}
+    </p>
+  );
 }
 
 function useRetry(taskId: string) {
@@ -52,13 +91,10 @@ function useRetry(taskId: string) {
     mutationFn: (from: Retry) => retryAs(token!, taskId, from),
     onSuccess: () => toast.success(t("factory.retryTask.done")),
     onError: (err) => {
-      const code = err instanceof ApiError ? err.status : 0;
-      toast.error(
-        code === 409 ? t("factory.retryTask.changed")
-          : code === 403 ? t("factory.gates.noReview")
-            : code === 404 || code === 405 ? t("factory.retryTask.unavailable")
-              : err.message || t("factory.retryTask.failed"),
-      );
+      // The limit is said under the button, with the way to raise it.
+      if (overLimit(err)) return;
+      const { title, detail } = refusal(t, err);
+      toast.error(title, detail ? { description: detail } : undefined);
     },
     // Whatever the answer, the task and the overview are read again.
     onSettled: () => {
@@ -101,27 +137,31 @@ export function RetryTask({ task, status }: { task: FactoryTaskDetail; status: F
           {t("factory.retryTask.implement")}
         </Button>
       )}
+      <Refused error={retry.error} />
     </div>
   );
 }
 
 /** A line of the overview's "Blocked" run again: a failed task from the
- *  start; a cancelled step from implementation while its plan still holds,
- *  else from the start. The choice of step is on the task's page. */
+ *  start; a stopped step where the server says it can start. The choice of
+ *  step is on the task's page. */
 export function RetryButton({ taskId, canReview, status, from = "start" }: {
   taskId: string;
   /** The line's `can_review`: absent is no. */
   canReview?: boolean;
   status: FactoryStatusDoc;
-  from?: "start" | "implement-or-start";
+  from?: "start" | "where-it-can";
 }) {
   const t = useT();
   const retry = useRetry(taskId);
   if (!status.licensed || canReview !== true) return null;
   return (
-    <Button size="sm" variant="outline" loading={retry.isPending} onClick={() => retry.mutate(from)}>
-      <RotateCcwIcon aria-hidden className="size-4" />
-      {t("factory.retryTask.start")}
-    </Button>
+    <div className="flex flex-wrap items-center gap-2">
+      <Button size="sm" variant="outline" loading={retry.isPending} onClick={() => retry.mutate(from)}>
+        <RotateCcwIcon aria-hidden className="size-4" />
+        {t("factory.retryTask.start")}
+      </Button>
+      <Refused error={retry.error} />
+    </div>
   );
 }

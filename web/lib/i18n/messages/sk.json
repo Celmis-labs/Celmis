@@ -7373,5 +7373,7 @@
   "factory.stopped.overCap": "Nad finančným limitom úlohy: {spent} z {cap}.",
   "factory.stopped.overCapWhy": "Beh môže stáť až {budget}, preto ďalší nezačne.",
   "factory.stopped.raiseCap": "Vlastník pracovného priestoru zvýši limit (rozpočet behu × násobok nákladov úlohy) v",
-  "factory.stopped.openSettings": "nastaveniach továrne"
+  "factory.stopped.openSettings": "nastaveniach továrne",
+  "factory.stopped.raiseFirst": "Najprv zvýšte finančný limit: krok spustený znova teraz by sa zastavil hneď pri prvom behu.",
+  "factory.retryTask.overLimit": "Finančný limit zloženej úlohy tento beh zastavuje."
 }

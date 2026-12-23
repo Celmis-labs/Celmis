@@ -7373,5 +7373,7 @@
   "factory.stopped.overCap": "작업 비용 한도 초과: {spent} / {cap}.",
   "factory.stopped.overCapWhy": "한 번 실행에 최대 {budget}이(가) 들 수 있어 다음 실행이 시작되지 않습니다.",
   "factory.stopped.raiseCap": "워크스페이스 소유자가 한도(실행 예산 × 작업 비용 배수)를 다음에서 올립니다:",
-  "factory.stopped.openSettings": "팩토리 설정"
+  "factory.stopped.openSettings": "팩토리 설정",
+  "factory.stopped.raiseFirst": "먼저 비용 한도를 올리세요. 지금 단계를 다시 시도하면 첫 실행에서 멈춥니다.",
+  "factory.retryTask.overLimit": "복합 작업의 비용 한도 때문에 이 실행을 시작할 수 없습니다."
 }

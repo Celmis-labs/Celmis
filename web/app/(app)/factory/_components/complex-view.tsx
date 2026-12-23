@@ -401,7 +401,9 @@ function StoppedNote({ stopped, retryStep }: {
   retryStep?: (stepId: string) => React.ReactNode;
 }) {
   const t = useT();
-  const retry = stopped.actions.includes("retry_step") ? retryStep : undefined;
+  // Over the money limit a retried step would stop again at its first run:
+  // the limit is raised first.
+  const retry = stopped.actions.includes("retry_step") && !stopped.over_cap ? retryStep : undefined;
   return (
     <div
       role="status"
@@ -424,6 +426,9 @@ function StoppedNote({ stopped, retryStep }: {
             {s.stop && <p className="text-xs"><HardStopMark stop={s.stop} /></p>}
             {s.reason && <p className="text-xs text-[var(--color-muted-foreground)]">{s.reason}</p>}
             {retry && <div className="pt-1">{retry(s.task_id)}</div>}
+            {stopped.over_cap && stopped.actions.includes("retry_step") && (
+              <p className="text-xs">{t("factory.stopped.raiseFirst")}</p>
+            )}
           </div>
         ))}
         {stopped.over_cap && (
