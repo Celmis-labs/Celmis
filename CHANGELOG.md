@@ -20,6 +20,24 @@ derives it from there.
 
 ## [Unreleased]
 
+## [3.4.2] — 2026-12-24
+
+### Changed
+
+- **Every paid licence now comes with the Celmis Commercial Licence.** A company that pays
+  may use Celmis under `COMMERCIAL-LICENSE.md` instead of the AGPL and keep its changes
+  private. Without a paid licence nothing changes: the AGPL and `LICENSE_EE` apply.
+- **The README, `LICENSING.md` and `LICENSE_EE` name the Software Factory** among the
+  licensed features, and the README describes it and its free trial. Contributions are now
+  accepted under the AGPL with permission to offer them under the commercial licence too.
+
+### Fixed
+
+- **A task tried again from its implementation goes on from the work it ran out of budget on.**
+  It used to start again from nothing, so raising the run budget and trying again lost every
+  budget step before. Now the first attempt is handed that work, up to 400 KB, and a failed task
+  keeps it until it is tried again.
+
 ## [3.4.1] — 2026-12-24
 
 ### Fixed
