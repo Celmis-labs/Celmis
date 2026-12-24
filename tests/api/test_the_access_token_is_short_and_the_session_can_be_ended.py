@@ -15,6 +15,7 @@ What is pinned here:
 
 from __future__ import annotations
 
+import itertools
 from datetime import UTC, datetime
 
 import pytest
@@ -42,10 +43,19 @@ def _credentials_table(tmp_path_factory):
     budget._ENGINE = previous
 
 
-@pytest.fixture(scope="module")
+_ADDRESSES = itertools.count(1)
+
+
+@pytest.fixture()
 def client(_credentials_table) -> TestClient:
+    """A client at an address of its own: the sign-in limit (10 a minute from
+    one address, src/api/middleware.py) is counted per test, not shared with
+    the tests that ran before it in the same process."""
     from src.api.main import app
-    return TestClient(app, raise_server_exceptions=False)
+
+    n = next(_ADDRESSES)
+    return TestClient(app, raise_server_exceptions=False,
+                      client=(f"10.77.{n // 250}.{n % 250 + 1}", 50000))
 
 
 @pytest.fixture()
