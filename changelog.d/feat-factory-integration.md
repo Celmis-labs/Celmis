@@ -11,3 +11,7 @@
 - **A finished complex task is shown against the limit its steps ran under.** Its `cap_usd` was
   the limit recorded when it decomposed, so a tree whose limit was raised later read as spent far
   past it ("$15.81 of $6.00").
+- **The work so far outlives a lost run.** A budget step that was lost, or handed back nothing,
+  used to end the chain: the next step started again from nothing. It now hands on what it was
+  handed. A step that started from nothing while earlier work is known is weighed against that
+  work, and the one that changes more lines goes on.
