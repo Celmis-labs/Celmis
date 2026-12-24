@@ -23,7 +23,7 @@ import {
   type AutonomyLevel, type ComplexTaskSummary, type FactoryMoney,
   type FactoryOverview, type HardStop, type OverviewItem,
 } from "@/lib/factory-complex";
-import { usd } from "@/lib/factory";
+import { usd, type AutonomySource } from "@/lib/factory";
 import { formatDateTime } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -190,9 +190,20 @@ export function HardStopMark({ stop }: { stop: HardStop }) {
 /** "Autonomy L1", with what the level means on hover and on focus. The
  *  bubble is painted into <body>: the chip sits in places that clip (a
  *  header's badge is cut to its line). */
-export function AutonomyChip({ level }: { level: AutonomyLevel }) {
+const SOURCE_KEY: Record<AutonomySource, string> = {
+  task: "factory.autonomy.sourceTask",
+  parent: "factory.autonomy.sourceParent",
+  workspace: "factory.autonomy.sourceWorkspace",
+};
+
+/** The level a task runs at and, given `source`, where that level comes
+ *  from: the task's own setting, its complex task's, or the workspace's. */
+export function AutonomyChip({ level, source }: { level: AutonomyLevel; source?: AutonomySource | null }) {
   const t = useT();
-  const chip = t("factory.autonomy.chip", { level });
+  const from = source && SOURCE_KEY[source] ? t(SOURCE_KEY[source]) : null;
+  const chip = from
+    ? t("factory.autonomy.chipFrom", { level, source: from })
+    : t("factory.autonomy.chip", { level });
   const meaning = t(AUTONOMY_KEY[level]);
   return (
     <FloatingTooltip label={meaning} side="bottom">

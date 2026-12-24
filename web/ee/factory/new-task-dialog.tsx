@@ -43,6 +43,9 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   DESCRIPTION_MAX, TITLE_MAX, factoryWriteApi, repoPickable, trialReposOver, withinTrialRepos,
 } from "@/ee/factory/factory-api";
+import {
+  AutonomyFields, autonomyField, effectiveLevel, workspaceLevelOf, type AutonomyChoice,
+} from "@/ee/factory/task-autonomy";
 import { api, type RepoOut } from "@/lib/api";
 import { FACTORY_STATUS_KEY, type FactoryStatusDoc } from "@/lib/factory";
 import { useT } from "@/lib/i18n";
@@ -91,6 +94,8 @@ function NewTaskForm({ status, onDone }: { status: FactoryStatusDoc; onDone: () 
   const [description, setDescription] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const [complex, setComplex] = useState(false);
+  // Offered to the workspace's owner only: anyone else's level would be a 403.
+  const [autonomy, setAutonomy] = useState<AutonomyChoice>("workspace");
 
   const repos = useQuery({
     queryKey: ["repos"],
@@ -108,6 +113,7 @@ function NewTaskForm({ status, onDone }: { status: FactoryStatusDoc; onDone: () 
         description: description.trim(),
         repo_slugs: picked,
         size_class: complex ? "complex" : "small",
+        ...autonomyField(!!status.can_grant, autonomy),
       }),
     onSuccess: (task) => {
       toast.success(t("factory.new.created"));
@@ -167,6 +173,15 @@ function NewTaskForm({ status, onDone }: { status: FactoryStatusDoc; onDone: () 
           <p className="text-xs text-[var(--color-muted-foreground)]">{t("factory.new.complexHint")}</p>
         </div>
       </div>
+      {status.can_grant && (
+        <fieldset className="space-y-1.5">
+          <legend className="text-sm font-medium">{t("factory.taskAutonomy.label")}</legend>
+          <AutonomyFields value={autonomy} onChange={setAutonomy} workspaceLevel={workspaceLevelOf(status)} />
+          {effectiveLevel(autonomy, workspaceLevelOf(status)) === "L2" && (
+            <Callout tone="warning" variant="soft">{t("factory.policy.l2Warning")}</Callout>
+          )}
+        </fieldset>
+      )}
       <fieldset className="space-y-1.5">
         <legend className="text-sm font-medium">{t("factory.new.reposLabel")}</legend>
         {repos.isError ? (

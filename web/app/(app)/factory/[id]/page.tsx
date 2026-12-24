@@ -17,6 +17,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeftIcon, ExternalLinkIcon, OctagonAlertIcon, ScrollTextIcon } from "lucide-react";
 
 import { ComplexView } from "@/app/(app)/factory/_components/complex-view";
+import { AutonomyChip } from "@/app/(app)/factory/_components/overview";
 import { ChangesTab, PlanGate, SpecGate } from "@/app/(app)/factory/_components/gates";
 import { FactoryGate, LicenceBanner, NotFound } from "@/app/(app)/factory/_components/states";
 import {
@@ -37,6 +38,7 @@ import { canCommentOnPlan, PlanComments } from "@/ee/factory/plan-comments";
 import { RequestChanges } from "@/ee/factory/request-changes";
 import { RetryButton, RetryTask } from "@/ee/factory/retry-task";
 import { StartOnMyMachine } from "@/ee/factory/start-on-my-machine";
+import { TaskAutonomySwitch } from "@/ee/factory/task-autonomy";
 import { ApiError } from "@/lib/api";
 import {
   agentRun, authorKind, factoryApi, holdOf, latestArtifact, planSteps, reposOf, safeHref, usd, useRepoNames, waitsForAnswers,
@@ -62,8 +64,9 @@ export default function FactoryTaskPage({ params }: { params: Promise<{ id: stri
 /** A complex task's own page, with `log` (the task's own gates and runs) as
  *  its Log tab; `plain`, the page any task has, while the complex view cannot
  *  be read. */
-function ComplexLoader({ id, plain, log, ownGate, ownWait, retryStep }: {
+function ComplexLoader({ id, plain, log, ownGate, ownWait, retryStep, autonomy }: {
   id: string;
+  autonomy?: React.ReactNode;
   retryStep?: (stepId: string) => React.ReactNode;
   plain?: React.ReactNode;
   log?: React.ReactNode;
@@ -82,7 +85,11 @@ function ComplexLoader({ id, plain, log, ownGate, ownWait, retryStep }: {
   if (!complex.data) {
     return plain ?? <NotFound title={t("factory.task.missingTitle")} body={t("factory.task.missingBody")} />;
   }
-  return <ComplexView task={complex.data} log={log} ownGate={ownGate} ownWait={ownWait} retryStep={retryStep} />;
+  return (
+    <ComplexView
+      task={complex.data} log={log} ownGate={ownGate} ownWait={ownWait} retryStep={retryStep} autonomy={autonomy}
+    />
+  );
 }
 
 /** What a task waits for a person to do, in words, or null while it does not
@@ -213,6 +220,7 @@ function TaskView({ id, status }: { id: string; status: FactoryStatusDoc }) {
         log={<div className="space-y-4"><TaskBody task={d} status={status} /></div>}
         ownGate={<OwnGate task={d} status={status} />}
         ownWait={ownWait}
+        autonomy={status.licensed ? <TaskAutonomySwitch task={d} status={status} /> : undefined}
         // A stopped step runs again where the server says it can (its
         // retry_from); offered to who decides the task's gates (a step's
         // repositories are among the task's).
@@ -229,10 +237,16 @@ function PlainTask({ task: d, status }: { task: FactoryTaskDetail; status: Facto
   return (
     <Frame
       title={d.title}
-      badge={<TaskStatusPill task={d} />}
+      badge={
+        <span className="inline-flex flex-wrap items-center gap-2">
+          <TaskStatusPill task={d} />
+          {d.autonomy && <AutonomyChip level={d.autonomy} source={d.autonomy_source} />}
+        </span>
+      }
       description={d.external_key || undefined}
       parentId={d.parent_id}
     >
+      {status.licensed && <TaskAutonomySwitch task={d} status={status} />}
       {d.size_class === "complex" && <OwnGate task={d} status={status} plain />}
       <TaskBody task={d} status={status} />
     </Frame>

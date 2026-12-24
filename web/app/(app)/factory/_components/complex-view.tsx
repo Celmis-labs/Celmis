@@ -45,8 +45,11 @@ const Here = createContext<{ href: string; jump: () => void } | null>(null);
 
 const OWN_GATE = "own-gate";
 
-export function ComplexView({ task, log, ownGate, ownWait, retryStep }: {
+export function ComplexView({ task, log, ownGate, ownWait, retryStep, autonomy }: {
   task: ComplexTaskDetail;
+  /** The task's own autonomy switch, from the task's page (it decides who
+   *  may); none, and the chip alone says the level. */
+  autonomy?: React.ReactNode;
   /** The way to run a stopped step again, from the task's page (it decides
    *  who may); none, and the banner only says why the task waits. */
   retryStep?: (stepId: string) => React.ReactNode;
@@ -106,12 +109,13 @@ export function ComplexView({ task, log, ownGate, ownWait, retryStep }: {
           badge={
             <span className="inline-flex flex-wrap items-center gap-2">
               <StageBadge stage={task.stage} stopped={!!task.stopped} />
-              <AutonomyChip level={task.autonomy} />
+              <AutonomyChip level={task.autonomy} source={task.autonomy_source} />
             </span>
           }
         />
         {task.goal && <Goal text={task.goal} />}
         {task.stopped && <StoppedNote stopped={task.stopped} retryStep={retryStep} />}
+        {autonomy}
 
         <Card>
           <CardContent className="space-y-4 pt-4 sm:pt-5">

@@ -35,7 +35,7 @@ import { BUDGET_MAX, budgetOk, languageOk } from "@/ee/factory/policy-logic";
 const KEY = ["factory-policy"];
 
 /** What each level means in practice, under its name. */
-const LEVEL_HINT: Record<FactoryPolicy["autonomy"], string> = {
+export const LEVEL_HINT: Record<FactoryPolicy["autonomy"], string> = {
   L0: "factory.policy.hintL0",
   L1: "factory.policy.hintL1",
   L2: "factory.policy.hintL2",
