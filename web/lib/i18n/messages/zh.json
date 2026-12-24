@@ -6969,6 +6969,8 @@
   "factory.side.timeline": "阶段",
   "factory.side.noRuns": "还没有运行记录。",
   "factory.side.runLine": "{stage}，第 {attempt} 次尝试",
+  "factory.side.autonomyChange": "自主级别 {from} → {to}",
+  "factory.side.aPerson": "某人",
   "factory.placement.local": "你的电脑",
   "factory.placement.server": "服务器",
   "factory.runner.device.body": "你的终端运行了 celmis runner login 并显示了一个代码。请确认这里的代码相同，然后确认：那台电脑上的运行器将接手你在此工作区启动的 Software Factory 运行。",

@@ -6969,6 +6969,8 @@
   "factory.side.timeline": "ステージ",
   "factory.side.noRuns": "実行はまだありません。",
   "factory.side.runLine": "{stage}、試行 {attempt}",
+  "factory.side.autonomyChange": "自律性 {from} → {to}",
+  "factory.side.aPerson": "人",
   "factory.placement.local": "お使いのマシン",
   "factory.placement.server": "サーバー",
   "factory.runner.device.body": "ターミナルで celmis runner login が実行され、コードが表示されています。ここに表示されたコードと同じであることを確認してから承認してください。そのコンピューターのランナーが、このワークスペースであなたが開始した Software Factory の実行を引き受けます。",

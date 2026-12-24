@@ -6969,6 +6969,8 @@
   "factory.side.timeline": "Etape",
   "factory.side.noRuns": "Încă nu există rulări.",
   "factory.side.runLine": "{stage}, încercarea {attempt}",
+  "factory.side.autonomyChange": "Autonomie {from} → {to}",
+  "factory.side.aPerson": "O persoană",
   "factory.placement.local": "Calculatorul dumneavoastră",
   "factory.placement.server": "Server",
   "factory.runner.device.body": "Terminalul tău a rulat celmis runner login și afișează un cod. Verifică dacă codul de aici este același, apoi confirmă: runner-ul de pe acel computer va prelua rulările Software Factory pe care le pornești în acest workspace.",

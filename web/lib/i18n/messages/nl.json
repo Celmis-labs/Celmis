@@ -6969,6 +6969,8 @@
   "factory.side.timeline": "Fasen",
   "factory.side.noRuns": "Nog geen runs.",
   "factory.side.runLine": "{stage}, poging {attempt}",
+  "factory.side.autonomyChange": "Autonomie {from} → {to}",
+  "factory.side.aPerson": "Een mens",
   "factory.placement.local": "Uw machine",
   "factory.placement.server": "Server",
   "factory.runner.device.body": "Je terminal heeft celmis runner login uitgevoerd en toont een code. Controleer dat de code hier dezelfde is en bevestig: de runner op die computer neemt de Software Factory-runs die je in deze workspace start.",
