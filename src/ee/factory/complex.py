@@ -82,8 +82,14 @@ def is_step(task) -> bool:  # noqa: ANN001
     return bool(task.parent_id)
 
 
+def autonomy_of(session, task):  # noqa: ANN001,ANN201
+    from src.factory import autonomy as levels
+
+    return levels.of(session, task)
+
+
 def autonomy(session, task) -> str:  # noqa: ANN001
-    return policies.for_workspace(session, task.workspace_id).autonomy
+    return policies.for_task(session, task).autonomy
 
 
 def steps_of(session, task) -> list:  # noqa: ANN001
@@ -584,7 +590,7 @@ def _plan_holds(session, task, plan, paths: list[str], level: str) -> str:  # no
         return "it names files Celmis does not take as a boundary"
     if level != "L2":
         return ""
-    pol = policies.for_workspace(session, task.workspace_id)
+    pol = policies.for_task(session, task)
     checks = [*((plan.structured or {}).get("verify_commands") or []),
               *p._merged_steps_checks(session, task), *pol.verify_commands, *pol.hidden_checks]
     if not evidence.docs_only(paths) and not any(evidence.runs_tests(c) for c in checks):
@@ -743,7 +749,7 @@ def summary(session, task, *, people, runs: list | None = None) -> dict[str, Any
     if runs is None:
         runs = list(session.scalars(sa.select(FactoryRun).where(FactoryRun.task_id.in_(ids))))
     runs = [r for r in runs if r.task_id in ids]
-    pol = policies.for_workspace(session, task.workspace_id)
+    pol = policies.for_task(session, task)
     goal = p._latest_artifact(session, task.id, "brief")
     blockers = artefacts.of(session, task.id, kind="blocker", open_only=True)
     waiting = sum(1 for t in [task, *made] if t.status in GATES or _asks(session, t))
@@ -754,11 +760,13 @@ def summary(session, task, *, people, runs: list | None = None) -> dict[str, Any
     own = [s for s in made if s.status in DONE]
     spent = round(p.tree_spent(session, task), 4)
     cap = _cap(session, task, pol, made, runs)
+    level = autonomy_of(session, task)
     held = stopped(task, made, spent=spent, cap=cap, run_budget=pol.run_budget_usd)
     return {
         "id": task.id, "title": task.title,
         "goal": (goal.content if goal is not None else "")[:2000],
         "stage": stage(task, made), "autonomy": pol.autonomy,
+        "autonomy_source": level.source, "autonomy_override": level.override,
         "accountable_user": people.get(task.accountable_user_id),
         "repo_slugs": list(task.repo_slugs or []),
         "steps_total": len(made), "steps_done": len(own),

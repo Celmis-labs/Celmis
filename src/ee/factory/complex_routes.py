@@ -66,6 +66,13 @@ def _overview(session, caller, tasks: list, runs: list, body: dict[str, Any]) ->
     for item in (*body.get("needs_you", []), *body.get("blocked", [])):
         if item.get("task_id") in by_id:
             item["hard_stop"] = cx.hard_stop_of(session, by_id[item["task_id"]])
+    from src.factory import autonomy
+
+    for item in (*body.get("needs_you", []), *body.get("running", []),
+                 *body.get("blocked", [])):
+        if item.get("task_id") in by_id:
+            level = autonomy.of(session, by_id[item["task_id"]])
+            item["autonomy"], item["autonomy_source"] = level.level, level.source
 
 
 def _users() -> UserStore:

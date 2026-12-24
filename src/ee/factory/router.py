@@ -4,7 +4,12 @@
 
     POST   /api/factory/tasks              create a manual task (trial limits apply; review
                                            or admin on each repository); the pipeline then
-                                           makes its clarify or plan run
+                                           makes its clarify or plan run. ``autonomy``: "L1"
+                                           or "L2" instead of the workspace's level (who may
+                                           change the policy)
+    POST   /api/factory/tasks/{id}/autonomy  {"autonomy": "L1" | "L2" | null}: the task's own
+                                           level, or back to the workspace's (null); a step
+                                           has its complex task's (src/factory/autonomy.py)
     GET    /api/factory/access             the workspace's people and who has access
     PUT    /api/factory/access/{user_id}   give a person access
     DELETE /api/factory/access/{user_id}   take it away (their runners and open runs end)
@@ -43,6 +48,7 @@ from src.api.routers.factory import (
     require_factory_access,
     task_out,
     user_id_or_404,
+    uuid_or_404,
 )
 from src.api.validators import StorableText
 from src.ee import installation
@@ -69,6 +75,9 @@ class TaskIn(BaseModel):
     #: "complex": specified, decided, split into steps and built step by step
     #: (src/ee/factory/complex.py); "small": one plan, one PR.
     size_class: Literal["small", "complex"] = "small"
+    #: The task's own autonomy level instead of the workspace's (its steps
+    #: have it too); None, the workspace's.
+    autonomy: Literal["L1", "L2"] | None = None
 
     @field_validator("title")
     @classmethod
@@ -125,6 +134,8 @@ def create_task(
     from src.ee.factory.gates import require_review
 
     require_review(caller, payload.repo_slugs)
+    if payload.autonomy is not None and not access.can_grant(caller.actor, caller.workspace_id):
+        raise HTTPException(status_code=403, detail=AUTONOMY_REFUSED)
     from src.ee.factory import winddown
 
     with _session() as s:
@@ -169,6 +180,8 @@ def create_task(
                         sha256=hashlib.sha256(payload.description.encode()).hexdigest(),
                         author=f"user:{caller.user.id}"))
                 task_id = task.id
+                if payload.autonomy is not None:
+                    _autonomy_set(s, task, payload.autonomy, caller)
                 # Counted before the commit: if either fails, neither stands.
                 if ledger is not None:
                     ledger.count_one()
@@ -179,7 +192,7 @@ def create_task(
                 workspace_id=caller.workspace_id, target=f"task:{task_id}",
                 ip=client_ip(request),
                 detail={"source": "manual", "repo_slugs": list(payload.repo_slugs),
-                        "trial": limits is not None})
+                        "trial": limits is not None, "autonomy": payload.autonomy})
     except LicenseError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from None
     # The pipeline's worker makes the plan run (src/ee/factory/pipeline.py):
@@ -189,6 +202,74 @@ def create_task(
     pipeline.kick()
     with _session() as s:
         return task_out(_task_or_404(s, caller.workspace_id, task_id), None, _People(users))
+
+
+# ─── a task's own autonomy level ─────────────────────────────────────
+
+AUTONOMY_REFUSED = ("Only who may change the factory's policy (the workspace owner) gives a "
+                    "task its own autonomy level")
+
+
+class AutonomyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    autonomy: Literal["L1", "L2"] | None
+
+
+def _autonomy_set(session, task, level: str | None, caller: Caller) -> dict[str, Any]:  # noqa: ANN001
+    """One version of the task's ``autonomy`` artifact: the level it is held
+    to from its next decision on, and the one it had before."""
+    from src.ee.factory import pipeline
+    from src.factory import autonomy
+
+    before = autonomy.of(session, task)
+    pipeline._add_artifact(
+        session, task, autonomy.KIND, level or "",
+        {"autonomy": level, "before": {"level": before.level, "source": before.source}},
+        author=f"user:{caller.user.id}")
+    return {"from": before.level, "from_source": before.source, "to": level}
+
+
+@router.post("/tasks/{task_id}/autonomy")
+def set_task_autonomy(
+    task_id: str,
+    payload: AutonomyIn,
+    request: Request,
+    caller: Caller = Depends(require_factory_access),
+    users: UserStore = Depends(get_users),
+) -> Any:
+    """The task's own autonomy level, or back to the workspace's: it holds
+    from the task's next gate or decision (a run under way goes on as it
+    was; a gate already waiting waits for a person). The hard stops hold at
+    every level."""
+    from src.api.routers.factory import get_task, may_set_autonomy
+    from src.ee.factory import pipeline
+    from src.factory import autonomy
+    from src.security.audit import record_action
+
+    task_id = uuid_or_404(task_id, "No such task")
+    with _session() as s:
+        task = _task_or_404(s, caller.workspace_id, task_id)
+        if not Visible(s, caller).all_of(task.repo_slugs):
+            raise HTTPException(status_code=404, detail="No such task")
+        if not access.can_grant(caller.actor, caller.workspace_id):
+            raise HTTPException(status_code=403, detail=AUTONOMY_REFUSED)
+        if task.parent_id:
+            raise HTTPException(status_code=409, detail="A step is held to its complex task's "
+                                                        "autonomy level; change that one")
+        if not may_set_autonomy(caller, task):
+            raise HTTPException(status_code=409, detail=f"The task is {task.status}")
+        changed = None
+        if autonomy.own(s, task.id) != payload.autonomy:
+            changed = _autonomy_set(s, task, payload.autonomy, caller)
+            s.commit()
+    if changed is not None:
+        record_action(
+            action="factory.task_autonomy_set", actor=caller.user.email,
+            actor_id=caller.user.id, workspace_id=caller.workspace_id, target=f"task:{task_id}",
+            ip=client_ip(request), detail=changed)
+        pipeline.kick()
+    return get_task(task_id, caller, users)
 
 
 # ─── who may use the factory ─────────────────────────────────────────
