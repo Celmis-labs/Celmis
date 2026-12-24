@@ -98,6 +98,9 @@ async def test_the_level_changes_and_goes_back_to_the_workspace_s(tmp_path, monk
         assert _level(r.json()) == ("L1", "workspace", None)
         kinds = [a for a in r.json()["artifacts"] if a["kind"] == "autonomy"]
         assert [a["content"] for a in kinds] == ["L2", ""]
+        assert [a["autonomy"] for a in kinds] == [
+            {"to": "L2", "from": "L0", "from_source": "workspace"},
+            {"to": None, "from": "L2", "from_source": "task"}]
 
         for wrong in ("L0", "L3", ""):
             assert (await _set(w, task_id, wrong)).status_code == 422

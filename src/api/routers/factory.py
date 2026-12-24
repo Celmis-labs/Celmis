@@ -332,6 +332,12 @@ def artifact_out(a: Any) -> dict[str, Any]:
         out["adrs"] = [{"n": int(x.get("n") or 0), "title": str(x.get("title") or ""),
                         "decision": str(x.get("decision") or "")}
                        for x in structured.get("adrs") or [] if isinstance(x, dict)]
+    if a.kind == autonomy.KIND:
+        # A change of the task's own level: to (None, back to the
+        # workspace's) and what it was held to before.
+        before = structured.get("before") or {}
+        out["autonomy"] = {"to": structured.get("autonomy"), "from": before.get("level"),
+                           "from_source": before.get("source")}
     if a.kind in ("diff", "protected"):
         out["files_not_shown"] = [str(p) for p in structured.get("not_shown") or []]
     if a.kind == "diff":
