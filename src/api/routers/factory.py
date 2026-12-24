@@ -43,7 +43,7 @@ from sqlalchemy.orm import Session
 
 from src.api.deps import current_workspace_id, get_current_user, get_users
 from src.api.validators import StorableText
-from src.factory import access
+from src.factory import access, autonomy
 from src.factory.states import Attention, RunStatus, TaskStatus, attention
 from src.users import User, UserStore
 
@@ -332,6 +332,12 @@ def artifact_out(a: Any) -> dict[str, Any]:
         out["adrs"] = [{"n": int(x.get("n") or 0), "title": str(x.get("title") or ""),
                         "decision": str(x.get("decision") or "")}
                        for x in structured.get("adrs") or [] if isinstance(x, dict)]
+    if a.kind == autonomy.KIND:
+        # A change of the task's own level: to (None, back to the
+        # workspace's) and what it was held to before.
+        before = structured.get("before") or {}
+        out["autonomy"] = {"to": structured.get("autonomy"), "from": before.get("level"),
+                           "from_source": before.get("source")}
     if a.kind in ("diff", "protected"):
         out["files_not_shown"] = [str(p) for p in structured.get("not_shown") or []]
     if a.kind == "diff":
@@ -353,6 +359,22 @@ def artifact_out(a: Any) -> dict[str, Any]:
     return out
 
 
+def _autonomy_out(task: Any) -> dict[str, Any]:
+    """The level the task is held to (src/factory/autonomy.py), read in the
+    session the task came from; nothing when it came from none."""
+    from sqlalchemy.orm import object_session
+
+    try:
+        session = object_session(task)
+    except sa.exc.NoInspectionAvailable:
+        session = None
+    if session is None:
+        return {}
+    found = autonomy.of(session, task)
+    return {"autonomy": found.level, "autonomy_source": found.source,
+            "autonomy_override": found.override}
+
+
 def task_out(task: Any, latest: Any | None, people: _People) -> dict[str, Any]:
     return {
         "id": task.id, "source": task.source, "external_key": task.external_key,
@@ -366,6 +388,7 @@ def task_out(task: Any, latest: Any | None, people: _People) -> dict[str, Any]:
         "accountable_user": people.get(task.accountable_user_id),
         "created_at": iso(task.created_at), "updated_at": iso(task.updated_at),
         "latest_run": run_out(latest) if latest is not None else None,
+        **_autonomy_out(task),
     }
 
 
@@ -399,6 +422,7 @@ def factory_status(
         policy = s.get(FactoryPolicy, workspace_id)
         # The workspace's switch (src/ee/factory/winddown.py, POLICY_KEY).
         off = (policy.policy or {}).get("stopped") if policy is not None else None
+        level = autonomy.workspace(s, workspace_id)
         actor = access.actor_for(s, user, workspace_id)
         has = access.has_access(actor, granted=access.is_granted(s, workspace_id, user.id))
         grantors: list[dict[str, str]] = []
@@ -429,7 +453,7 @@ def factory_status(
         "switched_off": ({"by": _People(users).get(str(off.get("by") or "")),
                           "at": off.get("at")} if isinstance(off, dict) else None),
         "has_access": has, "can_grant": access.can_grant(actor, workspace_id),
-        "grantors": grantors,
+        "grantors": grantors, "workspace_autonomy": level,
     }
 
 
@@ -791,7 +815,19 @@ def get_task(
                 s.rollback()
                 logger.warning("factory_task_hook_failed", exc_info=True)
     body["can_review"] = may_review(caller, task.repo_slugs)
+    body["can_set_autonomy"] = may_set_autonomy(caller, task)
     return body
+
+
+def may_set_autonomy(caller: Caller, task: Any) -> bool:
+    """Whether ``caller`` may give ``task`` its own autonomy level: who may
+    change the workspace's policy, on a task of its own (a step has its
+    complex task's) that has not merged."""
+    from src.factory.states import TaskStatus as T
+
+    done = {T.MERGED.value, T.MEASURING.value, T.MEASURED.value}
+    return (access.can_grant(caller.actor, caller.workspace_id)
+            and not getattr(task, "parent_id", None) and task.status not in done)
 
 
 @router.get("/runs/{run_id}")

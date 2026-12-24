@@ -224,7 +224,7 @@ def push_stopped_work(session, run) -> str:  # noqa: ANN001
     base = {r["slug"]: r["base_sha"] for r in (run.claim_spec or {}).get("repos", [])}
     key = task_key(task)
     ref = patches.attempt_ref(key, run.attempt)
-    pol = policies.for_workspace(session, task.workspace_id)
+    pol = policies.for_task(session, task)
     reason = stops.requested(run) or run.status_reason or "stopped"
     pushed: dict[str, dict[str, Any]] = {}
     held: dict[str, str] = {}

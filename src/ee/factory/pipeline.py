@@ -791,7 +791,7 @@ def _next_run(session, task, stage: Stage, extra: dict[str, Any]) -> None:  # no
     if winddown.refuse_run(session, task):
         return      # switched off in the workspace, or the licence ends: cancelled, with why
     expected = TaskStatus(task.status)
-    pol = policies.for_workspace(session, task.workspace_id)
+    pol = policies.for_task(session, task)
     stale = _stale_runs(session, task)
     if len(stale) >= MAX_STALE:
         _fail(session, task, f"the runner stopped answering on {len(stale)} runs; the last "
@@ -1056,7 +1056,7 @@ def retry(session, task, *, user, from_: str = "start", ip: str | None = None) -
     if parent is not None and from_ in ("start", "implement"):
         # A step started again spends of its complex task's limit, which no
         # retry resets: a run that limit refuses would fail it at once.
-        pol = policies.for_workspace(session, task.workspace_id)
+        pol = policies.for_task(session, task)
         together = tree_spent(session, parent)
         if together + pol.run_budget_usd > pol.task_cost_limit_usd + 1e-9:
             raise GateRefused(402, OVER_CAP_RETRY.format(
@@ -1416,7 +1416,7 @@ def set_placement(session, task, *, user, placement: str, ip: str | None = None)
     if TaskStatus(task.status) not in PLACEABLE:
         raise GateRefused(409, f"the task is {task.status}: no run of it is still to be made "
                                "that could run elsewhere")
-    pol = policies.for_workspace(session, task.workspace_id)
+    pol = policies.for_task(session, task)
     current = placement_of(session, task)
     if placement == Placement.LOCAL.value:
         engine = _local_engine(session, task, user, pol)
@@ -1493,7 +1493,7 @@ def start_task(session, task) -> None:  # noqa: ANN001
     from src.ee.factory import complex as cx
 
     # A step of a complex task was specified with it: it is not clarified.
-    clarify = (policies.for_workspace(session, task.workspace_id).clarify == "auto"
+    clarify = (policies.for_task(session, task).clarify == "auto"
                and not cx.is_step(task))
     status, stage = (T.CLARIFYING, Stage.CLARIFY) if clarify else after_clarify(task)
     if not _move(session, task, T.NEW, status):
@@ -1762,7 +1762,7 @@ def apply_series(session, task, run, step: _Step) -> None:  # noqa: ANN001
 
 
 def _apply_series(session, task, run, step: _Step) -> None:  # noqa: ANN001
-    pol = policies.for_workspace(session, task.workspace_id)
+    pol = policies.for_task(session, task)
     if _is_local(run):
         _take_pushed(session, task, run, pol, step)
         return
@@ -2143,7 +2143,7 @@ def _start_baseline(session, task, run, diff, structured: dict, failed: list[str
     place's or the repository's, not the change's. True when the task now
     waits for that run (or moved on meanwhile); False when it cannot start,
     and the checks are taken as they are."""
-    pol = policies.for_workspace(session, task.workspace_id)
+    pol = policies.for_task(session, task)
     spec = run.claim_spec or {}
     extra = {key: spec.get(key) for key in ("plan", "plan_sha256", "allowed_paths",
                                             "snapshot_hash")}
@@ -2252,7 +2252,7 @@ def _record_checks(session, task, run, diff, verify, step: _Step) -> None:  # no
         if _move(session, task, T.VERIFYING, T.AWAITING_DIFF_REVIEW,
                  str(structured.get("gate_reason") or "")[:500], step=step):
             session.commit()
-            _held_by_a_stop(session, task, run, policies.for_workspace(session, task.workspace_id),
+            _held_by_a_stop(session, task, run, policies.for_task(session, task),
                             str(structured.get("gate_reason") or ""))
         else:
             session.rollback()

@@ -184,4 +184,18 @@ def for_workspace(session, workspace_id: str) -> Policy:
     return from_document(dict(row.policy or {}) if row is not None else None)
 
 
-__all__ = ["AUTONOMY_LEVELS", "DEFAULTS", "Policy", "for_workspace", "from_document", "valid"]
+def for_task(session, task) -> Policy:  # noqa: ANN001
+    """The policy ``task`` is held to: its workspace's, at the task's own
+    autonomy level when it has one, or its complex task's for a step
+    (src/factory/autonomy.py)."""
+    from dataclasses import replace
+
+    from src.factory import autonomy
+
+    pol = for_workspace(session, task.workspace_id)
+    found = autonomy.instead(session, task)
+    return replace(pol, autonomy=found[0]) if found is not None else pol
+
+
+__all__ = ["AUTONOMY_LEVELS", "DEFAULTS", "Policy", "for_task", "for_workspace",
+           "from_document", "valid"]

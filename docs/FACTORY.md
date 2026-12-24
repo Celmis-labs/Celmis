@@ -101,6 +101,24 @@ workflows (GitHub: the Workflows permission, read and write; a classic
 token's `workflow` scope); without it the push is refused and the task says
 so.
 
+**A task's own autonomy level.** A task may be held to `L1` or `L2` instead
+of the workspace's level: `"autonomy": "L1"` (or `"L2"`) when it is created
+(`POST /api/factory/tasks`), or later `POST /api/factory/tasks/{id}/autonomy`
+with `{"autonomy": "L2"}`, and `{"autonomy": null}` to go back to the
+workspace's. Only who may change the policy (the workspace owner, the
+superadmin) gives a task its own level; anyone else gets 403. A step of a
+complex task has its complex task's level and cannot have its own (409), and
+a merged task keeps the one it had (409). The level holds from the task's
+next gate or decision: a run under way goes on as it was, and a gate that
+already waits for a person still waits. The hard stops hold at every level.
+Every read of a task says `autonomy` (the level it is held to),
+`autonomy_source` (`task`, `parent` or `workspace`) and `autonomy_override`
+(its own setting, or null); the task's page also says `can_set_autonomy`,
+and `GET /api/factory/status` says `workspace_autonomy`. Each change is a
+version of the task's `autonomy` artifact (its content the level, empty when
+it went back; its author the person) and is audited
+(`factory.task_autonomy_set`, from and to).
+
 **A PR whose CI fails, or whose review finds errors.** At `L1` and `L2` the PR
 poll hands it back to the agent: a rework of the same PR, told each failed
 job (a matrix job names its platform) with the lines of its log that say

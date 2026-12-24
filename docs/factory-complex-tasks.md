@@ -30,7 +30,7 @@ An ordinary factory task with `size_class = "complex"`. It goes:
 | `awaiting_spec_approval` | deciding | the **decision gate**: a person accepts, edits or rejects the ADRs (L0, L1); at L2 it passes unless a hard stop holds |
 | `planning` → `awaiting_plan_approval` | deciding | one **decomposition** run: the steps, their order (`depends_on`) and the repos of each; a person approves at L0 |
 | `implementing` | building (N of M) | the steps run, each as a task of its own (`parent_id`), each through today's pipeline; a step starts once every step it depends on merged |
-| (a step's `pr_open`) | review / merging | L2 merges a step's PR when CI is green, the Celmis review has no blocking finding, no protected path or CI file changed and the budget holds |
+| (a step's `pr_open`) | review / merging | L2 merges a step's PR when CI is green, the Celmis review has no blocking finding and the budget holds; a changed protected path or CI file does not hold it, a symlink, a submodule or a PR head moved outside Celmis does |
 | `merged` → `measuring` | deploying → verifying | Celmis waits for the repository's own CD (GitHub Deployments / environments, workflow runs on the merge commit) and reads its state, then the post-deploy check |
 | `measured` | done | |
 | `failed` (reason: rolled back) | rolled_back | the post-deploy check failed: a revert PR opened, a person was alerted |

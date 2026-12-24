@@ -313,7 +313,7 @@ def auto_merge(session, hosting, task, row, heads: dict[str, str] | None = None)
     (the task moves to MERGED on the same poll)."""
     from src.ee.factory import pipeline as p
 
-    pol = policies.for_workspace(session, task.workspace_id)
+    pol = policies.for_task(session, task)
     pulls = (row.structured or {}).get("repos") or {}
     if pol.autonomy != "L2" or task.status != T.PR_OPEN.value or not pulls:
         return False
@@ -398,7 +398,7 @@ def pr_rework(session, hosting, task, row, now_heads: dict[str, str] | None = No
     (the task is implementing)."""
     from src.ee.factory import pipeline as p
 
-    pol = policies.for_workspace(session, task.workspace_id)
+    pol = policies.for_task(session, task)
     pulls = (row.structured or {}).get("repos") or {}
     if pol.autonomy == "L0" or task.status != T.PR_OPEN.value or not pulls:
         return False
@@ -493,7 +493,7 @@ def rebuild(session, hosting, task, row, conflicted: list[str]) -> bool:  # noqa
     from src.ee.factory import complex as cx
     from src.ee.factory import pipeline as p
 
-    pol = policies.for_workspace(session, task.workspace_id)
+    pol = policies.for_task(session, task)
     where = ", ".join(sorted(conflicted))
     done = len(p._artifacts(session, task.id, "rebuild"))
     if pol.autonomy == "L0" or not cx.is_step(task) or done >= MAX_REBUILDS:
@@ -609,7 +609,7 @@ def _deploy_failed(session, hosting, task, merges, failed) -> bool:  # noqa: ANN
     from src.ee.factory import pipeline as p
 
     where = ", ".join(sorted({f"{d['slug']} to {d['environment']}" for d in failed}))
-    pol = policies.for_workspace(session, task.workspace_id)
+    pol = policies.for_task(session, task)
     reverts: dict[str, dict[str, Any]] = {}
     if pol.autonomy == "L2":
         for slug in sorted({d["slug"] for d in failed}):
