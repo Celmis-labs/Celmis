@@ -850,8 +850,10 @@ def _cap(session, task, pol, made: list | None = None,  # noqa: ANN001
     if task.status not in DONE | {T.FAILED.value, T.CANCELLED.value}:
         return float(pol.task_cost_limit_usd)
     tree = {t.id: t for t in [task, *(made or [])]}
+    # A step's run never comes before the decomposition that made the step:
+    # of runs made in the same instant, a step's is the later.
     last = max((r for r in runs or [] if r.task_id in tree and r.created_at is not None),
-               key=lambda r: p._utc(r.created_at), default=None)
+               key=lambda r: (p._utc(r.created_at), r.task_id != task.id), default=None)
     for one in ([tree[last.task_id]] if last is not None else []) + [task]:
         base = p._base_row(session, one)
         recorded = (base.structured or {}).get("task_cost_limit_usd") if base is not None else None
