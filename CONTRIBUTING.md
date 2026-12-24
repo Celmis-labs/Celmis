@@ -6,8 +6,10 @@ to prove**.
 
 ## Licence, and the one rule about it
 
-Celmis is **AGPL-3.0**. By sending a change you agree it is contributed under
-that licence.
+Celmis is **AGPL-3.0**, and every paid licence also comes with the
+[Celmis Commercial Licence](COMMERCIAL-LICENSE.md). By sending a change you agree
+it is contributed under the AGPL, and you allow the copyright holder to offer it
+under the commercial licence as well, so that paying users get the same code.
 
 There is exactly one exception, and it is drawn by path:
 
