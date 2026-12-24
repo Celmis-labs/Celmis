@@ -902,18 +902,52 @@ def _implement_extra(session, task) -> dict[str, Any]:  # noqa: ANN001
 
 
 def _previous_work(session, task) -> str | None:  # noqa: ANN001
-    """The series the task's latest implementation wrote before it reached
-    its budget (a server runner hands it back), for the next attempt to
-    finish: None when that attempt ended otherwise, handed back nothing, or
-    wrote more than a claim carries."""
+    """The work the next implementation is handed to finish (see
+    :func:`_work_so_far`), or None: none, or more than a claim carries."""
+    found = _work_so_far(session, task)
+    return found[1] if found is not None and len(found[1]) <= MAX_PREVIOUS_WORK else None
+
+
+def _work_so_far(session, task) -> tuple[Any, str] | None:  # noqa: ANN001
+    """``(run, series)``: the work this start's implementations left at their
+    budget, for the next one to finish, and the run it is of; None when
+    there is none, or an implementation since ended otherwise.
+
+    Newest first: an implementation that reached its budget with a series
+    hands on that series; one that handed back nothing (stale, cancelled, an
+    error before it wrote) hands on what it was handed itself, so the work
+    outlives a lost run. A series built on what its run was handed holds
+    that work too, and is taken as it is. One that started from nothing,
+    while work an earlier run was handed or wrote is still known, is
+    weighed against that work: the one that changes more lines goes on."""
     from src.factory.model_key import budget_refused
 
     impl = [r for r in _this_start(session, task) if r.stage == Stage.IMPLEMENT.value]
-    last = impl[-1] if impl else None
-    if (last is None or last.status != R.ERROR.value
-            or not budget_refused(last.status_reason or "")):
-        return None
-    return _series_of(last.id, last.result)
+    found: list[tuple[Any, str]] = []
+    for run in reversed(impl):
+        wrote = bool((run.result or {}).get("patches"))
+        handed = str((run.claim_spec or {}).get("previous_work") or "")
+        if run.status == R.ERROR.value and budget_refused(run.status_reason or "") and wrote:
+            own = _series_text(run.id, run.result)
+            if own:
+                found.append((run, own))
+            if handed:
+                if own:
+                    # Built on what it was handed: its series holds that.
+                    return found[0] if len(found) == 1 else max(found, key=_weight)
+                found.append((run, handed))
+                break
+            continue
+        if wrote or run.status == R.COMPLETE.value:
+            break               # it ended otherwise, with work of its own: none is handed on
+        if handed:
+            found.append((run, handed))
+            break
+    return max(found, key=_weight) if found else None
+
+
+def _weight(found: tuple[Any, str]) -> int:
+    return len(_changed_lines(found[1]))
 
 
 def _diff_read_by_a_person(session, task) -> bool:  # noqa: ANN001
@@ -1095,27 +1129,30 @@ def _changed_lines(series: str) -> list[str]:
 
 
 def _stuck(session, task) -> str | None:  # noqa: ANN001
-    """Why the next implementation would not get any further than the last,
-    which reached its budget: what it wrote is longer than a claim carries
-    (the next one would start again from nothing), or it went on from the
-    work so far and added nothing to it. None when it would."""
+    """Why the next implementation would not get any further: the work so
+    far is longer than a claim carries (it would start again from nothing),
+    or the latest implementation went on from it, reached its budget and
+    added nothing to it. None when it would."""
     from src.factory.model_key import budget_refused
 
-    impl = [r for r in _this_start(session, task) if r.stage == Stage.IMPLEMENT.value]
-    last = impl[-1] if impl else None
-    if (last is None or last.status != R.ERROR.value
-            or not budget_refused(last.status_reason or "")
-            or not (last.result or {}).get("patches")):
+    found = _work_so_far(session, task)
+    if found is None:
         return None
-    text = _series_text(last.id, last.result)
+    run, text = found
     if len(text) > MAX_PREVIOUS_WORK:
-        return (f"implement attempt {last.attempt} reached its budget with "
-                f"{len(text) // 1000} KB of work, more than the next attempt can be handed "
-                f"({MAX_PREVIOUS_WORK // 1000} KB): split the task or raise the run budget")
+        return (f"implement attempt {run.attempt} left {len(text) // 1000} KB of work, more "
+                f"than the next attempt can be handed ({MAX_PREVIOUS_WORK // 1000} KB): split "
+                "the task or raise the run budget")
+    impl = [r for r in _this_start(session, task) if r.stage == Stage.IMPLEMENT.value]
+    last = impl[-1]
     handed = str((last.claim_spec or {}).get("previous_work") or "")
-    if text and handed and _changed_lines(text) == _changed_lines(handed):
-        return (f"implement attempt {last.attempt} went on from the work so far and reached "
-                "its budget without adding to it: split the task or raise the run budget")
+    if (last.status == R.ERROR.value and budget_refused(last.status_reason or "")
+            and (last.result or {}).get("patches") and handed):
+        own = _series_text(last.id, last.result)
+        if own and _changed_lines(own) == _changed_lines(handed):
+            return (f"implement attempt {last.attempt} went on from the work so far and "
+                    "reached its budget without adding to it: split the task or raise the run "
+                    "budget")
     return None
 
 

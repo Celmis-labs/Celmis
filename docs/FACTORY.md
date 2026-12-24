@@ -684,10 +684,13 @@ tried again (`POST /api/factory/tasks/{id}/retry`). Among the reasons:
   budget that handed back new work is not one of them: the next run goes on
   from that work (the overview shows it as budget step N), bounded by the
   task's cost limit only. Each step is handed all the work before it, up to
-  400 KB of series;
+  400 KB of series, even past a run that was lost or handed back nothing (the
+  next is handed what that run was). A step that started from nothing while
+  earlier work is known is weighed against it, and the one that changes more
+  lines goes on;
 - "implement attempt N went on from the work so far and reached its budget
-  without adding to it: …" or "implement attempt N reached its budget with
-  N KB of work, more than the next attempt can be handed (400 KB): …": a next
+  without adding to it: …" or "implement attempt N left N KB of work, more
+  than the next attempt can be handed (400 KB): …": a next
   budget step would get no further, so the task stops instead. Split it, or
   raise the run budget, and try it again;
 - "the runner stopped answering on N runs; the last (…): …": three runs went
