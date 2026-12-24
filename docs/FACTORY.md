@@ -69,7 +69,12 @@ budget counted afresh. That run gets the person's reason and the sent-back
 series, and starts from that work rather than from nothing. Reject cancels
 the task. A cancelled task, like a failed one, can be tried again from its
 start or from its implementation (`POST …/retry`); for a step of a complex
-task this is how its dependants are freed.
+task this is how its dependants are freed. Tried again from its
+implementation, a task whose last implementation stopped at its run budget
+with work goes on from that work: the new start's first attempt is handed it
+(up to 400 KB), as the next budget step would have been. So raise the run
+budget or the limit, then try it again, and nothing is lost. A failed task
+keeps that series until it is tried again.
 
 **What reaches the git host, and when.** `refs/celmis/<task-key>-a<N>` is
 pushed as soon as an attempt's commits are built, before the diff gate (after

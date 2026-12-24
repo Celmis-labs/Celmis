@@ -922,9 +922,8 @@ def _work_so_far(session, task) -> tuple[Any, str] | None:  # noqa: ANN001
     weighed against that work: the one that changes more lines goes on."""
     from src.factory.model_key import budget_refused
 
-    impl = [r for r in _this_start(session, task) if r.stage == Stage.IMPLEMENT.value]
     found: list[tuple[Any, str]] = []
-    for run in reversed(impl):
+    for run in reversed(_work_runs(session, task)):
         wrote = bool((run.result or {}).get("patches"))
         handed = str((run.claim_spec or {}).get("previous_work") or "")
         if run.status == R.ERROR.value and budget_refused(run.status_reason or "") and wrote:
@@ -944,6 +943,22 @@ def _work_so_far(session, task) -> tuple[Any, str] | None:  # noqa: ANN001
             found.append((run, handed))
             break
     return max(found, key=_weight) if found else None
+
+
+def _work_floor(session, task) -> int:  # noqa: ANN001
+    """The first implement attempt the work so far is looked for from: this
+    start's first, or an earlier one whose work a retry carried over
+    (:func:`_implement_afresh`)."""
+    row = _base_row(session, task)
+    s = (row.structured or {}) if row is not None else {}
+    if s.get("work_from") is not None:
+        return int(s["work_from"])
+    return int((s.get("first_attempt") or {}).get(Stage.IMPLEMENT.value, 1))
+
+
+def _work_runs(session, task) -> list:  # noqa: ANN001
+    return [r for r in _runs(session, task.id, Stage.IMPLEMENT.value)
+            if r.attempt >= _work_floor(session, task)]
 
 
 def _weight(found: tuple[Any, str]) -> int:
@@ -990,10 +1005,12 @@ def _answers_rework(session, task, run) -> bool:  # noqa: ANN001
 RETRIED = "a person tried the task again"
 
 
-def _implement_afresh(session, task) -> None:  # noqa: ANN001
+def _implement_afresh(session, task, *, keep_work: bool = False) -> None:  # noqa: ANN001
     """A new start from the implementation, on the base and the plan a person
     approved (while the task's text is still what that approval was made on):
-    its attempts and its budget counted afresh."""
+    its attempts and its budget counted afresh. With ``keep_work``, work an
+    implementation left at its budget (:func:`_work_so_far`) is still handed
+    to the new start's first attempt, when a claim can carry it."""
     plan = _latest_artifact(session, task.id, "plan")
     approval = _approval(session, task.id, "plan", plan.id) if plan is not None else None
     base = _base_row(session, task)
@@ -1008,9 +1025,12 @@ def _implement_afresh(session, task) -> None:  # noqa: ANN001
                            default=0) + 1
              for st in (Stage.CLARIFY, Stage.PLAN, Stage.IMPLEMENT, Stage.VERIFY)}
     repos = dict((base.structured or {}).get("repos") or {})
+    structured = {"repos": repos, "first_attempt": first, "plan_id": plan.id}
+    found = _work_so_far(session, task) if keep_work else None
+    if found is not None and len(found[1]) <= MAX_PREVIOUS_WORK:
+        structured["work_from"] = _work_floor(session, task)
     _add_artifact(session, task, "base", json.dumps({"repos": repos}, sort_keys=True),
-                  {"repos": repos, "first_attempt": first, "plan_id": plan.id},
-                  author="celmis")
+                  structured, author="celmis")
 
 
 #: The finished statuses a person may try a task again from: a failure, or a
@@ -1042,7 +1062,9 @@ def retry(session, task, *, user, from_: str = "start", ip: str | None = None) -
             raise GateRefused(402, OVER_CAP_RETRY.format(
                 spent=together, cap=pol.task_cost_limit_usd, budget=pol.run_budget_usd))
     if from_ == "implement":
-        _implement_afresh(session, task)
+        # Whoever raised the budget or the limit and tries again expects
+        # the work that ran out of it to go on, not to start again.
+        _implement_afresh(session, task, keep_work=True)
         target = T.IMPLEMENTING
     elif from_ == "start":
         target = T.NEW
@@ -1144,6 +1166,8 @@ def _stuck(session, task) -> str | None:  # noqa: ANN001
                 f"than the next attempt can be handed ({MAX_PREVIOUS_WORK // 1000} KB): split "
                 "the task or raise the run budget")
     impl = [r for r in _this_start(session, task) if r.stage == Stage.IMPLEMENT.value]
+    if not impl:
+        return None     # work a retry carried over: the new start has not run yet
     last = impl[-1]
     handed = str((last.claim_spec or {}).get("previous_work") or "")
     if (last.status == R.ERROR.value and budget_refused(last.status_reason or "")
@@ -3174,12 +3198,19 @@ def _series_needed(session, run) -> bool:  # noqa: ANN001
     sent = _sent_back(session, task)
     if sent is not None and (sent.structured or {}).get("run_id") == run.id:
         return True
+    impl = _runs(session, task.id, Stage.IMPLEMENT.value)
+    latest = bool(impl) and impl[-1].id == run.id
+    if task.status in (T.FAILED.value, T.CANCELLED.value):
+        # Work that ran out of its budget: a retry from the implementation
+        # hands it on (:func:`retry`).
+        from src.factory.model_key import budget_refused
+
+        return latest and run.status == R.ERROR.value and budget_refused(
+            run.status_reason or "") and bool((run.result or {}).get("patches"))
     if task.status not in (T.IMPLEMENTING.value, T.VERIFYING.value,
                            T.AWAITING_PATCH_APPROVAL.value):
         return False
-    impl = _runs(session, task.id, Stage.IMPLEMENT.value)
-    return bool(impl) and impl[-1].id == run.id and _artifact_for_run(
-        session, task.id, "diff", run.id) is None
+    return latest and _artifact_for_run(session, task.id, "diff", run.id) is None
 
 
 def tidy_run_files(session, *, now: datetime | None = None) -> list[str]:

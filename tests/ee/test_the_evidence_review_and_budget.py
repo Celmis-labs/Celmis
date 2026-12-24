@@ -334,6 +334,46 @@ async def test_an_attempt_that_adds_nothing_to_the_work_so_far_stops_the_task(tm
         assert len(runs(w, task_id)) == 3     # plan and two implementations, no third
 
 
+async def test_a_task_tried_again_from_its_implementation_goes_on_from_its_work(
+        tmp_path, monkeypatch):
+    """A task that failed with work left at its budget, tried again from its
+    implementation (after a person raised the budget), hands that work to the
+    new start's first attempt instead of starting from nothing; the series
+    stays while the task waits to be tried again."""
+    from sqlalchemy.orm import Session
+
+    from src.ee.factory import pipeline
+    from src.factory import run_files
+
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        set_policy(w, max_attempts=5, task_cost_multiple=20)
+        task_id = await new_task(w)
+        sha = await to_plan_gate(w, task_id)
+        assert (await decide(w, task_id, "plan", "approve", sha256=sha)).status_code == 200
+        files = {"app.py": "def fetch():\n    return 'half'\n"}
+        await work_on(w, await take(w), tmp_path, files, outcome="error",
+                      summary="the run reached its budget of 1 USD")
+        tick(w)
+        (tmp_path / "b").mkdir()
+        second = await take(w)
+        await work_on(w, second, tmp_path / "b", files, outcome="error",
+                      summary="the run reached its budget of 1 USD")
+        tick(w)
+        assert task(w, task_id).status == "failed"
+        with Session(w.engine) as s:
+            pipeline.tidy_run_files(s)
+        assert any(n.startswith("patch/") for n in run_files.names(second["run_id"]))
+
+        r = await w.client.post(f"{API}/tasks/{task_id}/retry", json={"from": "implement"},
+                                headers=w.h("owner_a", "ws-a"))
+        assert r.status_code == 200 and r.json()["status"] == "implementing", r.text
+        third = await take(w)
+        assert third["stage"] == "implement"
+        assert "+    return 'half'" in (third.get("previous_work") or "")
+        # It is the new start's first attempt: nothing it was handed is stuck yet.
+        assert task(w, task_id).status == "implementing"
+
+
 async def test_work_too_long_to_hand_on_stops_the_task_instead_of_starting_again(
         tmp_path, monkeypatch):
     """Work past what a claim carries cannot be handed on, and a fresh start
