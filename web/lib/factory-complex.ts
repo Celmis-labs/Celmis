@@ -22,7 +22,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { api, ApiError } from "@/lib/api";
-import { factoryApi, type FactoryRun, type FactoryTask } from "@/lib/factory";
+import { factoryApi, type AutonomySource, type FactoryRun, type FactoryTask } from "@/lib/factory";
 import type { RunStatus } from "@/components/ui/status";
 import { useToken } from "@/lib/use-token";
 
@@ -104,6 +104,8 @@ export type OverviewItem = {
   /** The caller holds review (or admin) on every repository of the task:
    *  the right its gates, a retry and a change request ask. */
   can_review?: boolean;
+  autonomy?: AutonomyLevel;
+  autonomy_source?: AutonomySource;
 };
 
 export type ComplexTaskSummary = {
@@ -113,6 +115,8 @@ export type ComplexTaskSummary = {
   goal: string;
   stage: ProgressStage | string;
   autonomy: AutonomyLevel;
+  autonomy_source?: AutonomySource;
+  autonomy_override?: "L1" | "L2" | null;
   accountable_user: { id: string; name: string } | null;
   repo_slugs: string[];
   steps_total: number;

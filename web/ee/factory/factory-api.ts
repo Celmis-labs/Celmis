@@ -30,6 +30,9 @@ export type NewFactoryTask = {
   /** "complex": researched, decided (ADRs), split into steps and taken to a
    *  verified deploy. "small" (the default) is one change. */
   size_class?: "small" | "complex";
+  /** The task's own autonomy level; absent or null: the workspace's. Only the
+   *  workspace's owner may send one (403 otherwise). */
+  autonomy?: "L1" | "L2" | null;
 };
 
 export type FactorySwitchOut = {
@@ -239,6 +242,11 @@ export const factoryWriteApi = {
   editTask: (token: string, taskId: string, body: { title: string; description: string }) =>
     api<FactoryTask>(`/api/factory/tasks/${encodeURIComponent(taskId)}/edit`,
       { method: "POST", token, json: body }),
+  /** The task's own autonomy level, or null for the workspace's again. From
+   *  the next gate on; 409 on a step or a merged task. */
+  setAutonomy: (token: string, taskId: string, autonomy: "L1" | "L2" | null) =>
+    api<FactoryTaskDetail>(`/api/factory/tasks/${encodeURIComponent(taskId)}/autonomy`,
+      { method: "POST", token, json: { autonomy } }),
 };
 
 /** What `request-changes` takes: the request in words, and optionally notes

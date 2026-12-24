@@ -51,6 +51,9 @@ export type FactoryStatusDoc = {
   has_access: boolean;
   can_grant: boolean;
   grantors: FactoryPerson[];
+  /** The workspace policy's autonomy level, what a task without a level of
+   *  its own runs at. */
+  workspace_autonomy?: "L0" | "L1" | "L2" | null;
 };
 
 export type FactoryRun = {
@@ -112,7 +115,15 @@ export type FactoryTask = {
   created_at: string;
   updated_at: string;
   latest_run: FactoryRun | null;
+  /** The level the task runs at, wherever it comes from. */
+  autonomy?: "L0" | "L1" | "L2";
+  /** Where: the task's own setting, its complex task's, or the workspace's. */
+  autonomy_source?: AutonomySource;
+  /** The task's own setting; null: the workspace's (always null on a step). */
+  autonomy_override?: "L1" | "L2" | null;
 };
+
+export type AutonomySource = "task" | "parent" | "workspace";
 
 export type FactoryArtifact = {
   id: string;
@@ -208,6 +219,9 @@ export type FactoryTaskDetail = FactoryTask & {
   /** What holds the task, open (a held merge, a conflict, a plan Celmis did
    *  not pass on its own): each owner's action is the fix, in words. */
   blockers?: TaskBlocker[];
+  /** The caller may set the task's own level: the workspace's owner, on a
+   *  task that is not a step and has not merged. */
+  can_set_autonomy?: boolean;
 };
 
 export type TaskBlocker = {
