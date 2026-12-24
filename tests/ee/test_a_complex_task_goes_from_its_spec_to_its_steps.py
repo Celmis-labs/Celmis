@@ -189,6 +189,20 @@ async def test_a_complex_task_is_specified_decided_split_and_built_step_by_step(
         assert page["eta"] is None      # done: in production, no time left to guess
         # The limit its last runs were held to, not the one it decomposed under.
         assert page["money"]["cap_usd"] == 35.0
+        # Its runs all made in one instant: a step's is still the last.
+        from datetime import UTC, datetime
+
+        from sqlalchemy import update
+
+        from src.db.models import FactoryRun
+
+        with Session(w.engine) as s:
+            s.execute(update(FactoryRun).where(FactoryRun.task_id.in_(
+                [task_id, first.id, second.id, docs.id])).values(
+                    created_at=datetime(2026, 12, 24, tzinfo=UTC)))
+            s.commit()
+        page = await _get(w, f"/tasks/{task_id}/complex")
+        assert page["money"]["cap_usd"] == 35.0
         assert [s["id"] for s in page["steps"]] == [first.id, second.id, docs.id]
         assert page["steps"][1]["depends_on"] == [first.id]
         [adr] = [a for a in page["artefacts"] if a["kind"] == "adr"]
