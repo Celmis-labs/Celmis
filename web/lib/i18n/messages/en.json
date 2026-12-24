@@ -6969,6 +6969,8 @@
   "factory.side.timeline": "Stages",
   "factory.side.noRuns": "No runs yet.",
   "factory.side.runLine": "{stage}, attempt {attempt}",
+  "factory.side.autonomyChange": "Autonomy {from} → {to}",
+  "factory.side.aPerson": "A person",
   "factory.placement.local": "Your machine",
   "factory.placement.server": "Server",
   "factory.runner.device.body": "Your terminal ran celmis runner login and shows a code. Check that the code here is the same, then confirm: the runner on that computer will take the Software Factory runs you start in this workspace.",

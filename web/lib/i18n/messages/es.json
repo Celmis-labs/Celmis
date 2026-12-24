@@ -6969,6 +6969,8 @@
   "factory.side.timeline": "Etapas",
   "factory.side.noRuns": "Aún no hay ejecuciones.",
   "factory.side.runLine": "{stage}, intento {attempt}",
+  "factory.side.autonomyChange": "Autonomía {from} → {to}",
+  "factory.side.aPerson": "Una persona",
   "factory.placement.local": "Su equipo",
   "factory.placement.server": "Servidor",
   "factory.runner.device.body": "Tu terminal ejecutó celmis runner login y muestra un código. Comprueba que el código de aquí es el mismo y confirma: el runner de ese ordenador tomará las ejecuciones de Software Factory que inicies en este espacio de trabajo.",

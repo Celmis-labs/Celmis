@@ -6969,6 +6969,8 @@
   "factory.side.timeline": "Aşamalar",
   "factory.side.noRuns": "Henüz çalıştırma yok.",
   "factory.side.runLine": "{stage}, deneme {attempt}",
+  "factory.side.autonomyChange": "Özerklik {from} → {to}",
+  "factory.side.aPerson": "Bir kişi",
   "factory.placement.local": "Makineniz",
   "factory.placement.server": "Sunucu",
   "factory.runner.device.body": "Terminaliniz celmis runner login komutunu çalıştırdı ve bir kod gösteriyor. Buradaki kodun aynı olduğunu kontrol edin ve onaylayın: o bilgisayardaki runner, bu çalışma alanında başlattığınız Software Factory çalıştırmalarını alacak.",

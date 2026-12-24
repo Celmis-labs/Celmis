@@ -20,6 +20,28 @@ derives it from there.
 
 ## [Unreleased]
 
+## [3.4.3] — 2026-12-24
+
+### Added
+
+- **A task can be held to L1 or L2 instead of the workspace's level.** Set it when the task is
+  created, or later with `POST /api/factory/tasks/{id}/autonomy`; `null` goes back to the
+  workspace's. Only the workspace owner sets it, a complex task's steps follow their task, and
+  the hard stops hold at every level. Every read of a task says its level and where it comes
+  from, and each change is in the task's history and the audit log.
+- **A factory task can run at L1 or L2 instead of the workspace's level.** The
+  workspace's owner picks "As the workspace", L1 or L2 when making a task, and
+  can change it on the task's page. A change counts from the next gate. A
+  switch to L2 asks first, with the L2 warning, and says so when the task's
+  pull request is open, since L2 merges it once CI is green. The chip on a
+  task names its level and where the level comes from: the task, its complex
+  task or the workspace. The steps of a complex task take its level and have
+  no switch.
+- **A task's timeline shows each change of its autonomy level.** It sits
+  among the runs, in the order things happened, and says what the level was,
+  where it came from, what it became (or back to the workspace's), who
+  changed it and when.
+
 ## [3.4.2] — 2026-12-24
 
 ### Changed

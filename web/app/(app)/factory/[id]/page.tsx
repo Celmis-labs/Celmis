@@ -41,8 +41,8 @@ import { StartOnMyMachine } from "@/ee/factory/start-on-my-machine";
 import { TaskAutonomySwitch } from "@/ee/factory/task-autonomy";
 import { ApiError } from "@/lib/api";
 import {
-  agentRun, authorKind, factoryApi, holdOf, latestArtifact, planSteps, reposOf, safeHref, usd, useRepoNames, waitsForAnswers,
-  type MergedRepo, type RevertPull,
+  agentRun, authorKind, autonomyChanges, factoryApi, holdOf, latestArtifact, planSteps, reposOf, safeHref, usd, useRepoNames, waitsForAnswers,
+  type AutonomySource, type MergedRepo, type RevertPull,
   type FactoryStatusDoc, type FactoryTaskDetail,
 } from "@/lib/factory";
 import { isMockComplexId, useComplexTask, whatKey } from "@/lib/factory-complex";
@@ -589,6 +589,12 @@ function RunnerLine({ run }: { run: FactoryTaskDetail["runs"][number] }) {
   return <>{`${t("factory.placement.server")} · ${t(on, { engine: run.engine })}`}</>;
 }
 
+const SOURCE_WORD: Record<AutonomySource, string> = {
+  task: "factory.autonomy.sourceTask",
+  parent: "factory.autonomy.sourceParent",
+  workspace: "factory.autonomy.sourceWorkspace",
+};
+
 function SidePanel({ task }: { task: FactoryTaskDetail }) {
   const t = useT();
   const runs = task.runs;
@@ -602,6 +608,12 @@ function SidePanel({ task }: { task: FactoryTaskDetail }) {
   // Runs on a person's own subscription: their CLI's estimate, outside the limit.
   const onSubscription = task.budget?.subscription_usd ?? 0;
   const tracker = safeHref(task.external_url);
+  // Runs and changes of the task's own level, in the order they happened.
+  const changes = autonomyChanges(task);
+  const timeline = [
+    ...runs.map((run) => ({ kind: "run" as const, at: run.created_at, run })),
+    ...changes.map((change) => ({ kind: "autonomy" as const, at: change.at, change })),
+  ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 
   return (
     <aside aria-label={t("factory.side.title")} className="min-w-0">
@@ -676,25 +688,37 @@ function SidePanel({ task }: { task: FactoryTaskDetail }) {
             <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-[var(--color-muted-foreground)]">
               {t("factory.side.timeline")}
             </h3>
-            {runs.length === 0 ? (
+            {runs.length === 0 && changes.length === 0 ? (
               <p className="text-[var(--color-muted-foreground)]">{t("factory.side.noRuns")}</p>
             ) : (
               <ol className="space-y-2">
-                {runs.map((r) => (
-                  <li key={r.id} className="flex flex-wrap items-center justify-between gap-2">
+                {timeline.map((e) => e.kind === "run" ? (
+                  <li key={e.run.id} className="flex flex-wrap items-center justify-between gap-2">
                     <Link
-                      href={`/factory/runs/${r.id}`}
+                      href={`/factory/runs/${e.run.id}`}
                       className="font-medium underline-offset-2 hover:underline"
                     >
                       {t("factory.side.runLine", {
-                        stage: t(stageLabelKey(r.stage)),
-                        attempt: r.attempt,
+                        stage: t(stageLabelKey(e.run.stage)),
+                        attempt: e.run.attempt,
                       })}
                     </Link>
                     <span className="mr-auto text-xs text-[var(--color-muted-foreground)]">
-                      {t(r.placement === "server" ? "factory.placement.server" : "factory.placement.local")}
+                      {t(e.run.placement === "server" ? "factory.placement.server" : "factory.placement.local")}
                     </span>
-                    <RunPill run={r} />
+                    <RunPill run={e.run} />
+                  </li>
+                ) : (
+                  <li key={e.change.id} className="space-y-0.5">
+                    <p className="font-medium">
+                      {t("factory.side.autonomyChange", {
+                        from: `${e.change.from} · ${t(SOURCE_WORD[e.change.fromSource])}`,
+                        to: e.change.to ?? t("factory.autonomy.sourceWorkspace"),
+                      })}
+                    </p>
+                    <p className="text-xs text-[var(--color-muted-foreground)]">
+                      {[e.change.by ?? t("factory.side.aPerson"), formatDateTime(e.change.at)].join(" · ")}
+                    </p>
                   </li>
                 ))}
               </ol>
