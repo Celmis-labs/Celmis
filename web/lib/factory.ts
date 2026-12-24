@@ -153,6 +153,9 @@ export type FactoryArtifact = {
   decompose?: boolean;
   steps?: PlanStep[];
   docs_step?: PlanStep | null;
+  /** A change of the task's own level (kind "autonomy"): to null is back to
+   *  the workspace's; from is the level it ran at before, and from where. */
+  autonomy?: { to: "L1" | "L2" | null; from: "L0" | "L1" | "L2"; from_source: AutonomySource } | null;
 };
 
 /** One step of a complex task's plan: it becomes a task of its own. */
@@ -466,6 +469,38 @@ export function latestArtifact(
   return artifacts
     .filter((a) => a.kind === kind)
     .reduce<FactoryArtifact | undefined>((best, a) => (!best || a.version > best.version ? a : best), undefined);
+}
+
+/** One change of a task's own autonomy level, for its timeline. */
+export type AutonomyChange = {
+  id: string;
+  at: string;
+  to: "L1" | "L2" | null;
+  from: "L0" | "L1" | "L2";
+  fromSource: AutonomySource;
+  /** The person's name when the task names them (accountable, or a
+   *  decision of theirs); null otherwise. */
+  by: string | null;
+};
+
+/** The task's level changes, oldest first, from its "autonomy" artifacts. */
+export function autonomyChanges(
+  task: Pick<FactoryTaskDetail, "artifacts" | "approvals" | "accountable_user">,
+): AutonomyChange[] {
+  const names = new Map<string, string>();
+  if (task.accountable_user) names.set(task.accountable_user.id, task.accountable_user.name);
+  for (const a of task.approvals ?? []) if (a.decided_by) names.set(a.decided_by.id, a.decided_by.name);
+  return task.artifacts
+    .filter((a) => a.kind === "autonomy" && a.autonomy)
+    .map((a) => ({
+      id: a.id,
+      at: a.created_at,
+      to: a.autonomy!.to,
+      from: a.autonomy!.from,
+      fromSource: a.autonomy!.from_source,
+      by: a.author.startsWith("user:") ? names.get(a.author.slice(5)) ?? null : null,
+    }))
+    .sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
 }
 
 /** "agent:<run>" or "user:<id>" → which of the two wrote it. */

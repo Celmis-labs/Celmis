@@ -6969,6 +6969,8 @@
   "factory.side.timeline": "Етапи",
   "factory.side.noRuns": "Запусків ще немає.",
   "factory.side.runLine": "{stage}, спроба {attempt}",
+  "factory.side.autonomyChange": "Автономія {from} → {to}",
+  "factory.side.aPerson": "Людина",
   "factory.placement.local": "Ваша машина",
   "factory.placement.server": "Сервер",
   "factory.runner.device.body": "Ваш термінал виконав celmis runner login і показує код. Перевірте, що код тут той самий, і підтвердіть: раннер на тому комп'ютері братиме запуски Software Factory, які ви починаєте в цьому воркспейсі.",

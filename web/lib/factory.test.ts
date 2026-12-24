@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  attentionStatus, canCreateTask, factoryMode, holdOf, planSteps, reposOf, revisionSection, waitsForAnswers, type FactoryStatusDoc,
+  autonomyChanges, attentionStatus, canCreateTask, factoryMode, holdOf, planSteps, reposOf, revisionSection, waitsForAnswers, type FactoryStatusDoc,
 } from "@/lib/factory";
 
 const base: FactoryStatusDoc = {
@@ -175,5 +175,26 @@ describe("holdOf", () => {
   it("gives the reason alone when the server sends no blockers", () => {
     expect(holdOf({ status: "awaiting_plan_approval", status_reason: "Celmis did not approve the plan on its own: x" }))
       .toEqual({ reason: "Celmis did not approve the plan on its own: x", fixes: [] });
+  });
+});
+
+describe("autonomyChanges", () => {
+  const art = (id: string, at: string, author: string, autonomy: unknown) =>
+    ({ id, kind: "autonomy", version: 1, author, sha256: "", created_at: at, content: "", autonomy }) as never;
+
+  it("lists the task's level changes oldest first, with who made them when the task names them", () => {
+    const changes = autonomyChanges({
+      accountable_user: { id: "u1", name: "Olena" },
+      approvals: [],
+      artifacts: [
+        art("b", "2026-12-24T10:00:00Z", "user:u2", { to: null, from: "L2", from_source: "task" }),
+        art("a", "2026-12-24T09:00:00Z", "user:u1", { to: "L2", from: "L0", from_source: "workspace" }),
+        { ...(art("c", "2026-12-24T08:00:00Z", "user:u1", null) as object), kind: "plan" } as never,
+      ],
+    });
+    expect(changes).toEqual([
+      { id: "a", at: "2026-12-24T09:00:00Z", to: "L2", from: "L0", fromSource: "workspace", by: "Olena" },
+      { id: "b", at: "2026-12-24T10:00:00Z", to: null, from: "L2", fromSource: "task", by: null },
+    ]);
   });
 });

@@ -6969,6 +6969,8 @@
   "factory.side.timeline": "Fáze",
   "factory.side.noRuns": "Zatím žádné běhy.",
   "factory.side.runLine": "{stage}, pokus {attempt}",
+  "factory.side.autonomyChange": "Autonomie {from} → {to}",
+  "factory.side.aPerson": "Člověk",
   "factory.placement.local": "Váš počítač",
   "factory.placement.server": "Server",
   "factory.runner.device.body": "Váš terminál spustil celmis runner login a zobrazuje kód. Ověřte, že kód zde je stejný, a potvrďte: runner na tom počítači bude přebírat běhy Software Factory, které spustíte v tomto workspace.",
