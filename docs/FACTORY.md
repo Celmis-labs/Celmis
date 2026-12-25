@@ -125,7 +125,14 @@ job (a matrix job names its platform) with the lines of its log that say
 why, and each critical or error finding of the Celmis review with its file,
 line and fix, at most the policy's `max_attempts` times; then the PR waits
 for a person, its reason saying what still fails
-(docs/factory-complex-tasks.md). At `L0` a person decides. An agent that
+(docs/factory-complex-tasks.md). At `L0` a person decides. A job that failed
+without running (no step of it ran: the account's CI minutes or payments, no
+runner; on GitLab a quota or runner failure) is the CI's failure, not the
+change's: it is not reworked and spends no attempt. The PR waits, its reason
+"the PR's CI did not start: <jobs>: <what the host says>" (at `L2` the
+merge's hold says "CI did not start on the PR's commit"), and goes on once
+the jobs run again. A job whose log cannot be read is described to the agent
+by its annotations. An agent that
 could not check something the PR's CI checks (code for another OS) says so
 with `(CI: <jobs>)` at the end of its `Unverified:` line: the diff goes on and
 the CI decides. A check only a person can make by hand in a live environment

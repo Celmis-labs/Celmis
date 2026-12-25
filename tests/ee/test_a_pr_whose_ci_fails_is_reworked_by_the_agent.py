@@ -175,6 +175,55 @@ async def test_past_max_attempts_the_pr_waits_for_a_person_naming_the_jobs(
         assert task(w, task_id).status_reason == ""           # green again: nothing holds
 
 
+BILLING = ("The job was not started because recent account payments have failed or your "
+           "spending limit needs to be increased.")
+NOT_RUN = FailedCheck("CI / test (ubuntu-latest)", "https://git.example.test/job/8", BILLING,
+                      started=False)
+
+
+async def test_a_ci_that_never_ran_is_not_reworked_and_waits_for_its_jobs(tmp_path,
+                                                                          monkeypatch):
+    """Jobs that failed without running (the account's minutes or payments)
+    are not the change's: no rework, no attempt spent. The PR waits, saying
+    why, and goes on once the jobs run."""
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        set_policy(w, autonomy="L1", verify_commands=[TESTS])
+        task_id = await _open(w, tmp_path)
+        w.hosting.ci, w.hosting.failed = "failure", [NOT_RUN]
+        poll(w)
+        held = task(w, task_id)
+        assert held.status == "pr_open"
+        assert held.status_reason.startswith(deploy.CI_NOT_STARTED), held.status_reason
+        assert BILLING in held.status_reason and "test (ubuntu-latest)" in held.status_reason
+        assert not [a for a in w.audit if a["action"] == "factory.pr_rework"]
+
+        # The jobs run again, and one fails of the change's own: that is reworked,
+        # told the job that did not run apart.
+        w.hosting.failed = [WINDOWS, NOT_RUN]
+        poll(w)
+        assert task(w, task_id).status == "implementing"
+        asked = (await take(w))["changes_requested"]
+        assert "test (windows-latest)" in asked and "did not run at all" in asked
+
+
+async def test_at_l2_a_ci_that_never_ran_holds_the_merge_saying_so(tmp_path, monkeypatch):
+    async with pipeline_world(tmp_path, monkeypatch) as w:
+        set_policy(w, autonomy="L2", verify_commands=[TESTS])
+        _reviews(monkeypatch, **{"review-1": _Review()})
+        task_id = await _open(w, tmp_path)
+        w.hosting.ci, w.hosting.failed = "failure", [NOT_RUN]
+        poll(w)
+        held = task(w, task_id)
+        assert held.status == "pr_open"
+        assert held.status_reason.startswith(deploy.MERGE_HELD), held.status_reason
+        assert "CI did not start on the PR's commit" in held.status_reason
+        assert BILLING in held.status_reason
+        assert not [a for a in w.audit if a["action"] == "factory.pr_rework"]
+        w.hosting.ci, w.hosting.failed = "success", []
+        poll(w)
+        assert task(w, task_id).status == "merged", task(w, task_id).status_reason
+
+
 async def test_a_held_pr_names_every_hold(tmp_path, monkeypatch):
     async with pipeline_world(tmp_path, monkeypatch) as w:
         set_policy(w, autonomy="L2", verify_commands=[TESTS])
