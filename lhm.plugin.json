@@ -1,13 +1,13 @@
 {
   "identifier": "celmis",
   "name": "Celmis",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": "Celmis Labs",
   "authorUrl": "https://github.com/Celmis-labs",
   "category": "developer",
   "homepage": "https://celmis.app/mcp/",
   "icon": "◍",
-  "description": "Self-hosted code intelligence over all of a team's repositories. One tree-sitter index, built without a model, serves 64 MCP tools over HTTP: symbol search, file reads, questions answered with file:line citations, API surfaces, dependency findings and pull-request reviews, under the same per-repository access rules as the web app. Runs under docker compose; AGPL-3.0.",
+  "description": "Self-hosted code intelligence over all of a team's repositories. One tree-sitter index, built without a model, serves 64 MCP tools over HTTP: symbol search, file reads, questions answered with file:line citations, API surfaces, dependency findings and pull-request reviews, under the same per-repository access rules as the web app. The same index answers product owners and analysts through a read-only web account, so the whole product team and its agents read one source. Runs under docker compose; AGPL-3.0.",
   "tags": [
     "code-intelligence",
     "symbol-graph",
@@ -16,7 +16,8 @@
     "dependency-audit",
     "sbom",
     "self-hosted",
-    "agpl"
+    "agpl",
+    "product-teams"
   ],
   "tools": [
     {
