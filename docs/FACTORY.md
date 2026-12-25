@@ -718,6 +718,12 @@ tried again (`POST /api/factory/tasks/{id}/retry`). Among the reasons:
   raise the run budget, and try it again;
 - "the runner stopped answering on N runs; the last (…): …": three runs went
   stale;
+- "the model provider could not be reached on N runs in a row, over M
+  minutes; the last (…): …": eight runs in a row ended because the model's API
+  could not be reached or was down (a failed connection, a 5xx, 429 or 529).
+  Such a run is not one of the task's attempts: the next one waits 1, 2, 4 …
+  minutes (at most 30) and the task goes on once the provider answers. Only
+  an outage of about two hours fails it;
 - "the task has spent $X of its $Y limit, and another run's budget would pass
   it" (or "the complex task has spent …"): the task's cost limit, the run
   budget times `task_cost_multiple`;
