@@ -85,7 +85,10 @@ continuation, not a failed attempt (:func:`continuations`): the next run goes
 on from that work, and only the task's money limit bounds them. A
 run that goes stale (its runner stopped answering) is the machine's failure,
 not an attempt: the run is made again, and after :data:`MAX_STALE` of them the
-task fails. A check this place cannot run (its program is not installed)
+task fails. So is a run that ended because the model provider could not be
+reached or was down: the next waits a while, longer each time
+(:func:`_unreachable_wait`), and after :data:`MAX_UNREACHABLE` of them in a
+row the task fails, saying so. A check this place cannot run (its program is not installed)
 fails nothing: the diff waits for a person, told so. No run is
 made that could take the task's spending past ``run_budget_usd *
 task_cost_multiple``. Both are policy (src/ee/factory/policy.py), and both
@@ -400,6 +403,35 @@ def _stale_runs(session, task) -> list:  # noqa: ANN001
     return [r for r in _this_start(session, task) if r.status == R.STALE.value]
 
 
+#: Runs in a row of one start that ended because the model provider could not
+#: be reached, after which the task fails: an outage outlasting the waits
+#: between them (about two hours) is a person's to look at.
+MAX_UNREACHABLE = 8
+
+
+def _unreachable(run) -> bool:  # noqa: ANN001
+    from src.factory.model_key import provider_unreachable
+
+    return run.status == R.ERROR.value and provider_unreachable(run.status_reason or "")
+
+
+def _unreachable_in_a_row(session, task) -> list:  # noqa: ANN001
+    """This start's latest runs that ended because the model provider could
+    not be reached, oldest first; empty when the latest did not."""
+    out = []
+    for run in reversed(_this_start(session, task)):
+        if not _unreachable(run):
+            break
+        out.append(run)
+    return out[::-1]
+
+
+def _unreachable_wait(n: int) -> float:
+    """Seconds the next run waits after the ``n``-th run in a row the model
+    provider could not be reached on: 1, 2, 4 … minutes, at most 30."""
+    return float(min(60 * 2 ** max(n - 1, 0), 1800))
+
+
 def _baseline_runs(session, task) -> set[str]:  # noqa: ANN001
     """The VERIFY runs that ran failed checks again on the base of a change."""
     return {str(d.structured["baseline_run_id"]) for d in _artifacts(session, task.id, "diff")
@@ -418,6 +450,8 @@ def _failed_runs(session, task) -> list:  # noqa: ANN001
             continue        # the checks on the base: what they find is not the agent's
         if run.id in going_on:
             continue        # stopped at its budget with work the next run goes on from
+        if _unreachable(run):
+            continue        # the model provider was down: the machine's failure
         if run.status == R.ERROR.value:
             failed.append(run)
         elif run.status == R.COMPLETE.value and run.stage == Stage.IMPLEMENT.value:
@@ -797,6 +831,14 @@ def _next_run(session, task, stage: Stage, extra: dict[str, Any]) -> None:  # no
         _fail(session, task, f"the runner stopped answering on {len(stale)} runs; the last "
                              f"({stale[-1].stage} attempt {stale[-1].attempt}): "
                              f"{stale[-1].status_reason or 'no heartbeat'}", expected=expected)
+        return
+    down = _unreachable_in_a_row(session, task)
+    if len(down) >= MAX_UNREACHABLE:
+        took = (_utc(down[-1].finished_at or _now()) - _utc(down[0].created_at or _now()))
+        _fail(session, task, f"the model provider could not be reached on {len(down)} runs in a "
+                             f"row, over {int(took.total_seconds() // 60)} minutes; the last "
+                             f"({down[-1].stage} attempt {down[-1].attempt}): "
+                             f"{down[-1].status_reason}", expected=expected)
         return
     failed = _failed_runs(session, task)
     if len(failed) >= pol.max_attempts:
@@ -1659,6 +1701,12 @@ def advance(session, task, *, heavy: bool = True, now: datetime | None = None) -
         else:
             session.rollback()
         return
+    if latest is not None and _unreachable(latest):
+        down = _unreachable_in_a_row(session, task)
+        if down and len(down) < MAX_UNREACHABLE and not _older_than(
+                latest.finished_at or latest.heartbeat_at or latest.created_at,
+                _unreachable_wait(len(down)), now):
+            return      # the model provider was down: the next run waits a while
     try:
         extra = stage_extra(session, task, stage)
     except ValueError as exc:

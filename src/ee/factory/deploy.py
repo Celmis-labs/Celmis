@@ -87,6 +87,10 @@ MAX_REVIEW_ASKS = 3
 #: max_attempts) are spent and the PR still fails, and while one runs.
 REWORKS_SPENT = "Celmis's reworks did not fix the PR: "
 REWORK_ASKED = "Celmis asked the agent to fix the PR: "
+#: How a task's reason starts while its PR's CI jobs failed without running
+#: (the account's CI minutes or payments, no runner): no rework, no attempt;
+#: the PR waits until the jobs run again.
+CI_NOT_STARTED = "the PR's CI did not start: "
 #: The finding severities a rework answers (what holds an L2 merge), and how
 #: many findings of a repository it names.
 BLOCKING_SEVERITIES = frozenset({"critical", "error"})
@@ -195,17 +199,27 @@ def _ci_holds(hosting, task, pulls: dict[str, dict[str, Any]]) -> str:  # noqa: 
         if state == "none":
             return f"{slug}: no CI ran on the PR's commit"
         if state != "success":
-            return f"{slug}: CI failed on the PR's commit" + _failed_names(
+            return f"{slug}: " + _ci_failure(
                 hosting, hosting.remote(task.workspace_id, slug), str(pull["head_sha"]))
     return ""
 
 
-def _failed_names(hosting, remote, sha: str) -> str:  # noqa: ANN001
+def _ci_failure(hosting, remote, sha: str) -> str:  # noqa: ANN001
+    """How the CI of ``sha`` failed: its failed jobs, or that none of them ran."""
     try:
         failed = hosting.failed_checks(remote, sha, logs=False) or []
     except Exception:  # noqa: BLE001 — the reason stands without the names
-        return ""
-    return f" ({', '.join(f.name for f in failed)})" if failed else ""
+        failed = []
+    names = f" ({', '.join(f.name for f in failed)})" if failed else ""
+    if failed and not any(f.started for f in failed):
+        return f"CI did not start on the PR's commit{names}: {failed[0].excerpt}"
+    return f"CI failed on the PR's commit{names}"
+
+
+def _not_started_text(jobs: list[tuple[str, Any]]) -> str:
+    """The jobs of a PR that did not run, and what the host says of the first."""
+    names = ", ".join(f"{slug}: {f.name}" for slug, f in jobs)
+    return f"{names}: {jobs[0][1].excerpt}" if jobs[0][1].excerpt else names
 
 
 #: The blockers a held PR raises, by the start of the task's reason; each
@@ -213,7 +227,7 @@ def _failed_names(hosting, remote, sha: str) -> str:  # noqa: ANN001
 #: A rework Celmis tried to start and could not, poll after poll.
 REWORK_FAILED = "Celmis could not hand the PR back to the agent: "
 HELD_RULES = {"auto_merge": MERGE_HELD, "conflict": CONFLICTS, "pr_rework": REWORKS_SPENT,
-              "rework_failed": REWORK_FAILED}
+              "rework_failed": REWORK_FAILED, "ci_not_started": CI_NOT_STARTED}
 
 
 def _held(session, task, reason: str, *, rule: str = "auto_merge", action: str = "") -> None:  # noqa: ANN001
@@ -422,9 +436,18 @@ def pr_rework(session, hosting, task, row, now_heads: dict[str, str] | None = No
         if found is None:
             return False
         failed[slug] = found or []
+    # A job that never ran is the CI's failure (its minutes, its payments, no
+    # runner), not the change's: the agent is not handed it.
+    not_started = [(slug, f) for slug, found in failed.items() for f in found if not f.started]
+    failed = {slug: [f for f in found if f.started] for slug, found in failed.items()
+              if not found or any(f.started for f in found)}
     findings, _running = _blocking_findings(row)
     if not failed and not findings:
-        _unheld(session, task, "pr_rework")
+        if not not_started:
+            _unheld(session, task, "pr_rework", "ci_not_started")
+        elif pol.autonomy != "L2":      # at L2 the merge's own hold says it
+            _held(session, task, f"{CI_NOT_STARTED}{_not_started_text(not_started)}",
+                  rule="ci_not_started")
         return False
     what = [w for w in (
         "its CI failed (" + ", ".join(f"{slug}: {f.name}" for slug, found in failed.items()
@@ -450,6 +473,9 @@ def pr_rework(session, hosting, task, row, now_heads: dict[str, str] | None = No
                     lines += ["```", f.excerpt, "```"]
             if not found:
                 lines += [f"Failed: {slug}: a CI check (its name and log could not be read)"]
+        if not_started:
+            lines += ["", "These jobs did not run at all, whatever the change (the CI's own "
+                          "failure): " + _not_started_text(not_started)]
         lines += [""]
     if findings:
         lines += ["The Celmis review of the pull request found these blocking findings. Fix "

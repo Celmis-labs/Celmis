@@ -132,7 +132,9 @@ class FakeHosting:
     def failed_checks(self, repo: RemoteRepo, sha: str, *, logs: bool = True) -> list | None:
         if self.failed is None:
             return None
-        return [f if logs else type(f)(f.name, f.url) for f in self.failed]
+        # Without logs a job says no log; one that never ran still says why.
+        return [f if logs else type(f)(f.name, f.url, "" if f.started else f.excerpt,
+                                       started=f.started) for f in self.failed]
 
     def pull_files(self, repo: RemoteRepo, number: int) -> list[str]:
         return list(self.files.get(number, []))

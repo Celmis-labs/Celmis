@@ -130,6 +130,9 @@ class FailedCheck:
     name: str
     url: str = ""
     excerpt: str = ""
+    #: False when the job never ran (no step of it did: the account's CI
+    #: minutes or payments, no runner): the CI's failure, not the change's.
+    started: bool = True
 
 
 @dataclass(frozen=True)
@@ -175,6 +178,11 @@ class Hosting(Protocol):
 
 #: GitHub check-run conclusions that are not a failure.
 _CHECK_OK = frozenset({"success", "neutral", "skipped"})
+#: GitLab failure reasons of a job that never ran.
+_GITLAB_NOT_STARTED = frozenset({"ci_quota_exceeded", "no_matching_runner",
+                                 "runner_system_failure", "scheduler_failure"})
+#: How much of a job's annotations (what GitHub says of it) is read.
+MAX_ANNOTATION_CHARS = 1500
 
 
 #: How many failed jobs a commit's failure names, and how much of each log.
@@ -527,12 +535,18 @@ class ProductHosting:
                             continue
                         steps = [str(st.get("name")) for st in job.get("steps") or []
                                  if st.get("conclusion") == "failure"]
-                        text = self._github_job_log(client, repo, int(job["id"])) if logs else ""
+                        started = bool(job.get("steps"))
+                        text = (self._github_job_log(client, repo, int(job["id"]))
+                                if logs and started else "")
+                        said = (self._github_annotations(client, repo, int(job["id"]))
+                                if not text and (logs or not started) else "")
                         failed.append(FailedCheck(
                             f"{run.get('name') or 'CI'} / {job.get('name') or job['id']}",
                             str(job.get("html_url") or ""),
-                            log_excerpt(text) if text else
-                            ("failed at: " + ", ".join(steps) if steps else "")))
+                            log_excerpt(text) if text else said or (
+                                "failed at: " + ", ".join(steps) if steps else
+                                "" if started else "the job was not started: no step of it ran"),
+                            started=started))
                 status = client.get(f"{api}/commits/{sha}/status", headers=self._headers(repo))
                 for st in (status.json() or {}).get("statuses") or [] if (
                         status.status_code == 200) else []:
@@ -563,11 +577,29 @@ class ProductHosting:
                     trace = client.get(f"{project}/jobs/{job['id']}/trace",
                                        headers=self._headers(repo))
                     text = trace.text[-MAX_LOG_BYTES:] if trace.status_code == 200 else ""
+                reason = str(job.get("failure_reason") or "")
                 failed.append(FailedCheck(str(job.get("name") or job["id"]),
                                           str(job.get("web_url") or ""),
-                                          log_excerpt(text) if text else
-                                          str(job.get("failure_reason") or "")))
+                                          log_excerpt(text) if text else reason,
+                                          started=reason not in _GITLAB_NOT_STARTED))
         return failed
+
+    def _github_annotations(self, client, repo: RemoteRepo, job_id: int) -> str:  # noqa: ANN001
+        """What GitHub says of a job (its check run's annotations: "The job
+        was not started because …"), or "" when it cannot be read (a token
+        without the Checks permission)."""
+        try:
+            r = client.get(f"{repo.api_base}/repos/{repo.full_name}/check-runs/{job_id}"
+                           "/annotations", headers=self._headers(repo), params={"per_page": 20})
+            if r.status_code != 200:
+                return ""
+            said = [str(a.get("message") or "").strip() for a in r.json() or []
+                    if isinstance(a, dict)]
+        except Exception as exc:  # noqa: BLE001 — without them the job says its steps
+            logger.info("factory_ci_annotations_unread job=%s err=%s", job_id,
+                        type(exc).__name__)
+            return ""
+        return "\n".join(dict.fromkeys(m for m in said if m))[:MAX_ANNOTATION_CHARS]
 
     def _github_job_log(self, client, repo: RemoteRepo, job_id: int) -> str:  # noqa: ANN001
         """A job's log, its last :data:`MAX_LOG_BYTES`, or "" when it cannot be

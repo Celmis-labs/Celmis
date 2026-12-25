@@ -465,6 +465,69 @@ def test_the_factory_asks_for_a_review_of_the_whole_pr(monkeypatch):
     assert request.scope == "full"
 
 
+def test_a_ci_job_that_never_ran_says_so_with_what_github_says_of_it(monkeypatch):
+    """A job with no step that ran (the account's minutes or payments, no
+    runner) is not started: its log is not read, its annotations say why. A
+    job whose log cannot be read says its annotations, when they can be read.
+    On GitLab a quota or runner failure is a job that never ran."""
+    import httpx
+
+    runs = [{"id": 1, "workflow_id": 7, "name": "CI", "status": "completed",
+             "conclusion": "failure"}]
+    jobs = [{"id": 21, "name": "test (ubuntu-latest)", "conclusion": "failure", "steps": []},
+            {"id": 22, "name": "lint", "conclusion": "failure",
+             "steps": [{"name": "ruff", "conclusion": "failure"}]}]
+    billing = ("The job was not started because recent account payments have failed or your "
+               "spending limit needs to be increased.")
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        asked.append(path)
+        if path.endswith("/actions/runs"):
+            return httpx.Response(200, json={"workflow_runs": runs})
+        if path.endswith("/actions/runs/1/jobs"):
+            return httpx.Response(200, json={"jobs": jobs})
+        if path.endswith("/check-runs/21/annotations"):
+            return httpx.Response(200, json=[{"annotation_level": "failure", "message": billing},
+                                             {"annotation_level": "failure", "message": billing}])
+        if path.endswith("/check-runs/22/annotations"):
+            return httpx.Response(200, json=[{"message": "Process completed with exit code 1."}])
+        if path.endswith("/jobs/22/logs"):
+            return httpx.Response(404)
+        if path.endswith("/status"):
+            return httpx.Response(200, json={"statuses": []})
+        raise AssertionError(f"unexpected {request.url}")
+
+    product = _product(monkeypatch, handler)
+    failed = product.failed_checks(_repo("github"), "a" * 40)
+    assert [(f.name, f.started, f.excerpt) for f in failed] == [
+        ("CI / test (ubuntu-latest)", False, billing),
+        ("CI / lint", True, "Process completed with exit code 1.")]
+    assert not any(p.endswith("/jobs/21/logs") for p in asked)
+    asked.clear()
+    quiet = product.failed_checks(_repo("github"), "a" * 40, logs=False)
+    assert [(f.started, f.excerpt) for f in quiet] == [(False, billing),
+                                                       (True, "failed at: ruff")]
+    assert not any(p.endswith("/check-runs/22/annotations") for p in asked)
+
+    def gitlab(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/pipelines"):
+            return httpx.Response(200, json=[{"id": 5, "status": "failed"}])
+        if path.endswith("/pipelines/5/jobs"):
+            return httpx.Response(200, json=[
+                {"id": 51, "name": "test", "failure_reason": "ci_quota_exceeded"},
+                {"id": 52, "name": "lint", "failure_reason": "script_failure"}])
+        if path.endswith("/trace"):
+            return httpx.Response(200, text="")
+        raise AssertionError(f"unexpected {request.url}")
+
+    product = _product(monkeypatch, gitlab)
+    assert [(f.name, f.started) for f in product.failed_checks(_repo("gitlab"), "a" * 40)] == [
+        ("test", False), ("lint", True)]
+
+
 def test_failed_ci_jobs_are_named_with_their_logs_read_only_from_github_s_storage(monkeypatch):
     """A failed commit's jobs: the latest run of each workflow, its failed
     jobs (a matrix job names its platform) with the lines of the log that say
@@ -499,6 +562,8 @@ def test_failed_ci_jobs_are_named_with_their_logs_read_only_from_github_s_storag
         if request.url.host == "results.blob.core.windows.net":
             assert "authorization" not in request.headers     # a signed URL, no token
             return httpx.Response(200, text=log)
+        if path.endswith("/annotations"):
+            return httpx.Response(403, json={"message": "Resource not accessible"})
         if path.endswith("/status"):
             return httpx.Response(200, json={"statuses": [
                 {"state": "error", "context": "netlify", "description": "build failed",

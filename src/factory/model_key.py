@@ -442,6 +442,21 @@ def budget_refused(text: str) -> bool:
     return bool(_BUDGET_REFUSED.search(text or ""))
 
 
+#: What an engine says when the model provider could not be reached or was
+#: down (a connection that failed, a 5xx, 429 or 529 from its API): the
+#: machine's failure, not the agent's.
+_UNREACHABLE = re.compile(
+    r"Cannot connect to host|Connection (?:error|refused|reset)|ECONNRESET|ECONNREFUSED|"
+    r"ETIMEDOUT|ENOTFOUND|getaddrinfo|API Error: (?:5\d\d|429)\b|overloaded_error|"
+    r"\bOverloaded\b|Service Unavailable|Bad Gateway|Gateway Time-?out", re.IGNORECASE)
+
+
+def provider_unreachable(text: str) -> bool:
+    """Whether ``text`` (a run's error) says the model provider could not be
+    reached or was down, and not that the run's budget refused it."""
+    return bool(_UNREACHABLE.search(text or "")) and not budget_refused(text)
+
+
 def spent(run) -> float | None:  # noqa: ANN001
     """What the run's own model key spent, as LiteLLM counted it, or None for
     a run without one or when LiteLLM did not say. Read at the result,
